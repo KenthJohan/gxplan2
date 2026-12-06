@@ -67,7 +67,8 @@ static void test_stream(void)
 	assert(vrx_stream_init(&stream, 2, 4, 1024));
 	assert((uintptr_t)stream.sorted % 64 == 0 && (uintptr_t)stream.scratch % 64 == 0);
 	assert((uintptr_t)stream.buckets[0].indices % 64 == 0);
-	vrx_gcmd_indexed_t draw   = {.count = 3, .ibo_handle = VRX_INVALID_HANDLE, .instance_count = 1};
+	vrx_gcmd_indexed_t draw   = {.count = 3, .ibo_handle = 3, .index_size = 2, .instance_count = 1};
+	vrx_gcmd_array_t   array  = {.count = 7, .vbo_handle = 2, .instance_count = 4};
 	uint64_t           keys[] = {
     VRX_KEY_MAKE(255, 65535, 65535, 0),
     VRX_KEY_MAKE(0, 0, 0, 5),
@@ -75,18 +76,26 @@ static void test_stream(void)
     VRX_KEY_MAKE(0, 0, 0, 5),
     };
 	assert(vrx_stream_submit_indexed(&stream, 0, keys[0], &draw));
-	assert(vrx_stream_submit_indexed(&stream, 0, keys[1], &draw));
+	assert(vrx_stream_submit_array(&stream, 0, keys[1], &array));
 	assert(vrx_stream_submit_indexed(&stream, 1, keys[2], &draw));
-	assert(vrx_stream_submit_indexed(&stream, 1, keys[3], &draw));
+	assert(vrx_stream_submit_array(&stream, 1, keys[3], &array));
 	assert(!vrx_stream_submit_indexed(&stream, 2, 0, &draw));
 	assert(!vrx_stream_submit_indexed(&stream, 0, 0, NULL));
+	assert(!vrx_stream_submit_array(&stream, 2, 0, &array));
+	assert(!vrx_stream_submit_array(&stream, 0, 0, NULL));
 	vrx_stream_rsort(&stream);
 	assert(stream.sorted_count == 4);
 	assert(stream.sorted[0].key == keys[1] && stream.sorted[0].thread_id == 0);
 	assert(stream.sorted[1].key == keys[3] && stream.sorted[1].thread_id == 1);
 	assert(stream.sorted[2].key == keys[2]);
 	assert(stream.sorted[3].key == keys[0]);
-	assert(((vrx_gcmd_indexed_t *)vrx_stream_payload(&stream, stream.sorted[0]))->count == 3);
+	assert(stream.sorted[0].tag == VRX_GCMD_TAG_ARRAY);
+	assert(stream.sorted[1].tag == VRX_GCMD_TAG_ARRAY);
+	assert(stream.sorted[2].tag == VRX_GCMD_TAG_INDEXED);
+	assert(stream.sorted[3].tag == VRX_GCMD_TAG_INDEXED);
+	assert(((vrx_gcmd_array_t *)vrx_stream_payload(&stream, stream.sorted[0]))->count == 7);
+	assert(((vrx_gcmd_array_t *)vrx_stream_payload(&stream, stream.sorted[1]))->instance_count == 4);
+	assert(((vrx_gcmd_indexed_t *)vrx_stream_payload(&stream, stream.sorted[2]))->count == 3);
 	vrx_stream_clear(&stream);
 	assert(stream.sorted_count == 0);
 	for (int i = 0; i < 4; ++i)
@@ -95,6 +104,9 @@ static void test_stream(void)
 	vrx_stream_fini(&stream);
 	assert(vrx_stream_init(&stream, 1, 1, sizeof(draw) - 1));
 	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	vrx_stream_fini(&stream);
+	assert(vrx_stream_init(&stream, 1, 1, sizeof(array) - 1));
+	assert(!vrx_stream_submit_array(&stream, 0, 0, &array));
 	vrx_stream_fini(&stream);
 }
 
@@ -144,11 +156,28 @@ static void test_validation(void)
 	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
-	draw.ibo_handle = VRX_INVALID_HANDLE;
+	draw.ibo_handle = UINT16_MAX;
 	draw.index_size = 2;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
-	assert(strstr(SDL_GetError(), "non-indexed"));
+	assert(strstr(SDL_GetError(), "index buffer"));
+	vrx_stream_clear(&stream);
+	draw.ibo_handle        = 3;
+	draw.index_byte_offset = 1;
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "index buffer"));
+	vrx_stream_clear(&stream);
+	vrx_gcmd_array_t array = {.vbo_handle = 2, .count = 0, .instance_count = 1};
+	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "vertex buffer or draw count"));
+	vrx_stream_clear(&stream);
+	array.count      = 3;
+	array.vbo_handle = 3;
+	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "vertex buffer or draw count"));
 	vrx_stream_clear(&stream);
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	stream.buckets[0].indices[0].tag = 99;

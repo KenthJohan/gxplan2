@@ -169,10 +169,8 @@ void vrx_stream_rsort(vrx_stream_t *s)
 	}
 }
 
-bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_indexed_t *payload)
+static bool vrx_stream_submit(vrx_stream_t *s, uint16_t tid, uint64_t key, uint16_t tag, const void *payload, size_t size, size_t align)
 {
-	const size_t size  = sizeof(*payload);
-	const size_t align = alignof(vrx_gcmd_indexed_t);
 	if (!s || !s->buckets || tid >= s->num_threads || !payload || align > alignof(vrx_max_align_t))
 		return false;
 	vrx_tbucket_t *b = &s->buckets[tid];
@@ -190,9 +188,19 @@ bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, cons
 	.key            = key,
 	.payload_offset = offset,
 	.thread_id      = tid,
-	.tag            = VRX_GCMD_TAG_INDEXED,
+	.tag            = tag,
 	};
 	return true;
+}
+
+bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_indexed_t *cmd)
+{
+	return vrx_stream_submit(s, tid, key, VRX_GCMD_TAG_INDEXED, cmd, sizeof(*cmd), alignof(vrx_gcmd_indexed_t));
+}
+
+bool vrx_stream_submit_array(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_array_t *cmd)
+{
+	return vrx_stream_submit(s, tid, key, VRX_GCMD_TAG_ARRAY, cmd, sizeof(*cmd), alignof(vrx_gcmd_array_t));
 }
 
 void *vrx_stream_payload(const vrx_stream_t *s, vrx_sortentry_t e)

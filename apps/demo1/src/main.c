@@ -107,11 +107,14 @@ static bool submit_draws(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint
 	};
 	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &cmd))
 		return SDL_SetError("VRX stream is full");
-	cmd.ibo_handle        = VRX_INVALID_HANDLE;
-	cmd.index_byte_offset = 0;
-	cmd.index_size        = 0;
-	cmd.instance_count    = 32;
-	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(1, 1, 0, 0), &cmd))
+	vrx_gcmd_array_t particles = {
+	.model_matrix       = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+	.vbo_handle         = vertex.buffer_handle,
+	.vertex_byte_offset = vertex.byte_offset,
+	.count              = 3,
+	.instance_count     = 32,
+	};
+	if (!vrx_stream_submit_array(stream, 0, VRX_KEY_MAKE(1, 1, 0, 0), &particles))
 		return SDL_SetError("VRX stream is full");
 	return true;
 }

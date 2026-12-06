@@ -1,0 +1,146 @@
+#include <vrx.h>
+#include <SDL3/SDL.h>
+#include <assert.h>
+#include <string.h>
+
+static int            token;
+static unsigned       draws, vertex_binds, index_binds, uniforms, passes, pipeline_binds;
+static SDL_GPUBuffer *vertex_buffer, *index_buffer;
+
+void SDLCALL SDL_UnmapGPUTransferBuffer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *transfer)
+{
+	assert(device && transfer);
+}
+
+SDL_GPUCommandBuffer *SDLCALL SDL_AcquireGPUCommandBuffer(SDL_GPUDevice *device)
+{
+	assert(device);
+	return (SDL_GPUCommandBuffer *)&token;
+}
+
+bool SDLCALL SDL_WaitAndAcquireGPUSwapchainTexture(SDL_GPUCommandBuffer *commands, SDL_Window *window,
+SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
+{
+	assert(commands && window && !width && !height);
+	*texture = (SDL_GPUTexture *)&token;
+	return true;
+}
+
+SDL_GPURenderPass *SDLCALL SDL_BeginGPURenderPass(SDL_GPUCommandBuffer *commands,
+const SDL_GPUColorTargetInfo *target, Uint32 count, const SDL_GPUDepthStencilTargetInfo *depth)
+{
+	assert(commands && target && count == 1 && !depth);
+	assert(target->load_op == (passes == 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD));
+	++passes;
+	return (SDL_GPURenderPass *)&token;
+}
+
+void SDLCALL SDL_EndGPURenderPass(SDL_GPURenderPass *pass)
+{
+	assert(pass);
+}
+
+void SDLCALL SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass *pass, SDL_GPUGraphicsPipeline *pipeline)
+{
+	assert(pass && pipeline);
+	++pipeline_binds;
+}
+
+void SDLCALL SDL_BindGPUVertexBuffers(SDL_GPURenderPass *pass, Uint32 slot,
+const SDL_GPUBufferBinding *bindings, Uint32 count)
+{
+	assert(pass && slot == 0 && count == 1 && bindings->buffer == vertex_buffer);
+	assert(bindings->offset == (draws == 1 ? 12u : 8u));
+	++vertex_binds;
+}
+
+void SDLCALL SDL_PushGPUVertexUniformData(SDL_GPUCommandBuffer *commands, Uint32 slot,
+const void *data, Uint32 length)
+{
+	assert(commands && slot == 0 && length == 16 * sizeof(float));
+	assert(((const float *)data)[0] == (float)(draws + 1));
+	++uniforms;
+}
+
+void SDLCALL SDL_BindGPUIndexBuffer(SDL_GPURenderPass *pass, const SDL_GPUBufferBinding *binding,
+SDL_GPUIndexElementSize size)
+{
+	assert(pass && binding->buffer == index_buffer);
+	assert(binding->offset == (draws == 0 ? 2u : 4u));
+	assert(size == (draws == 0 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT));
+	++index_binds;
+}
+
+void SDLCALL SDL_DrawGPUIndexedPrimitives(SDL_GPURenderPass *pass, Uint32 count, Uint32 instances,
+Uint32 first, Sint32 vertex_offset, Uint32 first_instance)
+{
+	assert(pass && (draws == 0 || draws == 2));
+	assert(count == (draws == 0 ? 3u : 5u) && instances == (draws == 0 ? 2u : 4u));
+	assert(first == 0 && vertex_offset == 0 && first_instance == 0);
+	++draws;
+}
+
+void SDLCALL SDL_DrawGPUPrimitives(SDL_GPURenderPass *pass, Uint32 count, Uint32 instances,
+Uint32 first, Uint32 first_instance)
+{
+	assert(pass && draws == 1 && count == 7 && instances == 3 && first == 0 && first_instance == 0);
+	++draws;
+}
+
+SDL_GPUFence *SDLCALL SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuffer *commands)
+{
+	assert(commands);
+	return (SDL_GPUFence *)&token;
+}
+
+int main(void)
+{
+	vrx_stream_t stream;
+	assert(vrx_stream_init(&stream, 1, 4, 1024));
+	vrx_backend_sdlgpu_t backend      = {0};
+	backend.device                    = (SDL_GPUDevice *)&token;
+	backend.window                    = (SDL_Window *)&token;
+	backend.transfers[0]              = (SDL_GPUTransferBuffer *)&token;
+	backend.frame_active              = true;
+	SDL_GPUGraphicsPipeline *pipeline = (SDL_GPUGraphicsPipeline *)&token;
+	backend.pipelines                 = &pipeline;
+	backend.pipeline_count            = 1;
+	vrx_sdlgpu_material_t material    = {0};
+	backend.materials                 = &material;
+	backend.material_count            = 1;
+	vertex_buffer                     = (SDL_GPUBuffer *)&backend.buffers[2];
+	index_buffer                      = (SDL_GPUBuffer *)&backend.buffers[3];
+	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){vertex_buffer, 128, SDL_GPU_BUFFERUSAGE_VERTEX};
+	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){index_buffer, 128, SDL_GPU_BUFFERUSAGE_INDEX};
+
+	vrx_gcmd_indexed_t indexed = {
+	.model_matrix       = {1},
+	.vbo_handle         = 2,
+	.ibo_handle         = 3,
+	.vertex_byte_offset = 8,
+	.index_byte_offset  = 2,
+	.count              = 3,
+	.instance_count     = 2,
+	.index_size         = 2,
+	};
+	vrx_gcmd_array_t array = {
+	.model_matrix       = {2},
+	.vbo_handle         = 2,
+	.vertex_byte_offset = 12,
+	.count              = 7,
+	.instance_count     = 3,
+	};
+	assert(vrx_stream_submit_array(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &array));
+	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &indexed));
+	indexed.model_matrix[0]   = 3;
+	indexed.index_byte_offset = 4;
+	indexed.index_size        = 4;
+	indexed.count             = 5;
+	indexed.instance_count    = 4;
+	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(1, 0, 0, 0), &indexed));
+	assert(vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && uniforms == 3);
+	assert(passes == 2 && pipeline_binds == 2 && backend.frame_index == 1);
+	vrx_stream_fini(&stream);
+	return 0;
+}

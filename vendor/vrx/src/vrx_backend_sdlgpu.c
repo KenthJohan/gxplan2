@@ -113,30 +113,50 @@ static bool vrx_validate_buffer(const vrx_backend_sdlgpu_t *backend, uint16_t ha
 static bool vrx_validate_commands(const vrx_backend_sdlgpu_t *backend, const vrx_stream_t *stream)
 {
 	for (size_t i = 0; i < stream->sorted_count; ++i) {
-		vrx_sortentry_t entry = stream->sorted[i];
-		if (entry.tag != VRX_GCMD_TAG_INDEXED || entry.payload_offset % alignof(vrx_gcmd_indexed_t))
-			return SDL_SetError("Invalid VRX draw command");
-		uint32_t pipeline = VRX_KEY_GET_PIPE(entry.key);
-		uint32_t material = VRX_KEY_GET_MATERIAL(entry.key);
+		vrx_sortentry_t entry    = stream->sorted[i];
+		uint32_t        pipeline = VRX_KEY_GET_PIPE(entry.key);
+		uint32_t        material = VRX_KEY_GET_MATERIAL(entry.key);
 		if (!backend->pipelines || pipeline >= backend->pipeline_count || !backend->pipelines[pipeline] ||
 		    !backend->materials || material >= backend->material_count ||
 		    (backend->materials[material].fragment_sampler_count && !backend->materials[material].fragment_samplers))
 			return SDL_SetError("Invalid VRX pipeline or material");
-		const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
-		if (!cmd->count || !cmd->instance_count ||
-		    !vrx_validate_buffer(backend, cmd->vbo_handle, cmd->vertex_byte_offset, 1, SDL_GPU_BUFFERUSAGE_VERTEX))
-			return SDL_SetError("Invalid VRX vertex buffer or draw count");
-		if (cmd->ibo_handle != VRX_INVALID_HANDLE) {
+		switch (entry.tag) {
+		case VRX_GCMD_TAG_INDEXED: {
+			if (entry.payload_offset % alignof(vrx_gcmd_indexed_t))
+				return SDL_SetError("Invalid VRX draw command alignment");
+			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
+			if (!cmd->count || !cmd->instance_count ||
+			    !vrx_validate_buffer(backend, cmd->vbo_handle, cmd->vertex_byte_offset, 1, SDL_GPU_BUFFERUSAGE_VERTEX))
+				return SDL_SetError("Invalid VRX vertex buffer or draw count");
 			if ((cmd->index_size != 2 && cmd->index_size != 4) ||
 			    cmd->index_byte_offset % cmd->index_size ||
 			    !vrx_validate_buffer(backend, cmd->ibo_handle, cmd->index_byte_offset,
 			    (uint64_t)cmd->count * cmd->index_size, SDL_GPU_BUFFERUSAGE_INDEX))
 				return SDL_SetError("Invalid VRX index buffer, offset, count or index size");
-		} else if (cmd->index_size || cmd->index_byte_offset) {
-			return SDL_SetError("Invalid VRX non-indexed draw");
+			break;
+		}
+		case VRX_GCMD_TAG_ARRAY: {
+			if (entry.payload_offset % alignof(vrx_gcmd_array_t))
+				return SDL_SetError("Invalid VRX draw command alignment");
+			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
+			if (!cmd->count || !cmd->instance_count ||
+			    !vrx_validate_buffer(backend, cmd->vbo_handle, cmd->vertex_byte_offset, 1, SDL_GPU_BUFFERUSAGE_VERTEX))
+				return SDL_SetError("Invalid VRX vertex buffer or draw count");
+			break;
+		}
+		default:
+			return SDL_SetError("Invalid VRX draw command tag %u", entry.tag);
 		}
 	}
 	return true;
+}
+
+static void vrx_bind_draw_vertex(const vrx_backend_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
+SDL_GPURenderPass *pass, uint16_t handle, uint32_t offset, const float model_matrix[16])
+{
+	SDL_GPUBufferBinding vertex = {backend->buffers[handle].buffer, offset};
+	SDL_BindGPUVertexBuffers(pass, 0, &vertex, 1);
+	SDL_PushGPUVertexUniformData(commands, 0, model_matrix, 16 * sizeof(float));
 }
 
 bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *stream)
@@ -194,11 +214,10 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 	}
 	int active_pass = -1, active_pipeline = -1, active_material = -1;
 	for (size_t i = 0; ok && pass && i < stream->sorted_count; ++i) {
-		vrx_sortentry_t           entry    = stream->sorted[i];
-		const vrx_gcmd_indexed_t *cmd      = vrx_stream_payload(stream, entry);
-		int                       pass_id  = (int)VRX_KEY_GET_PASS(entry.key);
-		int                       pipeline = (int)VRX_KEY_GET_PIPE(entry.key);
-		int                       material = (int)VRX_KEY_GET_MATERIAL(entry.key);
+		vrx_sortentry_t entry    = stream->sorted[i];
+		int             pass_id  = (int)VRX_KEY_GET_PASS(entry.key);
+		int             pipeline = (int)VRX_KEY_GET_PIPE(entry.key);
+		int             material = (int)VRX_KEY_GET_MATERIAL(entry.key);
 		if (active_pass != -1 && active_pass != pass_id) {
 			SDL_EndGPURenderPass(pass);
 			target.load_op = SDL_GPU_LOADOP_LOAD;
@@ -221,15 +240,24 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 				SDL_BindGPUFragmentSamplers(pass, 0, binding->fragment_samplers, binding->fragment_sampler_count);
 			active_material = material;
 		}
-		SDL_GPUBufferBinding vertex = {backend->buffers[cmd->vbo_handle].buffer, cmd->vertex_byte_offset};
-		SDL_BindGPUVertexBuffers(pass, 0, &vertex, 1);
-		SDL_PushGPUVertexUniformData(commands, 0, cmd->model_matrix, sizeof(cmd->model_matrix));
-		if (cmd->ibo_handle != VRX_INVALID_HANDLE) {
+		switch (entry.tag) {
+		case VRX_GCMD_TAG_INDEXED: {
+			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
+			vrx_bind_draw_vertex(backend, commands, pass, cmd->vbo_handle, cmd->vertex_byte_offset, cmd->model_matrix);
 			SDL_GPUBufferBinding index = {backend->buffers[cmd->ibo_handle].buffer, cmd->index_byte_offset};
 			SDL_BindGPUIndexBuffer(pass, &index, cmd->index_size == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
 			SDL_DrawGPUIndexedPrimitives(pass, cmd->count, cmd->instance_count, 0, 0, 0);
-		} else {
+			break;
+		}
+		case VRX_GCMD_TAG_ARRAY: {
+			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
+			vrx_bind_draw_vertex(backend, commands, pass, cmd->vbo_handle, cmd->vertex_byte_offset, cmd->model_matrix);
 			SDL_DrawGPUPrimitives(pass, cmd->count, cmd->instance_count, 0, 0);
+			break;
+		}
+		default:
+			ok = SDL_SetError("Invalid VRX draw command tag %u", entry.tag);
+			break;
 		}
 	}
 	if (pass)

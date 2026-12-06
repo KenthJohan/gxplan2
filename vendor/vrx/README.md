@@ -20,9 +20,10 @@ SDL does not allow vertex and index usage on the same buffer.
    `VRX_GRING_INDEX`. Allocations may be made concurrently. Alignment must be
    a power of two no larger than 256, and the mapped base must meet it. Check
    the return value for invalid requests or exhausted capacity.
-3. Fill each slice and submit draws with `vrx_stream_submit_indexed`. Each
-   thread must use its own stream bucket. Join all producers before executing;
-   the allocator's atomic head alone does not publish their writes.
+3. Fill each slice and submit draws with `vrx_stream_submit_indexed` or
+   `vrx_stream_submit_array`. Each thread must use its own stream bucket. Join
+   all producers before executing; the allocator's atomic head alone does not
+   publish their writes.
 4. Call `vrx_backend_sdlgpu_execute`, then clear the stream before the next
    frame. Execution unmaps staging memory, uploads the used range to both GPU
    buffers, sorts commands, renders, and fences the submission. Do not retain
@@ -36,13 +37,13 @@ backend unusable for subsequent frames.
 
 ## Draw contract
 
-`vrx_gcmd_indexed_t` is the folded draw payload for indexed and non-indexed
-draws. It contains a model matrix, vertex buffer handle and byte offset, count,
-and instance count. For indexed draws, supply an index buffer handle, an
-aligned byte offset, and an index element size of 2 or 4 bytes; `count` is the
-number of indices. For non-indexed draws, use `VRX_INVALID_HANDLE`, zero index
-offset and size; `count` is the number of vertices. Both counts must be
-nonzero. Offsets select the start of each binding; first vertex/index and
+`vrx_gcmd_indexed_t` describes an indexed draw and `vrx_gcmd_array_t`
+describes a non-indexed draw. Both contain a model matrix, vertex buffer
+handle and byte offset, count, and instance count. Indexed draws also require
+an index buffer handle, an aligned byte offset, and an index element size of
+2 or 4 bytes; `count` is the number of indices. Array draw `count` is the
+number of vertices. Both counts must be nonzero. Offsets select the start of
+each binding; first vertex/index and
 first instance are zero. The caller must ensure vertex data and index values
 fit the pipeline's vertex layout and the selected buffers.
 
@@ -68,5 +69,10 @@ cc -std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include \
   vendor/vrx/src/vrx_backend_sdlgpu.c $(pkg-config --cflags --libs sdl3) \
   -o /tmp/vrx_stream_test
 /tmp/vrx_stream_test
+cc -std=gnu11 -Wall -Wextra -Werror -Ivendor/vrx/include \
+  tests/vrx_backend_dispatch.c vendor/vrx/src/vrx_stream.c \
+  vendor/vrx/src/vrx_gring.c vendor/vrx/src/vrx_backend_sdlgpu.c \
+  $(pkg-config --cflags --libs sdl3) -o /tmp/vrx_backend_dispatch_test
+/tmp/vrx_backend_dispatch_test
 bake rebuild -r
 ```
