@@ -4,7 +4,7 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
-#define VRX_MAX_GPU_BUFFERS 4096
+#define VRX_MAX_GPU_BUFFERS 32
 
 typedef struct {
 	const SDL_GPUTextureSamplerBinding *fragment_samplers;
@@ -43,6 +43,4 @@ void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
 bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list);
 
 /* Replay a compiled list into an existing command buffer and swapchain texture. */
-bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend,
-SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain,
-const vrx_t2cmd_list_t *list);
+bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain, const vrx_t2cmd_list_t *list);

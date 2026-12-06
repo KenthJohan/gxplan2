@@ -163,16 +163,25 @@ int main(int argc, char **argv)
 		}
 		if (!running)
 			break;
-		if (!vrx_t2_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend, frames))
+
+		if (!vrx_t2_sdlgpu_begin(&backend))
 			goto cleanup;
+
+		if (!submit_draws(&stream, &backend, frames))
+			goto cleanup;
+
 		vrx_stream_rsort(&stream);
+
 		if (!vrx_t2cmd_compile(&commands, &stream)) {
 			SDL_SetError("VRX Tier 2 compilation failed");
 			goto cleanup;
 		}
+
 		if (!vrx_t2_sdlgpu_submit(&backend, &commands))
 			goto cleanup;
+
 		vrx_stream_clear(&stream);
+		
 		++frames;
 		if (frame_limit > 0 && frames >= (uint64_t)frame_limit)
 			break;
