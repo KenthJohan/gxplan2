@@ -64,14 +64,13 @@ static bool emit_buffer(vrx_t2cmd_list_t *list, vrx_t2op_t op, uint32_t handle, 
 	return emit(list, &cmd, sizeof(cmd));
 }
 
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, vrx_stream_t *stream)
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream)
 {
 	if (!list)
 		return false;
 	vrx_t2cmd_list_clear(list);
 	if (!stream || !stream->buckets)
 		return false;
-	vrx_stream_rsort(stream);
 	if (!emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))
 		goto fail;
 	int active_pass = -1, active_pipeline = -1, active_material = -1;

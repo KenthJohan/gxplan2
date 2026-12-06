@@ -145,6 +145,9 @@ static void test_t2_compile(void)
 	vrx_gcmd_array_t draw = {.model_matrix = {7}, .vbo_handle = 2, .count = 3, .instance_count = 2};
 	assert(vrx_stream_submit_array(&stream, 0, 0, &draw));
 	assert(vrx_t2cmd_compile(&list, &stream));
+	assert(list.head == 2 * sizeof(vrx_t2cmd_op_t));
+	vrx_stream_rsort(&stream);
+	assert(vrx_t2cmd_compile(&list, &stream));
 	assert(list.head > 2 * sizeof(vrx_t2cmd_op_t));
 	size_t compiled_size = list.head;
 	uint8_t *compiled = malloc(compiled_size);
@@ -153,9 +156,14 @@ static void test_t2_compile(void)
 	memset(stream.buckets[0].arena.buffer, 0, stream.buckets[0].arena.head);
 	assert(memcmp(compiled, list.buffer, compiled_size) == 0);
 	stream.buckets[0].indices[0].tag = 99;
+	vrx_stream_rsort(&stream);
 	assert(!vrx_t2cmd_compile(&list, &stream) && list.head == 0);
 	vrx_stream_clear(&stream);
+	vrx_stream_rsort(&stream);
+	size_t capacity = list.capacity;
+	uint8_t *buffer = list.buffer;
 	assert(vrx_t2cmd_compile(&list, &stream));
+	assert(list.buffer == buffer && list.capacity == capacity);
 	assert(list.head == 2 * sizeof(vrx_t2cmd_op_t));
 	assert(!vrx_t2cmd_compile(&list, NULL) && list.head == 0);
 	free(compiled);
@@ -163,10 +171,19 @@ static void test_t2_compile(void)
 	vrx_stream_fini(&stream);
 }
 
+static bool submit_test_stream(vrx_t2_sdlgpu_t *backend, vrx_t2cmd_list_t *list, vrx_stream_t *stream)
+{
+	vrx_stream_rsort(stream);
+	assert(vrx_t2cmd_compile(list, stream));
+	return vrx_t2_sdlgpu_submit(backend, list);
+}
+
 static void test_validation(void)
 {
 	vrx_stream_t stream;
 	assert(vrx_stream_init(&stream, 1, 8, 1024));
+	vrx_t2cmd_list_t list;
+	vrx_t2cmd_list_init(&list);
 	vrx_t2_sdlgpu_t backend      = {0};
 	backend.device                    = (SDL_GPUDevice *)&backend;
 	backend.frame_active              = true;
@@ -180,41 +197,59 @@ static void test_validation(void)
 	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_INDEX, 3};
 	vrx_gcmd_indexed_t draw           = {.vbo_handle = 2, .ibo_handle = 3, .count = 3, .instance_count = 1};
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
+	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
 	backend.buffers[3].index_size = 4;
 	backend.buffers[3].size       = 8;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
+	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
 	draw.ibo_handle = UINT16_MAX;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
+	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
 	draw.ibo_handle        = 3;
 	draw.index_byte_offset = 1;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
+	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
 	vrx_gcmd_array_t array = {.vbo_handle = 2, .count = 0, .instance_count = 1};
 	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
+	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "vertex buffer or draw count"));
 	vrx_stream_clear(&stream);
 	array.count      = 3;
 	array.vbo_handle = 3;
 	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
+	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "vertex buffer or draw count"));
 	vrx_stream_clear(&stream);
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	stream.buckets[0].indices[0].tag = 99;
-	assert(!vrx_t2_sdlgpu_submit(&backend, &stream));
-	assert(strstr(SDL_GetError(), "draw command"));
+	vrx_stream_rsort(&stream);
+	assert(!vrx_t2cmd_compile(&list, &stream));
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(strstr(SDL_GetError(), "command list"));
+	assert(backend.frame_active);
+	vrx_stream_clear(&stream);
+	array.vbo_handle = 2;
+	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
+	vrx_stream_rsort(&stream);
+	assert(vrx_t2cmd_compile(&list, &stream));
+	size_t size = list.head;
+	list.head--;
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(backend.frame_active && strstr(SDL_GetError(), "command list"));
+	list.head = size;
+	vrx_t2cmd_op_t invalid = {UINT32_MAX};
+	memcpy(list.buffer, &invalid, sizeof(invalid));
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(backend.frame_active && strstr(SDL_GetError(), "command list"));
+	vrx_t2cmd_list_free(&list);
 	vrx_stream_fini(&stream);
 }
 

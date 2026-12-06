@@ -130,7 +130,9 @@ int main(int argc, char **argv)
 	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
 	vrx_t2_sdlgpu_t          backend      = {0};
 	vrx_stream_t             stream       = {0};
+	vrx_t2cmd_list_t         commands;
 	bool                     claimed      = false;
+	vrx_t2cmd_list_init(&commands);
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
 	window = SDL_CreateWindow("VRX particles", 800, 600, SDL_WINDOW_RESIZABLE);
@@ -161,8 +163,14 @@ int main(int argc, char **argv)
 		}
 		if (!running)
 			break;
-		if (!vrx_t2_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend, frames) ||
-		    !vrx_t2_sdlgpu_submit(&backend, &stream))
+		if (!vrx_t2_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend, frames))
+			goto cleanup;
+		vrx_stream_rsort(&stream);
+		if (!vrx_t2cmd_compile(&commands, &stream)) {
+			SDL_SetError("VRX Tier 2 compilation failed");
+			goto cleanup;
+		}
+		if (!vrx_t2_sdlgpu_submit(&backend, &commands))
 			goto cleanup;
 		vrx_stream_clear(&stream);
 		++frames;
@@ -174,6 +182,7 @@ cleanup:
 	if (result)
 		fprintf(stderr, "VRX demo failed: %s\n", SDL_GetError());
 	vrx_stream_fini(&stream);
+	vrx_t2cmd_list_free(&commands);
 	if (device) {
 		SDL_WaitForGPUIdle(device);
 		vrx_t2_sdlgpu_fini(&backend);

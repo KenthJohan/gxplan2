@@ -24,16 +24,18 @@ SDL does not allow vertex and index usage on the same buffer.
    `vrx_stream_submit_array`. Each thread must use its own stream bucket. Join
    all producers before executing; the allocator's atomic head alone does not
    publish their writes.
-4. Call `vrx_t2_sdlgpu_submit`, then clear the stream before the next
-   frame. Execution validates and compiles the sorted stream to a self-contained
-   Tier 2 command list while staging is mapped, then unmaps staging memory,
-   uploads the used range to both GPU buffers, replays the list, and fences
-   the submission. Do not retain
+4. Sort with `vrx_stream_rsort`, then call `vrx_t2cmd_compile` while staging
+   is mapped. Initialize a `vrx_t2cmd_list_t` once and reuse it across frames;
+   compilation replaces its contents. Free it when finished.
+5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then clear the stream
+   before the next frame. Submission validates the list before unmapping staging
+   memory, uploads the used range to both GPU buffers, replays the list, and
+   fences the submission. The caller retains the list. Do not retain
    slice pointers after execution, or reference a dynamic slice in a later
    frame or in external GPU submissions.
 
-If command validation or compilation fails, execution returns false before unmapping, and the
-frame remains active for correction or finalization. After an SDL failure,
+If compilation or submission validation fails, the frame remains mapped and
+active for correction or finalization. After an SDL failure,
 stop the frame loop and finalize the backend. A submission failure makes the
 backend unusable for subsequent frames.
 

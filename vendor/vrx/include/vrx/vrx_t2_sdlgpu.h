@@ -39,8 +39,8 @@ bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Win
 bool vrx_t2_sdlgpu_register_buffer(vrx_t2_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size);
 bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend);
 void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
-/* Compile, upload and submit a frame from the stream. */
-bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, vrx_stream_t *stream);
+/* Validate, upload and submit a compiled frame. The caller retains the list. */
+bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list);
 
 /* Replay a compiled list into an existing command buffer and swapchain texture. */
 bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend,

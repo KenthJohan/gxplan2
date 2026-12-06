@@ -7,7 +7,6 @@
 static int            token;
 static unsigned       draws, vertex_binds, index_binds, uniforms, passes, pipeline_binds;
 static SDL_GPUBuffer *vertex_buffer, *index_buffer_16, *index_buffer_32;
-static vrx_stream_t *stream_to_clear;
 static bool unmapped;
 static unsigned uploads;
 static alignas(256) unsigned char staging[256];
@@ -16,9 +15,6 @@ void SDLCALL SDL_UnmapGPUTransferBuffer(SDL_GPUDevice *device, SDL_GPUTransferBu
 {
 	assert(device && transfer);
 	assert(staging[0] == 1 && staging[1] == 2 && staging[2] == 3 && staging[3] == 0);
-	assert(stream_to_clear->sorted_count == 3);
-	vrx_stream_clear(stream_to_clear);
-	memset(stream_to_clear->buckets[0].arena.buffer, 0, stream_to_clear->buckets[0].arena.capacity);
 	unmapped = true;
 }
 
@@ -127,6 +123,8 @@ int main(void)
 {
 	vrx_stream_t stream;
 	assert(vrx_stream_init(&stream, 1, 4, 1024));
+	vrx_t2cmd_list_t list;
+	vrx_t2cmd_list_init(&list);
 	vrx_t2_sdlgpu_t backend      = {0};
 	backend.device                    = (SDL_GPUDevice *)&token;
 	backend.window                    = (SDL_Window *)&token;
@@ -139,7 +137,6 @@ int main(void)
 	memcpy(slice.cpu_ptr, "\1\2\3", 3);
 	backend.buffers[0].buffer = (SDL_GPUBuffer *)&token;
 	backend.buffers[1].buffer = (SDL_GPUBuffer *)&token;
-	stream_to_clear = &stream;
 	SDL_GPUGraphicsPipeline *pipeline = (SDL_GPUGraphicsPipeline *)&token;
 	backend.pipelines                 = &pipeline;
 	backend.pipeline_count            = 1;
@@ -177,9 +174,17 @@ int main(void)
 	indexed.count             = 5;
 	indexed.instance_count    = 4;
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(1, 0, 0, 0), &indexed));
-	assert(vrx_t2_sdlgpu_submit(&backend, &stream));
+	vrx_stream_rsort(&stream);
+	assert(vrx_t2cmd_compile(&list, &stream));
+	vrx_stream_clear(&stream);
+	memset(stream.buckets[0].arena.buffer, 0, stream.buckets[0].arena.capacity);
+	size_t list_size = list.head;
+	uint8_t *list_buffer = list.buffer;
+	assert(vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(list.head == list_size && list.buffer == list_buffer);
 	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && uniforms == 3);
 	assert(passes == 2 && pipeline_binds == 2 && backend.frame_index == 1 && uploads == 2);
 	vrx_stream_fini(&stream);
+	vrx_t2cmd_list_free(&list);
 	return 0;
 }
