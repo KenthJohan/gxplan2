@@ -45,7 +45,7 @@ const SDL_GPUBufferRegion *destination, bool cycle)
 {
 	assert(pass && source && source->transfer_buffer && source->offset == 0);
 	assert(destination->buffer == ring_buffers[uploads] && destination->offset == 0 &&
-	    destination->size == 384 && !cycle);
+	    destination->size == 480 && !cycle);
 	++uploads;
 }
 
@@ -85,7 +85,7 @@ const SDL_GPUBufferBinding *bindings, Uint32 count)
 void SDLCALL SDL_BindGPUVertexStorageBuffers(SDL_GPURenderPass *pass, Uint32 slot,
 SDL_GPUBuffer *const *buffers, Uint32 count)
 {
-	assert(pass && slot == 0 && count == 1 && buffers[0] == transform_buffer);
+	assert(pass && slot <= 1 && count == 1 && buffers[0] == transform_buffer);
 	++storage_binds;
 }
 
@@ -94,7 +94,7 @@ const void *data, Uint32 length)
 {
 	assert(commands && slot == 0);
 	if (length == sizeof(uint32_t)) {
-		const uint32_t expected[] = {1, 2};
+		const uint32_t expected[] = {24, 26};
 		assert(draws == 0 || draws == 2);
 		assert(*(const uint32_t *)data == expected[draws == 0 ? 0 : 1]);
 	} else {
@@ -201,14 +201,14 @@ int main(void)
 	indexed.instance_count    = 4;
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(1, 0, 0, 0), &indexed));
 	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream));
+	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring));
 	vrx_stream_clear(&stream);
 	memset(stream.buckets[0].arena.buffer, 0, stream.buckets[0].arena.capacity);
 	size_t list_size = list.head;
 	uint8_t *list_buffer = list.buffer;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(list.head == list_size && list.buffer == list_buffer);
-	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && storage_binds == 2 && uniforms == 3);
+	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && storage_binds == 4 && uniforms == 3);
 	assert(passes == 2 && pipeline_binds == 2 && backend.frame_index == 1 && uploads == 3);
 	vrx_stream_fini(&stream);
 	vrx_t2cmd_list_free(&list);

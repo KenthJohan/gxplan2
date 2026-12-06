@@ -24,7 +24,7 @@ static bool create_pipelines(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUG
 	.entrypoint          = "main",
 	.format              = SDL_GPU_SHADERFORMAT_SPIRV,
 	.stage               = SDL_GPU_SHADERSTAGE_VERTEX,
-	.num_storage_buffers = 1,
+	.num_storage_buffers = 2,
 	.num_uniform_buffers = 1,
 	};
 	vertex = SDL_CreateGPUShader(device, &shader);
@@ -177,7 +177,7 @@ int main(int argc, char **argv)
 
 		vrx_stream_rsort(&stream);
 
-		if (!vrx_t2cmd_compile(&commands, &stream)) {
+		if (!vrx_t2cmd_compile(&commands, &stream, &backend.ring)) {
 			SDL_SetError("VRX Tier 2 compilation failed");
 			goto cleanup;
 		}

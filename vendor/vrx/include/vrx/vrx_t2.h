@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "vrx/vrx_gring.h"
 #include "vrx/vrx_stream.h"
 
 typedef enum {
@@ -12,8 +13,9 @@ typedef enum {
 	VRX_T2OP_BIND_VERTEX_BUFFER,
 	VRX_T2OP_BIND_INDEX_BUFFER,
 	VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
+	VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER,
 	VRX_T2OP_PUSH_MODEL_MATRIX,
-	VRX_T2OP_PUSH_TRANSFORM_INDEX,
+	VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET,
 	VRX_T2OP_DRAW_INDEXED,
 	VRX_T2OP_DRAW_ARRAY,
 } vrx_t2op_t;
@@ -41,7 +43,18 @@ typedef struct {
 typedef struct {
 	uint32_t op;
 	uint32_t index;
-} vrx_t2cmd_transform_index_t;
+} vrx_t2cmd_instance_index_offset_t;
+
+typedef struct {
+	uint32_t index;
+	uint32_t padding[3];
+} vrx_t2_instance_index_t;
+
+typedef struct {
+	uint32_t op;
+	uint32_t handle;
+	uint32_t slot;
+} vrx_t2cmd_bind_storage_t;
 
 typedef struct {
 	uint32_t op;
@@ -59,5 +72,5 @@ void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list);
 void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list);
 void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
 
-/* Compile a current sorted stream, replacing list contents. On failure, the list is empty. */
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream);
+/* Compile a current sorted stream, allocating gathered instance indices from the active frame ring. */
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring);
