@@ -35,7 +35,7 @@ int main(void)
 	vrx_gcmd_particles_t particles = {0};
 	vrx_stream_submit_particles(&stream, 0, 0, &particles);
 	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
-	assert(SDL_strstr(SDL_GetError(), "Unsupported VRX") != NULL);
+	assert(SDL_strstr(SDL_GetError(), "Invalid VRX") != NULL);
 	vrx_stream_clear(&stream);
 	vrx_stream_rsort(&stream);
 	assert(stream.sorted_count == 0);

@@ -6,6 +6,7 @@
 
 #include "triangle_vert.h"
 #include "triangle_frag.h"
+#include "particles_vert.h"
 
 typedef struct {
 	float position[2];
@@ -13,7 +14,7 @@ typedef struct {
 } vertex_t;
 
 static bool create_triangle(SDL_GPUDevice *device, SDL_Window *window,
-SDL_GPUGraphicsPipeline **pipeline, vrx_sdlgpu_mesh_t *mesh)
+SDL_GPUGraphicsPipeline **pipelines, vrx_sdlgpu_mesh_t *mesh)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
@@ -21,10 +22,11 @@ SDL_GPUGraphicsPipeline **pipeline, vrx_sdlgpu_mesh_t *mesh)
 	{{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}},
 	};
 	const uint16_t         indices[]       = {0, 1, 2};
-	SDL_GPUShader         *vertex_shader   = NULL;
-	SDL_GPUShader         *fragment_shader = NULL;
-	SDL_GPUTransferBuffer *transfer        = NULL;
-	bool                   result          = false;
+	SDL_GPUShader         *vertex_shader    = NULL;
+	SDL_GPUShader         *particles_shader = NULL;
+	SDL_GPUShader         *fragment_shader  = NULL;
+	SDL_GPUTransferBuffer *transfer         = NULL;
+	bool                   result           = false;
 
 	SDL_GPUShaderCreateInfo shader_info = {
 	.code_size           = sizeof(triangle_vert),
@@ -62,8 +64,19 @@ SDL_GPUGraphicsPipeline **pipeline, vrx_sdlgpu_mesh_t *mesh)
 	.primitive_type     = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
 	.target_info        = {.color_target_descriptions = &color_target, .num_color_targets = 1},
 	};
-	*pipeline = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
-	if (!*pipeline)
+	pipelines[0] = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+	if (!pipelines[0])
+		goto cleanup;
+	shader_info.code_size           = sizeof(particles_vert);
+	shader_info.code                = (const Uint8 *)particles_vert;
+	shader_info.stage               = SDL_GPU_SHADERSTAGE_VERTEX;
+	shader_info.num_uniform_buffers = 1;
+	particles_shader = SDL_CreateGPUShader(device, &shader_info);
+	if (!particles_shader)
+		goto cleanup;
+	pipeline_info.vertex_shader = particles_shader;
+	pipelines[1] = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+	if (!pipelines[1])
 		goto cleanup;
 
 	SDL_GPUBufferCreateInfo buffer_info = {.usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = sizeof(vertices)};
@@ -113,6 +126,8 @@ cleanup:
 		SDL_ReleaseGPUTransferBuffer(device, transfer);
 	if (fragment_shader)
 		SDL_ReleaseGPUShader(device, fragment_shader);
+	if (particles_shader)
+		SDL_ReleaseGPUShader(device, particles_shader);
 	if (vertex_shader)
 		SDL_ReleaseGPUShader(device, vertex_shader);
 	return result;
@@ -120,16 +135,16 @@ cleanup:
 
 int main(int argc, char **argv)
 {
-	int                      frame_limit = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
-	int                      result      = 1;
-	SDL_Window              *window      = NULL;
-	SDL_GPUDevice           *device      = NULL;
-	SDL_GPUGraphicsPipeline *pipeline    = NULL;
-	vrx_sdlgpu_mesh_t        mesh        = {0};
-	bool                     claimed     = false;
+	int                     frame_limit = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
+	int                     result      = 1;
+	SDL_Window             *window      = NULL;
+	SDL_GPUDevice          *device      = NULL;
+	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
+	vrx_sdlgpu_mesh_t       mesh         = {0};
+	bool                    claimed      = false;
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
-	window = SDL_CreateWindow("VRX triangle", 800, 600, SDL_WINDOW_RESIZABLE);
+	window = SDL_CreateWindow("VRX particles", 800, 600, SDL_WINDOW_RESIZABLE);
 	if (!window)
 		goto cleanup;
 	device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, NULL);
@@ -138,14 +153,15 @@ int main(int argc, char **argv)
 	if (!SDL_ClaimWindowForGPUDevice(device, window))
 		goto cleanup;
 	claimed = true;
-	if (!create_triangle(device, window, &pipeline, &mesh))
+	if (!create_triangle(device, window, pipelines, &mesh))
 		goto cleanup;
+	mesh.index_count = 3;
 
 	vrx_backend_sdlgpu_t backend;
 	vrx_backend_sdlgpu_init(&backend, device, window);
 	vrx_sdlgpu_material_t material = {0};
-	backend.pipelines              = &pipeline;
-	backend.pipeline_count         = 1;
+	backend.pipelines              = pipelines;
+	backend.pipeline_count         = 2;
 	backend.materials              = &material;
 	backend.material_count         = 1;
 	backend.meshes                 = &mesh;
@@ -168,7 +184,13 @@ int main(int argc, char **argv)
 		.mesh_buffer_id = 0,
 		.index_count    = 3,
 		};
+		vrx_gcmd_particles_t particles = {
+		.emitter_pos    = {0.0f, 0.0f, 0.0f, 0.0f},
+		.mesh_buffer_id = 0,
+		.particle_count = 32,
+		};
 		vrx_stream_submit_mesh(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &draw);
+		vrx_stream_submit_particles(&stream, 0, VRX_KEY_MAKE(0, 1, 0, 0), &particles);
 		if (!vrx_backend_sdlgpu_execute(&backend, &stream)) {
 			result = 1;
 			break;
@@ -189,8 +211,10 @@ cleanup:
 			SDL_ReleaseGPUBuffer(device, mesh.vertex_buffer);
 		if (mesh.index_buffer)
 			SDL_ReleaseGPUBuffer(device, mesh.index_buffer);
-		if (pipeline)
-			SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
+		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i) {
+			if (pipelines[i])
+				SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);
+		}
 		if (claimed)
 			SDL_ReleaseWindowFromGPUDevice(device, window);
 		SDL_DestroyGPUDevice(device);

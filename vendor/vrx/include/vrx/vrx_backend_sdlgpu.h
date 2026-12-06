@@ -7,6 +7,7 @@ typedef struct {
 	SDL_GPUBuffer          *vertex_buffer;
 	SDL_GPUBuffer          *index_buffer;
 	SDL_GPUIndexElementSize index_size;
+	uint32_t                index_count;
 } vrx_sdlgpu_mesh_t;
 
 typedef struct {

@@ -24,15 +24,25 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 	vrx_stream_rsort(stream);
 	for (size_t i = 0; i < stream->sorted_count; ++i) {
 		vrx_sortentry_t entry    = stream->sorted[i];
-		uint16_t        pipeline = VRX_KEY_GET_PIPE(entry.key);
-		uint16_t        material = VRX_KEY_GET_MATERIAL(entry.key);
-		if (entry.tag != VRX_GCMD_TAG_MESH) {
+		uint16_t mesh_id;
+		switch (entry.tag) {
+		case VRX_GCMD_TAG_MESH:
+			mesh_id = ((const vrx_gcmd_mesh_t *)vrx_stream_payload(stream, entry))->mesh_buffer_id;
+			break;
+		case VRX_GCMD_TAG_PARTICLES:
+			mesh_id = ((const vrx_gcmd_particles_t *)vrx_stream_payload(stream, entry))->mesh_buffer_id;
+			break;
+		default:
 			return SDL_SetError("Unsupported VRX command tag %u", entry.tag);
 		}
-		const vrx_gcmd_mesh_t *mesh = vrx_stream_payload(stream, entry);
-		if (pipeline >= backend->pipeline_count || !backend->pipelines[pipeline] ||
-		    material >= backend->material_count || mesh->mesh_buffer_id >= backend->mesh_count ||
-		    !backend->meshes[mesh->mesh_buffer_id].vertex_buffer || !backend->meshes[mesh->mesh_buffer_id].index_buffer) {
+		uint16_t pipeline = VRX_KEY_GET_PIPE(entry.key);
+		uint16_t material = VRX_KEY_GET_MATERIAL(entry.key);
+		if (pipeline >= backend->pipeline_count || !backend->pipelines || !backend->pipelines[pipeline] ||
+		    material >= backend->material_count || !backend->materials) {
+			return SDL_SetError("Invalid VRX pipeline, material or mesh ID");
+		}
+		if (mesh_id >= backend->mesh_count || !backend->meshes ||
+		    !backend->meshes[mesh_id].vertex_buffer || !backend->meshes[mesh_id].index_buffer) {
 			return SDL_SetError("Invalid VRX pipeline, material or mesh ID");
 		}
 	}
@@ -70,7 +80,37 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 		int                    pass_id  = (int)VRX_KEY_GET_PASS(entry.key);
 		int                    pipeline = VRX_KEY_GET_PIPE(entry.key);
 		int                    material = VRX_KEY_GET_MATERIAL(entry.key);
-		const vrx_gcmd_mesh_t *mesh     = vrx_stream_payload(stream, entry);
+		uint16_t               mesh_id;
+		uint32_t               index_count;
+		uint32_t               instance_count;
+		uint32_t               first_index = 0;
+		int32_t                vertex_offset = 0;
+		const void            *vertex_uniform_data;
+		size_t                 vertex_uniform_size;
+		switch (entry.tag) {
+		case VRX_GCMD_TAG_MESH: {
+			const vrx_gcmd_mesh_t *mesh = vrx_stream_payload(stream, entry);
+			mesh_id = mesh->mesh_buffer_id;
+			index_count = mesh->index_count;
+			instance_count = 1;
+			first_index = mesh->first_index;
+			vertex_offset = mesh->vertex_offset;
+			vertex_uniform_data = mesh->model_matrix;
+			vertex_uniform_size = sizeof(mesh->model_matrix);
+			break;
+		}
+		case VRX_GCMD_TAG_PARTICLES: {
+			const vrx_gcmd_particles_t *particles = vrx_stream_payload(stream, entry);
+			mesh_id = particles->mesh_buffer_id;
+			index_count = backend->meshes[mesh_id].index_count;
+			instance_count = particles->particle_count;
+			vertex_uniform_data = particles->emitter_pos;
+			vertex_uniform_size = sizeof(particles->emitter_pos);
+			break;
+		}
+		default:
+			return SDL_SetError("Unsupported VRX command tag %u", entry.tag);
+		}
 		if (active_pass != -1 && active_pass != pass_id) {
 			SDL_EndGPURenderPass(pass);
 			target.load_op = SDL_GPU_LOADOP_LOAD;
@@ -94,16 +134,16 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 			}
 			active_material = material;
 		}
-		if (mesh->mesh_buffer_id != active_mesh) {
-			const vrx_sdlgpu_mesh_t *buffers = &backend->meshes[mesh->mesh_buffer_id];
+		if (mesh_id != active_mesh) {
+			const vrx_sdlgpu_mesh_t *buffers = &backend->meshes[mesh_id];
 			SDL_GPUBufferBinding     vertex  = {.buffer = buffers->vertex_buffer, .offset = 0};
 			SDL_GPUBufferBinding     index   = {.buffer = buffers->index_buffer, .offset = 0};
 			SDL_BindGPUVertexBuffers(pass, 0, &vertex, 1);
 			SDL_BindGPUIndexBuffer(pass, &index, buffers->index_size);
-			active_mesh = mesh->mesh_buffer_id;
+			active_mesh = mesh_id;
 		}
-		SDL_PushGPUVertexUniformData(commands, 0, mesh->model_matrix, sizeof(mesh->model_matrix));
-		SDL_DrawGPUIndexedPrimitives(pass, mesh->index_count, 1, mesh->first_index, mesh->vertex_offset, 0);
+		SDL_PushGPUVertexUniformData(commands, 0, vertex_uniform_data, vertex_uniform_size);
+		SDL_DrawGPUIndexedPrimitives(pass, index_count, instance_count, first_index, vertex_offset, 0);
 	}
 	SDL_EndGPURenderPass(pass);
 	return SDL_SubmitGPUCommandBuffer(commands);
