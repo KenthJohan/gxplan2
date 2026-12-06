@@ -24,6 +24,7 @@ static bool create_pipelines(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUG
 	.entrypoint          = "main",
 	.format              = SDL_GPU_SHADERFORMAT_SPIRV,
 	.stage               = SDL_GPU_SHADERSTAGE_VERTEX,
+	.num_storage_buffers = 1,
 	.num_uniform_buffers = 1,
 	};
 	vertex = SDL_CreateGPUShader(device, &shader);
@@ -31,6 +32,7 @@ static bool create_pipelines(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUG
 		goto cleanup;
 	shader.code_size = sizeof(particles_vert);
 	shader.code      = (const Uint8 *)particles_vert;
+	shader.num_storage_buffers = 0;
 	particles        = SDL_CreateGPUShader(device, &shader);
 	if (!particles)
 		goto cleanup;
@@ -88,23 +90,26 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, uint64_
 	const uint32_t    index_size  = use_32 ? sizeof(uint32_t) : sizeof(uint16_t);
 	vrx_gring_allocator_t *ring   = &backend->ring;
 	backend->buffers[1].index_size = (uint8_t)index_size;
-	vrx_gring_slice_t vertex, index;
+	vrx_gring_slice_t vertex, index, transform;
 	if (!vrx_gring_alloc(ring, VRX_GRING_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, VRX_GRING_INDEX, index_bytes, index_size, &index))
+	    !vrx_gring_alloc(ring, VRX_GRING_INDEX, index_bytes, index_size, &index) ||
+	    !vrx_gring_alloc(ring, VRX_GRING_STORAGE, sizeof(float[16]), 64, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
 	if (use_32)
 		memcpy(index.cpu_ptr, indices32, index_bytes);
 	else
 		memcpy(index.cpu_ptr, indices16, index_bytes);
+	const float model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+	memcpy(transform.cpu_ptr, model_matrix, sizeof(model_matrix));
 	vrx_gcmd_indexed_t cmd = {
-	.model_matrix       = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
 	.vbo_handle         = vertex.buffer_handle,
 	.ibo_handle         = index.buffer_handle,
 	.vertex_byte_offset = vertex.byte_offset,
 	.index_byte_offset  = index.byte_offset,
 	.count              = 3,
 	.instance_count     = 1,
+	.transform_index    = transform.byte_offset / sizeof(float[16]),
 	};
 	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &cmd))
 		return SDL_SetError("VRX stream is full");

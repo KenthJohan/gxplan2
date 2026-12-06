@@ -125,14 +125,16 @@ static void test_ring(void)
 	assert(a.buffer_handle == 0 && a.byte_offset == 1024 && a.cpu_ptr == mapped);
 	assert(vrx_gring_alloc(&ring, VRX_GRING_INDEX, 6, 16, &b));
 	assert(b.buffer_handle == 1 && b.byte_offset == 1040 && b.cpu_ptr == (char *)mapped + 16);
+	assert(vrx_gring_alloc(&ring, VRX_GRING_STORAGE, 64, 64, &a));
+	assert(a.buffer_handle == 2 && a.byte_offset == 1088 && a.cpu_ptr == (char *)mapped + 64);
 	uint32_t offset, size;
 	vrx_gring_get_dirty_range(&ring, &offset, &size);
-	assert(offset == 1024 && size == 22);
+	assert(offset == 1024 && size == 128);
 	assert(!vrx_gring_alloc(&ring, VRX_GRING_VERTEX, 1, 0, &a));
 	assert(!vrx_gring_alloc(&ring, VRX_GRING_VERTEX, UINT32_MAX, 16, &a));
 	assert(!vrx_gring_alloc(&ring, VRX_GRING_INDEX, 491, 4, &a));
 	vrx_gring_get_dirty_range(&ring, &offset, &size);
-	assert(size == 22);
+	assert(size == 128);
 	free(mapped);
 }
 
@@ -227,21 +229,35 @@ static void test_validation(void)
 	vrx_t2_sdlgpu_t backend      = {0};
 	backend.device                    = (SDL_GPUDevice *)&backend;
 	backend.frame_active              = true;
+	static alignas(256) unsigned char staging[256];
 	SDL_GPUGraphicsPipeline *pipeline = (SDL_GPUGraphicsPipeline *)&backend;
 	backend.pipelines                 = &pipeline;
 	backend.pipeline_count            = 1;
 	vrx_sdlgpu_material_t material    = {0};
 	backend.materials                 = &material;
 	backend.material_count            = 1;
-	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
-	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_INDEX, 3};
-	vrx_gcmd_indexed_t draw           = {.vbo_handle = 2, .ibo_handle = 3, .count = 3, .instance_count = 1};
+	assert(vrx_gring_allocator_init(&backend.ring, 0, sizeof(staging)));
+	backend.buffers[0] = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, sizeof(staging) * VRX_FRAMES_IN_FLIGHT, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
+	backend.buffers[1] = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, sizeof(staging) * VRX_FRAMES_IN_FLIGHT, SDL_GPU_BUFFERUSAGE_INDEX, 2};
+	backend.buffers[2] = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, sizeof(staging) * VRX_FRAMES_IN_FLIGHT, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, 0};
+	assert(vrx_gring_begin(&backend.ring, 0, staging));
+	vrx_gring_slice_t transform;
+	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_STORAGE, sizeof(float[16]), 64, &transform));
+	backend.buffers[3] = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
+	backend.buffers[4] = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_INDEX, 3};
+	vrx_gcmd_indexed_t draw = {
+	.vbo_handle = 3,
+	.ibo_handle = 4,
+	.count = 3,
+	.instance_count = 1,
+	.transform_index = transform.byte_offset / sizeof(float[16]),
+	};
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
-	backend.buffers[3].index_size = 4;
-	backend.buffers[3].size       = 8;
+	backend.buffers[4].index_size = 4;
+	backend.buffers[4].size       = 8;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
@@ -251,19 +267,33 @@ static void test_validation(void)
 	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
-	draw.ibo_handle        = 3;
+	draw.ibo_handle        = 4;
 	draw.index_byte_offset = 1;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
-	vrx_gcmd_array_t array = {.vbo_handle = 2, .count = 0, .instance_count = 1};
+	backend.buffers[4].size = 64;
+	draw.index_byte_offset = 0;
+	draw.transform_index = 1;
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!submit_test_stream(&backend, &list, &stream));
+	assert(strstr(SDL_GetError(), "transform index"));
+	vrx_stream_clear(&stream);
+	draw.transform_index = 0;
+	draw.instance_count = 2;
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!submit_test_stream(&backend, &list, &stream));
+	assert(strstr(SDL_GetError(), "transform range"));
+	vrx_stream_clear(&stream);
+	draw.instance_count = 1;
+	vrx_gcmd_array_t array = {.vbo_handle = 3, .count = 0, .instance_count = 1};
 	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
 	vrx_stream_rsort(&stream);
 	assert(!vrx_t2cmd_compile(&list, &stream) && list.head == 0);
 	vrx_stream_clear(&stream);
 	array.count      = 3;
-	array.vbo_handle = 3;
+	array.vbo_handle = 4;
 	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
 	assert(!submit_test_stream(&backend, &list, &stream));
 	assert(strstr(SDL_GetError(), "vertex buffer or draw count"));
@@ -276,7 +306,7 @@ static void test_validation(void)
 	assert(strstr(SDL_GetError(), "command list"));
 	assert(backend.frame_active);
 	vrx_stream_clear(&stream);
-	array.vbo_handle = 2;
+	array.vbo_handle = 3;
 	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
 	vrx_stream_rsort(&stream);
 	assert(vrx_t2cmd_compile(&list, &stream));

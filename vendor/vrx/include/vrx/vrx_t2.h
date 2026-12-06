@@ -11,7 +11,9 @@ typedef enum {
 	VRX_T2OP_BIND_MATERIAL,
 	VRX_T2OP_BIND_VERTEX_BUFFER,
 	VRX_T2OP_BIND_INDEX_BUFFER,
+	VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
 	VRX_T2OP_PUSH_MODEL_MATRIX,
+	VRX_T2OP_PUSH_TRANSFORM_INDEX,
 	VRX_T2OP_DRAW_INDEXED,
 	VRX_T2OP_DRAW_ARRAY,
 } vrx_t2op_t;
@@ -35,6 +37,11 @@ typedef struct {
 	uint32_t op;
 	float    matrix[16];
 } vrx_t2cmd_model_matrix_t;
+
+typedef struct {
+	uint32_t op;
+	uint32_t index;
+} vrx_t2cmd_transform_index_t;
 
 typedef struct {
 	uint32_t op;

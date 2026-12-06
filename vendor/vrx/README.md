@@ -7,19 +7,23 @@ Backend finalization releases its own buffers, transfer buffers, and fences;
 it does not release caller-owned resources. Keep caller-owned resources alive
 until all submissions using them have completed.
 
-The backend reserves buffer handles 0 and 1 for the dynamic vertex and index
-buffers. Register static buffers with handles 2 through
-`VRX_MAX_GPU_BUFFERS - 1`, their actual byte sizes, and their SDL usage flags.
-SDL does not allow vertex and index usage on the same buffer.
+The backend reserves buffer handles 0, 1, and 2 for the dynamic vertex, index,
+and graphics-storage buffers. Register static vertex or index buffers with
+handles 3 through `VRX_MAX_GPU_BUFFERS - 1`, their actual byte sizes, and their
+SDL usage flags. SDL does not allow vertex and index usage on the same buffer.
+The storage buffer contains the frame's transform table and is bound for
+indexed vertex shaders.
 
 ## Frame lifecycle
 
 1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
    fence and maps that slot's upload buffer.
-2. Allocate geometry with `vrx_gring_alloc`, choosing `VRX_GRING_VERTEX` or
-   `VRX_GRING_INDEX`. Allocations may be made concurrently. Alignment must be
-   a power of two no larger than 256, and the mapped base must meet it. Check
-   the return value for invalid requests or exhausted capacity.
+2. Allocate geometry with `vrx_gring_alloc`, choosing `VRX_GRING_VERTEX`,
+   `VRX_GRING_INDEX`, or `VRX_GRING_STORAGE`. Storage allocations used for
+   matrices must be aligned to 64 bytes. Allocations may be made concurrently.
+   Alignment must be a power of two no larger than 256, and the mapped base
+   must meet it. Check the return value for invalid requests or exhausted
+   capacity.
 3. Fill each slice and submit draws with `vrx_stream_submit_indexed` or
    `vrx_stream_submit_array`. Each thread must use its own stream bucket. Join
    all producers before executing; the allocator's atomic head alone does not
@@ -31,7 +35,7 @@ SDL does not allow vertex and index usage on the same buffer.
    even an empty stream must be sorted. Free the list when finished.
 5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then clear the stream
    before the next frame. Submission validates the list before unmapping staging
-   memory, uploads the used range to both GPU buffers, replays the list, and
+   memory, uploads the used range to all three dynamic GPU buffers, replays the list, and
    fences the submission. The caller retains the list. Do not retain
    slice pointers after execution, or reference a dynamic slice in a later
    frame or in external GPU submissions.
@@ -44,22 +48,30 @@ backend unusable for subsequent frames.
 ## Draw contract
 
 `vrx_gcmd_indexed_t` describes an indexed draw and `vrx_gcmd_array_t`
-describes a non-indexed draw. Both contain a model matrix, vertex buffer
-handle and byte offset, count, and instance count. Indexed draws also require
+describes a non-indexed draw. Both contain a vertex buffer handle and byte
+offset, count, and instance count. Indexed draws carry a `transform_index`
+instead of a model matrix; it selects the first `mat4` in the frame's dynamic
+storage buffer. For an instanced indexed draw, matrices beginning at that index
+must be contiguous and cover every instance. Allocate and initialize those
+matrices with `VRX_GRING_STORAGE`, aligned to 64 bytes, and set
+`transform_index` to `slice.byte_offset / sizeof(float[16])`. Array draws retain
+their single model matrix uniform. Indexed draws also require
 an index buffer handle, an aligned byte offset, and an index element size of
 2 or 4 bytes; `count` is the number of indices. Array draw `count` is the
 number of vertices. Both counts must be nonzero. Offsets select the start of
 each binding; first vertex/index and
 first instance are zero. The caller must ensure vertex data and index values
 fit the pipeline's vertex layout and the selected buffers.
-Instance IDs use the shader's built-in instance index; no separate instance
-index buffer is generated.
+Indexed vertex shaders read the transform table from vertex storage slot 0 and
+the base `transform_index` from vertex uniform slot 0; `gl_InstanceIndex` selects
+subsequent matrices for instanced draws. Array vertex shaders continue to
+receive one model matrix through vertex uniform slot 0.
 
 Sort keys select pass, pipeline, material, and depth. Pass changes begin a new
-render pass preserving the swapchain contents. Each pipeline must accept a
-model matrix at vertex uniform slot 0; each material's fragment samplers start
-at slot 0 and must match its pipeline. Sort keys must encode the intended
-ordering, including any transparency ordering.
+render pass preserving the swapchain contents. Each pipeline must accept the
+appropriate transform interface for its draw type; each material's
+fragment samplers start at slot 0 and must match its pipeline. Sort keys must
+encode the intended ordering, including any transparency ordering.
 
 The typed submission API constructs the tag and copies the full payload.
 Sort entries remain 16 bytes with 16-byte alignment, and their arrays start on

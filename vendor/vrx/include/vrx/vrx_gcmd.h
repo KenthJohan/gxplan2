@@ -10,13 +10,13 @@ typedef enum {
 } vrx_gcmd_tag_t;
 
 typedef struct {
-	float    model_matrix[16]; // World transform (identity matrix for screen-space UI/particles)
 	uint16_t vbo_handle;
 	uint16_t ibo_handle;
 	uint32_t vertex_byte_offset; // 0 for standalone static mesh, or slice.byte_offset for dynamic
 	uint32_t index_byte_offset;  // 0 for standalone static mesh, or slice.byte_offset for dynamic
 	uint32_t count;              // Number of indices
 	uint32_t instance_count;     // 1 for standard draw, N for instanced meshes/particles
+	uint32_t transform_index;    // Base matrix index; instanced matrices must be contiguous
 } vrx_gcmd_indexed_t;
 
 typedef struct {

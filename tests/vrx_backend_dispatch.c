@@ -5,11 +5,12 @@
 #include <stdalign.h>
 
 static int            token;
-static unsigned       draws, vertex_binds, index_binds, uniforms, passes, pipeline_binds;
-static SDL_GPUBuffer *vertex_buffer, *index_buffer_16, *index_buffer_32;
+static unsigned       draws, vertex_binds, index_binds, storage_binds, uniforms, passes, pipeline_binds;
+static SDL_GPUBuffer *vertex_buffer, *index_buffer_16, *index_buffer_32, *transform_buffer;
+static SDL_GPUBuffer *ring_buffers[3];
 static bool unmapped;
 static unsigned uploads;
-static alignas(256) unsigned char staging[256];
+static alignas(256) unsigned char staging[512];
 
 void SDLCALL SDL_UnmapGPUTransferBuffer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *transfer)
 {
@@ -43,13 +44,14 @@ void SDLCALL SDL_UploadToGPUBuffer(SDL_GPUCopyPass *pass, const SDL_GPUTransferB
 const SDL_GPUBufferRegion *destination, bool cycle)
 {
 	assert(pass && source && source->transfer_buffer && source->offset == 0);
-	assert(destination->buffer && destination->offset == 0 && destination->size == 4 && !cycle);
+	assert(destination->buffer == ring_buffers[uploads] && destination->offset == 0 &&
+	    destination->size == 384 && !cycle);
 	++uploads;
 }
 
 void SDLCALL SDL_EndGPUCopyPass(SDL_GPUCopyPass *pass)
 {
-	assert(pass && uploads == 2);
+	assert(pass && uploads == 3);
 }
 
 SDL_GPURenderPass *SDLCALL SDL_BeginGPURenderPass(SDL_GPUCommandBuffer *commands,
@@ -80,11 +82,25 @@ const SDL_GPUBufferBinding *bindings, Uint32 count)
 	++vertex_binds;
 }
 
+void SDLCALL SDL_BindGPUVertexStorageBuffers(SDL_GPURenderPass *pass, Uint32 slot,
+SDL_GPUBuffer *const *buffers, Uint32 count)
+{
+	assert(pass && slot == 0 && count == 1 && buffers[0] == transform_buffer);
+	++storage_binds;
+}
+
 void SDLCALL SDL_PushGPUVertexUniformData(SDL_GPUCommandBuffer *commands, Uint32 slot,
 const void *data, Uint32 length)
 {
-	assert(commands && slot == 0 && length == 16 * sizeof(float));
-	assert(((const float *)data)[0] == (float)(draws + 1));
+	assert(commands && slot == 0);
+	if (length == sizeof(uint32_t)) {
+		const uint32_t expected[] = {1, 2};
+		assert(draws == 0 || draws == 2);
+		assert(*(const uint32_t *)data == expected[draws == 0 ? 0 : 1]);
+	} else {
+		assert(length == 16 * sizeof(float) && draws == 1);
+		assert(((const float *)data)[0] == 2.0f);
+	}
 	++uniforms;
 }
 
@@ -135,41 +151,51 @@ int main(void)
 	vrx_gring_slice_t slice;
 	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_VERTEX, 3, 1, &slice));
 	memcpy(slice.cpu_ptr, "\1\2\3", 3);
-	backend.buffers[0].buffer = (SDL_GPUBuffer *)&token;
-	backend.buffers[1].buffer = (SDL_GPUBuffer *)&token;
+	vrx_gring_slice_t transform_a, transform_b;
+	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_STORAGE, sizeof(float[16]), 64, &transform_a));
+	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_STORAGE, 4 * sizeof(float[16]), 64, &transform_b));
+	memset(transform_a.cpu_ptr, 0, sizeof(float[16]));
+	memset(transform_b.cpu_ptr, 0, 4 * sizeof(float[16]));
+	((float *)transform_a.cpu_ptr)[0] = 1.0f;
+	((float *)transform_b.cpu_ptr)[0] = 3.0f;
+	ring_buffers[0] = backend.buffers[0].buffer = (SDL_GPUBuffer *)&backend.buffers[0];
+	ring_buffers[1] = backend.buffers[1].buffer = (SDL_GPUBuffer *)&backend.buffers[1];
+	ring_buffers[2] = (SDL_GPUBuffer *)&backend.buffers[2];
+	backend.buffers[2] = (vrx_sdlgpu_buffer_t){ring_buffers[2], sizeof(staging) * VRX_FRAMES_IN_FLIGHT, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, 0};
 	SDL_GPUGraphicsPipeline *pipeline = (SDL_GPUGraphicsPipeline *)&token;
 	backend.pipelines                 = &pipeline;
 	backend.pipeline_count            = 1;
 	vrx_sdlgpu_material_t material    = {0};
 	backend.materials                 = &material;
 	backend.material_count            = 1;
-	vertex_buffer                     = (SDL_GPUBuffer *)&backend.buffers[2];
-	index_buffer_16                   = (SDL_GPUBuffer *)&backend.buffers[3];
-	index_buffer_32                   = (SDL_GPUBuffer *)&backend.buffers[4];
-	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){vertex_buffer, 128, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
-	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){index_buffer_16, 128, SDL_GPU_BUFFERUSAGE_INDEX, 2};
-	backend.buffers[4]                = (vrx_sdlgpu_buffer_t){index_buffer_32, 128, SDL_GPU_BUFFERUSAGE_INDEX, 4};
+	vertex_buffer                     = (SDL_GPUBuffer *)&backend.buffers[3];
+	index_buffer_16                   = (SDL_GPUBuffer *)&backend.buffers[4];
+	index_buffer_32                   = (SDL_GPUBuffer *)&backend.buffers[5];
+	transform_buffer                  = ring_buffers[2];
+	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){vertex_buffer, 128, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
+	backend.buffers[4]                = (vrx_sdlgpu_buffer_t){index_buffer_16, 128, SDL_GPU_BUFFERUSAGE_INDEX, 2};
+	backend.buffers[5]                = (vrx_sdlgpu_buffer_t){index_buffer_32, 128, SDL_GPU_BUFFERUSAGE_INDEX, 4};
 
 	vrx_gcmd_indexed_t indexed = {
-	.model_matrix       = {1},
-	.vbo_handle         = 2,
-	.ibo_handle         = 3,
+	.vbo_handle         = 3,
+	.ibo_handle         = 4,
 	.vertex_byte_offset = 8,
 	.index_byte_offset  = 2,
 	.count              = 3,
 	.instance_count     = 2,
+	.transform_index    = transform_a.byte_offset / sizeof(float[16]),
 	};
 	vrx_gcmd_array_t array = {
 	.model_matrix       = {2},
-	.vbo_handle         = 2,
+	.vbo_handle         = 3,
 	.vertex_byte_offset = 12,
 	.count              = 7,
 	.instance_count     = 3,
 	};
 	assert(vrx_stream_submit_array(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &array));
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &indexed));
-	indexed.model_matrix[0]   = 3;
-	indexed.ibo_handle        = 4;
+	indexed.transform_index   = transform_b.byte_offset / sizeof(float[16]);
+	indexed.ibo_handle        = 5;
 	indexed.index_byte_offset = 4;
 	indexed.count             = 5;
 	indexed.instance_count    = 4;
@@ -182,8 +208,8 @@ int main(void)
 	uint8_t *list_buffer = list.buffer;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(list.head == list_size && list.buffer == list_buffer);
-	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && uniforms == 3);
-	assert(passes == 2 && pipeline_binds == 2 && backend.frame_index == 1 && uploads == 2);
+	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && storage_binds == 2 && uniforms == 3);
+	assert(passes == 2 && pipeline_binds == 2 && backend.frame_index == 1 && uploads == 3);
 	vrx_stream_fini(&stream);
 	vrx_t2cmd_list_free(&list);
 	return 0;

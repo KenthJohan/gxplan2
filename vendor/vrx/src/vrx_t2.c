@@ -1,5 +1,6 @@
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_gcmd.h"
+#include "vrx/vrx_gring.h"
 #include "vrx/vrx_key.h"
 #include <stdalign.h>
 #include <stdlib.h>
@@ -149,10 +150,11 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream)
 		vrx_t2cmd_draw_t         draw;
 		if (entry.tag == VRX_GCMD_TAG_INDEXED) {
 			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
-			memcpy(matrix.matrix, cmd->model_matrix, sizeof(matrix.matrix));
 			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_INDEXED, cmd->count, cmd->instance_count};
 			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->vbo_handle, cmd->vertex_byte_offset) ||
-			    !emit(list, &matrix, sizeof(matrix)) ||
+			    !emit_handle(list, VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, VRX_GRING_STORAGE) ||
+			    !emit(list, &(vrx_t2cmd_transform_index_t){VRX_T2OP_PUSH_TRANSFORM_INDEX, cmd->transform_index},
+			        sizeof(vrx_t2cmd_transform_index_t)) ||
 			    !emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, cmd->ibo_handle, cmd->index_byte_offset))
 				goto fail;
 		} else if (entry.tag == VRX_GCMD_TAG_ARRAY) {

@@ -9,7 +9,9 @@
 
 typedef enum {
 	VRX_GRING_VERTEX,
-	VRX_GRING_INDEX
+	VRX_GRING_INDEX,
+	VRX_GRING_STORAGE,
+	VRX_GRING_USAGE_COUNT
 } vrx_gring_usage_t;
 
 typedef struct {
@@ -19,7 +21,7 @@ typedef struct {
 } vrx_gring_slice_t;
 
 typedef struct {
-	uint16_t    gpu_buffer_handle; // First of two consecutive vertex and index handles
+	uint16_t    gpu_buffer_handle; // First of three consecutive vertex, index, and storage handles
 	uint8_t    *mapped_base;       // Start of the mapped current-frame transfer buffer
 	uint32_t    slice_size;
 	uint32_t    frame_index;
