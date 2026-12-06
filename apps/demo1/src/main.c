@@ -3,126 +3,153 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdalign.h>
 
 #include "triangle_vert.h"
 #include "triangle_frag.h"
 #include "particles_vert.h"
-
-typedef enum {
-	RENDER_PASS_OPAQUE      = 0,
-	RENDER_PASS_TRANSPARENT = 1,
-} render_pass_t;
 
 typedef struct {
 	float position[2];
 	float color[3];
 } vertex_t;
 
-typedef struct {
-	float position[2];
-	float color[3];
-} ParticleVertex;
-
-void mat4_identity(float mat[16])
+static bool create_pipelines(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUGraphicsPipeline **pipelines)
 {
-	for (int i = 0; i < 16; i++)
-		mat[i] = (i % 5 == 0) ? 1.0f : 0.0f;
-}
-
-void submit_static_triangle(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint16_t tid)
-{
-	uint32_t num_verts    = 3;
-	uint32_t bytes_needed = num_verts * sizeof(vertex_t);
-
-	// 1. Lock-free bump allocation from the GPU ring buffer
-	vrx_gring_slice_t v_slice = vrx_gring_alloc(ring, bytes_needed, alignof(vertex_t));
-
-	// 2. Write vertices directly into mapped GPU/staging memory
-	vertex_t *verts = (vertex_t *)v_slice.cpu_ptr;
-	// Fill in the vertex data for the static triangle
-	verts[0] = (vertex_t){{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}};
-	verts[1] = (vertex_t){{0.65f, 0.55f}, {0.2f, 0.85f, 0.45f}};
-	verts[2] = (vertex_t){{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}};
-
-	// 3. Submit Tier 1 draw command referencing the ring offset
-	vrx_gcmd_indexed_t cmd = {
-	.vbo_handle         = v_slice.buffer_handle, // Dynamic vertex buffer from ring
-	.ibo_handle         = VRX_INVALID_HANDLE,
-	.vertex_byte_offset = v_slice.byte_offset, // Offset inside the ring buffer
-	.index_byte_offset  = 0,
-	.count              = num_verts,
-	.instance_count     = 1,
+	SDL_GPUShader          *vertex = NULL, *particles = NULL, *fragment = NULL;
+	bool                    result = false;
+	SDL_GPUShaderCreateInfo shader = {
+	.code_size           = sizeof(triangle_vert),
+	.code                = (const Uint8 *)triangle_vert,
+	.entrypoint          = "main",
+	.format              = SDL_GPU_SHADERFORMAT_SPIRV,
+	.stage               = SDL_GPU_SHADERSTAGE_VERTEX,
+	.num_uniform_buffers = 1,
 	};
-	mat4_identity(cmd.model_matrix);
-
-	uint64_t key = VRX_KEY_MAKE(RENDER_PASS_OPAQUE, /*pipe=*/1, /*mat=*/5, /*depth=*/300);
-	cmd_stream_push(stream, tid, key, VRX_GCMD_TAG_INDEXED, &cmd, sizeof(cmd), alignof(vrx_gcmd_indexed_t));
-}
-
-void submit_dynamic_particles(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint16_t tid, uint32_t quad_count)
-{
-	// 1. Allocate dynamic vertex data from the ring buffer (handle = 0)
-	uint32_t          vert_bytes = quad_count * 4 * sizeof(ParticleVertex);
-	vrx_gring_slice_t v_slice    = vrx_gring_alloc(ring, vert_bytes, 16);
-	fill_particle_vertices((ParticleVertex *)v_slice.cpu_ptr, quad_count);
-
-	// 2. Emit the exact same DrawIndexedCmd!
-	// (Pro tip: reuse a single static quad Index Buffer `ibo_handle = 1` instead of uploading indices!)
-	vrx_gcmd_indexed_t cmd = {
-	.vbo_handle         = v_slice.buffer_handle, // 0 (Giant Ring Buffer)
-	.ibo_handle         = 1,                     // Static pre-filled [0,1,2, 2,1,3, ...] index buffer
-	.vertex_byte_offset = v_slice.byte_offset,   // Dynamic offset inside ring buffer
-	.index_byte_offset  = 0,
-	.index_count        = quad_count * 6,
-	.instance_count     = 1,
+	vertex = SDL_CreateGPUShader(device, &shader);
+	if (!vertex)
+		goto cleanup;
+	shader.code_size = sizeof(particles_vert);
+	shader.code      = (const Uint8 *)particles_vert;
+	particles        = SDL_CreateGPUShader(device, &shader);
+	if (!particles)
+		goto cleanup;
+	shader.code_size           = sizeof(triangle_frag);
+	shader.code                = (const Uint8 *)triangle_frag;
+	shader.stage               = SDL_GPU_SHADERSTAGE_FRAGMENT;
+	shader.num_uniform_buffers = 0;
+	fragment                   = SDL_CreateGPUShader(device, &shader);
+	if (!fragment)
+		goto cleanup;
+	SDL_GPUVertexBufferDescription vertex_buffer = {
+	.slot       = 0,
+	.pitch      = sizeof(vertex_t),
+	.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
 	};
-	mat4_identity(cmd.model_matrix);
-
-	uint64_t key = VRX_KEY_MAKE(RENDER_PASS_TRANSPARENT, /*pipe=*/3, /*mat=*/20, /*depth=*/450);
-	cmd_stream_push(stream, tid, key, VRX_GCMD_TAG_INDEXED, &cmd, sizeof(cmd), alignof(vrx_gcmd_indexed_t));
+	SDL_GPUVertexAttribute attributes[] = {
+	{.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(vertex_t, position)},
+	{.location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, .offset = offsetof(vertex_t, color)},
+	};
+	SDL_GPUColorTargetDescription     color = {.format = SDL_GetGPUSwapchainTextureFormat(device, window)};
+	SDL_GPUGraphicsPipelineCreateInfo info  = {
+	 .vertex_shader      = vertex,
+	 .fragment_shader    = fragment,
+	 .vertex_input_state = {.vertex_buffer_descriptions = &vertex_buffer, .num_vertex_buffers = 1, .vertex_attributes = attributes, .num_vertex_attributes = 2},
+	 .primitive_type     = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+	 .target_info        = {.color_target_descriptions = &color, .num_color_targets = 1},
+    };
+	pipelines[0] = SDL_CreateGPUGraphicsPipeline(device, &info);
+	if (!pipelines[0])
+		goto cleanup;
+	info.vertex_shader = particles;
+	pipelines[1]       = SDL_CreateGPUGraphicsPipeline(device, &info);
+	result             = pipelines[1] != NULL;
+cleanup:
+	if (vertex)
+		SDL_ReleaseGPUShader(device, vertex);
+	if (particles)
+		SDL_ReleaseGPUShader(device, particles);
+	if (fragment)
+		SDL_ReleaseGPUShader(device, fragment);
+	return result;
 }
 
-
+static bool submit_draws(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint64_t frame)
+{
+	const vertex_t vertices[] = {
+	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
+	{{0.65f, 0.55f}, {0.2f, 0.85f, 0.45f}},
+	{{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}},
+	};
+	const uint16_t    indices16[] = {0, 1, 2};
+	const uint32_t    indices32[] = {0, 1, 2};
+	const bool        use_32      = frame % 2 != 0;
+	const uint32_t    index_bytes = use_32 ? sizeof(indices32) : sizeof(indices16);
+	const uint32_t    index_size  = use_32 ? sizeof(uint32_t) : sizeof(uint16_t);
+	vrx_gring_slice_t vertex, index;
+	if (!vrx_gring_alloc(ring, VRX_GRING_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
+	    !vrx_gring_alloc(ring, VRX_GRING_INDEX, index_bytes, index_size, &index))
+		return SDL_SetError("VRX ring allocation failed");
+	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
+	if (use_32)
+		memcpy(index.cpu_ptr, indices32, index_bytes);
+	else
+		memcpy(index.cpu_ptr, indices16, index_bytes);
+	vrx_gcmd_indexed_t cmd = {
+	.model_matrix       = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+	.vbo_handle         = vertex.buffer_handle,
+	.ibo_handle         = index.buffer_handle,
+	.vertex_byte_offset = vertex.byte_offset,
+	.index_byte_offset  = index.byte_offset,
+	.count              = 3,
+	.instance_count     = 1,
+	.index_size         = (uint8_t)index_size,
+	};
+	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &cmd))
+		return SDL_SetError("VRX stream is full");
+	cmd.ibo_handle        = VRX_INVALID_HANDLE;
+	cmd.index_byte_offset = 0;
+	cmd.index_size        = 0;
+	cmd.instance_count    = 32;
+	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(1, 1, 0, 0), &cmd))
+		return SDL_SetError("VRX stream is full");
+	return true;
+}
 
 int main(int argc, char **argv)
 {
 	int                      frame_limit  = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
 	int                      result       = 1;
+	uint64_t                 frames       = 0;
 	SDL_Window              *window       = NULL;
 	SDL_GPUDevice           *device       = NULL;
 	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
+	vrx_backend_sdlgpu_t     backend      = {0};
+	vrx_stream_t             stream       = {0};
 	bool                     claimed      = false;
-	vrx_gring_allocator_t ring;
-
-	vrx_gring_allocator_init(&ring, 4096);
-
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
 	window = SDL_CreateWindow("VRX particles", 800, 600, SDL_WINDOW_RESIZABLE);
 	if (!window)
 		goto cleanup;
 	device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, NULL);
-	if (!device)
-		goto cleanup;
-	if (!SDL_ClaimWindowForGPUDevice(device, window))
+	if (!device || !SDL_ClaimWindowForGPUDevice(device, window))
 		goto cleanup;
 	claimed = true;
-
-
-	vrx_backend_sdlgpu_t backend;
-	vrx_backend_sdlgpu_init(&backend, device, window);
+	if (!create_pipelines(device, window, pipelines) ||
+	    !vrx_backend_sdlgpu_init(&backend, device, window, 4096))
+		goto cleanup;
 	vrx_sdlgpu_material_t material = {0};
 	backend.pipelines              = pipelines;
 	backend.pipeline_count         = 2;
 	backend.materials              = &material;
 	backend.material_count         = 1;
-	vrx_stream_t stream;
-	vrx_stream_init(&stream, 1, 64, 4096);
-	result       = 0;
+	if (!vrx_stream_init(&stream, 1, 64, 4096)) {
+		SDL_SetError("VRX stream initialization failed");
+		goto cleanup;
+	}
 	bool running = true;
-	int  frames  = 0;
 	while (running) {
-		vrx_gring_begin(&ring, frames);
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
 			if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
@@ -130,30 +157,25 @@ int main(int argc, char **argv)
 		}
 		if (!running)
 			break;
-
-		submit_static_triangle(&stream, &ring, 0);
-
-		if (!vrx_backend_sdlgpu_execute(&backend, &stream)) {
-			result = 1;
-			break;
-		}
+		if (!vrx_backend_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend.ring, frames) ||
+		    !vrx_backend_sdlgpu_execute(&backend, &stream))
+			goto cleanup;
 		vrx_stream_clear(&stream);
-		if (frame_limit > 0 && ++frames >= frame_limit)
+		++frames;
+		if (frame_limit > 0 && frames >= (uint64_t)frame_limit)
 			break;
 	}
-	vrx_stream_fini(&stream);
-	vrx_backend_sdlgpu_fini(&backend);
-
+	result = 0;
 cleanup:
 	if (result)
 		fprintf(stderr, "VRX demo failed: %s\n", SDL_GetError());
+	vrx_stream_fini(&stream);
 	if (device) {
 		SDL_WaitForGPUIdle(device);
-		vrx_gring_allocator_fini(&ring);
-		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i) {
+		vrx_backend_sdlgpu_fini(&backend);
+		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i)
 			if (pipelines[i])
 				SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);
-		}
 		if (claimed)
 			SDL_ReleaseWindowFromGPUDevice(device, window);
 		SDL_DestroyGPUDevice(device);

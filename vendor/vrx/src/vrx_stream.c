@@ -1,7 +1,15 @@
 #include "vrx/vrx_stream.h"
+#include "vrx/vrx_gcmd.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <stdalign.h>
+
+typedef union {
+	long double floating;
+	long long   integer;
+	void       *pointer;
+} vrx_max_align_t;
 
 static inline int vrx_sortentry_cmp(const void *a, const void *b)
 {
@@ -10,20 +18,45 @@ static inline int vrx_sortentry_cmp(const void *a, const void *b)
 	return (ka > kb) - (ka < kb);
 }
 
-void vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes)
+static vrx_sortentry_t *vrx_alloc_entries(size_t count)
 {
+	void *entries = NULL;
+	if (posix_memalign(&entries, 64, count * sizeof(vrx_sortentry_t)) != 0)
+		return NULL;
+	return entries;
+}
+
+bool vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes)
+{
+	if (!s)
+		return false;
+	memset(s, 0, sizeof(*s));
+	if (!num_threads || num_threads > (size_t)UINT16_MAX + 1 ||
+	    !max_cmds_per_thread || !arena_bytes || arena_bytes > UINT32_MAX ||
+	    max_cmds_per_thread > UINT32_MAX / num_threads ||
+	    num_threads > SIZE_MAX / sizeof(vrx_tbucket_t) ||
+	    num_threads * max_cmds_per_thread > SIZE_MAX / sizeof(vrx_sortentry_t))
+		return false;
 	s->num_threads = num_threads;
 	s->buckets     = (vrx_tbucket_t *)calloc(num_threads, sizeof(vrx_tbucket_t));
 	s->sorted_cap  = num_threads * max_cmds_per_thread;
-	s->sorted      = (vrx_sortentry_t *)malloc(s->sorted_cap * sizeof(vrx_sortentry_t));
-	s->scratch     = (vrx_sortentry_t *)malloc(s->sorted_cap * sizeof(vrx_sortentry_t));
+	s->sorted      = vrx_alloc_entries(s->sorted_cap);
+	s->scratch     = vrx_alloc_entries(s->sorted_cap);
 
+	if (!s->buckets || !s->sorted || !s->scratch)
+		goto fail;
 	for (size_t i = 0; i < num_threads; ++i) {
 		s->buckets[i].capacity       = max_cmds_per_thread;
-		s->buckets[i].indices        = (vrx_sortentry_t *)malloc(max_cmds_per_thread * sizeof(vrx_sortentry_t));
+		s->buckets[i].indices        = vrx_alloc_entries(max_cmds_per_thread);
 		s->buckets[i].arena.capacity = arena_bytes;
 		s->buckets[i].arena.buffer   = (uint8_t *)malloc(arena_bytes);
+		if (!s->buckets[i].indices || !s->buckets[i].arena.buffer)
+			goto fail;
 	}
+	return true;
+fail:
+	vrx_stream_fini(s);
+	return false;
 }
 
 void vrx_stream_clear(vrx_stream_t *s)
@@ -32,17 +65,19 @@ void vrx_stream_clear(vrx_stream_t *s)
 		s->buckets[t].count      = 0;
 		s->buckets[t].arena.head = 0;
 	}
+	s->sorted_count = 0;
 }
 
 void vrx_stream_fini(vrx_stream_t *s)
 {
-	for (size_t t = 0; t < s->num_threads; ++t) {
+	for (size_t t = 0; s->buckets && t < s->num_threads; ++t) {
 		free(s->buckets[t].indices);
 		free(s->buckets[t].arena.buffer);
 	}
 	free(s->buckets);
 	free(s->sorted);
 	free(s->scratch);
+	memset(s, 0, sizeof(*s));
 }
 
 void vrx_stream_qsort(vrx_stream_t *s)
@@ -134,11 +169,19 @@ void vrx_stream_rsort(vrx_stream_t *s)
 	}
 }
 
-void vrx_stream_push(vrx_stream_t *s, uint16_t tid, uint64_t key, uint16_t tag, const void *payload, size_t size, size_t align)
+bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_indexed_t *payload)
 {
-	vrx_tbucket_t *b       = &s->buckets[tid];
-	size_t         aligned = (b->arena.head + align - 1) & ~(align - 1);
-	uint32_t       offset  = (uint32_t)aligned;
+	const size_t size  = sizeof(*payload);
+	const size_t align = alignof(vrx_gcmd_indexed_t);
+	if (!s || !s->buckets || tid >= s->num_threads || !payload || align > alignof(vrx_max_align_t))
+		return false;
+	vrx_tbucket_t *b = &s->buckets[tid];
+	if (b->count >= b->capacity || b->arena.head > SIZE_MAX - (align - 1))
+		return false;
+	size_t aligned = (b->arena.head + align - 1) & ~(align - 1);
+	if (aligned > b->arena.capacity || size > b->arena.capacity - aligned)
+		return false;
+	uint32_t offset = (uint32_t)aligned;
 
 	memcpy(b->arena.buffer + offset, payload, size);
 	b->arena.head = aligned + size;
@@ -147,8 +190,9 @@ void vrx_stream_push(vrx_stream_t *s, uint16_t tid, uint64_t key, uint16_t tag, 
 	.key            = key,
 	.payload_offset = offset,
 	.thread_id      = tid,
-	.tag            = tag,
+	.tag            = VRX_GCMD_TAG_INDEXED,
 	};
+	return true;
 }
 
 void *vrx_stream_payload(const vrx_stream_t *s, vrx_sortentry_t e)

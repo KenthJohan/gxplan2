@@ -1,45 +1,167 @@
 #include <vrx.h>
 #include <SDL3/SDL.h>
 #include <assert.h>
+#include <stdalign.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
 
-int main(void)
+enum { WORKERS = 4,
+	ALLOCS     = 128 };
+
+typedef struct {
+	vrx_gring_allocator_t *ring;
+	uint32_t               offsets[ALLOCS];
+	unsigned char          value;
+} worker_t;
+
+static void *allocate_worker(void *arg)
 {
+	worker_t *worker = arg;
+	for (int i = 0; i < ALLOCS; ++i) {
+		vrx_gring_slice_t slice;
+		assert(vrx_gring_alloc(worker->ring, VRX_GRING_VERTEX, 16, 16, &slice));
+		worker->offsets[i] = slice.byte_offset;
+		memset(slice.cpu_ptr, worker->value, 16);
+	}
+	return NULL;
+}
+
+static void test_ring_threads(void)
+{
+	vrx_gring_allocator_t ring;
+	unsigned char        *mapped = aligned_alloc(256, WORKERS * ALLOCS * 16);
+	assert(mapped && vrx_gring_allocator_init(&ring, 0, WORKERS * ALLOCS * 16));
+	assert(vrx_gring_begin(&ring, 0, mapped));
+	pthread_t threads[WORKERS];
+	worker_t  workers[WORKERS] = {0};
+	for (int i = 0; i < WORKERS; ++i) {
+		workers[i].ring  = &ring;
+		workers[i].value = (unsigned char)(i + 1);
+		assert(pthread_create(&threads[i], NULL, allocate_worker, &workers[i]) == 0);
+	}
+	for (int i = 0; i < WORKERS; ++i)
+		assert(pthread_join(threads[i], NULL) == 0);
+	bool used[WORKERS * ALLOCS] = {0};
+	for (int i = 0; i < WORKERS; ++i) {
+		for (int j = 0; j < ALLOCS; ++j) {
+			uint32_t offset = workers[i].offsets[j];
+			assert(offset % 16 == 0 && offset / 16 < WORKERS * ALLOCS && !used[offset / 16]);
+			used[offset / 16] = true;
+			for (int k = 0; k < 16; ++k)
+				assert(mapped[offset + k] == workers[i].value);
+		}
+	}
+	uint32_t offset, size;
+	vrx_gring_get_dirty_range(&ring, &offset, &size);
+	assert(offset == 0 && size == WORKERS * ALLOCS * 16);
+	free(mapped);
+}
+
+static void test_stream(void)
+{
+	assert(sizeof(vrx_sortentry_t) == 16);
+	assert(alignof(vrx_sortentry_t) == 16);
 	vrx_stream_t stream;
-	vrx_stream_init(&stream, 2, 8, 1024);
-	vrx_gcmd_mesh_t mesh   = {.index_count = 3};
-	uint64_t        keys[] = {
+	assert(!vrx_stream_init(&stream, 0, 8, 1024));
+	assert(vrx_stream_init(&stream, 2, 4, 1024));
+	assert((uintptr_t)stream.sorted % 64 == 0 && (uintptr_t)stream.scratch % 64 == 0);
+	assert((uintptr_t)stream.buckets[0].indices % 64 == 0);
+	vrx_gcmd_indexed_t draw   = {.count = 3, .ibo_handle = VRX_INVALID_HANDLE, .instance_count = 1};
+	uint64_t           keys[] = {
     VRX_KEY_MAKE(255, 65535, 65535, 0),
     VRX_KEY_MAKE(0, 0, 0, 5),
     VRX_KEY_MAKE(1, 0, 0, 0),
     VRX_KEY_MAKE(0, 0, 0, 5),
     };
-	vrx_stream_submit_mesh(&stream, 0, keys[0], &mesh);
-	vrx_stream_submit_mesh(&stream, 0, keys[1], &mesh);
-	vrx_stream_submit_mesh(&stream, 1, keys[2], &mesh);
-	vrx_stream_submit_mesh(&stream, 1, keys[3], &mesh);
+	assert(vrx_stream_submit_indexed(&stream, 0, keys[0], &draw));
+	assert(vrx_stream_submit_indexed(&stream, 0, keys[1], &draw));
+	assert(vrx_stream_submit_indexed(&stream, 1, keys[2], &draw));
+	assert(vrx_stream_submit_indexed(&stream, 1, keys[3], &draw));
+	assert(!vrx_stream_submit_indexed(&stream, 2, 0, &draw));
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, NULL));
 	vrx_stream_rsort(&stream);
 	assert(stream.sorted_count == 4);
-	assert(stream.sorted[0].key == keys[1]);
-	assert(stream.sorted[0].thread_id == 0);
-	assert(stream.sorted[1].key == keys[3]);
-	assert(stream.sorted[1].thread_id == 1);
+	assert(stream.sorted[0].key == keys[1] && stream.sorted[0].thread_id == 0);
+	assert(stream.sorted[1].key == keys[3] && stream.sorted[1].thread_id == 1);
 	assert(stream.sorted[2].key == keys[2]);
 	assert(stream.sorted[3].key == keys[0]);
-	assert(((vrx_gcmd_mesh_t *)vrx_stream_payload(&stream, stream.sorted[0]))->index_count == 3);
-
-	vrx_backend_sdlgpu_t backend;
-	vrx_backend_sdlgpu_init(&backend, NULL, NULL);
-	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
-	assert(SDL_strstr(SDL_GetError(), "Invalid VRX") != NULL);
+	assert(((vrx_gcmd_indexed_t *)vrx_stream_payload(&stream, stream.sorted[0]))->count == 3);
 	vrx_stream_clear(&stream);
-	vrx_gcmd_particles_t particles = {0};
-	vrx_stream_submit_particles(&stream, 0, 0, &particles);
-	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
-	assert(SDL_strstr(SDL_GetError(), "Invalid VRX") != NULL);
-	vrx_stream_clear(&stream);
-	vrx_stream_rsort(&stream);
 	assert(stream.sorted_count == 0);
-	vrx_backend_sdlgpu_fini(&backend);
+	for (int i = 0; i < 4; ++i)
+		assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	vrx_stream_fini(&stream);
+	assert(vrx_stream_init(&stream, 1, 1, sizeof(draw) - 1));
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	vrx_stream_fini(&stream);
+}
+
+static void test_ring(void)
+{
+	vrx_gring_allocator_t ring;
+	vrx_gring_slice_t     a, b;
+	void                 *mapped = aligned_alloc(256, 512);
+	assert(mapped);
+	assert(!vrx_gring_allocator_init(&ring, 0, 255));
+	assert(vrx_gring_allocator_init(&ring, 0, 512));
+	assert(!vrx_gring_alloc(&ring, VRX_GRING_VERTEX, 1, 1, &a));
+	assert(!vrx_gring_begin(&ring, VRX_FRAMES_IN_FLIGHT, mapped));
+	assert(vrx_gring_begin(&ring, 2, mapped));
+	assert(vrx_gring_alloc(&ring, VRX_GRING_VERTEX, 3, 4, &a));
+	assert(a.buffer_handle == 0 && a.byte_offset == 1024 && a.cpu_ptr == mapped);
+	assert(vrx_gring_alloc(&ring, VRX_GRING_INDEX, 6, 16, &b));
+	assert(b.buffer_handle == 1 && b.byte_offset == 1040 && b.cpu_ptr == (char *)mapped + 16);
+	uint32_t offset, size;
+	vrx_gring_get_dirty_range(&ring, &offset, &size);
+	assert(offset == 1024 && size == 22);
+	assert(!vrx_gring_alloc(&ring, VRX_GRING_VERTEX, 1, 0, &a));
+	assert(!vrx_gring_alloc(&ring, VRX_GRING_VERTEX, UINT32_MAX, 16, &a));
+	assert(!vrx_gring_alloc(&ring, VRX_GRING_INDEX, 491, 4, &a));
+	vrx_gring_get_dirty_range(&ring, &offset, &size);
+	assert(size == 22);
+	free(mapped);
+}
+
+static void test_validation(void)
+{
+	vrx_stream_t stream;
+	assert(vrx_stream_init(&stream, 1, 8, 1024));
+	vrx_backend_sdlgpu_t backend      = {0};
+	backend.device                    = (SDL_GPUDevice *)&backend;
+	backend.frame_active              = true;
+	SDL_GPUGraphicsPipeline *pipeline = (SDL_GPUGraphicsPipeline *)&backend;
+	backend.pipelines                 = &pipeline;
+	backend.pipeline_count            = 1;
+	vrx_sdlgpu_material_t material    = {0};
+	backend.materials                 = &material;
+	backend.material_count            = 1;
+	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_VERTEX};
+	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 8, SDL_GPU_BUFFERUSAGE_INDEX};
+	vrx_gcmd_indexed_t draw           = {.vbo_handle = 2, .ibo_handle = 3, .count = 3, .instance_count = 1, .index_size = 4};
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "index buffer"));
+	vrx_stream_clear(&stream);
+	draw.ibo_handle = VRX_INVALID_HANDLE;
+	draw.index_size = 2;
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "non-indexed"));
+	vrx_stream_clear(&stream);
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	stream.buckets[0].indices[0].tag = 99;
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "draw command"));
+	vrx_stream_fini(&stream);
+}
+
+int main(void)
+{
+	test_stream();
+	test_ring();
+	test_ring_threads();
+	test_validation();
 	return 0;
 }

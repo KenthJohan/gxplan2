@@ -1,28 +1,72 @@
 # VRX SDL GPU backend
 
-The caller creates and owns the SDL GPU device, claims the window, and owns all
-GPU resources. Initialize the backend with that device and window, then supply
-arrays of pipelines, materials and meshes that remain valid during execution.
-The pipeline and material IDs in each sort key and the mesh ID in each command
-index those arrays. Each mesh supplies a vertex buffer at slot 0, an index
-buffer, its index element size, and its total index count. Each material
-supplies fragment samplers starting at slot 0; its bindings must match its
-pipeline's shader. Mesh commands push the model matrix to vertex uniform slot 0.
-Particle commands draw the mesh as `particle_count` instances and push
-`emitter_pos` to the same uniform slot. Pipelines must use a corresponding
-uniform buffer and interpret the uniform data for their command type.
+The caller creates the SDL GPU device, claims the window, and owns the
+pipelines, materials, and registered static buffers. Initialize the backend
+with a per-frame dynamic capacity that is a nonzero multiple of 256 bytes.
+Backend finalization releases its own buffers, transfer buffers, and fences;
+it does not release caller-owned resources. Keep caller-owned resources alive
+until all submissions using them have completed.
 
-Each execution sorts the stream, clears the window swapchain, and draws indexed
-meshes and particle instances. Pass IDs establish order and start a new render
-pass on the same swapchain, preserving the previous pass's contents. An empty
-stream still clears the window. Execution returns false and sets an SDL error
-for unsupported commands, invalid IDs, or SDL failures. Clear the stream after
-execution and finalize it when finished; backend finalization does not release
-caller-owned resources.
+The backend reserves buffer handles 0 and 1 for the dynamic vertex and index
+buffers. Register static buffers with handles 2 through
+`VRX_MAX_GPU_BUFFERS - 1`, their actual byte sizes, and their SDL usage flags.
+SDL does not allow vertex and index usage on the same buffer.
 
-Run the stream and command-validation test from the repository root with:
+## Frame lifecycle
+
+1. Call `vrx_backend_sdlgpu_begin`. It waits for the selected frame slot's
+   fence and maps that slot's upload buffer.
+2. Allocate geometry with `vrx_gring_alloc`, choosing `VRX_GRING_VERTEX` or
+   `VRX_GRING_INDEX`. Allocations may be made concurrently. Alignment must be
+   a power of two no larger than 256, and the mapped base must meet it. Check
+   the return value for invalid requests or exhausted capacity.
+3. Fill each slice and submit draws with `vrx_stream_submit_indexed`. Each
+   thread must use its own stream bucket. Join all producers before executing;
+   the allocator's atomic head alone does not publish their writes.
+4. Call `vrx_backend_sdlgpu_execute`, then clear the stream before the next
+   frame. Execution unmaps staging memory, uploads the used range to both GPU
+   buffers, sorts commands, renders, and fences the submission. Do not retain
+   slice pointers after execution, or reference a dynamic slice in a later
+   frame or in external GPU submissions.
+
+If command validation fails, execution returns false before unmapping, and the
+frame remains active for correction or finalization. After an SDL failure,
+stop the frame loop and finalize the backend. A submission failure makes the
+backend unusable for subsequent frames.
+
+## Draw contract
+
+`vrx_gcmd_indexed_t` is the folded draw payload for indexed and non-indexed
+draws. It contains a model matrix, vertex buffer handle and byte offset, count,
+and instance count. For indexed draws, supply an index buffer handle, an
+aligned byte offset, and an index element size of 2 or 4 bytes; `count` is the
+number of indices. For non-indexed draws, use `VRX_INVALID_HANDLE`, zero index
+offset and size; `count` is the number of vertices. Both counts must be
+nonzero. Offsets select the start of each binding; first vertex/index and
+first instance are zero. The caller must ensure vertex data and index values
+fit the pipeline's vertex layout and the selected buffers.
+
+Sort keys select pass, pipeline, material, and depth. Pass changes begin a new
+render pass preserving the swapchain contents. Each pipeline must accept a
+model matrix at vertex uniform slot 0; each material's fragment samplers start
+at slot 0 and must match its pipeline. Sort keys must encode the intended
+ordering, including any transparency ordering.
+
+The typed submission API constructs the tag and copies the full payload.
+Sort entries remain 16 bytes with 16-byte alignment, and their arrays start on
+64-byte boundaries. Stream initialization and submission report failure; the
+caller must handle capacity exhaustion. Do not mutate stream internals or
+registered backend resources while a frame is being recorded or executed.
+
+## Tests
+
+From the repository root:
 
 ```sh
-cc -std=gnu99 -Wall -Wextra -Werror -Ivendor/vrx/include tests/vrx_stream.c vendor/vrx/src/vrx_stream.c vendor/vrx/src/vrx_backend_sdlgpu.c $(pkg-config --cflags --libs sdl3) -o /tmp/vrx_stream_test
+cc -std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include \
+  tests/vrx_stream.c vendor/vrx/src/vrx_stream.c vendor/vrx/src/vrx_gring.c \
+  vendor/vrx/src/vrx_backend_sdlgpu.c $(pkg-config --cflags --libs sdl3) \
+  -o /tmp/vrx_stream_test
 /tmp/vrx_stream_test
+bake rebuild -r
 ```

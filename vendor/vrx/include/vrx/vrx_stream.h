@@ -1,8 +1,9 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
-typedef struct {
+typedef struct __attribute__((aligned(16))) {
 	uint64_t key;
 	uint32_t payload_offset;
 	uint16_t thread_id;
@@ -32,13 +33,11 @@ typedef struct {
 	size_t           sorted_cap;
 } vrx_stream_t;
 
-void vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes);
+bool vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes);
 void vrx_stream_clear(vrx_stream_t *s);
 void vrx_stream_fini(vrx_stream_t *s);
 
 void vrx_stream_qsort(vrx_stream_t *s);
 void vrx_stream_rsort(vrx_stream_t *s);
-
-void vrx_stream_push(vrx_stream_t *s, uint16_t tid, uint64_t key, uint16_t tag, const void *payload, size_t size, size_t align);
 
 void *vrx_stream_payload(const vrx_stream_t *s, vrx_sortentry_t e);

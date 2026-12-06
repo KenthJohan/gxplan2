@@ -1,43 +1,58 @@
 #include "vrx/vrx_gring.h"
 
-void vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint16_t gpu_buffer_handle, void *mapped_base_ptr, uint32_t total_buffer_bytes)
+bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint16_t gpu_buffer_handle, uint32_t bytes_per_frame)
 {
+	if (!ring || gpu_buffer_handle >= UINT16_MAX - 1 || !bytes_per_frame || bytes_per_frame % 256 ||
+	    bytes_per_frame > UINT32_MAX / VRX_FRAMES_IN_FLIGHT) {
+		return false;
+	}
 	ring->gpu_buffer_handle = gpu_buffer_handle;
-	ring->mapped_base       = (uint8_t *)mapped_base_ptr;
-	ring->slice_size        = total_buffer_bytes / MAX_FRAMES_IN_FLIGHT;
+	ring->mapped_base       = NULL;
+	ring->slice_size        = bytes_per_frame;
 	ring->frame_index       = 0;
 	atomic_init(&ring->head, 0);
+	return true;
 }
 
-void vrx_gring_begin(vrx_gring_allocator_t *ring, uint64_t absolute_frame_num)
+bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *mapped_base)
 {
-	ring->frame_index = (uint32_t)(absolute_frame_num % MAX_FRAMES_IN_FLIGHT);
+	if (!ring || !ring->slice_size || frame_index >= VRX_FRAMES_IN_FLIGHT || !mapped_base)
+		return false;
+	ring->frame_index = frame_index;
+	ring->mapped_base = mapped_base;
 	atomic_store_explicit(&ring->head, 0, memory_order_relaxed);
+	return true;
 }
 
-vrx_gring_slice_t vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t alignment)
+bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_gring_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
 {
-	assert((alignment & (alignment - 1)) == 0 && "Alignment must be a power of 2");
-
+	if (!ring || !ring->mapped_base || !slice || !bytes || !alignment ||
+	    (usage != VRX_GRING_VERTEX && usage != VRX_GRING_INDEX) ||
+	    alignment > 256 || (alignment & (alignment - 1)) ||
+	    ((uintptr_t)ring->mapped_base & (alignment - 1))) {
+		return false;
+	}
 	uint32_t current, aligned, next;
 	do {
 		current = atomic_load_explicit(&ring->head, memory_order_relaxed);
+		if (current > UINT32_MAX - (alignment - 1))
+			return false;
 		aligned = (current + alignment - 1) & ~(alignment - 1);
-		next    = aligned + bytes;
-		assert(next <= ring->slice_size && "GpuRingAllocator out of memory for this frame!");
+		if (aligned > ring->slice_size || bytes > ring->slice_size - aligned)
+			return false;
+		next = aligned + bytes;
 	} while (!atomic_compare_exchange_weak_explicit(&ring->head, &current, next, memory_order_relaxed, memory_order_relaxed));
 
-	uint32_t global_offset = (ring->frame_index * ring->slice_size) + aligned;
-
-	return (vrx_gring_slice_t){
-	.buffer_handle = ring->gpu_buffer_handle,
-	.byte_offset   = global_offset,
-	.cpu_ptr       = ring->mapped_base + global_offset,
+	*slice = (vrx_gring_slice_t){
+	.buffer_handle = ring->gpu_buffer_handle + (uint16_t)usage,
+	.byte_offset   = ring->frame_index * ring->slice_size + aligned,
+	.cpu_ptr       = ring->mapped_base + aligned,
 	};
+	return true;
 }
 
 void vrx_gring_get_dirty_range(const vrx_gring_allocator_t *ring, uint32_t *out_offset, uint32_t *out_size)
 {
 	*out_offset = ring->frame_index * ring->slice_size;
-	*out_size   = atomic_load_explicit(&ring->head, memory_order_acquire);
+	*out_size   = atomic_load_explicit(&ring->head, memory_order_relaxed);
 }
