@@ -14,7 +14,7 @@ SDL does not allow vertex and index usage on the same buffer.
 
 ## Frame lifecycle
 
-1. Call `vrx_backend_sdlgpu_begin`. It waits for the selected frame slot's
+1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
    fence and maps that slot's upload buffer.
 2. Allocate geometry with `vrx_gring_alloc`, choosing `VRX_GRING_VERTEX` or
    `VRX_GRING_INDEX`. Allocations may be made concurrently. Alignment must be
@@ -24,13 +24,15 @@ SDL does not allow vertex and index usage on the same buffer.
    `vrx_stream_submit_array`. Each thread must use its own stream bucket. Join
    all producers before executing; the allocator's atomic head alone does not
    publish their writes.
-4. Call `vrx_backend_sdlgpu_execute`, then clear the stream before the next
-   frame. Execution unmaps staging memory, uploads the used range to both GPU
-   buffers, sorts commands, renders, and fences the submission. Do not retain
+4. Call `vrx_t2_sdlgpu_submit`, then clear the stream before the next
+   frame. Execution validates and compiles the sorted stream to a self-contained
+   Tier 2 command list while staging is mapped, then unmaps staging memory,
+   uploads the used range to both GPU buffers, replays the list, and fences
+   the submission. Do not retain
    slice pointers after execution, or reference a dynamic slice in a later
    frame or in external GPU submissions.
 
-If command validation fails, execution returns false before unmapping, and the
+If command validation or compilation fails, execution returns false before unmapping, and the
 frame remains active for correction or finalization. After an SDL failure,
 stop the frame loop and finalize the backend. A submission failure makes the
 backend unusable for subsequent frames.
@@ -46,6 +48,8 @@ number of vertices. Both counts must be nonzero. Offsets select the start of
 each binding; first vertex/index and
 first instance are zero. The caller must ensure vertex data and index values
 fit the pipeline's vertex layout and the selected buffers.
+Instance IDs use the shader's built-in instance index; no separate instance
+index buffer is generated.
 
 Sort keys select pass, pipeline, material, and depth. Pass changes begin a new
 render pass preserving the swapchain contents. Each pipeline must accept a
@@ -66,12 +70,14 @@ From the repository root:
 ```sh
 cc -std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include \
   tests/vrx_stream.c vendor/vrx/src/vrx_stream.c vendor/vrx/src/vrx_gring.c \
-  vendor/vrx/src/vrx_backend_sdlgpu.c $(pkg-config --cflags --libs sdl3) \
+  vendor/vrx/src/vrx_t2.c \
+  vendor/vrx/src/vrx_t2_sdlgpu.c $(pkg-config --cflags --libs sdl3) \
   -o /tmp/vrx_stream_test
 /tmp/vrx_stream_test
 cc -std=gnu11 -Wall -Wextra -Werror -Ivendor/vrx/include \
   tests/vrx_backend_dispatch.c vendor/vrx/src/vrx_stream.c \
-  vendor/vrx/src/vrx_gring.c vendor/vrx/src/vrx_backend_sdlgpu.c \
+  vendor/vrx/src/vrx_gring.c \
+  vendor/vrx/src/vrx_t2.c vendor/vrx/src/vrx_t2_sdlgpu.c \
   $(pkg-config --cflags --libs sdl3) -o /tmp/vrx_backend_dispatch_test
 /tmp/vrx_backend_dispatch_test
 bake rebuild -r

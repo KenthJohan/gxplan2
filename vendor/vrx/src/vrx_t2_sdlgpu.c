@@ -1,10 +1,10 @@
-#include "vrx/vrx_backend_sdlgpu.h"
 #include "vrx/vrx_gcmd.h"
 #include "vrx/vrx_key.h"
+#include "vrx/vrx_t2_sdlgpu.h"
 #include <string.h>
 #include <stdalign.h>
 
-bool vrx_backend_sdlgpu_init(vrx_backend_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame)
+bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame)
 {
 	if (!backend)
 		return SDL_SetError("Invalid VRX backend");
@@ -36,11 +36,11 @@ bool vrx_backend_sdlgpu_init(vrx_backend_sdlgpu_t *backend, SDL_GPUDevice *devic
 	}
 	return true;
 fail:
-	vrx_backend_sdlgpu_fini(backend);
+	vrx_t2_sdlgpu_fini(backend);
 	return false;
 }
 
-bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size)
+bool vrx_t2_sdlgpu_register_buffer(vrx_t2_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size)
 {
 	if (!backend || !backend->device || handle < 2 || handle >= VRX_MAX_GPU_BUFFERS ||
 	    !buffer || !size || !(usage & (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX)) ||
@@ -53,7 +53,7 @@ bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t 
 	return true;
 }
 
-bool vrx_backend_sdlgpu_begin(vrx_backend_sdlgpu_t *backend)
+bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend)
 {
 	if (!backend || !backend->device || backend->frame_active || backend->submission_failed)
 		return SDL_SetError("Invalid VRX frame begin");
@@ -75,7 +75,7 @@ bool vrx_backend_sdlgpu_begin(vrx_backend_sdlgpu_t *backend)
 	return true;
 }
 
-void vrx_backend_sdlgpu_fini(vrx_backend_sdlgpu_t *backend)
+void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend)
 {
 	if (!backend || !backend->device)
 		return;
@@ -95,7 +95,7 @@ void vrx_backend_sdlgpu_fini(vrx_backend_sdlgpu_t *backend)
 	memset(backend, 0, sizeof(*backend));
 }
 
-static bool vrx_validate_buffer(const vrx_backend_sdlgpu_t *backend, uint16_t handle, uint32_t offset, uint64_t bytes, SDL_GPUBufferUsageFlags usage)
+static bool vrx_validate_buffer(const vrx_t2_sdlgpu_t *backend, uint16_t handle, uint32_t offset, uint64_t bytes, SDL_GPUBufferUsageFlags usage)
 {
 	if (handle >= VRX_MAX_GPU_BUFFERS)
 		return false;
@@ -111,7 +111,7 @@ static bool vrx_validate_buffer(const vrx_backend_sdlgpu_t *backend, uint16_t ha
 	return true;
 }
 
-static bool vrx_validate_commands(const vrx_backend_sdlgpu_t *backend, const vrx_stream_t *stream)
+static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_stream_t *stream)
 {
 	for (size_t i = 0; i < stream->sorted_count; ++i) {
 		vrx_sortentry_t entry    = stream->sorted[i];
@@ -155,21 +155,20 @@ static bool vrx_validate_commands(const vrx_backend_sdlgpu_t *backend, const vrx
 	return true;
 }
 
-static void vrx_bind_draw_vertex(const vrx_backend_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
-SDL_GPURenderPass *pass, uint16_t handle, uint32_t offset, const float model_matrix[16])
-{
-	SDL_GPUBufferBinding vertex = {backend->buffers[handle].buffer, offset};
-	SDL_BindGPUVertexBuffers(pass, 0, &vertex, 1);
-	SDL_PushGPUVertexUniformData(commands, 0, model_matrix, 16 * sizeof(float));
-}
-
-bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *stream)
+bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, vrx_stream_t *stream)
 {
 	if (!backend || !backend->device || !backend->frame_active || !stream || !stream->buckets)
 		return SDL_SetError("Invalid VRX frame or stream");
-	vrx_stream_rsort(stream);
-	if (!vrx_validate_commands(backend, stream))
+	vrx_t2cmd_list_t list;
+	vrx_t2cmd_list_init(&list);
+	if (!vrx_t2cmd_compile(&list, stream)) {
+		vrx_t2cmd_list_free(&list);
+		return SDL_SetError("Invalid VRX draw command or Tier 2 compilation failed");
+	}
+	if (!vrx_validate_commands(backend, stream)) {
+		vrx_t2cmd_list_free(&list);
 		return false;
+	}
 
 	uint32_t slot = backend->frame_index;
 	uint32_t offset, size;
@@ -183,11 +182,14 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 	backend->frame_active     = false;
 
 	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(backend->device);
-	if (!commands)
+	if (!commands) {
+		vrx_t2cmd_list_free(&list);
 		return false;
+	}
 	SDL_GPUTexture *swapchain = NULL;
 	if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, backend->window, &swapchain, NULL, NULL)) {
 		SDL_CancelGPUCommandBuffer(commands);
+		vrx_t2cmd_list_free(&list);
 		return false;
 	}
 	bool ok = true;
@@ -204,68 +206,9 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 			SDL_EndGPUCopyPass(copy);
 		}
 	}
-	SDL_GPUColorTargetInfo target = {
-	.texture     = swapchain,
-	.clear_color = backend->clear_color,
-	.load_op     = SDL_GPU_LOADOP_CLEAR,
-	.store_op    = SDL_GPU_STOREOP_STORE,
-	};
-	SDL_GPURenderPass *pass = NULL;
-	if (swapchain && ok) {
-		pass = SDL_BeginGPURenderPass(commands, &target, 1, NULL);
-		if (!pass)
-			ok = false;
-	}
-	int active_pass = -1, active_pipeline = -1, active_material = -1;
-	for (size_t i = 0; ok && pass && i < stream->sorted_count; ++i) {
-		vrx_sortentry_t entry    = stream->sorted[i];
-		int             pass_id  = (int)VRX_KEY_GET_PASS(entry.key);
-		int             pipeline = (int)VRX_KEY_GET_PIPE(entry.key);
-		int             material = (int)VRX_KEY_GET_MATERIAL(entry.key);
-		if (active_pass != -1 && active_pass != pass_id) {
-			SDL_EndGPURenderPass(pass);
-			target.load_op = SDL_GPU_LOADOP_LOAD;
-			pass           = SDL_BeginGPURenderPass(commands, &target, 1, NULL);
-			if (!pass) {
-				ok = false;
-				break;
-			}
-			active_pipeline = active_material = -1;
-		}
-		active_pass = pass_id;
-		if (pipeline != active_pipeline) {
-			SDL_BindGPUGraphicsPipeline(pass, backend->pipelines[pipeline]);
-			active_pipeline = pipeline;
-			active_material = -1;
-		}
-		if (material != active_material) {
-			const vrx_sdlgpu_material_t *binding = &backend->materials[material];
-			if (binding->fragment_sampler_count)
-				SDL_BindGPUFragmentSamplers(pass, 0, binding->fragment_samplers, binding->fragment_sampler_count);
-			active_material = material;
-		}
-		switch (entry.tag) {
-		case VRX_GCMD_TAG_INDEXED: {
-			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
-			vrx_bind_draw_vertex(backend, commands, pass, cmd->vbo_handle, cmd->vertex_byte_offset, cmd->model_matrix);
-			SDL_GPUBufferBinding index = {backend->buffers[cmd->ibo_handle].buffer, cmd->index_byte_offset};
-			SDL_BindGPUIndexBuffer(pass, &index, backend->buffers[cmd->ibo_handle].index_size == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
-			SDL_DrawGPUIndexedPrimitives(pass, cmd->count, cmd->instance_count, 0, 0, 0);
-			break;
-		}
-		case VRX_GCMD_TAG_ARRAY: {
-			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
-			vrx_bind_draw_vertex(backend, commands, pass, cmd->vbo_handle, cmd->vertex_byte_offset, cmd->model_matrix);
-			SDL_DrawGPUPrimitives(pass, cmd->count, cmd->instance_count, 0, 0);
-			break;
-		}
-		default:
-			ok = SDL_SetError("Invalid VRX draw command tag %u", entry.tag);
-			break;
-		}
-	}
-	if (pass)
-		SDL_EndGPURenderPass(pass);
+	if (swapchain && ok)
+		ok = vrx_t2_sdlgpu_execute(backend, commands, swapchain, &list);
+	vrx_t2cmd_list_free(&list);
 	backend->fences[slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 	if (!backend->fences[slot]) {
 		backend->submission_failed = true;
@@ -273,4 +216,122 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 	}
 	backend->frame_index = (slot + 1) % VRX_FRAMES_IN_FLIGHT;
 	return ok;
+}
+
+bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend,
+SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain,
+const vrx_t2cmd_list_t *list)
+{
+	if (!backend || !commands || !swapchain || !list ||
+	    list->head > list->capacity || (list->head && !list->buffer))
+		return SDL_SetError("Invalid VRX Tier 2 replay arguments");
+	SDL_GPUColorTargetInfo target = {
+	.texture     = swapchain,
+	.clear_color = backend->clear_color,
+	.load_op     = SDL_GPU_LOADOP_CLEAR,
+	.store_op    = SDL_GPU_STOREOP_STORE,
+	};
+	SDL_GPURenderPass *pass   = NULL;
+	size_t             cursor = 0;
+	while (cursor < list->head) {
+		vrx_t2cmd_op_t op;
+		if (list->head - cursor < sizeof(op))
+			goto invalid;
+		memcpy(&op, list->buffer + cursor, sizeof(op));
+		size_t size;
+		switch (op.op) {
+		case VRX_T2OP_BEGIN_RENDER_PASS:
+		case VRX_T2OP_END_RENDER_PASS:
+			size = sizeof(vrx_t2cmd_op_t);
+			break;
+		case VRX_T2OP_BIND_PIPELINE:
+		case VRX_T2OP_BIND_MATERIAL:
+			size = sizeof(vrx_t2cmd_bind_handle_t);
+			break;
+		case VRX_T2OP_BIND_VERTEX_BUFFER:
+		case VRX_T2OP_BIND_INDEX_BUFFER:
+			size = sizeof(vrx_t2cmd_bind_buffer_t);
+			break;
+		case VRX_T2OP_PUSH_MODEL_MATRIX:
+			size = sizeof(vrx_t2cmd_model_matrix_t);
+			break;
+		case VRX_T2OP_DRAW_INDEXED:
+		case VRX_T2OP_DRAW_ARRAY:
+			size = sizeof(vrx_t2cmd_draw_t);
+			break;
+		default:
+			goto invalid;
+		}
+		if (size > list->head - cursor)
+			goto invalid;
+		const uint8_t *data = list->buffer + cursor;
+		cursor += size;
+		if (op.op == VRX_T2OP_BEGIN_RENDER_PASS) {
+			if (pass)
+				goto invalid;
+			pass = SDL_BeginGPURenderPass(commands, &target, 1, NULL);
+			if (!pass)
+				return false;
+			target.load_op = SDL_GPU_LOADOP_LOAD;
+		} else if (op.op == VRX_T2OP_END_RENDER_PASS) {
+			if (!pass)
+				goto invalid;
+			SDL_EndGPURenderPass(pass);
+			pass = NULL;
+		} else if (!pass) {
+			goto invalid;
+		} else if (op.op == VRX_T2OP_BIND_PIPELINE || op.op == VRX_T2OP_BIND_MATERIAL) {
+			vrx_t2cmd_bind_handle_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (op.op == VRX_T2OP_BIND_PIPELINE) {
+				if (cmd.handle >= backend->pipeline_count || !backend->pipelines || !backend->pipelines[cmd.handle])
+					goto invalid;
+				SDL_BindGPUGraphicsPipeline(pass, backend->pipelines[cmd.handle]);
+			} else {
+				if (cmd.handle >= backend->material_count || !backend->materials)
+					goto invalid;
+				const vrx_sdlgpu_material_t *material = &backend->materials[cmd.handle];
+				if (material->fragment_sampler_count && !material->fragment_samplers)
+					goto invalid;
+				if (material->fragment_sampler_count)
+					SDL_BindGPUFragmentSamplers(pass, 0, material->fragment_samplers, material->fragment_sampler_count);
+			}
+		} else if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER || op.op == VRX_T2OP_BIND_INDEX_BUFFER) {
+			vrx_t2cmd_bind_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer)
+				goto invalid;
+			const vrx_sdlgpu_buffer_t *buffer = &backend->buffers[cmd.handle];
+			if (cmd.byte_offset >= buffer->size ||
+			    (op.op == VRX_T2OP_BIND_VERTEX_BUFFER && !(buffer->usage & SDL_GPU_BUFFERUSAGE_VERTEX)) ||
+			    (op.op == VRX_T2OP_BIND_INDEX_BUFFER &&
+			     (!(buffer->usage & SDL_GPU_BUFFERUSAGE_INDEX) ||
+			      (buffer->index_size != 2 && buffer->index_size != 4) ||
+			      cmd.byte_offset % buffer->index_size)))
+				goto invalid;
+			SDL_GPUBufferBinding binding = {buffer->buffer, cmd.byte_offset};
+			if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER)
+				SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+			else
+				SDL_BindGPUIndexBuffer(pass, &binding, buffer->index_size == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		} else if (op.op == VRX_T2OP_PUSH_MODEL_MATRIX) {
+			vrx_t2cmd_model_matrix_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			SDL_PushGPUVertexUniformData(commands, 0, cmd.matrix, sizeof(cmd.matrix));
+		} else {
+			vrx_t2cmd_draw_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (op.op == VRX_T2OP_DRAW_INDEXED)
+				SDL_DrawGPUIndexedPrimitives(pass, cmd.count, cmd.instance_count, 0, 0, 0);
+			else
+				SDL_DrawGPUPrimitives(pass, cmd.count, cmd.instance_count, 0, 0);
+		}
+	}
+	if (pass)
+		goto invalid;
+	return true;
+invalid:
+	if (pass)
+		SDL_EndGPURenderPass(pass);
+	return SDL_SetError("Invalid VRX Tier 2 command list");
 }

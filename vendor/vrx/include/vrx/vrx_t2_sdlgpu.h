@@ -1,6 +1,6 @@
 #pragma once
-#include "vrx/vrx_stream.h"
 #include "vrx/vrx_gring.h"
+#include "vrx/vrx_t2.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
@@ -33,14 +33,16 @@ typedef struct {
 	uint32_t                        frame_index;
 	bool                            frame_active;
 	bool                            submission_failed;
-} vrx_backend_sdlgpu_t;
+} vrx_t2_sdlgpu_t;
 
-bool vrx_backend_sdlgpu_init(vrx_backend_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame);
+bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame);
+bool vrx_t2_sdlgpu_register_buffer(vrx_t2_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size);
+bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend);
+void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
+/* Compile, upload and submit a frame from the stream. */
+bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, vrx_stream_t *stream);
 
-bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size);
-bool vrx_backend_sdlgpu_begin(vrx_backend_sdlgpu_t *backend);
-
-// Finalize / cleanup the SDL_gpu backend
-void vrx_backend_sdlgpu_fini(vrx_backend_sdlgpu_t *backend);
-
-bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *s);
+/* Replay a compiled list into an existing command buffer and swapchain texture. */
+bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend,
+SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain,
+const vrx_t2cmd_list_t *list);

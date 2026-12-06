@@ -74,7 +74,7 @@ cleanup:
 	return result;
 }
 
-static bool submit_draws(vrx_stream_t *stream, vrx_backend_sdlgpu_t *backend, uint64_t frame)
+static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, uint64_t frame)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
@@ -128,7 +128,7 @@ int main(int argc, char **argv)
 	SDL_Window              *window       = NULL;
 	SDL_GPUDevice           *device       = NULL;
 	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
-	vrx_backend_sdlgpu_t     backend      = {0};
+	vrx_t2_sdlgpu_t          backend      = {0};
 	vrx_stream_t             stream       = {0};
 	bool                     claimed      = false;
 	if (!SDL_Init(SDL_INIT_VIDEO))
@@ -141,7 +141,7 @@ int main(int argc, char **argv)
 		goto cleanup;
 	claimed = true;
 	if (!create_pipelines(device, window, pipelines) ||
-	    !vrx_backend_sdlgpu_init(&backend, device, window, 4096))
+	    !vrx_t2_sdlgpu_init(&backend, device, window, 4096))
 		goto cleanup;
 	vrx_sdlgpu_material_t material = {0};
 	backend.pipelines              = pipelines;
@@ -161,8 +161,8 @@ int main(int argc, char **argv)
 		}
 		if (!running)
 			break;
-		if (!vrx_backend_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend, frames) ||
-		    !vrx_backend_sdlgpu_execute(&backend, &stream))
+		if (!vrx_t2_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend, frames) ||
+		    !vrx_t2_sdlgpu_submit(&backend, &stream))
 			goto cleanup;
 		vrx_stream_clear(&stream);
 		++frames;
@@ -176,7 +176,7 @@ cleanup:
 	vrx_stream_fini(&stream);
 	if (device) {
 		SDL_WaitForGPUIdle(device);
-		vrx_backend_sdlgpu_fini(&backend);
+		vrx_t2_sdlgpu_fini(&backend);
 		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i)
 			if (pipelines[i])
 				SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);
