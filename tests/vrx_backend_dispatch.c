@@ -5,7 +5,7 @@
 
 static int            token;
 static unsigned       draws, vertex_binds, index_binds, uniforms, passes, pipeline_binds;
-static SDL_GPUBuffer *vertex_buffer, *index_buffer;
+static SDL_GPUBuffer *vertex_buffer, *index_buffer_16, *index_buffer_32;
 
 void SDLCALL SDL_UnmapGPUTransferBuffer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *transfer)
 {
@@ -65,7 +65,7 @@ const void *data, Uint32 length)
 void SDLCALL SDL_BindGPUIndexBuffer(SDL_GPURenderPass *pass, const SDL_GPUBufferBinding *binding,
 SDL_GPUIndexElementSize size)
 {
-	assert(pass && binding->buffer == index_buffer);
+	assert(pass && binding->buffer == (draws == 0 ? index_buffer_16 : index_buffer_32));
 	assert(binding->offset == (draws == 0 ? 2u : 4u));
 	assert(size == (draws == 0 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT));
 	++index_binds;
@@ -109,9 +109,11 @@ int main(void)
 	backend.materials                 = &material;
 	backend.material_count            = 1;
 	vertex_buffer                     = (SDL_GPUBuffer *)&backend.buffers[2];
-	index_buffer                      = (SDL_GPUBuffer *)&backend.buffers[3];
-	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){vertex_buffer, 128, SDL_GPU_BUFFERUSAGE_VERTEX};
-	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){index_buffer, 128, SDL_GPU_BUFFERUSAGE_INDEX};
+	index_buffer_16                   = (SDL_GPUBuffer *)&backend.buffers[3];
+	index_buffer_32                   = (SDL_GPUBuffer *)&backend.buffers[4];
+	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){vertex_buffer, 128, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
+	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){index_buffer_16, 128, SDL_GPU_BUFFERUSAGE_INDEX, 2};
+	backend.buffers[4]                = (vrx_sdlgpu_buffer_t){index_buffer_32, 128, SDL_GPU_BUFFERUSAGE_INDEX, 4};
 
 	vrx_gcmd_indexed_t indexed = {
 	.model_matrix       = {1},
@@ -121,7 +123,6 @@ int main(void)
 	.index_byte_offset  = 2,
 	.count              = 3,
 	.instance_count     = 2,
-	.index_size         = 2,
 	};
 	vrx_gcmd_array_t array = {
 	.model_matrix       = {2},
@@ -133,8 +134,8 @@ int main(void)
 	assert(vrx_stream_submit_array(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &array));
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &indexed));
 	indexed.model_matrix[0]   = 3;
+	indexed.ibo_handle        = 4;
 	indexed.index_byte_offset = 4;
-	indexed.index_size        = 4;
 	indexed.count             = 5;
 	indexed.instance_count    = 4;
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(1, 0, 0, 0), &indexed));

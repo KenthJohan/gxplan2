@@ -15,6 +15,7 @@ typedef struct {
 	SDL_GPUBuffer          *buffer;
 	uint32_t                size;
 	SDL_GPUBufferUsageFlags usage;
+	uint8_t                 index_size;
 } vrx_sdlgpu_buffer_t;
 
 typedef struct {
@@ -36,7 +37,7 @@ typedef struct {
 
 bool vrx_backend_sdlgpu_init(vrx_backend_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame);
 
-bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage);
+bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size);
 bool vrx_backend_sdlgpu_begin(vrx_backend_sdlgpu_t *backend);
 
 // Finalize / cleanup the SDL_gpu backend

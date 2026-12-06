@@ -18,11 +18,11 @@ bool vrx_backend_sdlgpu_init(vrx_backend_sdlgpu_t *backend, SDL_GPUDevice *devic
 	.usage = SDL_GPU_BUFFERUSAGE_VERTEX,
 	.size  = bytes_per_frame * VRX_FRAMES_IN_FLIGHT,
 	};
-	backend->buffers[0] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage};
+	backend->buffers[0] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 0};
 	if (!backend->buffers[0].buffer)
 		goto fail;
 	info.usage          = SDL_GPU_BUFFERUSAGE_INDEX;
-	backend->buffers[1] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage};
+	backend->buffers[1] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 2};
 	if (!backend->buffers[1].buffer)
 		goto fail;
 	SDL_GPUTransferBufferCreateInfo transfer_info = {
@@ -40,15 +40,16 @@ fail:
 	return false;
 }
 
-bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage)
+bool vrx_backend_sdlgpu_register_buffer(vrx_backend_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size)
 {
 	if (!backend || !backend->device || handle < 2 || handle >= VRX_MAX_GPU_BUFFERS ||
 	    !buffer || !size || !(usage & (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX)) ||
 	    (usage & (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX)) ==
 	    (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX) ||
+	    ((usage & SDL_GPU_BUFFERUSAGE_INDEX) ? (index_size != 2 && index_size != 4) : index_size != 0) ||
 	    backend->buffers[handle].buffer)
 		return SDL_SetError("Invalid or already registered VRX buffer");
-	backend->buffers[handle] = (vrx_sdlgpu_buffer_t){buffer, size, usage};
+	backend->buffers[handle] = (vrx_sdlgpu_buffer_t){buffer, size, usage, index_size};
 	return true;
 }
 
@@ -128,10 +129,13 @@ static bool vrx_validate_commands(const vrx_backend_sdlgpu_t *backend, const vrx
 			if (!cmd->count || !cmd->instance_count ||
 			    !vrx_validate_buffer(backend, cmd->vbo_handle, cmd->vertex_byte_offset, 1, SDL_GPU_BUFFERUSAGE_VERTEX))
 				return SDL_SetError("Invalid VRX vertex buffer or draw count");
-			if ((cmd->index_size != 2 && cmd->index_size != 4) ||
-			    cmd->index_byte_offset % cmd->index_size ||
+			if (cmd->ibo_handle >= VRX_MAX_GPU_BUFFERS)
+				return SDL_SetError("Invalid VRX index buffer, offset, count or index size");
+			const vrx_sdlgpu_buffer_t *index_buffer = &backend->buffers[cmd->ibo_handle];
+			if ((index_buffer->index_size != 2 && index_buffer->index_size != 4) ||
+			    cmd->index_byte_offset % index_buffer->index_size ||
 			    !vrx_validate_buffer(backend, cmd->ibo_handle, cmd->index_byte_offset,
-			    (uint64_t)cmd->count * cmd->index_size, SDL_GPU_BUFFERUSAGE_INDEX))
+			    (uint64_t)cmd->count * index_buffer->index_size, SDL_GPU_BUFFERUSAGE_INDEX))
 				return SDL_SetError("Invalid VRX index buffer, offset, count or index size");
 			break;
 		}
@@ -245,7 +249,7 @@ bool vrx_backend_sdlgpu_execute(vrx_backend_sdlgpu_t *backend, vrx_stream_t *str
 			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
 			vrx_bind_draw_vertex(backend, commands, pass, cmd->vbo_handle, cmd->vertex_byte_offset, cmd->model_matrix);
 			SDL_GPUBufferBinding index = {backend->buffers[cmd->ibo_handle].buffer, cmd->index_byte_offset};
-			SDL_BindGPUIndexBuffer(pass, &index, cmd->index_size == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+			SDL_BindGPUIndexBuffer(pass, &index, backend->buffers[cmd->ibo_handle].index_size == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
 			SDL_DrawGPUIndexedPrimitives(pass, cmd->count, cmd->instance_count, 0, 0, 0);
 			break;
 		}

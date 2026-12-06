@@ -74,7 +74,7 @@ cleanup:
 	return result;
 }
 
-static bool submit_draws(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint64_t frame)
+static bool submit_draws(vrx_stream_t *stream, vrx_backend_sdlgpu_t *backend, uint64_t frame)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
@@ -86,6 +86,8 @@ static bool submit_draws(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint
 	const bool        use_32      = frame % 2 != 0;
 	const uint32_t    index_bytes = use_32 ? sizeof(indices32) : sizeof(indices16);
 	const uint32_t    index_size  = use_32 ? sizeof(uint32_t) : sizeof(uint16_t);
+	vrx_gring_allocator_t *ring   = &backend->ring;
+	backend->buffers[1].index_size = (uint8_t)index_size;
 	vrx_gring_slice_t vertex, index;
 	if (!vrx_gring_alloc(ring, VRX_GRING_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
 	    !vrx_gring_alloc(ring, VRX_GRING_INDEX, index_bytes, index_size, &index))
@@ -103,7 +105,6 @@ static bool submit_draws(vrx_stream_t *stream, vrx_gring_allocator_t *ring, uint
 	.index_byte_offset  = index.byte_offset,
 	.count              = 3,
 	.instance_count     = 1,
-	.index_size         = (uint8_t)index_size,
 	};
 	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &cmd))
 		return SDL_SetError("VRX stream is full");
@@ -160,7 +161,7 @@ int main(int argc, char **argv)
 		}
 		if (!running)
 			break;
-		if (!vrx_backend_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend.ring, frames) ||
+		if (!vrx_backend_sdlgpu_begin(&backend) || !submit_draws(&stream, &backend, frames) ||
 		    !vrx_backend_sdlgpu_execute(&backend, &stream))
 			goto cleanup;
 		vrx_stream_clear(&stream);

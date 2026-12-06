@@ -67,7 +67,7 @@ static void test_stream(void)
 	assert(vrx_stream_init(&stream, 2, 4, 1024));
 	assert((uintptr_t)stream.sorted % 64 == 0 && (uintptr_t)stream.scratch % 64 == 0);
 	assert((uintptr_t)stream.buckets[0].indices % 64 == 0);
-	vrx_gcmd_indexed_t draw   = {.count = 3, .ibo_handle = 3, .index_size = 2, .instance_count = 1};
+	vrx_gcmd_indexed_t draw   = {.count = 3, .ibo_handle = 3, .instance_count = 1};
 	vrx_gcmd_array_t   array  = {.count = 7, .vbo_handle = 2, .instance_count = 4};
 	uint64_t           keys[] = {
     VRX_KEY_MAKE(255, 65535, 65535, 0),
@@ -149,15 +149,20 @@ static void test_validation(void)
 	vrx_sdlgpu_material_t material    = {0};
 	backend.materials                 = &material;
 	backend.material_count            = 1;
-	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_VERTEX};
-	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 8, SDL_GPU_BUFFERUSAGE_INDEX};
-	vrx_gcmd_indexed_t draw           = {.vbo_handle = 2, .ibo_handle = 3, .count = 3, .instance_count = 1, .index_size = 4};
+	backend.buffers[2]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_VERTEX, 0};
+	backend.buffers[3]                = (vrx_sdlgpu_buffer_t){(SDL_GPUBuffer *)&backend, 64, SDL_GPU_BUFFERUSAGE_INDEX, 3};
+	vrx_gcmd_indexed_t draw           = {.vbo_handle = 2, .ibo_handle = 3, .count = 3, .instance_count = 1};
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
+	assert(strstr(SDL_GetError(), "index buffer"));
+	vrx_stream_clear(&stream);
+	backend.buffers[3].index_size = 4;
+	backend.buffers[3].size       = 8;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));
 	vrx_stream_clear(&stream);
 	draw.ibo_handle = UINT16_MAX;
-	draw.index_size = 2;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	assert(!vrx_backend_sdlgpu_execute(&backend, &stream));
 	assert(strstr(SDL_GetError(), "index buffer"));

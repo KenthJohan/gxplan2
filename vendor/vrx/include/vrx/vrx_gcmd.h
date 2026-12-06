@@ -17,7 +17,6 @@ typedef struct {
 	uint32_t index_byte_offset;  // 0 for standalone static mesh, or slice.byte_offset for dynamic
 	uint32_t count;              // Number of indices
 	uint32_t instance_count;     // 1 for standard draw, N for instanced meshes/particles
-	uint8_t  index_size;         // 2 or 4 bytes
 } vrx_gcmd_indexed_t;
 
 typedef struct {
