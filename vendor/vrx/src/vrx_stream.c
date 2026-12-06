@@ -1,0 +1,157 @@
+#include "vrx/vrx_stream.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+
+static inline int vrx_sortentry_cmp(const void *a, const void *b)
+{
+	uint64_t ka = ((const vrx_sortentry_t *)a)->key;
+	uint64_t kb = ((const vrx_sortentry_t *)b)->key;
+	return (ka > kb) - (ka < kb);
+}
+
+void vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes)
+{
+	s->num_threads = num_threads;
+	s->buckets     = (vrx_tbucket_t *)calloc(num_threads, sizeof(vrx_tbucket_t));
+	s->sorted_cap  = num_threads * max_cmds_per_thread;
+	s->sorted      = (vrx_sortentry_t *)malloc(s->sorted_cap * sizeof(vrx_sortentry_t));
+	s->scratch     = (vrx_sortentry_t *)malloc(s->sorted_cap * sizeof(vrx_sortentry_t));
+
+	for (size_t i = 0; i < num_threads; ++i) {
+		s->buckets[i].capacity       = max_cmds_per_thread;
+		s->buckets[i].indices        = (vrx_sortentry_t *)malloc(max_cmds_per_thread * sizeof(vrx_sortentry_t));
+		s->buckets[i].arena.capacity = arena_bytes;
+		s->buckets[i].arena.buffer   = (uint8_t *)malloc(arena_bytes);
+	}
+}
+
+void vrx_stream_clear(vrx_stream_t *s)
+{
+	for (size_t t = 0; t < s->num_threads; ++t) {
+		s->buckets[t].count      = 0;
+		s->buckets[t].arena.head = 0;
+	}
+}
+
+void vrx_stream_fini(vrx_stream_t *s)
+{
+	for (size_t t = 0; t < s->num_threads; ++t) {
+		free(s->buckets[t].indices);
+		free(s->buckets[t].arena.buffer);
+	}
+	free(s->buckets);
+	free(s->sorted);
+	free(s->scratch);
+}
+
+void vrx_stream_qsort(vrx_stream_t *s)
+{
+	size_t total = 0;
+	for (size_t t = 0; t < s->num_threads; ++t) {
+		size_t n = s->buckets[t].count;
+		memcpy(s->sorted + total, s->buckets[t].indices, n * sizeof(vrx_sortentry_t));
+		total += n;
+	}
+	qsort(s->sorted, total, sizeof(vrx_sortentry_t), vrx_sortentry_cmp);
+	s->sorted_count = total;
+}
+
+void vrx_stream_rsort(vrx_stream_t *s)
+{
+	// 1. Gather all thread-local index arrays into one contiguous buffer
+	s->sorted_count = 0;
+	for (size_t t = 0; t < s->num_threads; ++t) {
+		size_t n = s->buckets[t].count;
+		if (n > 0) {
+			memcpy(s->sorted + s->sorted_count, s->buckets[t].indices, n * sizeof(vrx_sortentry_t));
+			s->sorted_count += n;
+		}
+	}
+
+	if (s->sorted_count <= 1) {
+		return;
+	}
+
+	// 2. Single-pass histogram build for all 8 bytes at once (1 read of keys instead of 8!)
+	uint32_t hist[8][256] = {0};
+	for (size_t i = 0; i < s->sorted_count; ++i) {
+		uint64_t k = s->sorted[i].key;
+		hist[0][(k >> 0) & 0xFF]++;
+		hist[1][(k >> 8) & 0xFF]++;
+		hist[2][(k >> 16) & 0xFF]++;
+		hist[3][(k >> 24) & 0xFF]++;
+		hist[4][(k >> 32) & 0xFF]++;
+		hist[5][(k >> 40) & 0xFF]++;
+		hist[6][(k >> 48) & 0xFF]++;
+		hist[7][(k >> 56) & 0xFF]++;
+	}
+
+	// 3. Ping-pong between `s->sorted` and `s->scratch` across the 8 byte passes
+	vrx_sortentry_t *src = s->sorted;
+	vrx_sortentry_t *dst = s->scratch;
+
+	for (int pass = 0; pass < 8; ++pass) {
+		uint32_t *count = hist[pass];
+
+		// Optimization: Skip pass if all entries share the exact same byte value
+		// (Very common for upper pass/pipeline bits when few passes are active!)
+		bool all_same = false;
+		for (int b = 0; b < 256; ++b) {
+			if (count[b] == s->sorted_count) {
+				all_same = true;
+				break;
+			}
+		}
+		if (all_same) {
+			continue;
+		}
+
+		// Convert counts into exclusive prefix sums (target write offsets)
+		uint32_t offset = 0;
+		for (int b = 0; b < 256; ++b) {
+			uint32_t c = count[b];
+			count[b]   = offset;
+			offset += c;
+		}
+
+		// Scatter entries into sorted order for this byte
+		int shift = pass * 8;
+		for (size_t i = 0; i < s->sorted_count; ++i) {
+			uint8_t byte       = (uint8_t)((src[i].key >> shift) & 0xFF);
+			dst[count[byte]++] = src[i];
+		}
+
+		// Swap src and dst pointers for the next pass
+		vrx_sortentry_t *tmp = src;
+		src                  = dst;
+		dst                  = tmp;
+	}
+
+	// 4. If an odd number of passes ran, copy final result back into `s->sorted`
+	if (src != s->sorted) {
+		memcpy(s->sorted, src, s->sorted_count * sizeof(vrx_sortentry_t));
+	}
+}
+
+void vrx_stream_push(vrx_stream_t *s, uint16_t tid, uint64_t key, uint16_t tag, const void *payload, size_t size, size_t align)
+{
+	vrx_tbucket_t *b       = &s->buckets[tid];
+	size_t         aligned = (b->arena.head + align - 1) & ~(align - 1);
+	uint32_t       offset  = (uint32_t)aligned;
+
+	memcpy(b->arena.buffer + offset, payload, size);
+	b->arena.head = aligned + size;
+
+	b->indices[b->count++] = (vrx_sortentry_t){
+	.key            = key,
+	.payload_offset = offset,
+	.thread_id      = tid,
+	.tag            = tag,
+	};
+}
+
+void *vrx_stream_payload(const vrx_stream_t *s, vrx_sortentry_t e)
+{
+	return s->buckets[e.thread_id].arena.buffer + e.payload_offset;
+}
