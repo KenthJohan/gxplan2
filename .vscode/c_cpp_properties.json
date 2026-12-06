@@ -1,0 +1,27 @@
+{
+    "configurations": [
+        {
+            "name": "Linux",
+            "includePath": [
+                    "${workspaceFolder}/**/test/*/include",
+                    "${workspaceFolder}/vendor/eg/*/include",
+                    "${workspaceFolder}/vendor/vrx/include",
+                    "${HOME}/bake3/include",
+                    "${HOME}/bake3/include/*/*",
+                    "${HOME}/bake3/test"
+            ],
+            "defines": [
+                "_DEBUG",
+                "UNICODE",
+                "_UNICODE",
+                "_GNU_SOURCE",
+				"FLECS_SCRIPT_MATH"
+            ],
+            "compilerPath": "/usr/bin/gcc",
+            "cStandard": "c17",
+            "cppStandard": "c++20",
+            "intelliSenseMode": "clang-x64"
+        }
+    ],
+    "version": 4
+}
