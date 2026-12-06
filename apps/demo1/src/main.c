@@ -2,6 +2,11 @@
 
 #include <vrx.h>
 
+void record_frame(vrx_stream_t *stream)
+{
+    (void)stream;
+}
+
 int main(int argc, char **argv)
 {
 	// Suppress unused parameter warnings
@@ -16,16 +21,15 @@ int main(int argc, char **argv)
 
 	// --- FRAME LOOP ---
 	while (true) {
-		// Phase 1: Parallel Tier 1 recording (threads run concurrently, zero locks)
-		worker_thread_0_cull_scene(&stream);
-		worker_thread_1_cull_vfx(&stream);
+		// Phase 1: record frame
+		record_frame(&stream);
 
 		// Phase 2: Sort 16-byte keys & compile into minimal Tier 2 RHI commands
 		vrx_backend_sdlgpu_execute(&backend, &stream);
 
 		// Phase 3: Reset bump arenas in O(1) time for next frame
 		vrx_stream_clear(&stream);
-        break;
+		break;
 	}
 
 	vrx_backend_sdlgpu_fini(&backend);
