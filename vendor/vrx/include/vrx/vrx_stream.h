@@ -31,6 +31,7 @@ typedef struct {
 	vrx_sortentry_t *scratch; // Temporary buffer used during radix sort passes
 	size_t           sorted_count;
 	size_t           sorted_cap;
+	bool             sorted_valid; // Snapshot exists; bucket counts determine freshness.
 } vrx_stream_t;
 
 bool vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes);

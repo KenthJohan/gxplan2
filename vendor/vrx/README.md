@@ -26,7 +26,9 @@ SDL does not allow vertex and index usage on the same buffer.
    publish their writes.
 4. Sort with `vrx_stream_rsort`, then call `vrx_t2cmd_compile` while staging
    is mapped. Initialize a `vrx_t2cmd_list_t` once and reuse it across frames;
-   compilation replaces its contents. Free it when finished.
+   compilation validates the sorted snapshot and draw payloads, and replaces
+   the list contents. Sort again after any subsequent successful submission;
+   even an empty stream must be sorted. Free the list when finished.
 5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then clear the stream
    before the next frame. Submission validates the list before unmapping staging
    memory, uploads the used range to both GPU buffers, replays the list, and

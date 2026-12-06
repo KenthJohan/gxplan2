@@ -52,5 +52,5 @@ void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list);
 void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list);
 void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
 
-/* Compile a previously sorted stream, replacing list contents. On failure, the list is empty. */
+/* Compile a current sorted stream, replacing list contents. On failure, the list is empty. */
 bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream);

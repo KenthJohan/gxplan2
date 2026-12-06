@@ -64,37 +64,69 @@ static bool emit_buffer(vrx_t2cmd_list_t *list, vrx_t2op_t op, uint32_t handle, 
 	return emit(list, &cmd, sizeof(cmd));
 }
 
+static bool vrx_t2cmd_validate_stream(const vrx_stream_t *stream)
+{
+	if (!stream || !stream->buckets || !stream->sorted || !stream->sorted_valid ||
+	    stream->sorted_count > stream->sorted_cap)
+		return false;
+	size_t total = 0;
+	for (size_t i = 0; i < stream->num_threads; ++i) {
+		const vrx_tbucket_t *bucket = &stream->buckets[i];
+		if (bucket->count > bucket->capacity || bucket->count > stream->sorted_cap - total)
+			return false;
+		total += bucket->count;
+	}
+	if (total != stream->sorted_count)
+		return false;
+	for (size_t i = 0; i < stream->sorted_count; ++i) {
+		vrx_sortentry_t entry = stream->sorted[i];
+		if (entry.thread_id >= stream->num_threads || (i && stream->sorted[i - 1].key > entry.key))
+			return false;
+		size_t payload_size, payload_align;
+		switch (entry.tag) {
+		case VRX_GCMD_TAG_INDEXED:
+			payload_size  = sizeof(vrx_gcmd_indexed_t);
+			payload_align = alignof(vrx_gcmd_indexed_t);
+			break;
+		case VRX_GCMD_TAG_ARRAY:
+			payload_size  = sizeof(vrx_gcmd_array_t);
+			payload_align = alignof(vrx_gcmd_array_t);
+			break;
+		default:
+			return false;
+		}
+		const vrx_arena_t *arena = &stream->buckets[entry.thread_id].arena;
+		if (!arena->buffer || arena->head > arena->capacity || entry.payload_offset % payload_align ||
+		    entry.payload_offset > arena->head || payload_size > arena->head - entry.payload_offset)
+			return false;
+		if (entry.tag == VRX_GCMD_TAG_INDEXED) {
+			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
+			if (!cmd->count || !cmd->instance_count)
+				return false;
+		} else {
+			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
+			if (!cmd->count || !cmd->instance_count)
+				return false;
+		}
+	}
+	return true;
+}
+
 bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream)
 {
 	if (!list)
 		return false;
 	vrx_t2cmd_list_clear(list);
-	if (!stream || !stream->buckets)
+	if (!vrx_t2cmd_validate_stream(stream))
 		return false;
 	if (!emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))
 		goto fail;
 	int active_pass = -1, active_pipeline = -1, active_material = -1;
 	for (size_t i = 0; i < stream->sorted_count; ++i) {
-		vrx_sortentry_t entry = stream->sorted[i];
-		size_t          payload_size, payload_align;
-		if (entry.tag == VRX_GCMD_TAG_INDEXED) {
-			payload_size  = sizeof(vrx_gcmd_indexed_t);
-			payload_align = alignof(vrx_gcmd_indexed_t);
-		} else if (entry.tag == VRX_GCMD_TAG_ARRAY) {
-			payload_size  = sizeof(vrx_gcmd_array_t);
-			payload_align = alignof(vrx_gcmd_array_t);
-		} else {
-			goto fail;
-		}
-		if (entry.thread_id >= stream->num_threads || entry.payload_offset % payload_align)
-			goto fail;
-		const vrx_arena_t *arena = &stream->buckets[entry.thread_id].arena;
-		if (!arena->buffer || entry.payload_offset > arena->head ||
-		    payload_size > arena->head - entry.payload_offset)
-			goto fail;
-		int pass     = (int)VRX_KEY_GET_PASS(entry.key);
-		int pipeline = (int)VRX_KEY_GET_PIPE(entry.key);
-		int material = (int)VRX_KEY_GET_MATERIAL(entry.key);
+		vrx_sortentry_t entry    = stream->sorted[i];
+		int             pass     = (int)VRX_KEY_GET_PASS(entry.key);
+		int             pipeline = (int)VRX_KEY_GET_PIPE(entry.key);
+		int             material = (int)VRX_KEY_GET_MATERIAL(entry.key);
 		if (active_pass != -1 && active_pass != pass) {
 			if (!emit_op(list, VRX_T2OP_END_RENDER_PASS) ||
 			    !emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))

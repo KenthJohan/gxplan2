@@ -66,6 +66,7 @@ void vrx_stream_clear(vrx_stream_t *s)
 		s->buckets[t].arena.head = 0;
 	}
 	s->sorted_count = 0;
+	s->sorted_valid = false;
 }
 
 void vrx_stream_fini(vrx_stream_t *s)
@@ -90,6 +91,7 @@ void vrx_stream_qsort(vrx_stream_t *s)
 	}
 	qsort(s->sorted, total, sizeof(vrx_sortentry_t), vrx_sortentry_cmp);
 	s->sorted_count = total;
+	s->sorted_valid = true;
 }
 
 void vrx_stream_rsort(vrx_stream_t *s)
@@ -104,6 +106,7 @@ void vrx_stream_rsort(vrx_stream_t *s)
 		}
 	}
 
+	s->sorted_valid = true;
 	if (s->sorted_count <= 1) {
 		return;
 	}
