@@ -3,12 +3,7 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
-typedef struct {
-	SDL_GPUBuffer          *vertex_buffer;
-	SDL_GPUBuffer          *index_buffer;
-	SDL_GPUIndexElementSize index_size;
-	uint32_t                index_count;
-} vrx_sdlgpu_mesh_t;
+#define VRX_MAX_GPU_BUFFERS 4096
 
 typedef struct {
 	const SDL_GPUTextureSamplerBinding *fragment_samplers;
@@ -22,9 +17,9 @@ typedef struct {
 	size_t                          pipeline_count;
 	const vrx_sdlgpu_material_t    *materials;
 	size_t                          material_count;
-	const vrx_sdlgpu_mesh_t        *meshes;
-	size_t                          mesh_count;
 	SDL_FColor                      clear_color;
+	SDL_GPUBuffer                  *buffers[VRX_MAX_GPU_BUFFERS];
+	uint16_t                        next_free_slot;
 } vrx_backend_sdlgpu_t;
 
 void vrx_backend_sdlgpu_init(vrx_backend_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window);

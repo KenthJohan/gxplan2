@@ -4,31 +4,18 @@
 #include <stdalign.h>
 #include "vrx/vrx_stream.h"
 
+#define VRX_INVALID_HANDLE 0xFFFF
+
 typedef enum {
-	VRX_GCMD_TAG_MESH      = 0,
-	VRX_GCMD_TAG_PARTICLES = 1,
+	VRX_GCMD_TAG_INDEXED = 0,
 } vrx_gcmd_tag_t;
 
 typedef struct {
-	float    model_matrix[16];
-	uint16_t mesh_buffer_id;
-	uint32_t index_count;
-	uint32_t first_index;
-	int32_t  vertex_offset;
-} vrx_gcmd_mesh_t;
-
-typedef struct {
-	float    emitter_pos[4];
-	uint16_t mesh_buffer_id;
-	uint32_t particle_count;
-} vrx_gcmd_particles_t;
-
-static inline void vrx_stream_submit_mesh(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_mesh_t *cmd)
-{
-	vrx_stream_push(s, tid, key, VRX_GCMD_TAG_MESH, cmd, sizeof(*cmd), alignof(vrx_gcmd_mesh_t));
-}
-
-static inline void vrx_stream_submit_particles(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_particles_t *cmd)
-{
-	vrx_stream_push(s, tid, key, VRX_GCMD_TAG_PARTICLES, cmd, sizeof(*cmd), alignof(vrx_gcmd_particles_t));
-}
+	float    model_matrix[16];   // World transform (identity matrix for screen-space UI/particles)
+	uint16_t vbo_handle;         // Static mesh handle
+	uint16_t ibo_handle;         // Static index handle. VRX_INVALID_HANDLE if not used.
+	uint32_t vertex_byte_offset; // 0 for standalone static mesh, or slice.byte_offset for dynamic
+	uint32_t index_byte_offset;  // 0 for standalone static mesh, or slice.byte_offset for dynamic
+	uint32_t count;              // Number of indices to draw when using an index buffer, or number of vertices to draw if ibo_handle is VRX_INVALID_HANDLE
+	uint32_t instance_count;     // 1 for standard draw, N for instanced meshes/particles
+} vrx_gcmd_indexed_t;
