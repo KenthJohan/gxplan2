@@ -357,6 +357,133 @@ bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list
 	return ok;
 }
 
+
+static bool execute_op(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
+	SDL_GPUColorTargetInfo *target, SDL_GPURenderPass **pass, vrx_t2op_t op,
+	const uint8_t *data)
+{
+	if (op != VRX_T2OP_BEGIN_RENDER_PASS && op != VRX_T2OP_END_RENDER_PASS && !*pass)
+		goto invalid;
+
+	switch (op) {
+	case VRX_T2OP_BEGIN_RENDER_PASS:
+		if (*pass)
+			goto invalid;
+		*pass = SDL_BeginGPURenderPass(commands, target, 1, NULL);
+		if (!*pass)
+			return false;
+		target->load_op = SDL_GPU_LOADOP_LOAD;
+		break;
+	case VRX_T2OP_END_RENDER_PASS:
+		if (!*pass)
+			goto invalid;
+		SDL_EndGPURenderPass(*pass);
+		*pass = NULL;
+		break;
+	case VRX_T2OP_BIND_PIPELINE: {
+		vrx_t2cmd_bind_handle_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		if (cmd.handle >= backend->pipeline_count || !backend->pipelines ||
+		    !backend->pipelines[cmd.handle])
+			goto invalid;
+		SDL_BindGPUGraphicsPipeline(*pass, backend->pipelines[cmd.handle]);
+		break;
+	}
+	case VRX_T2OP_BIND_MATERIAL: {
+		vrx_t2cmd_bind_handle_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		if (cmd.handle >= backend->material_count || !backend->materials)
+			goto invalid;
+		const vrx_sdlgpu_material_t *material = &backend->materials[cmd.handle];
+		if (material->fragment_sampler_count && !material->fragment_samplers)
+			goto invalid;
+		if (material->fragment_sampler_count)
+			SDL_BindGPUFragmentSamplers(*pass, 0, material->fragment_samplers, material->fragment_sampler_count);
+		break;
+	}
+	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER: {
+		vrx_t2cmd_bind_handle_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		uint32_t handle = cmd.handle;
+		if (handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
+		    handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[handle].buffer ||
+		    !(backend->buffers[handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
+			goto invalid;
+		SDL_GPUBuffer *buffer = backend->buffers[handle].buffer;
+		SDL_BindGPUVertexStorageBuffers(*pass, 0, &buffer, 1);
+		break;
+	}
+	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
+		vrx_t2cmd_bind_storage_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		if (cmd.handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
+		    cmd.slot > 1 || cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
+		    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
+			goto invalid;
+		SDL_GPUBuffer *buffer = backend->buffers[cmd.handle].buffer;
+		SDL_BindGPUVertexStorageBuffers(*pass, cmd.slot, &buffer, 1);
+		break;
+	}
+	case VRX_T2OP_BIND_VERTEX_BUFFER: {
+		vrx_t2cmd_bind_buffer_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		if (cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer)
+			goto invalid;
+		const vrx_sdlgpu_buffer_t *buffer = &backend->buffers[cmd.handle];
+		if (cmd.byte_offset >= buffer->size || !(buffer->usage & SDL_GPU_BUFFERUSAGE_VERTEX))
+			goto invalid;
+		SDL_GPUBufferBinding binding = {buffer->buffer, cmd.byte_offset};
+		SDL_BindGPUVertexBuffers(*pass, 0, &binding, 1);
+		break;
+	}
+	case VRX_T2OP_BIND_INDEX_BUFFER: {
+		vrx_t2cmd_bind_buffer_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		if (cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer)
+			goto invalid;
+		const vrx_sdlgpu_buffer_t *buffer = &backend->buffers[cmd.handle];
+		if (cmd.byte_offset >= buffer->size || !(buffer->usage & SDL_GPU_BUFFERUSAGE_INDEX) ||
+		    (buffer->index_size != 2 && buffer->index_size != 4) ||
+		    cmd.byte_offset % buffer->index_size)
+			goto invalid;
+		SDL_GPUBufferBinding binding = {buffer->buffer, cmd.byte_offset};
+		SDL_BindGPUIndexBuffer(*pass, &binding, buffer->index_size == 2 ?
+			SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		break;
+	}
+	case VRX_T2OP_PUSH_MODEL_MATRIX: {
+		vrx_t2cmd_model_matrix_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_PushGPUVertexUniformData(commands, 0, cmd.matrix, sizeof(cmd.matrix));
+		break;
+	}
+	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET: {
+		vrx_t2cmd_instance_index_offset_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_PushGPUVertexUniformData(commands, 0, &cmd.index, sizeof(cmd.index));
+		break;
+	}
+	case VRX_T2OP_DRAW_INDEXED: {
+		vrx_t2cmd_draw_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0, 0);
+		break;
+	}
+	case VRX_T2OP_DRAW_ARRAY: {
+		vrx_t2cmd_draw_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_DrawGPUPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0);
+		break;
+	}
+	default:
+		goto invalid;
+	}
+	return true;
+invalid:
+	return SDL_SetError("Invalid VRX Tier 2 command list");
+}
+
+
 bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend,
 SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain,
 const vrx_t2cmd_list_t *list)
@@ -382,88 +509,10 @@ const vrx_t2cmd_list_t *list)
 			goto invalid;
 		const uint8_t *data = list->buffer + cursor;
 		cursor += size;
-		if (op.op == VRX_T2OP_BEGIN_RENDER_PASS) {
+		if (!execute_op(backend, commands, &target, &pass, (vrx_t2op_t)op.op, data)) {
 			if (pass)
-				goto invalid;
-			pass = SDL_BeginGPURenderPass(commands, &target, 1, NULL);
-			if (!pass)
-				return false;
-			target.load_op = SDL_GPU_LOADOP_LOAD;
-		} else if (op.op == VRX_T2OP_END_RENDER_PASS) {
-			if (!pass)
-				goto invalid;
-			SDL_EndGPURenderPass(pass);
-			pass = NULL;
-		} else if (!pass) {
-			goto invalid;
-		} else if (op.op == VRX_T2OP_BIND_PIPELINE || op.op == VRX_T2OP_BIND_MATERIAL) {
-			vrx_t2cmd_bind_handle_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			if (op.op == VRX_T2OP_BIND_PIPELINE) {
-				if (cmd.handle >= backend->pipeline_count || !backend->pipelines || !backend->pipelines[cmd.handle])
-					goto invalid;
-				SDL_BindGPUGraphicsPipeline(pass, backend->pipelines[cmd.handle]);
-			} else {
-				if (cmd.handle >= backend->material_count || !backend->materials)
-					goto invalid;
-				const vrx_sdlgpu_material_t *material = &backend->materials[cmd.handle];
-				if (material->fragment_sampler_count && !material->fragment_samplers)
-					goto invalid;
-				if (material->fragment_sampler_count)
-					SDL_BindGPUFragmentSamplers(pass, 0, material->fragment_samplers, material->fragment_sampler_count);
-			}
-		} else if (op.op == VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER ||
-		    op.op == VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER) {
-			vrx_t2cmd_bind_handle_t cmd;
-			uint32_t slot;
-			if (op.op == VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER) {
-				memcpy(&cmd, data, sizeof(cmd));
-				slot = 0;
-			} else {
-				vrx_t2cmd_bind_storage_t storage;
-				memcpy(&storage, data, sizeof(storage));
-				cmd = (vrx_t2cmd_bind_handle_t){op.op, storage.handle};
-				slot = storage.slot;
-			}
-			if (cmd.handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
-			    slot > 1 || cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
-			    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
-				goto invalid;
-			SDL_GPUBuffer *buffer = backend->buffers[cmd.handle].buffer;
-			SDL_BindGPUVertexStorageBuffers(pass, slot, &buffer, 1);
-		} else if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER || op.op == VRX_T2OP_BIND_INDEX_BUFFER) {
-			vrx_t2cmd_bind_buffer_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			if (cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer)
-				goto invalid;
-			const vrx_sdlgpu_buffer_t *buffer = &backend->buffers[cmd.handle];
-			if (cmd.byte_offset >= buffer->size ||
-			    (op.op == VRX_T2OP_BIND_VERTEX_BUFFER && !(buffer->usage & SDL_GPU_BUFFERUSAGE_VERTEX)) ||
-			    (op.op == VRX_T2OP_BIND_INDEX_BUFFER &&
-			     (!(buffer->usage & SDL_GPU_BUFFERUSAGE_INDEX) ||
-			      (buffer->index_size != 2 && buffer->index_size != 4) ||
-			      cmd.byte_offset % buffer->index_size)))
-				goto invalid;
-			SDL_GPUBufferBinding binding = {buffer->buffer, cmd.byte_offset};
-			if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER)
-				SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-			else
-				SDL_BindGPUIndexBuffer(pass, &binding, buffer->index_size == 2 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
-		} else if (op.op == VRX_T2OP_PUSH_MODEL_MATRIX) {
-			vrx_t2cmd_model_matrix_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			SDL_PushGPUVertexUniformData(commands, 0, cmd.matrix, sizeof(cmd.matrix));
-		} else if (op.op == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET) {
-			vrx_t2cmd_instance_index_offset_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			SDL_PushGPUVertexUniformData(commands, 0, &cmd.index, sizeof(cmd.index));
-		} else {
-			vrx_t2cmd_draw_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			if (op.op == VRX_T2OP_DRAW_INDEXED)
-				SDL_DrawGPUIndexedPrimitives(pass, cmd.count, cmd.instance_count, 0, 0, 0);
-			else
-				SDL_DrawGPUPrimitives(pass, cmd.count, cmd.instance_count, 0, 0);
+				SDL_EndGPURenderPass(pass);
+			return false;
 		}
 	}
 	if (pass)
