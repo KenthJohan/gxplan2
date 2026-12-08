@@ -76,18 +76,16 @@ cleanup:
 	return result;
 }
 
-static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, uint64_t frame)
+static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
 	{{0.65f, 0.55f}, {0.2f, 0.85f, 0.45f}},
 	{{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}},
 	};
-	const uint16_t    indices16[] = {0, 1, 2};
-	const uint32_t    indices32[] = {0, 1, 2};
-	const bool        use_32      = frame % 2 != 0;
-	const uint32_t    index_bytes = use_32 ? sizeof(indices32) : sizeof(indices16);
-	const uint32_t    index_size  = use_32 ? sizeof(uint32_t) : sizeof(uint16_t);
+	const uint16_t    indices[]  = {0, 1, 2};
+	const uint32_t    index_bytes = sizeof(indices);
+	const uint32_t    index_size  = sizeof(uint16_t);
 	vrx_gring_allocator_t *ring   = &backend->ring;
 	backend->buffers[1].index_size = (uint8_t)index_size;
 	vrx_gring_slice_t vertex, index, transform;
@@ -96,10 +94,7 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, uint64_
 	    !vrx_gring_alloc(ring, VRX_GRING_STORAGE, sizeof(float[16]), 64, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
-	if (use_32)
-		memcpy(index.cpu_ptr, indices32, index_bytes);
-	else
-		memcpy(index.cpu_ptr, indices16, index_bytes);
+	memcpy(index.cpu_ptr, indices, index_bytes);
 	const float model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 	memcpy(transform.cpu_ptr, model_matrix, sizeof(model_matrix));
 	vrx_gcmd_indexed_t cmd = {
@@ -172,7 +167,7 @@ int main(int argc, char **argv)
 		if (!vrx_t2_sdlgpu_begin(&backend))
 			goto cleanup;
 
-		if (!submit_draws(&stream, &backend, frames))
+		if (!submit_draws(&stream, &backend))
 			goto cleanup;
 
 		vrx_stream_rsort(&stream);
