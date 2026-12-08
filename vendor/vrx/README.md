@@ -7,10 +7,11 @@ Backend finalization releases its own buffers, transfer buffers, and fences;
 it does not release caller-owned resources. Keep caller-owned resources alive
 until all submissions using them have completed.
 
-The backend reserves buffer handles 0, 1, and 2 for the dynamic vertex, index,
-and graphics-storage buffers. Register static vertex or index buffers with
-handles 3 through `VRX_MAX_GPU_BUFFERS - 1`, their actual byte sizes, and their
-SDL usage flags. SDL does not allow vertex and index usage on the same buffer.
+The renderer reserves `VRX_DYNAMIC_VERTEX_BUFFER`, `VRX_DYNAMIC_INDEX_BUFFER`,
+and `VRX_DYNAMIC_STORAGE_BUFFER` for the dynamic vertex, index, and
+graphics-storage buffers. Register static vertex or index buffers with handles
+`VRX_DYNAMIC_BUFFER_COUNT` through `VRX_MAX_GPU_BUFFERS - 1`, their actual byte
+sizes, and their SDL usage flags. SDL does not allow vertex and index usage on the same buffer.
 The storage buffer contains the frame's transform table and is bound for
 indexed vertex shaders.
 
@@ -18,18 +19,20 @@ indexed vertex shaders.
 
 1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
    fence and maps that slot's upload buffer.
-2. Allocate geometry or generic storage with `vrx_gring_alloc`, choosing
-   `VRX_GRING_VERTEX`, `VRX_GRING_INDEX`, or `VRX_GRING_STORAGE`. Allocate
-   matrices with `vrx_transforms_alloc(&backend.transforms, count, &slice)`;
+2. Allocate geometry or generic storage as byte ranges with `vrx_gring_alloc`.
+   The ring returns an offset and mapped pointer, not a GPU buffer handle.
+   Allocate matrices with `vrx_transforms_alloc(&backend.transforms, count, &slice)`;
    it reserves contiguous, 64-byte-aligned storage and records the matrix slots
    for validation. Allocations may be made concurrently.
    Alignment must be a power of two no larger than 256, and the mapped base
    must meet it. Check the return value for invalid requests or exhausted
    capacity.
 3. Fill each slice and submit draws with `vrx_stream_submit_indexed` or
-   `vrx_stream_submit_array`. Each thread must use its own stream bucket. Join
-   all producers before executing; the allocator's atomic head alone does not
-   publish their writes.
+   `vrx_stream_submit_array`. For dynamic geometry, select
+   `VRX_DYNAMIC_VERTEX_BUFFER` and `VRX_DYNAMIC_INDEX_BUFFER` in the draw and
+   use the corresponding slice offsets. Each thread must use its own stream
+   bucket. Join all producers before executing; the allocator's atomic head
+   alone does not publish their writes.
 4. Sort with `vrx_stream_rsort`, then call `vrx_t2cmd_compile` with the active
    transform registry while staging is mapped. The compiler gathers transform indices into
    the ring and may batch adjacent compatible indexed commands explicitly

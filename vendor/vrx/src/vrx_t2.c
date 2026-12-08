@@ -186,7 +186,7 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_t
 			vrx_gring_allocator_t *ring = transforms->ring;
 			vrx_gring_slice_t index_list;
 			uint32_t index_list_bytes = (uint32_t)(instances * sizeof(vrx_t2_instance_index_t));
-			if (!vrx_gring_alloc(ring, VRX_GRING_STORAGE, index_list_bytes, 16, &index_list))
+			if (!vrx_gring_alloc(ring, index_list_bytes, 16, &index_list))
 				goto fail;
 			vrx_t2_instance_index_t *indices = index_list.cpu_ptr;
 			size_t write_index = 0;
@@ -202,9 +202,9 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_t
 			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_INDEXED, cmd->count, (uint32_t)instances};
 			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->vbo_handle, cmd->vertex_byte_offset) ||
 			    !emit_handle(list, VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
-			        ring->gpu_buffer_handle + VRX_GRING_STORAGE) ||
+			        VRX_DYNAMIC_STORAGE_BUFFER) ||
 			    !emit(list, &(vrx_t2cmd_bind_storage_t){VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER,
-			        ring->gpu_buffer_handle + VRX_GRING_STORAGE, 1}, sizeof(vrx_t2cmd_bind_storage_t)) ||
+			        VRX_DYNAMIC_STORAGE_BUFFER, 1}, sizeof(vrx_t2cmd_bind_storage_t)) ||
 			    !emit(list, &(vrx_t2cmd_instance_index_offset_t){VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, list_base},
 			        sizeof(vrx_t2cmd_instance_index_offset_t)) ||
 			    !emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, cmd->ibo_handle, cmd->index_byte_offset))

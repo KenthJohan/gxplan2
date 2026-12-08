@@ -1,12 +1,10 @@
 #include "vrx/vrx_gring.h"
 
-bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint16_t gpu_buffer_handle, uint32_t bytes_per_frame)
+bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint32_t bytes_per_frame)
 {
-	if (!ring || gpu_buffer_handle > UINT16_MAX - (VRX_GRING_HANDLE_COUNT - 1) ||
-	    !bytes_per_frame || bytes_per_frame % 256 || bytes_per_frame > UINT32_MAX / VRX_FRAMES_IN_FLIGHT) {
+	if (!ring || !bytes_per_frame || bytes_per_frame % 256 || bytes_per_frame > UINT32_MAX / VRX_FRAMES_IN_FLIGHT) {
 		return false;
 	}
-	ring->gpu_buffer_handle = gpu_buffer_handle;
 	ring->mapped_base       = NULL;
 	ring->slice_size        = bytes_per_frame;
 	ring->frame_index       = 0;
@@ -24,10 +22,9 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
 	return true;
 }
 
-bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_gring_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
+bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
 {
 	if (!ring || !ring->mapped_base || !slice || !bytes || !alignment ||
-	    usage < VRX_GRING_VERTEX || usage >= VRX_GRING_USAGE_COUNT ||
 	    alignment > 256 || (alignment & (alignment - 1)) ||
 	    ((uintptr_t)ring->mapped_base & (alignment - 1))) {
 		return false;
@@ -43,7 +40,6 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_gring_usage_t usage, uint3
 		next = aligned + bytes;
 	} while (!atomic_compare_exchange_weak_explicit(&ring->head, &current, next, memory_order_relaxed, memory_order_relaxed));
 	*slice = (vrx_gring_slice_t){
-	.buffer_handle = (uint16_t)(ring->gpu_buffer_handle + (uint16_t)usage),
 	.byte_offset   = ring->frame_index * ring->slice_size + aligned,
 	.cpu_ptr       = ring->mapped_base + aligned,
 	};

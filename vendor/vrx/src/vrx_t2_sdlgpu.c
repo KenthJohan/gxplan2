@@ -6,7 +6,7 @@ bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Win
 	if (!backend)
 		return SDL_SetError("Invalid VRX backend");
 	memset(backend, 0, sizeof(*backend));
-	if (!device || !window || !vrx_gring_allocator_init(&backend->ring, 0, bytes_per_frame))
+	if (!device || !window || !vrx_gring_allocator_init(&backend->ring, bytes_per_frame))
 		return SDL_SetError("Invalid VRX backend or ring size (must be a nonzero multiple of 256)");
 	backend->device              = device;
 	backend->window              = window;
@@ -19,16 +19,16 @@ bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Win
 	.usage = SDL_GPU_BUFFERUSAGE_VERTEX,
 	.size  = bytes_per_frame * VRX_FRAMES_IN_FLIGHT,
 	};
-	backend->buffers[0] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 0};
-	if (!backend->buffers[0].buffer)
+	backend->buffers[VRX_DYNAMIC_VERTEX_BUFFER] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 0};
+	if (!backend->buffers[VRX_DYNAMIC_VERTEX_BUFFER].buffer)
 		goto fail;
 	info.usage          = SDL_GPU_BUFFERUSAGE_INDEX;
-	backend->buffers[1] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 2};
-	if (!backend->buffers[1].buffer)
+	backend->buffers[VRX_DYNAMIC_INDEX_BUFFER] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 2};
+	if (!backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].buffer)
 		goto fail;
 	info.usage          = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
-	backend->buffers[2] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 0};
-	if (!backend->buffers[2].buffer)
+	backend->buffers[VRX_DYNAMIC_STORAGE_BUFFER] = (vrx_sdlgpu_buffer_t){SDL_CreateGPUBuffer(device, &info), info.size, info.usage, 0};
+	if (!backend->buffers[VRX_DYNAMIC_STORAGE_BUFFER].buffer)
 		goto fail;
 	SDL_GPUTransferBufferCreateInfo transfer_info = {
 	.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
@@ -47,7 +47,7 @@ fail:
 
 bool vrx_t2_sdlgpu_register_buffer(vrx_t2_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size)
 {
-	if (!backend || !backend->device || handle < VRX_GRING_HANDLE_COUNT || handle >= VRX_MAX_GPU_BUFFERS ||
+	if (!backend || !backend->device || handle < VRX_DYNAMIC_BUFFER_COUNT || handle >= VRX_MAX_GPU_BUFFERS ||
 	    !buffer || !size || !(usage & (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX)) ||
 	    (usage & (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX)) ==
 	    (SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX) ||
@@ -94,12 +94,12 @@ void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend)
 		if (backend->transfers[i])
 			SDL_ReleaseGPUTransferBuffer(backend->device, backend->transfers[i]);
 	}
-	if (backend->buffers[0].buffer)
-		SDL_ReleaseGPUBuffer(backend->device, backend->buffers[0].buffer);
-	if (backend->buffers[1].buffer)
-		SDL_ReleaseGPUBuffer(backend->device, backend->buffers[1].buffer);
-	if (backend->buffers[2].buffer)
-		SDL_ReleaseGPUBuffer(backend->device, backend->buffers[2].buffer);
+	if (backend->buffers[VRX_DYNAMIC_VERTEX_BUFFER].buffer)
+		SDL_ReleaseGPUBuffer(backend->device, backend->buffers[VRX_DYNAMIC_VERTEX_BUFFER].buffer);
+	if (backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].buffer)
+		SDL_ReleaseGPUBuffer(backend->device, backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].buffer);
+	if (backend->buffers[VRX_DYNAMIC_STORAGE_BUFFER].buffer)
+		SDL_ReleaseGPUBuffer(backend->device, backend->buffers[VRX_DYNAMIC_STORAGE_BUFFER].buffer);
 	memset(backend, 0, sizeof(*backend));
 }
 
@@ -110,8 +110,7 @@ static bool vrx_validate_buffer(const vrx_t2_sdlgpu_t *backend, uint32_t handle,
 	const vrx_sdlgpu_buffer_t *buffer = &backend->buffers[handle];
 	if (!buffer->buffer || !(buffer->usage & usage) || offset > buffer->size || bytes > buffer->size - offset)
 		return false;
-	if (handle >= backend->ring.gpu_buffer_handle &&
-	    handle < (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_HANDLE_COUNT) {
+	if (handle < VRX_DYNAMIC_BUFFER_COUNT) {
 		uint32_t start, size;
 		vrx_gring_get_dirty_range(&backend->ring, &start, &size);
 		if (offset < start || offset > start + size || bytes > start + size - offset)
@@ -225,7 +224,7 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 		case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER: {
 			vrx_t2cmd_bind_handle_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (!pass || cmd.handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
+			if (!pass || cmd.handle != VRX_DYNAMIC_STORAGE_BUFFER ||
 			    cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
 			    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
 				return SDL_SetError("Invalid VRX transform storage buffer");
@@ -235,7 +234,7 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 		case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
 			vrx_t2cmd_bind_storage_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (!pass || cmd.handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
+			if (!pass || cmd.handle != VRX_DYNAMIC_STORAGE_BUFFER ||
 			    cmd.slot != 1 || cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
 			    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
 				return SDL_SetError("Invalid VRX instance-index storage buffer");
@@ -268,7 +267,7 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 				return SDL_SetError("Invalid VRX vertex buffer or draw count");
 			if (op.op == VRX_T2OP_DRAW_INDEXED) {
 				uint64_t index_offset = (uint64_t)instance_index_base * sizeof(vrx_t2_instance_index_t);
-				uint32_t storage_handle = backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE;
+				uint32_t storage_handle = VRX_DYNAMIC_STORAGE_BUFFER;
 				if (!backend->ring.mapped_base)
 					return SDL_SetError("Invalid VRX transform staging data");
 				if (index_offset > UINT32_MAX ||
@@ -338,11 +337,11 @@ bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list
 			ok = false;
 		} else {
 			SDL_GPUTransferBufferLocation source = {backend->transfers[slot], 0};
-			SDL_GPUBufferRegion           dest   = {backend->buffers[0].buffer, offset, size};
+			SDL_GPUBufferRegion           dest   = {backend->buffers[VRX_DYNAMIC_VERTEX_BUFFER].buffer, offset, size};
 			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
-			dest.buffer = backend->buffers[1].buffer;
+			dest.buffer = backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].buffer;
 			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
-			dest.buffer = backend->buffers[2].buffer;
+			dest.buffer = backend->buffers[VRX_DYNAMIC_STORAGE_BUFFER].buffer;
 			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
 			SDL_EndGPUCopyPass(copy);
 		}
@@ -406,7 +405,7 @@ static bool execute_op(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *com
 		vrx_t2cmd_bind_handle_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
 		uint32_t handle = cmd.handle;
-		if (handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
+		if (handle != VRX_DYNAMIC_STORAGE_BUFFER ||
 		    handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[handle].buffer ||
 		    !(backend->buffers[handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
 			goto invalid;
@@ -417,7 +416,7 @@ static bool execute_op(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *com
 	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
 		vrx_t2cmd_bind_storage_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
-		if (cmd.handle != (uint32_t)backend->ring.gpu_buffer_handle + VRX_GRING_STORAGE ||
+		if (cmd.handle != VRX_DYNAMIC_STORAGE_BUFFER ||
 		    cmd.slot > 1 || cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
 		    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
 			goto invalid;

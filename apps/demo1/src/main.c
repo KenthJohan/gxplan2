@@ -87,10 +87,10 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend)
 	const uint32_t    index_bytes = sizeof(indices);
 	const uint32_t    index_size  = sizeof(uint16_t);
 	vrx_gring_allocator_t *ring   = &backend->ring;
-	backend->buffers[1].index_size = (uint8_t)index_size;
+	backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].index_size = (uint8_t)index_size;
 	vrx_gring_slice_t vertex, index, transform;
-	if (!vrx_gring_alloc(ring, VRX_GRING_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, VRX_GRING_INDEX, index_bytes, index_size, &index) ||
+	if (!vrx_gring_alloc(ring, sizeof(vertices), alignof(vertex_t), &vertex) ||
+	    !vrx_gring_alloc(ring, index_bytes, index_size, &index) ||
 	    !vrx_transforms_alloc(&backend->transforms, 1, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
@@ -98,8 +98,8 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend)
 	const float model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 	memcpy(transform.cpu_ptr, model_matrix, sizeof(model_matrix));
 	vrx_gcmd_indexed_t cmd = {
-	.vbo_handle         = vertex.buffer_handle,
-	.ibo_handle         = index.buffer_handle,
+	.vbo_handle         = VRX_DYNAMIC_VERTEX_BUFFER,
+	.ibo_handle         = VRX_DYNAMIC_INDEX_BUFFER,
 	.vertex_byte_offset = vertex.byte_offset,
 	.index_byte_offset  = index.byte_offset,
 	.count              = 3,
@@ -110,7 +110,7 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend)
 		return SDL_SetError("VRX stream is full");
 	vrx_gcmd_array_t particles = {
 	.model_matrix       = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
-	.vbo_handle         = vertex.buffer_handle,
+	.vbo_handle         = VRX_DYNAMIC_VERTEX_BUFFER,
 	.vertex_byte_offset = vertex.byte_offset,
 	.count              = 3,
 	.instance_count     = 32,

@@ -5,6 +5,14 @@
 #include "vrx/vrx_transforms.h"
 #include "vrx/vrx_stream.h"
 
+// Reserved buffer handles shared by the compiler and rendering backend.
+enum {
+	VRX_DYNAMIC_VERTEX_BUFFER = 0,
+	VRX_DYNAMIC_INDEX_BUFFER = 1,
+	VRX_DYNAMIC_STORAGE_BUFFER = 2,
+	VRX_DYNAMIC_BUFFER_COUNT = 3
+};
+
 typedef enum {
 	VRX_T2OP_BEGIN_RENDER_PASS,
 	VRX_T2OP_END_RENDER_PASS,

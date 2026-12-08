@@ -35,7 +35,7 @@ bool vrx_transforms_alloc(vrx_transforms_t *transforms, uint32_t count, vrx_grin
 	if (!transforms || !transforms->allocated || !count || count > UINT32_MAX / VRX_TRANSFORM_BYTES)
 		return false;
 	vrx_gring_allocator_t *ring = transforms->ring;
-	if (!vrx_gring_alloc(ring, VRX_GRING_STORAGE, count * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES, slice))
+	if (!vrx_gring_alloc(ring, count * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES, slice))
 		return false;
 	uint32_t first = (slice->byte_offset - ring->frame_index * ring->slice_size) / VRX_TRANSFORM_BYTES;
 	memset(transforms->allocated + first, 1, count);

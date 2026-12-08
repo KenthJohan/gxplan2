@@ -146,11 +146,11 @@ int main(void)
 	backend.window                    = (SDL_Window *)&token;
 	backend.transfers[0]              = (SDL_GPUTransferBuffer *)&token;
 	backend.frame_active              = true;
-	assert(vrx_gring_allocator_init(&backend.ring, 0, sizeof(staging)));
+	assert(vrx_gring_allocator_init(&backend.ring, sizeof(staging)));
 	assert(vrx_transforms_init(&backend.transforms, &backend.ring));
 	assert(vrx_transforms_begin(&backend.transforms, 0, staging));
 	vrx_gring_slice_t slice;
-	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_VERTEX, 3, 1, &slice));
+	assert(vrx_gring_alloc(&backend.ring, 3, 1, &slice));
 	memcpy(slice.cpu_ptr, "\1\2\3", 3);
 	vrx_gring_slice_t transform_a, transform_b;
 	assert(vrx_transforms_alloc(&backend.transforms, 2, &transform_a));
