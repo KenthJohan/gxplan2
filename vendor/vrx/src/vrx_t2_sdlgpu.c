@@ -11,6 +11,10 @@ bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Win
 	backend->device              = device;
 	backend->window              = window;
 	backend->clear_color         = (SDL_FColor){0.05f, 0.06f, 0.09f, 1.0f};
+	if (!vrx_transforms_init(&backend->transforms, &backend->ring)) {
+		SDL_SetError("VRX transform registry initialization failed");
+		goto fail;
+	}
 	SDL_GPUBufferCreateInfo info = {
 	.usage = SDL_GPU_BUFFERUSAGE_VERTEX,
 	.size  = bytes_per_frame * VRX_FRAMES_IN_FLIGHT,
@@ -68,7 +72,7 @@ bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend)
 	void *mapped = SDL_MapGPUTransferBuffer(backend->device, backend->transfers[slot], false);
 	if (!mapped)
 		return false;
-	if (!vrx_gring_begin(&backend->ring, slot, mapped)) {
+	if (!vrx_transforms_begin(&backend->transforms, slot, mapped)) {
 		SDL_UnmapGPUTransferBuffer(backend->device, backend->transfers[slot]);
 		return SDL_SetError("Invalid VRX ring state");
 	}
@@ -82,6 +86,7 @@ void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend)
 		return;
 	if (backend->frame_active)
 		SDL_UnmapGPUTransferBuffer(backend->device, backend->transfers[backend->frame_index]);
+	vrx_transforms_fini(&backend->transforms);
 	/* SDL defers destruction of resources referenced by submitted commands. */
 	for (size_t i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		if (backend->fences[i])
@@ -274,13 +279,9 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 				vrx_gring_get_dirty_range(&backend->ring, &dirty_start, &dirty_size);
 				const vrx_t2_instance_index_t *indices = (const vrx_t2_instance_index_t *)(backend->ring.mapped_base +
 				    ((uint32_t)index_offset - dirty_start));
-				uint32_t transform_start, transform_size;
-				vrx_gring_get_transform_range(&backend->ring, &transform_start, &transform_size);
 				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
 					uint64_t matrix_offset = (uint64_t)indices[i].index * sizeof(float[16]);
-					if (matrix_offset > UINT32_MAX || matrix_offset < transform_start ||
-					    matrix_offset > (uint64_t)transform_start + transform_size ||
-					    sizeof(float[16]) > (uint64_t)transform_start + transform_size - matrix_offset ||
+					if (matrix_offset > UINT32_MAX || !vrx_transforms_valid(&backend->transforms, indices[i].index, 1) ||
 					    !vrx_validate_buffer(backend, storage_handle, (uint32_t)matrix_offset,
 					        sizeof(float[16]), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
 						return SDL_SetError("Invalid VRX transform index in instance list");

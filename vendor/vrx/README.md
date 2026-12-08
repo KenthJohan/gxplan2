@@ -18,9 +18,11 @@ indexed vertex shaders.
 
 1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
    fence and maps that slot's upload buffer.
-2. Allocate geometry with `vrx_gring_alloc`, choosing `VRX_GRING_VERTEX`,
-   `VRX_GRING_INDEX`, or `VRX_GRING_STORAGE`. Storage allocations used for
-   matrices must be aligned to 64 bytes. Allocations may be made concurrently.
+2. Allocate geometry or generic storage with `vrx_gring_alloc`, choosing
+   `VRX_GRING_VERTEX`, `VRX_GRING_INDEX`, or `VRX_GRING_STORAGE`. Allocate
+   matrices with `vrx_transforms_alloc(&backend.transforms, count, &slice)`;
+   it reserves contiguous, 64-byte-aligned storage and records the matrix slots
+   for validation. Allocations may be made concurrently.
    Alignment must be a power of two no larger than 256, and the mapped base
    must meet it. Check the return value for invalid requests or exhausted
    capacity.
@@ -29,7 +31,7 @@ indexed vertex shaders.
    all producers before executing; the allocator's atomic head alone does not
    publish their writes.
 4. Sort with `vrx_stream_rsort`, then call `vrx_t2cmd_compile` with the active
-   ring while staging is mapped. The compiler gathers transform indices into
+   transform registry while staging is mapped. The compiler gathers transform indices into
    the ring and may batch adjacent compatible indexed commands explicitly
    marked `VRX_GCMD_INDEXED_BATCHABLE`. Initialize a `vrx_t2cmd_list_t` once
    and reuse it across frames; compilation validates the sorted snapshot and
@@ -54,10 +56,12 @@ backend unusable for subsequent frames.
 describes a non-indexed draw. Both contain a vertex buffer handle and byte
 offset, count, and instance count. Indexed draws carry a `transform_index`
 instead of a model matrix; it selects the first `mat4` in the frame's dynamic
-storage buffer. Allocate and initialize matrices with `VRX_GRING_STORAGE`,
-aligned to 64 bytes, and set `transform_index` to
+storage buffer. Allocate matrices with `vrx_transforms_alloc`, initialize every
+matrix used by the draw, and set `transform_index` to
 `slice.byte_offset / sizeof(float[16])`. The compiler gathers each instance's
-transform index into a contiguous list for the GPU. Set
+transform index into a contiguous list for the GPU. Each referenced matrix slot
+must have been allocated in the current frame; validation does not detect
+uninitialized data. Set
 `VRX_GCMD_INDEXED_BATCHABLE` only for order-independent draws; adjacent marked
 indexed draws with matching pass, pipeline, material, buffers, offsets, and
 index count are emitted as one instanced draw. Other draws retain their
@@ -74,8 +78,13 @@ the gathered, 16-byte-stride instance-index list from slot 1. Vertex uniform
 slot 0 contains the base index into that list; `gl_InstanceIndex` selects each
 transform index, which then selects the matrix. Array vertex shaders continue
 to receive one model matrix through vertex uniform slot 0.
-`VRX_GRING_INSTANCE_INDEX` is reserved for the compiler's gathered list
-allocations; callers allocate matrices with `VRX_GRING_STORAGE`.
+Compiler-generated instance lists use generic storage and are not matrices.
+
+For standalone use, initialize a `vrx_transforms_t` with an initialized ring,
+begin each frame with `vrx_transforms_begin` (rather than `vrx_gring_begin`),
+and release it with `vrx_transforms_fini`. Do not reset the ring independently.
+The registry records one byte per possible 64-byte matrix slot. Begin/reset,
+validation, and finalization must not race with allocations or writes.
 
 Sort keys select pass, pipeline, material, and depth. Pass changes begin a new
 render pass preserving the swapchain contents. Each indexed pipeline must
@@ -96,14 +105,14 @@ From the repository root:
 
 ```sh
 cc -std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include \
-  tests/vrx_stream.c vendor/vrx/src/vrx_stream.c vendor/vrx/src/vrx_gring.c \
+  tests/vrx_stream.c vendor/vrx/src/vrx_stream.c vendor/vrx/src/vrx_gring.c vendor/vrx/src/vrx_transforms.c \
   vendor/vrx/src/vrx_t2.c \
   vendor/vrx/src/vrx_t2_sdlgpu.c $(pkg-config --cflags --libs sdl3) \
   -o /tmp/vrx_stream_test
 /tmp/vrx_stream_test
 cc -std=gnu11 -Wall -Wextra -Werror -Ivendor/vrx/include \
   tests/vrx_backend_dispatch.c vendor/vrx/src/vrx_stream.c \
-  vendor/vrx/src/vrx_gring.c \
+  vendor/vrx/src/vrx_gring.c vendor/vrx/src/vrx_transforms.c \
   vendor/vrx/src/vrx_t2.c vendor/vrx/src/vrx_t2_sdlgpu.c \
   $(pkg-config --cflags --libs sdl3) -o /tmp/vrx_backend_dispatch_test
 /tmp/vrx_backend_dispatch_test

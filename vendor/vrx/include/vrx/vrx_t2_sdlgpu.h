@@ -28,6 +28,7 @@ typedef struct {
 	SDL_FColor                      clear_color;
 	vrx_sdlgpu_buffer_t             buffers[VRX_MAX_GPU_BUFFERS];
 	vrx_gring_allocator_t           ring;
+	vrx_transforms_t                transforms;
 	SDL_GPUTransferBuffer          *transfers[VRX_FRAMES_IN_FLIGHT];
 	SDL_GPUFence                   *fences[VRX_FRAMES_IN_FLIGHT];
 	uint32_t                        frame_index;

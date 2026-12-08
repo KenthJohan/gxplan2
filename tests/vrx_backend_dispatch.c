@@ -10,7 +10,7 @@ static SDL_GPUBuffer *vertex_buffer, *index_buffer_16, *index_buffer_32, *transf
 static SDL_GPUBuffer *ring_buffers[3];
 static bool unmapped;
 static unsigned uploads;
-static alignas(256) unsigned char staging[512];
+static alignas(256) unsigned char staging[768];
 
 void SDLCALL SDL_UnmapGPUTransferBuffer(SDL_GPUDevice *device, SDL_GPUTransferBuffer *transfer)
 {
@@ -45,7 +45,7 @@ const SDL_GPUBufferRegion *destination, bool cycle)
 {
 	assert(pass && source && source->transfer_buffer && source->offset == 0);
 	assert(destination->buffer == ring_buffers[uploads] && destination->offset == 0 &&
-	    destination->size == 480 && !cycle);
+	    destination->size == 544 && !cycle);
 	++uploads;
 }
 
@@ -94,7 +94,7 @@ const void *data, Uint32 length)
 {
 	assert(commands && slot == 0);
 	if (length == sizeof(uint32_t)) {
-		const uint32_t expected[] = {24, 26};
+		const uint32_t expected[] = {28, 30};
 		assert(draws == 0 || draws == 2);
 		assert(*(const uint32_t *)data == expected[draws == 0 ? 0 : 1]);
 	} else {
@@ -147,14 +147,15 @@ int main(void)
 	backend.transfers[0]              = (SDL_GPUTransferBuffer *)&token;
 	backend.frame_active              = true;
 	assert(vrx_gring_allocator_init(&backend.ring, 0, sizeof(staging)));
-	assert(vrx_gring_begin(&backend.ring, 0, staging));
+	assert(vrx_transforms_init(&backend.transforms, &backend.ring));
+	assert(vrx_transforms_begin(&backend.transforms, 0, staging));
 	vrx_gring_slice_t slice;
 	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_VERTEX, 3, 1, &slice));
 	memcpy(slice.cpu_ptr, "\1\2\3", 3);
 	vrx_gring_slice_t transform_a, transform_b;
-	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_STORAGE, sizeof(float[16]), 64, &transform_a));
-	assert(vrx_gring_alloc(&backend.ring, VRX_GRING_STORAGE, 4 * sizeof(float[16]), 64, &transform_b));
-	memset(transform_a.cpu_ptr, 0, sizeof(float[16]));
+	assert(vrx_transforms_alloc(&backend.transforms, 2, &transform_a));
+	assert(vrx_transforms_alloc(&backend.transforms, 4, &transform_b));
+	memset(transform_a.cpu_ptr, 0, 2 * sizeof(float[16]));
 	memset(transform_b.cpu_ptr, 0, 4 * sizeof(float[16]));
 	((float *)transform_a.cpu_ptr)[0] = 1.0f;
 	((float *)transform_b.cpu_ptr)[0] = 3.0f;
@@ -201,7 +202,7 @@ int main(void)
 	indexed.instance_count    = 4;
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(1, 0, 0, 0), &indexed));
 	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring));
+	assert(vrx_t2cmd_compile(&list, &stream, &backend.transforms));
 	vrx_stream_clear(&stream);
 	memset(stream.buckets[0].arena.buffer, 0, stream.buckets[0].arena.capacity);
 	size_t list_size = list.head;
@@ -212,5 +213,6 @@ int main(void)
 	assert(passes == 2 && pipeline_binds == 2 && backend.frame_index == 1 && uploads == 3);
 	vrx_stream_fini(&stream);
 	vrx_t2cmd_list_free(&list);
+	vrx_transforms_fini(&backend.transforms);
 	return 0;
 }

@@ -127,20 +127,7 @@ static bool vrx_t2cmd_same_batch(const vrx_stream_t *stream, vrx_sortentry_t fir
 	    next->index_byte_offset == first->index_byte_offset && next->count == first->count;
 }
 
-static bool vrx_t2cmd_transform_range_valid(const vrx_gring_allocator_t *ring, uint32_t first_index,
-    uint32_t count)
-{
-	if (!ring || !ring->mapped_base || !count)
-		return false;
-	uint32_t start, size;
-	vrx_gring_get_transform_range(ring, &start, &size);
-	uint64_t offset = (uint64_t)first_index * sizeof(float[16]);
-	uint64_t bytes  = (uint64_t)count * sizeof(float[16]);
-	return offset <= UINT32_MAX && offset >= start && offset <= (uint64_t)start + size &&
-	    bytes <= (uint64_t)start + size - offset;
-}
-
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring)
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_transforms_t *transforms)
 {
 	if (!list)
 		return false;
@@ -189,16 +176,17 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_g
 					++batch_end;
 				}
 			}
-			if (!ring || instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t))
+			if (!transforms || instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t))
 				goto fail;
 			for (size_t batch_i = i; batch_i < batch_end; ++batch_i) {
 				const vrx_gcmd_indexed_t *batched = vrx_stream_payload(stream, stream->sorted[batch_i]);
-				if (!vrx_t2cmd_transform_range_valid(ring, batched->transform_index, batched->instance_count))
+				if (!vrx_transforms_valid(transforms, batched->transform_index, batched->instance_count))
 					goto fail;
 			}
+			vrx_gring_allocator_t *ring = transforms->ring;
 			vrx_gring_slice_t index_list;
 			uint32_t index_list_bytes = (uint32_t)(instances * sizeof(vrx_t2_instance_index_t));
-			if (!vrx_gring_alloc(ring, VRX_GRING_INSTANCE_INDEX, index_list_bytes, 16, &index_list))
+			if (!vrx_gring_alloc(ring, VRX_GRING_STORAGE, index_list_bytes, 16, &index_list))
 				goto fail;
 			vrx_t2_instance_index_t *indices = index_list.cpu_ptr;
 			size_t write_index = 0;

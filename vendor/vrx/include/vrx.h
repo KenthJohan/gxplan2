@@ -6,4 +6,5 @@
 #include "vrx/vrx_t2_sdlgpu.h"
 #include "vrx/vrx_gcmd.h"
 #include "vrx/vrx_gring.h"
+#include "vrx/vrx_transforms.h"
 #include "vrx/vrx_t2.h"

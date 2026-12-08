@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "vrx/vrx_gring.h"
+#include "vrx/vrx_transforms.h"
 #include "vrx/vrx_stream.h"
 
 typedef enum {
@@ -72,5 +72,5 @@ void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list);
 void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list);
 void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
 
-/* Compile a current sorted stream, allocating gathered instance indices from the active frame ring. */
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring);
+/* Compile a sorted stream, validating transforms and allocating instance indices in the active frame. */
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_transforms_t *transforms);

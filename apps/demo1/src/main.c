@@ -91,7 +91,7 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend)
 	vrx_gring_slice_t vertex, index, transform;
 	if (!vrx_gring_alloc(ring, VRX_GRING_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
 	    !vrx_gring_alloc(ring, VRX_GRING_INDEX, index_bytes, index_size, &index) ||
-	    !vrx_gring_alloc(ring, VRX_GRING_STORAGE, sizeof(float[16]), 64, &transform))
+	    !vrx_transforms_alloc(&backend->transforms, 1, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
 	memcpy(index.cpu_ptr, indices, index_bytes);
@@ -172,7 +172,7 @@ int main(int argc, char **argv)
 
 		vrx_stream_rsort(&stream);
 
-		if (!vrx_t2cmd_compile(&commands, &stream, &backend.ring)) {
+		if (!vrx_t2cmd_compile(&commands, &stream, &backend.transforms)) {
 			SDL_SetError("VRX Tier 2 compilation failed");
 			goto cleanup;
 		}
