@@ -34,19 +34,28 @@ indexed vertex shaders.
    bucket. Join all producers before executing; the allocator's atomic head
    alone does not publish their writes.
 4. Sort with `vrx_stream_rsort`, then call `vrx_t2cmd_compile` with the active
-   transform registry while staging is mapped. The compiler gathers transform indices into
-   the ring and may batch adjacent compatible indexed commands explicitly
+   ring and transform registry while staging is mapped. The compiler gathers
+   transform indices into the ring, records a copy pass covering the final staging range before the
+   render passes, and may batch adjacent compatible indexed commands explicitly
    marked `VRX_GCMD_INDEXED_BATCHABLE`. Initialize a `vrx_t2cmd_list_t` once
    and reuse it across frames; compilation validates the sorted snapshot and
    draw payloads, and replaces the list contents. Sort again after any
    subsequent successful submission; even an empty stream must be sorted.
-   Free the list when finished.
+   Do not allocate or modify staging after compilation; a changed allocation
+   range or frame generation invalidates the list. Free the list when finished.
 5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then clear the stream
    before the next frame. Submission validates the list before unmapping staging
-   memory, uploads the used range to all three dynamic GPU buffers, replays
-   the list, and fences the submission. The caller retains the list. Do not retain
+   memory, replays the list's uploads to all three dynamic GPU buffers and draws,
+   and fences the submission. The caller retains the list. Do not retain
    slice pointers after execution, or reference a dynamic slice in a later
    frame or in external GPU submissions.
+
+Swapchain acquisition and command-buffer submission are backend frame lifecycle
+operations, not Tier-2 commands. If no swapchain texture is available, the
+backend skips replay and still submits and fences the command buffer. The
+lower-level `vrx_t2_sdlgpu_execute` also replays uploads; callers using it
+directly must pad and unmap staging, set `ring.mapped_base` to NULL, and ensure
+the list and resources are valid.
 
 If compilation or submission validation fails, the frame remains mapped and
 active for correction or finalization. After an SDL failure,

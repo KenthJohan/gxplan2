@@ -29,6 +29,7 @@ typedef struct {
 	uint8_t    *mapped_base; /**< Current mapped transfer buffer base. */
 	uint32_t    slice_size;  /**< Capacity in bytes for each frame slot. */
 	uint32_t    frame_index; /**< Active destination slot. */
+	uint64_t    generation;  /**< Identity of the active frame. */
 	atomic_uint head;        /**< Atomic next byte in the active slot. */
 } vrx_gring_allocator_t;
 

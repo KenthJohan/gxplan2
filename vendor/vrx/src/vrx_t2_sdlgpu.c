@@ -122,9 +122,13 @@ static bool vrx_validate_buffer(const vrx_t2_sdlgpu_t *backend, uint32_t handle,
 static size_t vrx_t2_op_size(uint32_t op)
 {
 	switch (op) {
+	case VRX_T2OP_BEGIN_COPY_PASS:
+	case VRX_T2OP_END_COPY_PASS:
 	case VRX_T2OP_BEGIN_RENDER_PASS:
 	case VRX_T2OP_END_RENDER_PASS:
 		return sizeof(vrx_t2cmd_op_t);
+	case VRX_T2OP_UPLOAD_BUFFER:
+		return sizeof(vrx_t2cmd_upload_buffer_t);
 	case VRX_T2OP_BIND_PIPELINE:
 	case VRX_T2OP_BIND_MATERIAL:
 		return sizeof(vrx_t2cmd_bind_handle_t);
@@ -151,7 +155,15 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 {
 	if (!list || !list->buffer || !list->head || list->head > list->capacity)
 		return SDL_SetError("Invalid VRX Tier 2 command list");
+	uint32_t dirty_offset, dirty_size;
+	vrx_gring_get_dirty_range(&backend->ring, &dirty_offset, &dirty_size);
+	if (!backend->ring.mapped_base || backend->ring.frame_index != backend->frame_index ||
+	    list->ring != &backend->ring || list->generation != backend->ring.generation ||
+	    list->staging_size != dirty_size)
+		return SDL_SetError("Stale VRX frame command list");
 	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
+	bool                    copy = false, copied = false;
+	uint32_t                uploaded = 0;
 	bool                    transform_table = false, index_table = false, instance_index_offset = false;
 	vrx_t2cmd_bind_buffer_t index_binding = {0};
 	uint32_t                instance_index_base = 0;
@@ -167,8 +179,33 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 		const uint8_t *data = list->buffer + cursor;
 		cursor += size;
 		switch (op.op) {
+		case VRX_T2OP_BEGIN_COPY_PASS:
+			if (copy || copied || pass || begun || !dirty_size)
+				goto invalid;
+			copy = true;
+			break;
+		case VRX_T2OP_UPLOAD_BUFFER: {
+			vrx_t2cmd_upload_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (!copy || cmd.handle >= VRX_DYNAMIC_BUFFER_COUNT ||
+			    (uploaded & (1u << cmd.handle)) || cmd.source_offset != 0 ||
+			    cmd.destination_offset != dirty_offset ||
+			    cmd.size != ((dirty_size + 3u) & ~3u) ||
+			    !backend->buffers[cmd.handle].buffer ||
+			    cmd.destination_offset > backend->buffers[cmd.handle].size ||
+			    cmd.size > backend->buffers[cmd.handle].size - cmd.destination_offset)
+				goto invalid;
+			uploaded |= 1u << cmd.handle;
+			break;
+		}
+		case VRX_T2OP_END_COPY_PASS:
+			if (!copy || uploaded != (1u << VRX_DYNAMIC_BUFFER_COUNT) - 1u)
+				goto invalid;
+			copy = false;
+			copied = true;
+			break;
 		case VRX_T2OP_BEGIN_RENDER_PASS:
-			if (pass)
+			if (pass || copy || (dirty_size && !copied))
 				goto invalid;
 			pass = begun = true;
 			pipeline = material = vertex = matrix = index = false;
@@ -296,7 +333,7 @@ static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 			goto invalid;
 		}
 	}
-	if (pass || !begun)
+	if (pass || copy || !begun || (dirty_size && !copied))
 		goto invalid;
 	return true;
 invalid:
@@ -305,14 +342,14 @@ invalid:
 
 bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list)
 {
-	if (!backend || !backend->device || !backend->frame_active)
+	if (!backend || !backend->device || !backend->frame_active ||
+	    backend->frame_index >= VRX_FRAMES_IN_FLIGHT)
 		return SDL_SetError("Invalid VRX frame");
 	if (!vrx_validate_commands(backend, list))
 		return false;
 
 	uint32_t slot = backend->frame_index;
-	uint32_t offset, size;
-	vrx_gring_get_dirty_range(&backend->ring, &offset, &size);
+	uint32_t size = list->staging_size;
 	uint32_t padded_size = (size + 3u) & ~3u;
 	if (padded_size > size)
 		memset(backend->ring.mapped_base + size, 0, padded_size - size);
@@ -331,21 +368,6 @@ bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list
 		return false;
 	}
 	bool ok = true;
-	if (swapchain && size) {
-		SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
-		if (!copy) {
-			ok = false;
-		} else {
-			SDL_GPUTransferBufferLocation source = {backend->transfers[slot], 0};
-			SDL_GPUBufferRegion           dest   = {backend->buffers[VRX_DYNAMIC_VERTEX_BUFFER].buffer, offset, size};
-			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
-			dest.buffer = backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].buffer;
-			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
-			dest.buffer = backend->buffers[VRX_DYNAMIC_STORAGE_BUFFER].buffer;
-			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
-			SDL_EndGPUCopyPass(copy);
-		}
-	}
 	if (swapchain && ok)
 		ok = vrx_t2_sdlgpu_execute(backend, commands, swapchain, list);
 	backend->fences[slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
@@ -489,7 +511,13 @@ SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain,
 const vrx_t2cmd_list_t *list)
 {
 	if (!backend || !commands || !swapchain || !list ||
-	    list->head > list->capacity || (list->head && !list->buffer))
+	    backend->frame_index >= VRX_FRAMES_IN_FLIGHT ||
+	    list->head > list->capacity || (list->head && !list->buffer) ||
+	    list->ring != &backend->ring || list->generation != backend->ring.generation ||
+	    backend->ring.frame_index != backend->frame_index ||
+	    list->staging_size != atomic_load_explicit(&backend->ring.head, memory_order_relaxed) ||
+	    backend->ring.mapped_base ||
+	    (list->staging_size && !backend->transfers[backend->frame_index]))
 		return SDL_SetError("Invalid VRX Tier 2 replay arguments");
 	SDL_GPUColorTargetInfo target = {
 	.texture     = swapchain,
@@ -498,6 +526,7 @@ const vrx_t2cmd_list_t *list)
 	.store_op    = SDL_GPU_STOREOP_STORE,
 	};
 	SDL_GPURenderPass *pass   = NULL;
+	SDL_GPUCopyPass   *copy   = NULL;
 	size_t             cursor = 0;
 	while (cursor < list->head) {
 		vrx_t2cmd_op_t op;
@@ -509,8 +538,41 @@ const vrx_t2cmd_list_t *list)
 			goto invalid;
 		const uint8_t *data = list->buffer + cursor;
 		cursor += size;
+		if (op.op == VRX_T2OP_BEGIN_COPY_PASS) {
+			if (copy || pass)
+				goto invalid;
+			copy = SDL_BeginGPUCopyPass(commands);
+			if (!copy)
+				return false;
+			continue;
+		}
+		if (op.op == VRX_T2OP_UPLOAD_BUFFER) {
+			vrx_t2cmd_upload_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			uint32_t expected_offset = backend->ring.frame_index * backend->ring.slice_size;
+			if (!copy || cmd.handle >= VRX_DYNAMIC_BUFFER_COUNT ||
+			    cmd.source_offset != 0 || cmd.destination_offset != expected_offset ||
+			    cmd.size != ((list->staging_size + 3u) & ~3u) || !cmd.size ||
+			    !backend->buffers[cmd.handle].buffer ||
+			    cmd.destination_offset > backend->buffers[cmd.handle].size ||
+			    cmd.size > backend->buffers[cmd.handle].size - cmd.destination_offset)
+				goto invalid;
+			SDL_GPUTransferBufferLocation source = {backend->transfers[backend->frame_index], cmd.source_offset};
+			SDL_GPUBufferRegion dest = {backend->buffers[cmd.handle].buffer, cmd.destination_offset, cmd.size};
+			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
+			continue;
+		}
+		if (op.op == VRX_T2OP_END_COPY_PASS) {
+			if (!copy)
+				goto invalid;
+			SDL_EndGPUCopyPass(copy);
+			copy = NULL;
+			continue;
+		}
+		if (copy)
+			goto invalid;
 		if (!execute_op(backend, commands, &target, &pass, (vrx_t2op_t)op.op, data)) {
-			if (pass)
+			if (pass || copy)
 				SDL_EndGPURenderPass(pass);
 			return false;
 		}
@@ -519,6 +581,8 @@ const vrx_t2cmd_list_t *list)
 		goto invalid;
 	return true;
 invalid:
+	if (copy)
+		SDL_EndGPUCopyPass(copy);
 	if (pass)
 		SDL_EndGPURenderPass(pass);
 	return SDL_SetError("Invalid VRX Tier 2 command list");

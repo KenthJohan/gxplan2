@@ -8,15 +8,18 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint32_t bytes_per_fr
 	ring->mapped_base       = NULL;
 	ring->slice_size        = bytes_per_frame;
 	ring->frame_index       = 0;
+	ring->generation        = 0;
 	atomic_init(&ring->head, 0);
 	return true;
 }
 
 bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *mapped_base)
 {
-	if (!ring || !ring->slice_size || frame_index >= VRX_FRAMES_IN_FLIGHT || !mapped_base)
+	if (!ring || !ring->slice_size || frame_index >= VRX_FRAMES_IN_FLIGHT || !mapped_base ||
+	    ring->generation == UINT64_MAX)
 		return false;
 	ring->frame_index = frame_index;
+	++ring->generation;
 	ring->mapped_base = mapped_base;
 	atomic_store_explicit(&ring->head, 0, memory_order_relaxed);
 	return true;

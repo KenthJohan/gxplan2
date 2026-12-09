@@ -20,6 +20,9 @@ void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list)
 void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list)
 {
 	list->head = 0;
+	list->ring = NULL;
+	list->generation = 0;
+	list->staging_size = 0;
 }
 
 static bool emit(vrx_t2cmd_list_t *list, const void *cmd, size_t size)
@@ -127,12 +130,15 @@ static bool vrx_t2cmd_same_batch(const vrx_stream_t *stream, vrx_sortentry_t fir
 	    next->index_byte_offset == first->index_byte_offset && next->count == first->count;
 }
 
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_transforms_t *transforms)
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
+    vrx_gring_allocator_t *ring, vrx_transforms_t *transforms)
 {
 	if (!list)
 		return false;
 	vrx_t2cmd_list_clear(list);
-	if (!vrx_t2cmd_validate_stream(stream))
+	if (!vrx_t2cmd_validate_stream(stream) ||
+	    (ring && (!ring->mapped_base || !ring->generation)) ||
+	    (transforms && (!ring || transforms->ring != ring)))
 		return false;
 	if (!emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))
 		goto fail;
@@ -183,7 +189,6 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_t
 				if (!vrx_transforms_valid(transforms, batched->transform_index, batched->instance_count))
 					goto fail;
 			}
-			vrx_gring_allocator_t *ring = transforms->ring;
 			vrx_gring_slice_t index_list;
 			uint32_t index_list_bytes = (uint32_t)(instances * sizeof(vrx_t2_instance_index_t));
 			if (!vrx_gring_alloc(ring, index_list_bytes, 16, &index_list))
@@ -226,6 +231,31 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_t
 	}
 	if (!emit_op(list, VRX_T2OP_END_RENDER_PASS))
 		goto fail;
+	if (ring) {
+		uint32_t offset, size;
+		vrx_gring_get_dirty_range(ring, &offset, &size);
+		list->ring = ring;
+		list->generation = ring->generation;
+		list->staging_size = size;
+		if (size) {
+			uint32_t padded_size = (size + 3u) & ~3u;
+			vrx_t2cmd_op_t begin = {VRX_T2OP_BEGIN_COPY_PASS};
+			vrx_t2cmd_op_t end = {VRX_T2OP_END_COPY_PASS};
+			vrx_t2cmd_upload_buffer_t uploads[VRX_DYNAMIC_BUFFER_COUNT];
+			for (uint32_t i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i)
+				uploads[i] = (vrx_t2cmd_upload_buffer_t){VRX_T2OP_UPLOAD_BUFFER, i, 0, offset, padded_size};
+			size_t prefix_size = sizeof(begin) + sizeof(uploads) + sizeof(end);
+			size_t draw_size = list->head;
+			if (!emit(list, &begin, sizeof(begin)) ||
+			    !emit(list, uploads, sizeof(uploads)) ||
+			    !emit(list, &end, sizeof(end)))
+				goto fail;
+			memmove(list->buffer + prefix_size, list->buffer, draw_size);
+			memcpy(list->buffer, &begin, sizeof(begin));
+			memcpy(list->buffer + sizeof(begin), uploads, sizeof(uploads));
+			memcpy(list->buffer + sizeof(begin) + sizeof(uploads), &end, sizeof(end));
+		}
+	}
 	return true;
 fail:
 	vrx_t2cmd_list_clear(list);

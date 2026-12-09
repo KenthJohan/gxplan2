@@ -8,15 +8,19 @@
 
 static bool compile_without_ring(vrx_t2cmd_list_t *list, const vrx_stream_t *stream)
 {
-	return vrx_t2cmd_compile(list, stream, NULL);
+	return vrx_t2cmd_compile(list, stream, NULL, NULL);
 }
 
 static size_t test_t2_op_size(uint32_t op)
 {
 	switch (op) {
+	case VRX_T2OP_BEGIN_COPY_PASS:
+	case VRX_T2OP_END_COPY_PASS:
 	case VRX_T2OP_BEGIN_RENDER_PASS:
 	case VRX_T2OP_END_RENDER_PASS:
 		return sizeof(vrx_t2cmd_op_t);
+	case VRX_T2OP_UPLOAD_BUFFER:
+		return sizeof(vrx_t2cmd_upload_buffer_t);
 	case VRX_T2OP_BIND_PIPELINE:
 	case VRX_T2OP_BIND_MATERIAL:
 	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
@@ -342,20 +346,20 @@ static void test_indexed_batch_compile(void)
 	draw.transform_index = gap.byte_offset / VRX_TRANSFORM_BYTES;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	vrx_stream_rsort(&stream);
-	assert(!vrx_t2cmd_compile(&list, &stream, &transforms));
+	assert(!vrx_t2cmd_compile(&list, &stream, &ring, &transforms));
 	vrx_stream_clear(&stream);
 	draw.transform_index = transform_a.byte_offset / VRX_TRANSFORM_BYTES;
 	draw.instance_count = 3;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	vrx_stream_rsort(&stream);
-	assert(!vrx_t2cmd_compile(&list, &stream, &transforms));
+	assert(!vrx_t2cmd_compile(&list, &stream, &ring, &transforms));
 	vrx_stream_clear(&stream);
 	draw.instance_count = 1;
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &draw));
 	draw.transform_index = transform_b.byte_offset / sizeof(float[16]);
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 2), &draw));
 	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &transforms));
+	assert(vrx_t2cmd_compile(&list, &stream, &ring, &transforms));
 	unsigned draw_count = 0, storage_bind_count = 0;
 	uint32_t instance_count = 0, index_list_base = UINT32_MAX;
 	for (size_t cursor = 0; cursor < list.head;) {
@@ -398,7 +402,7 @@ static void test_indexed_batch_compile(void)
 	draw.transform_index = transform_b.byte_offset / sizeof(float[16]);
 	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 2), &draw));
 	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &transforms));
+	assert(vrx_t2cmd_compile(&list, &stream, &ring, &transforms));
 	draw_count = 0;
 	for (size_t cursor = 0; cursor < list.head;) {
 		vrx_t2cmd_op_t op;
@@ -417,7 +421,7 @@ static void test_indexed_batch_compile(void)
 static bool submit_test_stream(vrx_t2_sdlgpu_t *backend, vrx_t2cmd_list_t *list, vrx_stream_t *stream)
 {
 	vrx_stream_rsort(stream);
-	assert(vrx_t2cmd_compile(list, stream, &backend->transforms));
+	assert(vrx_t2cmd_compile(list, stream, &backend->ring, &backend->transforms));
 	return vrx_t2_sdlgpu_submit(backend, list);
 }
 
@@ -487,13 +491,13 @@ static void test_validation(void)
 	draw.transform_index = 1;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	vrx_stream_rsort(&stream);
-	assert(!vrx_t2cmd_compile(&list, &stream, &backend.transforms));
+	assert(!vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms));
 	vrx_stream_clear(&stream);
 	draw.transform_index = 0;
 	draw.instance_count = 2;
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
 	vrx_stream_rsort(&stream);
-	assert(!vrx_t2cmd_compile(&list, &stream, &backend.transforms));
+	assert(!vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms));
 	vrx_stream_clear(&stream);
 	draw.instance_count = 1;
 	vrx_gcmd_array_t array = {.vbo_handle = 3, .count = 0, .instance_count = 1};
@@ -545,7 +549,7 @@ static void test_validation(void)
 	};
 	assert(vrx_stream_submit_indexed(&stream, 0, 0, &indexed));
 	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.transforms));
+	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms));
 	for (size_t cursor = 0; cursor < list.head;) {
 		vrx_t2cmd_op_t op;
 		memcpy(&op, list.buffer + cursor, sizeof(op));

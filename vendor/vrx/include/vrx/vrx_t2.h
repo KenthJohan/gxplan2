@@ -24,6 +24,9 @@ enum {
 
 /** @brief Tier-2 command opcodes. */
 typedef enum {
+	VRX_T2OP_BEGIN_COPY_PASS,
+	VRX_T2OP_UPLOAD_BUFFER,
+	VRX_T2OP_END_COPY_PASS,
 	VRX_T2OP_BEGIN_RENDER_PASS,
 	VRX_T2OP_END_RENDER_PASS,
 	VRX_T2OP_BIND_PIPELINE,
@@ -42,6 +45,15 @@ typedef enum {
 typedef struct {
 	uint32_t op; /**< @ref vrx_t2op_t value. */
 } vrx_t2cmd_op_t;
+
+/** @brief Upload from the active frame's transfer buffer to a dynamic buffer. */
+typedef struct {
+	uint32_t op;                 /**< @c VRX_T2OP_UPLOAD_BUFFER. */
+	uint32_t handle;             /**< Dynamic destination buffer handle. */
+	uint32_t source_offset;      /**< Byte offset in the frame transfer buffer. */
+	uint32_t destination_offset; /**< Byte offset in the destination buffer. */
+	uint32_t size;               /**< Four-byte-aligned transfer size. */
+} vrx_t2cmd_upload_buffer_t;
 
 /** @brief Pipeline or material handle binding command. */
 typedef struct {
@@ -97,6 +109,9 @@ typedef struct {
 	uint8_t *buffer;   /**< Owned encoded command storage. */
 	size_t   head;     /**< Number of valid bytes. */
 	size_t   capacity; /**< Allocation capacity in bytes. */
+	const vrx_gring_allocator_t *ring; /**< Frame whose staging data is referenced. */
+	uint64_t generation; /**< Frame identity captured during compilation. */
+	uint32_t staging_size; /**< Unpadded staging bytes captured after compilation. */
 } vrx_t2cmd_list_t;
 
 /** @brief Initialize an empty command list.
@@ -122,18 +137,24 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
  *
  *  Compilation replaces the list contents, emits state changes and draws in
  *  sort order, coalesces only explicitly compatible batchable indexed draws, and
- *  appends generated instance-index tables to the active transform ring. On
+ *  appends generated instance-index tables to the active frame ring. Uploads
+ *  covering the final staging range precede the render operations. On
  *  failure the list is cleared. The stream must remain a valid sorted snapshot
  *  until compilation completes.
+ *  For frame submission, no allocations or staging writes may occur after
+ *  compilation. The ring and its generation must remain valid until submit;
+ *  lists must not outlive or be reused across ring reinitialization.
  *
  *  @param[in,out] list Initialized reusable destination list.
  *  @param[in] stream Stream whose sorted snapshot represents the frame.
- *  @param[in,out] transforms Active transform registry. Required for indexed
- *  commands and optional only for frames containing array commands alone.
+ *  @param[in,out] ring Active staging ring, or NULL for offline array-only
+ *  compilation. A list without a ring cannot be submitted as a frame.
+ *  @param[in,out] transforms Active transform registry for @p ring, required
+ *  for indexed commands.
  *  @return true on success, false for invalid commands, references, or storage
  *  capacity, or for command-list allocation failure.
  *  @warning Frame-boundary hot path. Complexity is proportional to commands,
  *  instances, and validation work. The list may reallocate on a new peak size,
  *  so reuse and warm it; do not call from individual producer threads.
  */
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_transforms_t *transforms);
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring, vrx_transforms_t *transforms);

@@ -172,7 +172,7 @@ int main(int argc, char **argv)
 
 		vrx_stream_rsort(&stream);
 
-		if (!vrx_t2cmd_compile(&commands, &stream, &backend.transforms)) {
+		if (!vrx_t2cmd_compile(&commands, &stream, &backend.ring, &backend.transforms)) {
 			SDL_SetError("VRX Tier 2 compilation failed");
 			goto cleanup;
 		}
