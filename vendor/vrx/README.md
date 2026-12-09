@@ -83,6 +83,15 @@ transform index, which then selects the matrix. Array vertex shaders continue
 to receive one model matrix through vertex uniform slot 0.
 Compiler-generated instance lists use generic storage and are not matrices.
 
+## Performance boundaries
+
+Public API Doxygen comments label three execution phases. **Hot path** functions
+run while individual producers record a frame and must remain allocation-free;
+keep sorting, synchronization, validation, and GPU work out of those calls.
+**Frame-boundary hot path** functions run once per frame after producers join or
+when the backend rotates slots. **Setup and teardown paths** allocate or release
+reusable resources and are never part of steady-state recording.
+
 For standalone use, initialize a `vrx_transforms_t` with an initialized ring,
 begin each frame with `vrx_transforms_begin` (rather than `vrx_gring_begin`),
 and release it with `vrx_transforms_fini`. Do not reset the ring independently.
@@ -95,6 +104,16 @@ declare two vertex storage buffers and a 4-byte vertex uniform; each array
 pipeline must accept a model matrix at vertex uniform slot 0. Each material's
 fragment samplers start at slot 0 and must match its pipeline. Sort keys must
 encode the intended ordering, including any transparency ordering.
+
+## API documentation
+
+Generate the warning-clean HTML reference from the repository root:
+
+```sh
+doxygen vendor/vrx/Doxyfile
+```
+
+The entry point is `docs/vrx-doxygen/html/index.html`.
 
 The typed submission API constructs the tag and copies the full payload.
 Sort entries remain 16 bytes with 16-byte alignment, and their arrays start on
