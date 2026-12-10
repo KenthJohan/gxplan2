@@ -52,10 +52,9 @@ indexed vertex shaders.
 
 Swapchain acquisition and command-buffer submission are backend frame lifecycle
 operations, not Tier-2 commands. If no swapchain texture is available, the
-backend skips replay and still submits and fences the command buffer. The
-lower-level `vrx_t2_sdlgpu_execute` also replays uploads; callers using it
-directly must pad and unmap staging, set `ring.mapped_base` to NULL, and ensure
-the list and resources are valid.
+backend skips replay and still submits and fences the command buffer. Submit is
+the only replay entry point: it validates the list into a private replay token
+before unmapping staging, so unchecked GPU dispatch is inaccessible to callers.
 
 If compilation or submission validation fails, the frame remains mapped and
 active for correction or finalization. After an SDL failure,

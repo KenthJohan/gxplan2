@@ -138,25 +138,3 @@ void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
  *  call it once after all producers, sorting, and compilation have completed.
  */
 bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list);
-
-/** @brief Replay a compiled list into caller-provided SDL GPU submission state.
- *
- *  The function replays copy and render passes into the supplied command
- *  buffer, targeting @p swapchain and using the active frame transfer buffer.
- *  The caller must supply an unmodified list compiled from this active frame,
- *  ensure its references are valid, pad and unmap staging, and set
- *  `ring.mapped_base` to NULL before replay. Unlike submit, replay does not
- *  perform full frame validation or pad staging. It
- *  does not acquire a swapchain, submit commands, or consume fences.
- *
- *  @param[in] backend Backend containing validated bindings and borrowed
- *  pipeline/material tables.
- *  @param[in] commands Active SDL GPU command buffer.
- *  @param[in] swapchain Acquired color target for this command sequence.
- *  @param[in] list Compiled list to replay.
- *  @return true on complete valid replay, false with SDL error state otherwise.
- *  @warning Backend replay hot path. Cost scales with encoded operations and SDL
- *  calls; keep incidental validation and per-draw work in compilation where
- *  possible, and never call it concurrently on shared mutable backend state.
- */
-bool vrx_t2_sdlgpu_execute(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain, const vrx_t2cmd_list_t *list);
