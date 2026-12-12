@@ -1,8 +1,10 @@
 #include "vrx/vrx_gring.h"
 
+static atomic_uint_fast64_t next_frame_generation = 1;
+
 bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint32_t bytes_per_frame)
 {
-	if (!ring || !bytes_per_frame || bytes_per_frame % 256 || bytes_per_frame > UINT32_MAX / VRX_FRAMES_IN_FLIGHT) {
+	if (!ring || !bytes_per_frame || bytes_per_frame % 256) {
 		return false;
 	}
 	ring->mapped_base       = NULL;
@@ -15,11 +17,16 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint32_t bytes_per_fr
 
 bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *mapped_base)
 {
-	if (!ring || !ring->slice_size || frame_index >= VRX_FRAMES_IN_FLIGHT || !mapped_base ||
-	    ring->generation == UINT64_MAX)
+	if (!ring || !ring->slice_size || frame_index >= VRX_FRAMES_IN_FLIGHT || !mapped_base)
 		return false;
+	uint_fast64_t generation = atomic_load_explicit(&next_frame_generation, memory_order_relaxed);
+	do {
+		if (generation == UINT64_MAX)
+			return false;
+	} while (!atomic_compare_exchange_weak_explicit(&next_frame_generation, &generation, generation + 1,
+	    memory_order_relaxed, memory_order_relaxed));
 	ring->frame_index = frame_index;
-	++ring->generation;
+	ring->generation = generation;
 	ring->mapped_base = mapped_base;
 	atomic_store_explicit(&ring->head, 0, memory_order_relaxed);
 	return true;
@@ -43,7 +50,7 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t align
 		next = aligned + bytes;
 	} while (!atomic_compare_exchange_weak_explicit(&ring->head, &current, next, memory_order_relaxed, memory_order_relaxed));
 	*slice = (vrx_gring_slice_t){
-	.byte_offset   = ring->frame_index * ring->slice_size + aligned,
+	.byte_offset   = aligned,
 	.cpu_ptr       = ring->mapped_base + aligned,
 	};
 	return true;
@@ -51,6 +58,6 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t align
 
 void vrx_gring_get_dirty_range(const vrx_gring_allocator_t *ring, uint32_t *out_offset, uint32_t *out_size)
 {
-	*out_offset = ring->frame_index * ring->slice_size;
+	*out_offset = 0;
 	*out_size   = atomic_load_explicit(&ring->head, memory_order_relaxed);
 }

@@ -4,8 +4,8 @@
  *  @brief Concurrent frame-local allocation into mapped GPU staging storage.
  *
  *  The ring metadata does not own the mapped memory. A backend supplies one
- *  mapped transfer buffer per frame and uses the returned destination offsets
- *  for upload.
+ *  mapped transfer buffer per frame and uses returned staging offsets for
+ *  uploads.
  */
 
 #include <stdint.h>
@@ -18,7 +18,7 @@
 
 /** @brief A reserved byte range in the current mapped frame. */
 typedef struct {
-	/** Byte offset in the destination buffer, including frame-slot partitioning. */
+	/** Byte offset in the mapped transfer buffer for the active frame. */
 	uint32_t byte_offset;
 	/** Writable pointer into the current frame's mapped transfer buffer. */
 	void    *cpu_ptr;
@@ -37,7 +37,7 @@ typedef struct {
  *
  *  @param[out] ring Allocator metadata to initialize.
  *  @param[in] bytes_per_frame Per-slot capacity. It must be nonzero, a multiple
- *  of 256, and small enough for all @ref VRX_FRAMES_IN_FLIGHT slots.
+ *  of 256.
  *  @return true on success, false for an invalid object or capacity.
  *  @note Not a hot path. Initialize once; the SDL backend supplies the mapped
  *  storage at each @ref vrx_gring_begin.
@@ -79,13 +79,13 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t align
 
 /** @brief Report the destination range covering this frame's allocations.
  *
- *  The range starts at the frame partition and includes alignment padding.
+ *  The range starts at zero and includes alignment padding.
  *  Call after all producers have joined; otherwise the observed end is only a
  *  snapshot of the atomic head and may grow immediately.
  *
  *  @param[in] ring Active allocator.
- *  @param[out] out_offset Start byte in the destination buffer.
- *  @param[out] out_size Number of used bytes in the current frame partition.
+ *  @param[out] out_offset Start byte in the transfer buffer.
+ *  @param[out] out_size Number of used bytes in the active transfer buffer.
  *  @note Frame-boundary hot path. Constant time and allocation-free.
  */
 void vrx_gring_get_dirty_range(const vrx_gring_allocator_t *ring, uint32_t *out_offset, uint32_t *out_size);

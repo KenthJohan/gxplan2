@@ -24,16 +24,16 @@ static bool create_pipelines(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUG
 	.entrypoint          = "main",
 	.format              = SDL_GPU_SHADERFORMAT_SPIRV,
 	.stage               = SDL_GPU_SHADERSTAGE_VERTEX,
-	.num_storage_buffers = 2,
+	.num_storage_buffers = 0,
 	.num_uniform_buffers = 1,
 	};
 	vertex = SDL_CreateGPUShader(device, &shader);
 	if (!vertex)
 		goto cleanup;
-	shader.code_size = sizeof(particles_vert);
-	shader.code      = (const Uint8 *)particles_vert;
+	shader.code_size           = sizeof(particles_vert);
+	shader.code                = (const Uint8 *)particles_vert;
 	shader.num_storage_buffers = 0;
-	particles        = SDL_CreateGPUShader(device, &shader);
+	particles                  = SDL_CreateGPUShader(device, &shader);
 	if (!particles)
 		goto cleanup;
 	shader.code_size           = sizeof(triangle_frag);
@@ -76,63 +76,63 @@ cleanup:
 	return result;
 }
 
-static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend)
+static bool submit_draws(vrx_commands_t *commands, vrx_sdlgpu_t *backend,
+vrx_buffer_handle_t vertex_buffer, vrx_buffer_handle_t index_buffer)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
 	{{0.65f, 0.55f}, {0.2f, 0.85f, 0.45f}},
 	{{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}},
 	};
-	const uint16_t    indices[]  = {0, 1, 2};
-	const uint32_t    index_bytes = sizeof(indices);
-	const uint32_t    index_size  = sizeof(uint16_t);
-	vrx_gring_allocator_t *ring   = &backend->ring;
-	backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].index_size = (uint8_t)index_size;
-	vrx_gring_slice_t vertex, index, transform;
+	const uint16_t         indices[] = {0, 1, 2, 0};
+	vrx_gring_allocator_t *ring      = &backend->ring;
+	vrx_gring_slice_t      vertex, index;
 	if (!vrx_gring_alloc(ring, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, index_bytes, index_size, &index) ||
-	    !vrx_transforms_alloc(&backend->transforms, 1, &transform))
+	    !vrx_gring_alloc(ring, sizeof(indices), 4, &index))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
-	memcpy(index.cpu_ptr, indices, index_bytes);
-	const float model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-	memcpy(transform.cpu_ptr, model_matrix, sizeof(model_matrix));
-	vrx_gcmd_indexed_t cmd = {
-	.vbo_handle         = VRX_DYNAMIC_VERTEX_BUFFER,
-	.ibo_handle         = VRX_DYNAMIC_INDEX_BUFFER,
-	.vertex_byte_offset = vertex.byte_offset,
-	.index_byte_offset  = index.byte_offset,
-	.count              = 3,
-	.instance_count     = 1,
-	.transform_index    = transform.byte_offset / sizeof(float[16]),
-	};
-	if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &cmd))
-		return SDL_SetError("VRX stream is full");
-	vrx_gcmd_array_t particles = {
-	.model_matrix       = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
-	.vbo_handle         = VRX_DYNAMIC_VERTEX_BUFFER,
-	.vertex_byte_offset = vertex.byte_offset,
-	.count              = 3,
-	.instance_count     = 32,
-	};
-	if (!vrx_stream_submit_array(stream, 0, VRX_KEY_MAKE(1, 1, 0, 0), &particles))
-		return SDL_SetError("VRX stream is full");
+	memcpy(index.cpu_ptr, indices, sizeof(indices));
+	const float            model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+	vrx_render_pass_desc_t pass             = {
+	            .swapchain   = true,
+	            .color_load  = VRX_CLEAR,
+	            .color_store = VRX_STORE,
+	            .clear_color = {0.05f, 0.06f, 0.09f, 1.0f},
+    };
+	if (!vrx_commands_reset(commands, ring) ||
+	    !vrx_commands_upload(commands, vertex_buffer, 0, vertex.byte_offset, sizeof(vertices)) ||
+	    !vrx_commands_upload(commands, index_buffer, 0, index.byte_offset, sizeof(indices)) ||
+	    !vrx_commands_begin_render(commands, &pass) ||
+	    !vrx_commands_bind_pipeline(commands, 0) ||
+	    !vrx_commands_bind_vertex(commands, 0, vertex_buffer, 0) ||
+	    !vrx_commands_bind_index(commands, index_buffer, 0, sizeof(uint16_t)) ||
+	    !vrx_commands_uniform(commands, VRX_STAGE_VERTEX, 0, model_matrix, sizeof(model_matrix)) ||
+	    !vrx_commands_draw_indexed(commands, 3, 1, 0, 0, 0) ||
+	    !vrx_commands_end_render(commands))
+		return SDL_SetError("VRX command recording failed");
+	pass.color_load = VRX_LOAD;
+	if (!vrx_commands_begin_render(commands, &pass) ||
+	    !vrx_commands_bind_pipeline(commands, 1) ||
+	    !vrx_commands_bind_vertex(commands, 0, vertex_buffer, 0) ||
+	    !vrx_commands_uniform(commands, VRX_STAGE_VERTEX, 0, model_matrix, sizeof(model_matrix)) ||
+	    !vrx_commands_draw(commands, 3, 32, 0, 0) ||
+	    !vrx_commands_end_render(commands))
+		return SDL_SetError("VRX command recording failed");
 	return true;
 }
 
 int main(int argc, char **argv)
 {
-	int                      frame_limit  = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
-	int                      result       = 1;
-	uint64_t                 frames       = 0;
-	SDL_Window              *window       = NULL;
-	SDL_GPUDevice           *device       = NULL;
-	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
-	vrx_t2_sdlgpu_t          backend      = {0};
-	vrx_stream_t             stream       = {0};
-	vrx_t2cmd_list_t         commands;
-	bool                     claimed      = false;
-	vrx_t2cmd_list_init(&commands);
+	int                      frame_limit   = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
+	int                      result        = 1;
+	uint64_t                 frames        = 0;
+	SDL_Window              *window        = NULL;
+	SDL_GPUDevice           *device        = NULL;
+	SDL_GPUGraphicsPipeline *pipelines[2]  = {NULL};
+	vrx_sdlgpu_t             backend       = {0};
+	vrx_commands_t           commands      = {0};
+	vrx_buffer_handle_t      vertex_buffer = {0}, index_buffer = {0};
+	bool                     claimed = false;
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
 	window = SDL_CreateWindow("VRX particles", 800, 600, SDL_WINDOW_RESIZABLE);
@@ -143,15 +143,20 @@ int main(int argc, char **argv)
 		goto cleanup;
 	claimed = true;
 	if (!create_pipelines(device, window, pipelines) ||
-	    !vrx_t2_sdlgpu_init(&backend, device, window, 4096))
+	    !vrx_sdlgpu_init(&backend, device, window, 4096))
 		goto cleanup;
-	vrx_sdlgpu_material_t material = {0};
-	backend.pipelines              = pipelines;
-	backend.pipeline_count         = 2;
-	backend.materials              = &material;
-	backend.material_count         = 1;
-	if (!vrx_stream_init(&stream, 1, 64, 4096)) {
-		SDL_SetError("VRX stream initialization failed");
+	vrx_sdlgpu_pipeline_t pipeline_info[] = {
+	{.pipeline = pipelines[0], .color_format = SDL_GetGPUSwapchainTextureFormat(device, window), .depth_format = SDL_GPU_TEXTUREFORMAT_INVALID, .vertex_buffers = 1, .vertex_uniforms = 1},
+	{.pipeline = pipelines[1], .color_format = SDL_GetGPUSwapchainTextureFormat(device, window), .depth_format = SDL_GPU_TEXTUREFORMAT_INVALID, .vertex_buffers = 1, .vertex_uniforms = 1}};
+	backend.graphics_pipelines      = pipeline_info;
+	backend.graphics_pipeline_count = SDL_arraysize(pipeline_info);
+	vrx_buffer_desc_t vertex_desc   = {3 * sizeof(vertex_t), VRX_BUFFER_VERTEX};
+	vrx_buffer_desc_t index_desc    = {4 * sizeof(uint16_t), VRX_BUFFER_INDEX};
+	if (!vrx_sdlgpu_buffer_create(&backend, &vertex_desc, &vertex_buffer) ||
+	    !vrx_sdlgpu_buffer_create(&backend, &index_desc, &index_buffer))
+		goto cleanup;
+	if (!vrx_commands_init(&commands, 32, 2 * sizeof(float[16]))) {
+		SDL_SetError("VRX command list initialization failed");
 		goto cleanup;
 	}
 	bool running = true;
@@ -164,24 +169,14 @@ int main(int argc, char **argv)
 		if (!running)
 			break;
 
-		if (!vrx_t2_sdlgpu_begin(&backend))
+		if (!vrx_sdlgpu_begin(&backend))
 			goto cleanup;
 
-		if (!submit_draws(&stream, &backend))
+		if (!submit_draws(&commands, &backend, vertex_buffer, index_buffer))
+			goto cleanup;
+		if (!vrx_sdlgpu_submit_commands(&backend, &commands))
 			goto cleanup;
 
-		vrx_stream_rsort(&stream);
-
-		if (!vrx_t2cmd_compile(&commands, &stream, &backend.ring, &backend.transforms)) {
-			SDL_SetError("VRX Tier 2 compilation failed");
-			goto cleanup;
-		}
-
-		if (!vrx_t2_sdlgpu_submit(&backend, &commands))
-			goto cleanup;
-
-		vrx_stream_clear(&stream);
-		
 		++frames;
 		if (frame_limit > 0 && frames >= (uint64_t)frame_limit)
 			break;
@@ -190,11 +185,13 @@ int main(int argc, char **argv)
 cleanup:
 	if (result)
 		fprintf(stderr, "VRX demo failed: %s\n", SDL_GetError());
-	vrx_stream_fini(&stream);
-	vrx_t2cmd_list_free(&commands);
+	vrx_commands_fini(&commands);
 	if (device) {
-		SDL_WaitForGPUIdle(device);
-		vrx_t2_sdlgpu_fini(&backend);
+		if (!SDL_WaitForGPUIdle(device)) {
+			fprintf(stderr, "VRX demo could not wait for GPU idle: %s\n", SDL_GetError());
+			result = 1;
+		}
+		vrx_sdlgpu_fini(&backend);
 		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i)
 			if (pipelines[i])
 				SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);

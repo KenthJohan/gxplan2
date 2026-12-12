@@ -4,10 +4,10 @@ Run from the repository root with `bake run apps/demo1`. Close the window to
 exit. The demo requires SDL 3 GPU support and a Vulkan driver supporting
 SPIR-V. For a bounded smoke test, run the built executable with `--frames 3`.
 
-The demo uploads a triangle, its indices, and its model matrix to the dynamic
-ring each frame. Indexed draws address matrices allocated through the transform
-registry by transform index. It draws the 16-bit indexed triangle and an
-instanced, non-indexed particle grid in separate passes.
+The demo uploads a triangle and its indices from the frame staging ring to
+VRX-owned GPU buffers. It supplies the model matrix as uniform data and draws
+the 16-bit indexed triangle and an instanced, non-indexed particle grid in
+separate ordered passes.
 Run at least four frames to exercise reuse of a ring slot.
 The shader sources are in `shaders/`. After changing them, regenerate the
 embedded headers from the repository root with:
