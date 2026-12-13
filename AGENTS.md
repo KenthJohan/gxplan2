@@ -84,3 +84,10 @@ When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the
 3. Before closing a milestone, confirm every item and its **Done when** criteria, run the shared verification checklist, and update vendor/vrx/README.md for any changed contracts. Record failed or unavailable checks and keep the milestone open if required verification is missing.
 4. In the same change, move the complete milestone section from TODO.md to the top of the entries in TODO-DONE.md. Preserve its number, title, checked tasks and completion criteria. Fill in the archive template with actual results. Keep shared checks in TODO.md and design references in [docs/research.md](docs/research.md).
 5. Check that the milestone appears in exactly one file, update stale roadmap wording and links, and report completed work and remaining blockers. If a completed milestone later needs follow-up work, add a linked task to the active roadmap and preserve the historical entry.
+
+## VRX documentation conventions
+
+- Read [the architecture](docs/architecture.md) before changing module boundaries or execution contracts. Label implemented behavior and target designs separately.
+- Use Mermaid for architecture, dependencies, execution flow and state transitions. Keep each diagram in one place and link to it from other documents.
+- Use Markdown tables for responsibilities and comparisons, and fenced text blocks for directory trees and memory layouts.
+- Update affected diagrams alongside contract changes. Check that they render and that links still resolve after changing headings.

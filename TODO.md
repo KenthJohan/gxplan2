@@ -8,7 +8,9 @@ Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-esta
 
 ## Architecture and module boundaries
 
-Follow the [target layout and dependency rules](docs/architecture.md). Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility changes and keep every milestone buildable.
+See the [target layout](docs/architecture.md#target-layout), [system architecture](docs/architecture.md#target-system-architecture), [module dependencies](docs/architecture.md#target-module-dependencies) and [compilation pipeline](docs/architecture.md#target-compilation-pipeline). Compare changes against the current [frame](docs/architecture.md#current-frame-lifecycle) and [buffer](docs/architecture.md#current-buffer-lifecycle) lifecycles.
+
+Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility changes and keep every milestone buildable.
 
 | Module | Responsibility |
 |---|---|
