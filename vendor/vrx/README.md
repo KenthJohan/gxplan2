@@ -60,7 +60,7 @@ the same API to unregister it. External GPU work is outside this accounting.
 
 ## Frame allocation
 
-See “Current upload path” in `docs/architecture.md` for the demo memory layout.
+See the [current upload path](../../docs/architecture.md#current-upload-path) for the demo memory layout.
 
 `vrx_frame_limits_t` sets byte capacities per slot. Each must be a positive
 multiple of 256. Each GPU capacity times `VRX_FRAMES_IN_FLIGHT` must fit
@@ -69,7 +69,7 @@ indexed draw (including each split). Budget alignment and tail padding in both s
 
 | Arena | Capacity field | Alignment and reuse |
 |---|---|---|
-| Mapped staging | `staging_bytes` | One fenced transfer buffer per slot, offsets local to the mapping |
+| Mapped staging | `staging_bytes` | One fenced transfer buffer per slot, shared or partitioned as below |
 | Vertex input | `vertex_bytes` | Separate linear partition per slot, four-byte minimum |
 | Index input | `index_bytes` | Separate linear partition per slot, four-byte minimum even for 16-bit indices |
 | Graphics storage | `storage_bytes` | Separate linear partition per slot, four-byte minimum, 64 for matrices and 16 for instance records |
@@ -83,16 +83,31 @@ if (!vrx_t2_sdlgpu_init(&backend, device, window, &limits))
     return false;
 ```
 
+When staging covers the sum of all three GPU budgets, each destination
+has its own matching source partition in vertex, index, storage order.
+The offset within the partition equals the slot-relative GPU offset.
+This removes source fragmentation from alternating usages without any
+second payload copy. Smaller staging budgets use a shared linear source.
+Both layouts have independent destination heads and the same fence owner.
+
 Choose exactly one GPU usage. Supply a positive byte count and power-of-two
 alignment through 256. The mapped base must meet the effective alignment,
 at least four. A short critical section reserves the staging span, the
 independently aligned destination and an ordered request together. Exhaustion
 or invalid input consumes nothing. Write exactly `destination.byte_size`
 bytes at `cpu_ptr`. Each copy rounds its length up to four bytes. VRX
-zeroes that tail on reservation. Alignment gaps are never transferred.
+initializes the final partial word before handing the slice to its writer. Alignment gaps are never transferred.
 Neither gaps nor padding are accessible through draw slices. Offsets in
 destination slices are absolute in the selected GPU buffer. They cannot
 be used to locate bytes in staging.
+
+For equal writes, `vrx_gring_alloc_block` reserves all elements in one
+transaction. The result gives the first slice and the byte stride between
+elements in both address spaces. Add `i * stride` to the pointer and the
+destination offset for element `i`. Each element keeps its own useful length,
+zero tail, alignment and logical request. There is no trailing stride gap.
+Assign disjoint elements to workers after reservation for deterministic
+placement. Independent block reservations are ordered by lock acquisition.
 
 ## Frame lifecycle
 
@@ -282,12 +297,15 @@ ordering only and introduce no GPU memory barrier.
 
 Pass `VRX_COMPILE_OPTIMIZED` or `VRX_COMPILE_REFERENCE` to
 `vrx_frame_compile`. Both use the same phase scheduler. Reference emits individual
-draws (subject to the same device limit) and one copy per reservation. Optimized copy planning scans
-adjacent requests in order within the single pre-render upload interval.
+draws (subject to the same device limit) and one copy per element in
+reservation order. Within the pre-render interval, optimized compilation
+groups partitioned writes by destination with stable reservation order
+inside each buffer. Shared staging keeps reservation order.
 It joins only forward-contiguous, four-byte-aligned source and destination
-ranges with identical resource identities. It never sorts writes or bridges
+ranges with identical resource identities. It never reverses writes within a buffer or bridges
 a gap, overlap or pass boundary. The backend checks each physical copy
-against whole requests in sequence, independently of batching policy.
+against whole requests in the frozen order. Instance validation
+uses the original generated request indices in both modes.
 The baseline also executes individual logical writes in a CPU reference
 and checks their destination bytes against the replayed transfers. Never
 reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
@@ -297,11 +315,12 @@ reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
 Read `list.stats` after a successful compile. Counts describe the T2 plan,
 even if presentation is skipped. Batches count runs combining multiple
 draws. Changes count emitted bindings, including rebinds and storage slots.
-Every successful ring reservation requests one logical copy, including
-generated instance tables. Useful bytes exclude padding and gaps. Transferred
+Each slice requests one logical copy, including each element of a block
+and each generated instance table. Useful bytes exclude padding and gaps. Transferred
 bytes sum physical uploads including initialized tails. Peak bytes
 cover occupied T1 packets, compiler references and scratch, phase ranges,
-staging high water, upload records, useful ranges, transform coverage, phase
+staging high water per active partition, upload records, any frozen
+order indices, useful ranges, transform coverage, phase
 plans, batch records, physical copy plans and T2 bytes. They exclude unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. `t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
@@ -465,3 +484,41 @@ patterns and 4,096 unique, batched and four-phase inputs. Keep GPU
 command-buffer times separate from CPU begin-through-submit times.
 See [benchmark history](../../docs/benchmarks.md#milestone-6a-controls)
 for sampling, hardware access and interpretation.
+
+### Upload experiments
+
+The fixed-count series requests separate, equal-sized storage writes with
+reference compilation to hold the physical copy count constant. The clear
+pass stays identical at zero copies. Count actual Vulkan buffer regions
+and transferred bytes independently of T2. Run the small-write and mixed
+scenes in optimized mode after checking reference replay. Mixed frames use
+dynamic vertices, 16-bit indices, matrices and generated instance records.
+GPU downloads and sentinel initialization are outside measured frames.
+
+Both builds measure the producer. GNU linker probes in the timing build
+measure backend validation, replay, submission and the slot fence wait. Compilation includes copy planning. CPU begin through submit
+includes waiting for earlier work. Never add device time to CPU time.
+
+Run from the repository root with the same Vulkan and display requirements
+as the GPU controls. Select fresh directories for each run.
+
+```sh
+bash tests/vrx_baseline.sh --uploads /tmp/vrx-direct
+for variant in shared bulk grouped repack conditional; do
+    VRX_UPLOAD_EXPERIMENT="$variant" bash tests/vrx_baseline.sh --uploads "/tmp/vrx-$variant"
+done
+bash tests/vrx_baseline.sh --upload-workers > /tmp/vrx-workers-1.csv
+bash tests/vrx_baseline.sh --upload-workers > /tmp/vrx-workers-2.csv
+python3 -B tests/vrx_upload_samples.py /tmp/vrx-workers-{1,2}.csv
+```
+
+Each GPU directory contains `samples.csv` and `percentiles.csv`. Runs 1 and
+3 disable the backend probes. Runs 2 and 4 enable them. The default tests
+destination partitions. `bulk` reserves equal small writes by destination.
+`shared` keeps a single cursor. `grouped` changes the producer grouping.
+`repack` and `conditional` measure experimental post-join placement in
+unused staging space, including its CPU cost and scratch. These last two
+are single-compile benchmark policies only. The worker tests use SDL doubles,
+persistent threads, compiler clocks disabled and thread-local spin counters.
+See the [6B comparison](../../docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation)
+for the budgets, sampling rules and decisions.

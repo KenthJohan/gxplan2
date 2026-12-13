@@ -35,9 +35,9 @@ flowchart TD
     Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
     Sequence --> Compiler
     Graph -.->|Live passes and constraints| Compiler
-    Workers -->|Reserve mapped spans| Resources[Resource manager]
+    Workers -->|Reserve individual slices or blocks| Resources[Resource manager]
     Resources -->|Destination slices| Workers
-    Resources -->|Pinned snapshot and ordered uploads| Compiler
+    Resources -->|Pinned snapshot and joined requests| Compiler
     Backend -->|Device limits and material views| Compiler
     Resources -->|Frozen coverage| Backend
     Compiler -->|Ordered T2 commands| Backend[GPU backend]
@@ -80,7 +80,7 @@ flowchart TD
     Sort --> Batch
     Bin --> Batch
     Batch --> Plan[Plan physical passes and allocations]
-    Plan --> GatherData[Gather instance data and freeze uploads]
+    Plan --> GatherData[Gather instance data and freeze transfer order]
     GatherData --> Copies[Coalesce dependency-safe copies]
     Copies --> Emit[Emit T2 and omit redundant bindings]
 ```
@@ -112,7 +112,7 @@ flowchart TD
     Batch --> JoinPlans[Consume results in declared order]
     JoinPlans --> Allocate[Assign request and offsets per indexed batch]
     Allocate --> Instances[Gather instance records]
-    Instances --> Copies[Freeze uploads and plan physical copies]
+    Instances --> Copies[Freeze transfer order and plan physical copies]
     Copies --> Render[Emit copy commands and one pass per declaration]
     Render --> Check[Validate T2 and coverage while mapped]
 ```
@@ -154,16 +154,23 @@ Uploads share one dependency interval before the first render pass. The [allocat
 
 ```mermaid
 flowchart TD
-    Slot[Wait for slot fence and map staging] --> Reserve[Reserve source and one GPU slice]
-    Reserve --> Log[Append request and write payload]
+    Slot[Wait for slot fence and map staging] --> Layout{Staging covers all GPU partitions?}
+    Layout -->|Yes| Mirror[Mirror destination offsets per usage]
+    Layout -->|No| Shared[Use one shared source cursor]
+    Mirror --> Reserve[Reserve one slice or a strided block atomically]
+    Shared --> Reserve
+    Reserve --> Log[Log each element and initialize tails before caller writes]
     Log --> Join[Join producers then seal and order phases in the compiler]
     Join --> Validate[Check draw ranges and form batches]
     Validate --> Tables[Reserve generated tables in declared order]
     Tables --> Fill[Write records using assigned source spans]
-    Fill --> Freeze[Freeze ordered requests]
-    Freeze --> Mode{Upload policy}
-    Mode -->|Reference| Separate[One copy per request]
-    Mode -->|Optimized| Merge[Join adjacent contiguous pairs]
+    Fill --> Mode{Upload policy}
+    Mode -->|Reference or shared source| Original[Keep reservation order]
+    Mode -->|Optimized with partitions| Group[Stable producer order by buffer then generated tables]
+    Original --> Freeze[Freeze transfer order and revision]
+    Group --> Freeze
+    Freeze -->|Reference| Separate[One copy per request]
+    Freeze -->|Optimized| Merge[Join adjacent contiguous pairs including initialized tails]
     Separate --> Plan[Complete physical copy plan]
     Merge --> Plan
     Plan --> T2[Emit optional copy pass then rendering]
@@ -175,21 +182,24 @@ flowchart TD
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
-| `resources/frame_allocator.c`, `resources/transforms.c` | Reserve aligned staging and independent GPU ranges, initialize transfer tails and mark allocated matrix slots |
-| `resources/upload.c`, `resources/registry.c` | Track producer ranges, compiler reservations and plan revisions, validate identity and exact coverage, retire registrations |
+| `resources/frame_allocator.c`, `resources/transforms.c` | Reserve aligned individual or strided spans, initialize transfer tails and mark allocated matrix slots |
+| `resources/upload.c`, `resources/registry.c` | Keep the original request log, freeze a stable producer permutation when needed, check ordered coverage and retire registrations |
 | `compiler/{instances,compile,coalesce,emit}.c` | Gather instance records, freeze uploads, scan forward within the interval and emit T2 |
 | `backend/sdlgpu/{submit,validate,replay}.c` | Own SDL mappings and fences, check T2 against the frozen requests, and dispatch validated commands |
 
-The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The demo's first slot illustrates why instance validation uses the recorded source offset.
+The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The demo covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
 
 ```text
 Byte offsets      Half-open ranges
-Staging           [0,60) vertices  [60,66) indices  [66,68) zeros  [68,128) gap
-                  [128,192) matrix  [192,208) instance record
+Staging vertex    [0,60) vertices
+Staging index     [1024,1030) indices  [1030,1032) zeros
+Staging storage   [1536,1600) matrix  [1600,1616) instance record
 Vertex GPU        [0,60) vertices
 Index GPU         [0,6) indices  [6,8) zeros
 Storage GPU       [0,64) matrix  [64,80) instance record
 ```
+
+The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The reservation lock assigns both heads and log indices. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix stays in declared draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
 
 ## Current frame lifecycle
 
@@ -205,8 +215,8 @@ stateDiagram-v2
     Recording --> Sealed : Join and start compilation
     Sealed --> Sealed : Failure rolls back compiler reservations
     Sealed --> Available : Cancel
-    Sealed --> Frozen : Assign tables and gather records then freeze requests
-    Frozen --> Sealed : Copy planning or emission fails and rolls back
+    Sealed --> Frozen : Assign tables and freeze transfer order
+    Frozen --> Sealed : Roll back generated spans and transfer order
     Frozen --> Sealed : Recompile identical producer inputs
     Frozen --> Frozen : Validation fails while mapped
     Frozen --> Available : Cancel

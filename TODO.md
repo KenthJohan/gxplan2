@@ -24,7 +24,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-Work through **6A–6G** in order. Upload fragmentation comes next because of the [6A GPU results](docs/benchmarks.md#gpu-controls-for-6g). On the RTX 5080, transferring 64 KiB took 5.34 µs of GPU command-buffer time with one copy and 6.61–7.47 ms with 8,192 copies.
+Work through **6A–6G** in order. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. Preserve the shared and gapped controls for 6G.
 
 Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
 
@@ -44,15 +44,19 @@ All eight CPU suites, extended and paired runs, the GPU runner, `bake rebuild -r
 
 ### 6B. Upload allocation and fragmentation
 
-- [ ] Before changing allocation, measure 1, 4, 16, 64, 256, 1,024, 4,096 and 8,192 emitted GPU copies at a fixed 64 KiB total. Verify the actual copy count and keep the no-copy control. Repeat the sweep after each candidate change.
-- [ ] Time backend validation, replay, submission and fence waits separately. Record end-to-end CPU and GPU command-buffer timings without adding overlapping intervals. Compare against unchanged builds to quantify timer overhead.
-- [ ] Add representative mixed vertex, index, storage and instance-data updates alongside the stress tests. Compare packing cost, copy count, bytes transferred and measured GPU time to determine when repacking pays off.
+- [x] Before changing allocation, measure 1, 4, 16, 64, 256, 1,024, 4,096 and 8,192 emitted GPU copies at a fixed 64 KiB total. Verify the actual copy count and keep the no-copy control. Repeat the sweep after each candidate change.
+- [x] Time backend validation, replay, submission and fence waits separately. Record end-to-end CPU and GPU command-buffer timings without adding overlapping intervals. Compare against unchanged builds to quantify timer overhead.
+- [x] Add representative mixed vertex, index, storage and instance-data updates alongside the stress tests. Compare packing cost, copy count, bytes transferred and measured GPU time to determine when repacking pays off.
 
-- [ ] Revisit the [small-write regression](docs/benchmarks.md#upload-and-memory-costs) in `resources/`. Measure reservation, padding, metadata per allocation and request, contention and unused capacity for per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 workers.
-- [ ] Reproduce the [destination patterns](docs/benchmarks.md#destination-patterns). M5 emitted one contiguous copy versus 8,192 fragmented or interleaved copies for the same 40 KiB payload. Compare destination-specific staging arenas, grouped worker blocks, compiler placement and conditional repacking. Charge any extra CPU copies to the candidate.
-- [ ] Compare incremental and compiler-only coalescing. Merge across padding only when the bytes are initialized, exclusively owned and safe to overwrite. Test alignment gaps, overlapping writes, worker ordering and rollback.
+- [x] Revisit the [small-write regression](docs/benchmarks.md#upload-and-memory-costs) in `resources/`. Measure reservation, padding, metadata per allocation and request, contention and unused capacity for per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 workers.
+- [x] Reproduce the [destination patterns](docs/benchmarks.md#destination-patterns). M5 emitted one contiguous copy versus 8,192 fragmented or interleaved copies for the same 40 KiB payload. Compare destination-specific staging arenas, grouped worker blocks, compiler placement and conditional repacking. Charge any extra CPU copies to the candidate.
+- [x] Compare incremental and compiler-only coalescing. Merge across padding only when the bytes are initialized, exclusively owned and safe to overwrite. Test alignment gaps, overlapping writes, worker ordering and rollback.
 
 **Done when** all three patterns and mixed workloads reproduce expected destination bytes, preserve untouched gaps and report physical copies, transferred bytes, CPU and GPU timings and peak memory. Verify that retained changes preserve contiguous upload performance within measured run variability. Carry promising strategies and their controls into 6G.
+
+Verified 2026-12-14 on `9e80722` plus the 6B changes. [Unchanged CPU](docs/vrx-6b/unchanged-standard.csv) and [GPU](docs/vrx-6b/unchanged-gpu/samples.csv) controls preceded edits. The [fixed-count sweep](docs/benchmarks.md#fixed-64-kib-sweep) verified actual Vulkan regions, byte totals, stage bounds and readbacks across twelve variants. Each retained 6,060 samples. The [worker comparison](docs/benchmarks.md#reservation-cost-and-contention) retained 4,848 trials. All eight CPU suites, extended trials, worker tests, both Bake rebuilds, installed headers, four demo frames, 480,000 pixels, sanitizer and leak checks, Clang analysis, formatting, Bash syntax, strict mypy, Doxygen and seven Mermaid renders passed.
+
+On the RTX 5080, [direct placement](docs/benchmarks.md#destination-and-mixed-results) cut alternating writes from 6,689 to 6.11 µs GPU and mixed 1,024 from 3,600 to 106 µs. Contiguous GPU stayed at 5.312 µs. Keep block reservations and compiler coalescing. A 16-byte stride with untouched gaps still needs 8,192 copies. Undersized shared staging can still fragment. Carry the [conditional placement experiment and controls](docs/benchmarks.md#6b-controls-for-6g) into 6G. Keep 6B here with the rest of Milestone 6.
 
 ### 6C. Validation and recording efficiency
 
@@ -88,7 +92,7 @@ All eight CPU suites, extended and paired runs, the GPU runner, `bake rebuild -r
 
 ### 6G. Real GPU performance and integration
 
-- [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Reuse the 6B timing breakdown and rerun its small-write and mixed workloads after 6C–6F. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
+- [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Reuse the [6B timing breakdown and controls](docs/benchmarks.md#6b-controls-for-6g) and rerun its small-write and mixed workloads with direct partitions, bulk reservations, shared staging and conditional repacking after 6C–6F. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
 - [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
@@ -157,7 +161,7 @@ For each milestone, update the library README and types first, then implementati
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py) |
+| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py), [backend probes](tests/vrx_upload_times.c) and [timing fields](tests/vrx_upload_times.h), [upload workers](tests/vrx_upload_workers.c), [allocation summaries](tests/vrx_upload_samples.py) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.

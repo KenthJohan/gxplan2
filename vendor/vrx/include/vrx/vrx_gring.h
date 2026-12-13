@@ -12,7 +12,7 @@
 
 /** @brief Capacities per frame slot, including alignment and transfer padding. */
 typedef struct {
-	uint32_t staging_bytes; /**< Shared mapped source capacity. */
+	uint32_t staging_bytes; /**< Mapped source capacity. Partitions mirror GPU arenas when their sum fits. */
 	uint32_t vertex_bytes;  /**< Vertex partition capacity. */
 	uint32_t index_bytes;   /**< Index partition capacity. */
 	uint32_t storage_bytes; /**< Graphics storage partition capacity. */
@@ -24,6 +24,12 @@ typedef struct {
 	void              *cpu_ptr;     /**< Mapped source span, valid until unmap. */
 	vrx_buffer_slice_t destination; /**< Frame-generation GPU slice excluding padding. */
 } vrx_gring_slice_t;
+
+/** @brief Equally spaced, individually tracked reservations. */
+typedef struct {
+	vrx_gring_slice_t first;  /**< First element, excluding padding. */
+	uint32_t          stride; /**< Byte step in both source and destination. */
+} vrx_gring_block_t;
 
 /** @brief Private frame reservation and copy metadata. */
 typedef struct vrx_upload_plan vrx_upload_plan_t;
@@ -69,6 +75,20 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
  *  writers before consuming their data. Compilation seals producer allocation.
  */
 bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice);
+
+/** @brief Reserve a block of equal slices atomically.
+ *  @param[in,out] ring Active, unfrozen allocator.
+ *  @param[in] usage Single destination usage as for vrx_gring_alloc.
+ *  @param[in] count Positive number of individual requests.
+ *  @param[in] bytes Useful bytes per element.
+ *  @param[in] alignment Per-element alignment as for vrx_gring_alloc.
+ *  @param[out] block First slice and byte stride, valid only on success.
+ *  @return False without consuming any capacity on invalid input or exhaustion.
+ *  @note Hot path. Element i starts at first plus i times stride in both
+ *  address spaces. Initialize every element and join all writers before compiling.
+ */
+bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
+uint32_t bytes, uint32_t alignment, vrx_gring_block_t *block);
 
 /** @brief Read successful reservation counts and sizes after producers join.
  *  @param[in] ring Active allocator.

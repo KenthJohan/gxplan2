@@ -172,6 +172,7 @@ static void test_joined_writes(void)
 	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 		assert(vrx_frame_compile(&frame, &list, mode));
 		assert(list.stats.requested_copies == WORKERS * EACH && list.stats.transferred_bytes == 12 * WORDS);
+		assert(list.stats.emitted_copies == (mode == VRX_COMPILE_REFERENCE ? WORKERS * EACH : 3));
 		uint32_t replay[3][WORDS] = {0};
 		size_t   cursor           = sizeof(vrx_t2cmd_op_t);
 		for (unsigned i = 0; i < list.stats.emitted_copies; ++i) {
@@ -182,6 +183,8 @@ static void test_joined_writes(void)
 			unsigned           arena = 0;
 			while (arena < 3 && dst.buffer.id != producers[0].slices[arena].buffer.id)
 				++arena;
+			if (mode == VRX_COMPILE_OPTIMIZED)
+				assert(arena == i && cmd.source_offset == 4 * WORDS * i);
 			assert(arena < 3 && dst.byte_offset + dst.byte_size <= sizeof(replay[arena]));
 			assert(cmd.op == VRX_T2OP_UPLOAD_BUFFER && cmd.source_offset + dst.byte_size <= list.staging_size);
 			memcpy((uint8_t *)replay[arena] + dst.byte_offset, backend.ring.mapped_base + cmd.source_offset, dst.byte_size);
@@ -195,8 +198,70 @@ static void test_joined_writes(void)
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
+static void test_blocks(void)
+{
+	vrx_t2_sdlgpu_t    backend;
+	vrx_frame_t        frame;
+	vrx_t2cmd_list_t   list   = {0};
+	vrx_frame_limits_t limits = {768, 256, 256, 256, 6};
+	test_backend_init_limits(&backend, &limits);
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 1, 128}));
+	test_begin(&backend, &frame);
+	vrx_gring_allocator_t *r    = &backend.ring;
+	uint8_t               *base = r->mapped_base;
+	memset(base, 0xcd, 768);
+	vrx_gring_block_t block;
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 0, 5, 8, &block));
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, 5, 3, &block));
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, UINT32_MAX, 5, 8, &block));
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, UINT32_MAX, 8, &block));
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, 5, 256, &block));
+	assert(vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, 5, 16, &block));
+	assert(block.first.cpu_ptr == base + 512 && block.stride == 16);
+	assert(!block.first.destination.byte_offset && block.first.destination.byte_size == 5);
+	memset(block.first.cpu_ptr, 1, 5);
+	memset((uint8_t *)block.first.cpu_ptr + block.stride, 2, 5);
+	for (unsigned i = 0; i < 24; ++i) {
+		uint8_t expected = i % 16 < 5 ? i / 16 + 1 : i % 16 < 8 ? 0 :
+		                                                          0xcd;
+		assert(base[512 + i] == expected);
+	}
+	/* A request limit failure cannot move either head. */
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_VERTEX, 5, 1, 4, &block));
+	assert(vrx_gring_alloc_block(r, VRX_BUFFER_VERTEX, 3, 1, 4, &block));
+	assert(block.first.cpu_ptr == base && block.stride == 4);
+	for (unsigned i = 0; i < 3; ++i)
+		base[4 * i] = i + 1;
+	vrx_gring_slice_t last;
+	assert(vrx_gring_alloc(r, VRX_BUFFER_STORAGE, 232, 4, &last));
+	assert(last.cpu_ptr == base + 536 && last.destination.byte_offset == 24);
+	memset(last.cpu_ptr, 3, 232);
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_INDEX, 1, 4, 4, &block));
+	assert(list.staging_size == 768 && list.stats.emitted_copies == 3 && list.stats.requested_copies == 6);
+	assert(list.stats.useful_bytes == 245 && list.stats.transferred_bytes == 260);
+	vrx_t2cmd_upload_buffer_t copies[3];
+	uint8_t                  *data = (uint8_t *)list.buffer + sizeof(vrx_t2cmd_op_t);
+	memcpy(copies, data, sizeof(copies));
+	assert(copies[0].source_offset == 0 && copies[0].destination.byte_size == 12);
+	assert(copies[1].source_offset == 512 && copies[1].destination.byte_size == 8);
+	assert(copies[2].source_offset == 528 && copies[2].destination.byte_size == 240);
+	/* Reject a forged copy covering the unowned gap, even in bounds. */
+	copies[1].destination.byte_size = 16;
+	memcpy(data, copies, sizeof(copies));
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
+	assert(list.stats.emitted_copies == 6);
+	memcpy(copies, list.buffer + sizeof(vrx_t2cmd_op_t), sizeof(copies));
+	assert(copies[0].source_offset == 512 && copies[1].source_offset == 528 && copies[2].source_offset == 0);
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
 int main(void)
 {
+	test_blocks();
 	test_ranges();
 	test_compiler_reservations();
 	test_joined_writes();

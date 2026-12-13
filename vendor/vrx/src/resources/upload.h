@@ -3,6 +3,10 @@
 #include "vrx/vrx_gring.h"
 #include <stdatomic.h>
 
+#ifdef VRX_BENCH_CONTENTION
+extern _Thread_local uint64_t vrx_failed_exchanges;
+#endif
+
 /* Private registry slots for the three partitioned allocations. */
 typedef enum {
 	VRX_FRAME_VERTEX,
@@ -42,15 +46,22 @@ typedef enum {
 } vrx_frame_state_t;
 
 struct vrx_upload_plan {
-	vrx_frame_limits_t    limits;
-	vrx_buffer_handle_t   buffers[VRX_FRAME_ARENAS];
+	vrx_frame_limits_t  limits;
+	vrx_buffer_handle_t buffers[VRX_FRAME_ARENAS];
+	/* Full budgets mirror destination offsets in disjoint source partitions. */
+	bool                  partitioned;
+	uint32_t              source_base[VRX_FRAME_ARENAS];
 	atomic_bool           busy;
 	vrx_frame_usage_t     used, producers;
 	vrx_upload_request_t *requests;
-	vrx_useful_range_t   *ranges;
-	uint32_t              range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
-	uint64_t              revision;
-	vrx_frame_state_t     state;
+	/* Only the producer prefix may need a stable permutation. Compiler
+	 * tables are already the final storage suffix in both orders. */
+	uint32_t           *order;
+	uint32_t            ordered;
+	vrx_useful_range_t *ranges;
+	uint32_t            range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
+	uint64_t            revision;
+	vrx_frame_state_t   state;
 };
 
 static inline uint32_t vrx_transfer_bytes(uint32_t bytes)
@@ -65,9 +76,14 @@ vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t aren
 bool     vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t *request);
 void     vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges);
 void     vrx_uploads_rollback(vrx_upload_plan_t *plan);
-bool     vrx_uploads_freeze(vrx_upload_plan_t *plan);
+bool     vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group);
 uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan);
 bool     vrx_uploads_cover(const vrx_upload_plan_t *plan, vrx_frame_arena_t arena, vrx_buffer_slice_t slice);
+
+static inline const vrx_upload_request_t *vrx_transfer_request(const vrx_upload_plan_t *plan, uint32_t i)
+{
+	return &plan->requests[i < plan->ordered ? plan->order[i] : i];
+}
 
 /* Consume exactly one physical copy from the frozen logical sequence. */
 bool vrx_uploads_match(const vrx_gring_allocator_t *ring, uint32_t *next,

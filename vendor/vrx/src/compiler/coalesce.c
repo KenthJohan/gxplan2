@@ -20,7 +20,7 @@ bool vrx_coalesce_upload(vrx_t2cmd_upload_buffer_t *pending, const vrx_t2cmd_upl
 static vrx_t2cmd_upload_buffer_t physical_copy(const vrx_gring_allocator_t *ring, uint32_t index)
 {
 	const vrx_upload_plan_t    *plan = ring->uploads;
-	const vrx_upload_request_t *r    = &plan->requests[index];
+	const vrx_upload_request_t *r    = vrx_transfer_request(plan, index);
 	return (vrx_t2cmd_upload_buffer_t){
 	.op                = VRX_T2OP_UPLOAD_BUFFER,
 	.source_offset     = r->source_offset,

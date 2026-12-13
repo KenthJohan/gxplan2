@@ -63,5 +63,18 @@ int main(void)
 		assert(copies == (mode == VRX_COMPILE_OPTIMIZED ? 2u : 3u));
 		assert(destination[0] == 1 && destination[1] == 3 && destination[2] == 4);
 	}
+	/* Stable bucketing may move an independent index write but never
+	 * the overlapping vertex writes past each other. */
+	vrx_upload_request_t mixed[] = {writes[0], {VRX_FRAME_INDEX, 16, 0, 4}, writes[1], writes[2]};
+	uint32_t             order[4];
+	plan = (vrx_upload_plan_t){.partitioned = true, .buffers = {{3}, {4}}, .requests = mixed, .order = order, .producers = {.count = 4, .destination = {12, 4, 0}}, .state = VRX_SEALED};
+	vrx_uploads_rollback(&plan);
+	assert(vrx_uploads_freeze(&plan, true));
+	assert(plan.ordered == 4 && !memcmp(order, (uint32_t[]){0, 2, 3, 1}, sizeof(order)));
+	uint32_t cursor = 0;
+	assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a) && a.destination.byte_size == 8);
+	assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &b) && b.destination.byte_offset == 4 && b.destination.byte_size == 8);
+	assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a) && a.destination.buffer.id == 4);
+	assert(cursor == 4);
 	return 0;
 }

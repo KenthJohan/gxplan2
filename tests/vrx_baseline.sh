@@ -2,10 +2,10 @@
 # Run from the repository root. CPU output is CSV, diagnostics go to stderr.
 set -euo pipefail
 case "${1:-}:$#" in
-    :0|--gpu:1|--extended:1) ;;
-    --controls:2|--gpu-controls:2) mkdir -- "$2" ;;
+    :0|--gpu:1|--extended:1|--upload-workers:1) ;;
+    --controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended|--controls DIR|--gpu-controls DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended|--upload-workers|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -18,6 +18,12 @@ compile_test() {
     cc "${flags[@]}" -pthread -Ivendor/vrx/include "$@" "${sources[@]}" "${sdl[@]}"
 }
 
+if [[ ${1:-} == --upload-workers ]]; then
+    compile_test -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS \
+        tests/vrx_upload_workers.c tests/vrx_test_gpu.c -o "$build/workers"
+    "$build/workers"
+    exit 0
+fi
 if [[ ${1:-} == --controls ]]; then
     compile_test tests/vrx_baseline.c tests/vrx_test_gpu.c -o "$build/on"
     compile_test -DVRX_BENCH_NO_COMPILER_TIMERS tests/vrx_baseline.c tests/vrx_test_gpu.c -o "$build/off"
@@ -33,7 +39,7 @@ if [[ ${1:-} == --controls ]]; then
     exit 0
 fi
 
-if [[ ${1:-} != --gpu-controls ]]; then
+if [[ ${1:-} != --gpu-controls && ${1:-} != --uploads ]]; then
     for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
         compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
         if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
@@ -62,6 +68,23 @@ cat > "$build/time.json" <<'JSON'
   }
 }
 JSON
+if [[ $1 == --uploads ]]; then
+    compile_test tests/vrx_gpu_controls.c -o "$build/off"
+    compile_test tests/vrx_gpu_controls.c tests/vrx_upload_times.c \
+        -Wl,--wrap=SDL_WaitForGPUFences,--wrap=SDL_SubmitGPUCommandBufferAndAcquireFence \
+        -Wl,--wrap=vrx_validate_commands,--wrap=vrx_t2_sdlgpu_replay -o "$build/on"
+    files=()
+    for repeat in 1 2; do
+        for timers in off on; do
+            log="$build/$timers-$repeat.log"
+            VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                "$build/$timers" --uploads > "$log"
+            files+=("$log")
+        done
+    done
+    python3 -B tests/vrx_gpu_samples.py "$2" "${files[@]}"
+    exit 0
+fi
 if [[ $1 == --gpu-controls ]]; then
     compile_test tests/vrx_gpu_controls.c -o "$build/controls"
     for repeat in 1 2; do

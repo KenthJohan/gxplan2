@@ -13,7 +13,7 @@
 #error The timestamp test requires assertions
 #endif
 
-enum { MAX_RECORDINGS = 2048 };
+enum { MAX_RECORDINGS = 4096 };
 static PFN_vkGetInstanceProcAddr next_instance;
 static PFN_vkGetDeviceProcAddr   next_device;
 static VkInstance                instance;
@@ -24,6 +24,9 @@ static double                    ns_per_tick;
 static uint64_t                  mask;
 static uint32_t                  recordings;
 static bool                      rendered[MAX_RECORDINGS];
+
+static uint32_t regions[MAX_RECORDINGS];
+static uint64_t transferred[MAX_RECORDINGS];
 
 #define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
 #define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
@@ -101,6 +104,16 @@ static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *
 	(cmd, info, contents);
 }
 
+static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copies)
+{
+	assert(cmd == active);
+	regions[recordings] += count;
+	for (uint32_t i = 0; i < count; ++i)
+		transferred[recordings] += copies[i].size;
+	DEVICE_FN(CmdCopyBuffer)
+	(cmd, src, dst, count, copies);
+}
+
 static VkResult VKAPI_CALL end(VkCommandBuffer cmd)
 {
 	assert(cmd == active);
@@ -121,7 +134,7 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		uint64_t ticks[2];
 		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * 2, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
-		printf("gpu_frame=%u gpu_ns=%" PRIu64 "\n", ++frame, ns);
+		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64 "\n", ++frame, ns, regions[i], transferred[i]);
 	}
 	DEVICE_FN(DestroyQueryPool)
 	(device, pool, NULL);
@@ -136,6 +149,7 @@ static PFN_vkVoidFunction intercept(const char *name)
 	if (!strcmp(name, "vk" #symbol)) \
 	return (PFN_vkVoidFunction)fn
 	HOOK(BeginCommandBuffer, begin);
+	HOOK(CmdCopyBuffer, copy_buffer);
 	HOOK(CmdBeginRenderPass, render);
 	HOOK(EndCommandBuffer, end);
 	HOOK(DestroyDevice, destroy);

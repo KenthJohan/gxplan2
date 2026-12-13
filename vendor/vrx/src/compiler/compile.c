@@ -124,7 +124,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	for (uint32_t i = 0; i < r->phase_count; ++i)
 		vrx_gather_instances(w->phases + i, ring);
 	stats->instance_ns = elapsed(&stage);
-	if (!vrx_uploads_freeze(plan) || !vrx_plan_copies(&w->copies, ring, mode))
+	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
 	stats->copy_ns = elapsed(&stage);
 	if (!vrx_emit(list, &snapshot))

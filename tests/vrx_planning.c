@@ -22,7 +22,7 @@ enum failure { SUCCESS,
 static void planned(enum failure failure)
 {
 	vrx_t2_sdlgpu_t    backend;
-	vrx_frame_limits_t limits = {2048, 256, 256, 2048, failure == ALLOCATION ? 6 : 32};
+	vrx_frame_limits_t limits = {2560, 256, 256, 2048, failure == ALLOCATION ? 7 : 32};
 	test_backend_init_limits(&backend, &limits);
 	backend.max_instances_per_draw = 3;
 	/* Missing final material fails emission after all tables and copies exist. */
@@ -39,8 +39,12 @@ static void planned(enum failure failure)
 	vrx_gring_slice_t matrices;
 	assert(vrx_transforms_alloc(&backend.transforms, 5, &matrices));
 	memset(matrices.cpu_ptr, 0, 320);
+	/* Reserve vertices after matrices so optimized freeze must permute. */
+	vrx_gring_slice_t vertices;
+	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 24, 4, &vertices));
+	memset(vertices.cpu_ptr, 1, 24);
 	vrx_gcmd_indexed_t draw = {
-	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 24), 0, 24}, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
+	.geometry       = {.vertices = vertices.destination, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
 	.transforms     = matrices.destination,
 	.instance_count = 3,
 	.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
@@ -66,15 +70,15 @@ static void planned(enum failure failure)
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 		assert(vrx_frame_compile(&frame, &a, mode) == (failure == SUCCESS));
 		if (failure != SUCCESS)
-			assert(!a.head && backend.ring.uploads->used.count == 1);
+			assert(!a.head && backend.ring.uploads->used.count == 2);
 		uint8_t bytes[2048];
 		memcpy(bytes, backend.ring.mapped_base, a.staging_size);
 		assert(vrx_compile(&frame, &b, mode, shuffled) == (failure == SUCCESS));
 		if (failure != SUCCESS) {
-			assert(backend.ring.uploads->state == VRX_SEALED);
+			assert(backend.ring.uploads->state == VRX_SEALED && !backend.ring.uploads->ordered);
 			assert(backend.ring.uploads->revision == (failure == EMISSION ? 2u * ((unsigned)mode + 1) : 0u));
-			assert(!b.head && !b.stats.input_draws && backend.ring.uploads->used.count == 1);
-			assert(backend.ring.uploads->used.staging == 320 && backend.ring.uploads->used.destination[VRX_FRAME_STORAGE] == 320);
+			assert(!b.head && !b.stats.input_draws && backend.ring.uploads->used.count == 2);
+			assert(backend.ring.uploads->used.staging == 512 + 320 && backend.ring.uploads->used.destination[VRX_FRAME_STORAGE] == 320);
 			assert(!vrx_encoder_indexed(e, (vrx_draw_t){0}, &draw));
 			continue;
 		}
@@ -113,7 +117,7 @@ static void planned(enum failure failure)
 				for (unsigned j = 0; j < d.instance_count; ++j) {
 					assert(seen < 15);
 					vrx_instance_record_t rec;
-					memcpy(&rec, bytes + 320 + seen * sizeof(rec), sizeof(rec));
+					memcpy(&rec, bytes + 512 + 320 + seen * sizeof(rec), sizeof(rec));
 					assert(rec.index == ids[seen] && rec.sequence == sequences[seen] && rec.local_id == ids[seen] && !rec.reserved);
 					++seen;
 				}

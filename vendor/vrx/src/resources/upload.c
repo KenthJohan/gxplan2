@@ -35,14 +35,36 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 
 void vrx_uploads_rollback(vrx_upload_plan_t *plan)
 {
-	plan->used  = plan->producers;
-	plan->state = VRX_SEALED;
+	plan->ordered = 0;
+	plan->used    = plan->producers;
+	plan->state   = VRX_SEALED;
 }
 
-bool vrx_uploads_freeze(vrx_upload_plan_t *plan)
+/* Partition by independent buffer only. A stable permutation leaves
+ * every overlap ordered and all producer and table indices immutable. */
+static void group_producers(vrx_upload_plan_t *plan)
+{
+	uint32_t n      = plan->producers.count;
+	unsigned active = 0;
+	for (unsigned a = 0; a < VRX_FRAME_ARENAS; ++a)
+		active += plan->producers.destination[a] != 0;
+	if (active < 2)
+		return;
+	for (unsigned a = 0; a < VRX_FRAME_ARENAS; ++a) {
+		if (!plan->producers.destination[a])
+			continue;
+		for (uint32_t i = 0; i < n; ++i)
+			if (plan->requests[i].arena == a)
+				plan->order[plan->ordered++] = i;
+	}
+}
+
+bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 {
 	if (plan->revision == UINT64_MAX)
 		return false;
+	if (group && plan->partitioned)
+		group_producers(plan);
 	++plan->revision;
 	plan->state = VRX_FROZEN;
 	return true;
@@ -50,7 +72,13 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan)
 
 uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 {
-	uint64_t bytes = plan->used.staging + (uint64_t)plan->used.count * sizeof(*plan->requests);
+	uint64_t bytes = (uint64_t)plan->used.count * sizeof(*plan->requests) + (uint64_t)plan->ordered * sizeof(*plan->order);
+	if (plan->partitioned) {
+		for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
+			bytes += plan->used.destination[i];
+	} else {
+		bytes += plan->used.staging;
+	}
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
 		bytes += (uint64_t)plan->range_count[i] * sizeof(*plan->ranges);
 	return bytes;
@@ -81,7 +109,7 @@ uint64_t generation, uint32_t source_offset, vrx_buffer_slice_t destination)
 	    source_offset > plan->used.staging || size > plan->used.staging - source_offset ||
 	    *next >= plan->used.count)
 		return false;
-	vrx_frame_arena_t arena = plan->requests[*next].arena;
+	vrx_frame_arena_t arena = vrx_transfer_request(plan, *next)->arena;
 	uint32_t          base  = ring->frame_index * vrx_frame_capacity(&plan->limits, arena);
 	uint32_t          end   = base + plan->used.destination[arena];
 	if (destination.buffer.id != plan->buffers[arena].id ||
@@ -93,7 +121,7 @@ uint64_t generation, uint32_t source_offset, vrx_buffer_slice_t destination)
 	while (size) {
 		if (*next == plan->used.count)
 			return false;
-		const vrx_upload_request_t *request = &plan->requests[*next];
+		const vrx_upload_request_t *request = vrx_transfer_request(plan, *next);
 		uint32_t                    bytes   = vrx_transfer_bytes(request->bytes);
 		if (request->arena != arena || request->source_offset != source_offset ||
 		    request->destination_offset != dst || bytes > size)
