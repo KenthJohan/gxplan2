@@ -1,0 +1,305 @@
+#include "vrx_test_gpu.h"
+
+/* Track the actual object bound and released, independently of registry slots. */
+static enum { PRESENT,
+	SKIP,
+	ACQUIRE_FAILED,
+	SWAPCHAIN_FAILED,
+	SUBMIT_FAILED } outcome;
+static SDL_GPUBuffer *bound;
+static unsigned       draws, cancellations;
+
+SDL_GPUCommandBuffer *SDLCALL SDL_AcquireGPUCommandBuffer(SDL_GPUDevice *device)
+{
+	assert(device && !gpu.mapped);
+	return outcome == ACQUIRE_FAILED ? NULL : (SDL_GPUCommandBuffer *)&gpu;
+}
+
+bool SDLCALL SDL_WaitAndAcquireGPUSwapchainTexture(SDL_GPUCommandBuffer *commands, SDL_Window *window,
+SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
+{
+	assert(commands && window && !width && !height);
+	*texture = outcome == SKIP ? NULL : (SDL_GPUTexture *)&gpu;
+	return outcome != SWAPCHAIN_FAILED;
+}
+
+bool SDLCALL SDL_CancelGPUCommandBuffer(SDL_GPUCommandBuffer *commands)
+{
+	assert(commands);
+	++cancellations;
+	return true;
+}
+
+SDL_GPURenderPass *SDLCALL SDL_BeginGPURenderPass(SDL_GPUCommandBuffer *commands,
+const SDL_GPUColorTargetInfo *target, Uint32 count, const SDL_GPUDepthStencilTargetInfo *depth)
+{
+	assert(commands && target && count == 1 && !depth);
+	return (SDL_GPURenderPass *)&gpu;
+}
+
+void SDLCALL SDL_EndGPURenderPass(SDL_GPURenderPass *pass)
+{
+	assert(pass);
+}
+
+void SDLCALL SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass *pass, SDL_GPUGraphicsPipeline *pipeline)
+{
+	assert(pass && pipeline);
+}
+
+void SDLCALL SDL_BindGPUVertexBuffers(SDL_GPURenderPass *pass, Uint32 slot,
+const SDL_GPUBufferBinding *bindings, Uint32 count)
+{
+	assert(pass && slot == 0 && count == 1 && bindings->offset == 0);
+	bound = bindings->buffer;
+}
+
+void SDLCALL SDL_PushGPUVertexUniformData(SDL_GPUCommandBuffer *commands, Uint32 slot,
+const void *data, Uint32 length)
+{
+	assert(commands && slot == 0 && data && length == sizeof(float[16]));
+}
+
+void SDLCALL SDL_DrawGPUPrimitives(SDL_GPURenderPass *pass, Uint32 count, Uint32 instances,
+Uint32 first, Uint32 first_instance)
+{
+	assert(pass && bound && count == 3 && instances == 1 && !first && !first_instance);
+	++draws;
+}
+
+SDL_GPUFence *SDLCALL SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuffer *commands)
+{
+	assert(commands);
+	return outcome == SUBMIT_FAILED ? NULL : (SDL_GPUFence *)&gpu;
+}
+
+static vrx_t2_sdlgpu_t  backend;
+static vrx_stream_t     stream;
+static vrx_t2cmd_list_t list;
+
+static void setup(void)
+{
+	test_backend_init(&backend, 256);
+	assert(vrx_stream_init(&stream, 1, 8, 1024));
+	assert(!vrx_stream_begin(&stream, backend.resources));
+	vrx_t2cmd_list_init(&list);
+	outcome = PRESENT;
+	bound   = NULL;
+	draws = cancellations = 0;
+}
+
+static void finish(void)
+{
+	vrx_stream_fini(&stream);
+	vrx_t2cmd_list_free(&list);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
+}
+
+static bool record(vrx_buffer_handle_t handle)
+{
+	vrx_gcmd_array_t draw = {
+	.geometry       = {.vertices = {handle, 0, 12}, .vertex_stride = 4, .count = 3},
+	.instance_count = 1,
+	};
+	return vrx_stream_submit_array(&stream, 0, 0, &draw);
+}
+
+static bool compile(void)
+{
+	vrx_stream_rsort(&stream);
+	return vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED);
+}
+
+static void test_descriptors(void)
+{
+	setup();
+	vrx_resources_t    *r = backend.resources;
+	vrx_buffer_handle_t handle;
+	vrx_buffer_desc_t   desc = {0, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
+	assert(!vrx_buffer_create(r, &desc, &handle));
+	desc.byte_size = 12;
+	desc.usage     = VRX_BUFFER_VERTEX | VRX_BUFFER_INDEX;
+	assert(!vrx_buffer_create(r, &desc, &handle));
+	desc.usage = VRX_BUFFER_COPY_SRC;
+	assert(!vrx_buffer_create(r, &desc, &handle));
+	desc.memory = VRX_MEMORY_UPLOAD;
+	assert(!vrx_t2_sdlgpu_import_buffer(&backend, (SDL_GPUBuffer *)&gpu, &desc, &handle));
+	assert(vrx_buffer_create(r, &desc, &handle));
+	assert(gpu.transfers == VRX_FRAMES_IN_FLIGHT + 1);
+	test_begin(&backend, &stream);
+	assert(record(handle) && !compile());
+	assert(vrx_buffer_release(r, handle));
+	assert(!vrx_buffer_release(r, handle));
+	assert(!record(handle));
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(gpu.transfers == VRX_FRAMES_IN_FLIGHT);
+	desc.memory = VRX_MEMORY_READBACK;
+	assert(!vrx_buffer_create(r, &desc, &handle));
+	desc.usage = VRX_BUFFER_COPY_DST;
+	assert(vrx_buffer_create(r, &desc, &handle));
+	assert(vrx_buffer_release(r, handle));
+	assert(gpu.transfers == VRX_FRAMES_IN_FLIGHT);
+	assert(!vrx_buffer_release(r, (vrx_buffer_handle_t){0}));
+	assert(!vrx_buffer_release(r, (vrx_buffer_handle_t){UINT64_MAX}));
+	vrx_buffer_handle_t old = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	assert(!record(old));
+	finish();
+
+	setup();
+	vrx_buffer_handle_t current = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	test_begin(&backend, &stream);
+	assert(!record(old) && !vrx_buffer_release(backend.resources, old));
+	assert(record(current) && compile());
+	finish();
+}
+
+static void test_retirement(void)
+{
+	setup();
+	vrx_buffer_handle_t first    = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	test_buffer_t      *original = &gpu.buffers[gpu.created - 1];
+	test_begin(&backend, &stream);
+	assert(record(first) && compile() && vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(draws == 1 && bound == (SDL_GPUBuffer *)original);
+	test_begin(&backend, &stream);
+	assert(record(first));
+	assert(vrx_buffer_release(backend.resources, first));
+	assert(!record(first) && !original->released);
+	/* Fill every other slot while the second recording still uses first. */
+	vrx_buffer_desc_t   desc = {12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
+	vrx_buffer_handle_t replacement;
+	for (unsigned i = VRX_DYNAMIC_BUFFER_COUNT + 1; i < 32; ++i)
+		test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	assert(!vrx_buffer_create(backend.resources, &desc, &replacement));
+	assert(compile());
+	vrx_stream_clear(&stream);
+	assert(vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(draws == 2 && bound == (SDL_GPUBuffer *)original && !original->released);
+	/* Exactly one free slot. Reuse it with both referencing fences outstanding. */
+	assert(vrx_buffer_create(backend.resources, &desc, &replacement));
+	assert(replacement.id != first.id);
+	test_buffer_t *second = &gpu.buffers[gpu.created - 1];
+	test_begin(&backend, &stream);
+	assert(!record(first) && !vrx_buffer_release(backend.resources, first));
+	assert(record(replacement) && compile());
+	assert(vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(draws == 3 && bound == (SDL_GPUBuffer *)second);
+	assert(vrx_buffer_release(backend.resources, replacement));
+	assert(!original->released && !second->released && !gpu.waits);
+
+	gpu.fail_wait = true;
+	assert(!vrx_t2_sdlgpu_begin(&backend));
+	assert(!original->released && !second->released && !gpu.fences);
+	gpu.fail_wait = false;
+	test_begin(&backend, &stream);
+	assert(gpu.fences == 1 && !original->released);
+	assert(compile() && vrx_t2_sdlgpu_submit(&backend, &list));
+	test_begin(&backend, &stream);
+	assert(gpu.fences == 2 && original->released && !second->released);
+	gpu.fail_wait = true;
+	assert(!vrx_t2_sdlgpu_fini(&backend));
+	assert(!second->released);
+	gpu.fail_wait = false;
+	finish();
+}
+
+static void test_abandoned_frames(void)
+{
+	setup();
+	for (unsigned i = PRESENT; i <= SUBMIT_FAILED; ++i) {
+		vrx_buffer_handle_t handle = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+		test_buffer_t      *buffer = &gpu.buffers[gpu.created - 1];
+		test_begin(&backend, &stream);
+		assert(record(handle) && compile());
+		assert(vrx_buffer_release(backend.resources, handle));
+		assert(!buffer->released);
+		if (i == PRESENT) {
+			assert(vrx_t2_sdlgpu_cancel(&backend));
+			assert(!vrx_t2_sdlgpu_cancel(&backend));
+			assert(!vrx_t2_sdlgpu_submit(&backend, &list));
+		} else {
+			outcome = i;
+			assert(vrx_t2_sdlgpu_submit(&backend, &list) == (outcome == SKIP));
+		}
+		if (i == SUBMIT_FAILED) {
+			assert(!vrx_t2_sdlgpu_begin(&backend) && !buffer->released);
+			gpu.fail_idle = true;
+			assert(!vrx_t2_sdlgpu_fini(&backend) && !buffer->released);
+			gpu.fail_idle = false;
+		} else {
+			assert(buffer->released && !gpu.mapped && !draws);
+		}
+	}
+	assert(draws == 1 && cancellations == 1);
+	finish();
+	assert(gpu.idle == 2 && gpu.fences == 1);
+}
+
+static vrx_gcmd_indexed_t dynamic_draw(void)
+{
+	vrx_gring_slice_t vertices, indices, matrices;
+	assert(vrx_gring_alloc(&backend.ring, 12, 4, &vertices));
+	assert(vrx_gring_alloc(&backend.ring, 6, 2, &indices));
+	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
+	return (vrx_gcmd_indexed_t){
+	.geometry = {
+	.vertices      = vrx_gring_buffer(vertices, VRX_DYNAMIC_VERTEX_BUFFER),
+	.indices       = vrx_gring_buffer(indices, VRX_DYNAMIC_INDEX_BUFFER),
+	.vertex_stride = 4,
+	.index_format  = VRX_INDEX_U16,
+	.count         = 3,
+	},
+	.transforms     = vrx_gring_buffer(matrices, VRX_DYNAMIC_STORAGE_BUFFER),
+	.instance_count = 1,
+	};
+}
+
+static void test_frame_identity(void)
+{
+	setup();
+	test_begin(&backend, &stream);
+	vrx_gcmd_indexed_t old = dynamic_draw();
+	assert(!vrx_buffer_release(backend.resources, old.geometry.vertices.buffer));
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &old));
+	assert(compile() && vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_t2_sdlgpu_begin(&backend));
+	vrx_gcmd_indexed_t current = dynamic_draw();
+	assert(current.transforms.byte_offset == old.transforms.byte_offset);
+	assert(current.geometry.vertices.byte_offset == old.geometry.vertices.byte_offset);
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &current));
+	assert(!compile());
+	assert(vrx_stream_begin(&stream, backend.resources));
+	vrx_gcmd_indexed_t stale = current;
+	stale.geometry.vertices  = old.geometry.vertices;
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &stale));
+	stale                  = current;
+	stale.geometry.indices = old.geometry.indices;
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &stale));
+	stale            = current;
+	stale.transforms = old.transforms;
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &stale));
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &current));
+	assert(compile());
+	outcome = SKIP;
+	assert(vrx_t2_sdlgpu_submit(&backend, &list));
+	for (unsigned i = 1; i < VRX_FRAMES_IN_FLIGHT; ++i) {
+		test_begin(&backend, &stream);
+		assert(compile() && vrx_t2_sdlgpu_submit(&backend, &list));
+	}
+	test_begin(&backend, &stream);
+	assert(backend.ring.frame_index == 0);
+	vrx_gcmd_indexed_t fresh = dynamic_draw();
+	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &current));
+	assert(vrx_stream_submit_indexed(&stream, 0, 0, &fresh) && compile());
+	finish();
+}
+
+int main(void)
+{
+	test_descriptors();
+	test_retirement();
+	test_abandoned_frames();
+	test_frame_identity();
+	return 0;
+}

@@ -3,11 +3,8 @@
 /** @file
  *  @brief SDL GPU backend for compiled Tier-2 command lists.
  *
- *  The caller creates and owns the SDL device/window, graphics pipelines,
- *  materials, sampler bindings, and registered static buffers. The backend
- *  owns its three dynamic GPU buffers, transfer buffers, fences, and transform
- *  coverage map. All caller-owned referenced resources must outlive use and GPU
- *  completion of submissions that reference them.
+ *  The caller supplies the device, window, pipeline and material tables
+ *  and owns imported buffers. Backend allocations and fences are private.
  */
 
 #include "vrx/vrx_gring.h"
@@ -15,26 +12,18 @@
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
-/** @brief Maximum number of dynamic and registered buffer handles. */
-#define VRX_MAX_GPU_BUFFERS 32
-
 /** @brief Fragment sampler bindings for one material.
  *
  *  The backend borrows the sampler binding array. It must remain valid through
  *  execution and any dependent GPU work.
  */
 typedef struct {
-	const SDL_GPUTextureSamplerBinding *fragment_samplers;       /**< Borrowed sampler bindings. */
-	uint32_t                            fragment_sampler_count;  /**< Number of bindings. */
+	const SDL_GPUTextureSamplerBinding *fragment_samplers;      /**< Borrowed sampler bindings. */
+	uint32_t                            fragment_sampler_count; /**< Number of bindings. */
 } vrx_sdlgpu_material_t;
 
-/** @brief Registered buffer metadata used for validation and binding. */
-typedef struct {
-	SDL_GPUBuffer          *buffer;     /**< Dynamic backend-owned or registered caller-owned buffer. */
-	uint32_t                size;       /**< Valid byte size. */
-	SDL_GPUBufferUsageFlags usage;      /**< Allowed SDL buffer usage. */
-	uint8_t                 index_size; /**< 2 or 4 for index buffers, otherwise 0. */
-} vrx_sdlgpu_buffer_t;
+/** @brief Private SDL allocations and frame state. */
+typedef struct vrx_sdlgpu_state vrx_sdlgpu_state_t;
 
 /** @brief Stateful SDL GPU frame backend.
  *
@@ -43,24 +32,17 @@ typedef struct {
  *  begin while obeying their own allocation contracts.
  */
 typedef struct {
-	SDL_GPUDevice                  *device;       /**< Borrowed caller-owned device. */
-	SDL_Window                     *window;       /**< Borrowed caller-owned window. */
-	SDL_GPUGraphicsPipeline *const *pipelines;    /**< Borrowed pipeline table. */
-	size_t                          pipeline_count; /**< Number of pipeline handles. */
-	const vrx_sdlgpu_material_t    *materials;     /**< Borrowed material table. */
-	size_t                          material_count; /**< Number of material handles. */
-	SDL_FColor                      clear_color;    /**< Frame's render-pass clear color. */
-	vrx_sdlgpu_buffer_t             buffers[VRX_MAX_GPU_BUFFERS]; /**< Dynamic and static handles. */
-	vrx_gring_allocator_t           ring;       /**< Active frame staging allocator. */
-	vrx_transforms_t                transforms; /**< Transform allocation registry. */
-	SDL_GPUTransferBuffer          *transfers[VRX_FRAMES_IN_FLIGHT]; /**< Per-slot uploads. */
-	SDL_GPUFence                   *fences[VRX_FRAMES_IN_FLIGHT];    /**< Per-slot completion fences. */
-	uint32_t                        frame_index; /**< Slot selected for begin or submit. */
-	bool                            frame_active; /**< A transfer buffer is currently mapped. */
-	bool                            submission_failed; /**< Fatal submission state. */
-	uint64_t frame_start_ns; /**< Beginning of the active CPU frame. */
-	uint64_t cpu_frame_ns; /**< Begin through successful submission, including waits. */
-	SDL_GPUTexture *offscreen_target; /**< Optional borrowed test color target in swapchain format. */
+	vrx_sdlgpu_state_t             *state;            /**< Private backend state. */
+	vrx_resources_t                *resources;        /**< Portable registry owned by this backend. */
+	SDL_GPUGraphicsPipeline *const *pipelines;        /**< Borrowed pipeline table. */
+	size_t                          pipeline_count;   /**< Number of pipeline handles. */
+	const vrx_sdlgpu_material_t    *materials;        /**< Borrowed material table. */
+	size_t                          material_count;   /**< Number of material handles. */
+	SDL_FColor                      clear_color;      /**< Frame's render-pass clear color. */
+	vrx_gring_allocator_t           ring;             /**< Active frame staging allocator. */
+	vrx_transforms_t                transforms;       /**< Transform allocation registry. */
+	uint64_t                        cpu_frame_ns;     /**< Begin through successful submission, including waits. */
+	SDL_GPUTexture                 *offscreen_target; /**< Optional borrowed test color target in swapchain format. */
 } vrx_t2_sdlgpu_t;
 
 /** @brief Create a backend and all dynamic per-frame SDL GPU resources.
@@ -80,26 +62,17 @@ typedef struct {
  */
 bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame);
 
-/** @brief Register a caller-owned static vertex or index buffer.
- *
- *  Handles below @c VRX_DYNAMIC_BUFFER_COUNT are reserved. A handle accepts
- *  either vertex or index usage, never both; index buffers require an element
- *  size of 2 or 4, while vertex buffers require 0. Registration does not create,
- *  retain, release, or otherwise transfer ownership of the SDL buffer.
- *
- *  @param[in,out] backend Initialized backend.
- *  @param[in] handle Static handle in `[VRX_DYNAMIC_BUFFER_COUNT,
- *  VRX_MAX_GPU_BUFFERS)`.
- *  @param[in] buffer Caller-owned SDL GPU buffer.
- *  @param[in] size Usable buffer size in bytes.
- *  @param[in] usage Vertex-only or index-only SDL usage.
- *  @param[in] index_size Index width in bytes, or zero for vertex buffers.
- *  @return true on success, false with SDL error state on invalid or duplicate
- *  registration.
- *  @note Setup path. Complete all registrations before recording frames; this
- *  function must not be on the per-frame producer hot path.
+/** @brief Import a borrowed SDL GPU buffer using its actual size and usage.
+ *  Serialize with producers. Unregister with vrx_buffer_release and keep the
+ *  native object alive until all referencing submissions have completed.
+ *  @param[in,out] backend Initialized SDL backend.
+ *  @param[in] buffer Borrowed GPU buffer on the same device.
+ *  @param[in] desc Actual buffer description.
+ *  @param[out] out Imported handle on success.
+ *  @return False for invalid descriptors or registry exhaustion.
  */
-bool vrx_t2_sdlgpu_register_buffer(vrx_t2_sdlgpu_t *backend, uint16_t handle, SDL_GPUBuffer *buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, uint8_t index_size);
+bool vrx_t2_sdlgpu_import_buffer(vrx_t2_sdlgpu_t *backend, SDL_GPUBuffer *buffer,
+const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
 
 /** @brief Begin a frame, waiting for slot reuse and mapping staging storage.
  *
@@ -114,15 +87,17 @@ bool vrx_t2_sdlgpu_register_buffer(vrx_t2_sdlgpu_t *backend, uint16_t handle, SD
  */
 bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend);
 
-/** @brief Release all backend-owned SDL resources and zero the object.
- *
- *  Registered static buffers, pipelines, materials, the device, and the window
- *  are not released by VRX.
- *
- *  @param[in,out] backend Backend to finalize.
- *  @note Teardown path. No frame, producer, or replay may be active.
+/** @brief Abandon a mapped recording after producers join.
+ *  @param[in,out] backend Active SDL backend.
+ *  @return False when there is no active recording.
  */
-void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
+bool vrx_t2_sdlgpu_cancel(vrx_t2_sdlgpu_t *backend);
+
+/** @brief Cancel recording, wait for GPU completion and release owned storage.
+ *  @param[in,out] backend Backend to finalize after joining producers.
+ *  @return False if waiting failed. The backend retains storage for a retry.
+ */
+bool vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
 
 /** @brief Validate, upload, replay, and submit one compiled frame.
  *

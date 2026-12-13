@@ -1,5 +1,6 @@
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_gcmd.h"
+#include "resources/registry.h"
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_key.h"
 #include <SDL3/SDL_timer.h>
@@ -102,15 +103,15 @@ static bool emit_handle(vrx_t2cmd_list_t *list, vrx_t2op_t op, uint32_t handle)
 	return emit(list, &cmd, sizeof(cmd));
 }
 
-static bool emit_buffer(vrx_t2cmd_list_t *list, vrx_t2op_t op, uint32_t handle, uint32_t offset)
+static bool emit_buffer(vrx_t2cmd_list_t *list, vrx_t2op_t op, vrx_buffer_slice_t slice, uint32_t element_size)
 {
-	vrx_t2cmd_bind_buffer_t cmd = {(uint32_t)op, handle, offset};
+	vrx_t2cmd_bind_buffer_t cmd = {(uint32_t)op, element_size, slice};
 	return emit(list, &cmd, sizeof(cmd));
 }
 
-static bool vrx_t2cmd_validate_stream(const vrx_stream_t *stream)
+static bool vrx_t2cmd_validate_stream(const vrx_stream_t *stream, const vrx_transforms_t *transforms)
 {
-	if (!stream || !stream->buckets || !stream->sorted || !stream->sorted_valid ||
+	if (!stream->buckets || !stream->sorted || !stream->sorted_valid ||
 	    stream->sorted_count > stream->sorted_cap)
 		return false;
 	size_t total = 0;
@@ -150,11 +151,17 @@ static bool vrx_t2cmd_validate_stream(const vrx_stream_t *stream)
 			return false;
 		if (entry.tag == VRX_GCMD_TAG_INDEXED) {
 			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
-			if (!cmd->count || !cmd->instance_count || (cmd->flags & ~VRX_GCMD_INDEXED_BATCHABLE))
+			vrx_buffer_slice_t matrices = cmd->transforms;
+			if (!transforms || !cmd->instance_count || (cmd->flags & ~VRX_GCMD_INDEXED_BATCHABLE) ||
+			    !vrx_registry_geometry(stream->resources, &cmd->geometry, true) ||
+			    !vrx_registry_storage(stream->resources, matrices) ||
+			    matrices.byte_offset % VRX_TRANSFORM_BYTES || matrices.byte_size % VRX_TRANSFORM_BYTES ||
+			    cmd->instance_count > matrices.byte_size / VRX_TRANSFORM_BYTES ||
+			    !vrx_transforms_valid(transforms, matrices.byte_offset / VRX_TRANSFORM_BYTES, cmd->instance_count))
 				return false;
 		} else {
 			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
-			if (!cmd->count || !cmd->instance_count)
+			if (!cmd->instance_count || !vrx_registry_geometry(stream->resources, &cmd->geometry, false))
 				return false;
 		}
 	}
@@ -170,9 +177,12 @@ static bool vrx_t2cmd_same_batch(const vrx_stream_t *stream, vrx_sortentry_t fir
 	    VRX_KEY_GET_MATERIAL(first_entry.key) != VRX_KEY_GET_MATERIAL(next_entry.key))
 		return false;
 	const vrx_gcmd_indexed_t *next = vrx_stream_payload(stream, next_entry);
-	return (next->flags & VRX_GCMD_INDEXED_BATCHABLE) && next->vbo_handle == first->vbo_handle &&
-	    next->ibo_handle == first->ibo_handle && next->vertex_byte_offset == first->vertex_byte_offset &&
-	    next->index_byte_offset == first->index_byte_offset && next->count == first->count;
+	const vrx_geometry_t *a = &first->geometry, *b = &next->geometry;
+	return (next->flags & VRX_GCMD_INDEXED_BATCHABLE) &&
+	    a->vertices.buffer.id == b->vertices.buffer.id && a->vertices.byte_offset == b->vertices.byte_offset &&
+	    a->vertices.byte_size == b->vertices.byte_size && a->vertex_stride == b->vertex_stride &&
+	    a->indices.buffer.id == b->indices.buffer.id && a->indices.byte_offset == b->indices.byte_offset &&
+	    a->indices.byte_size == b->indices.byte_size && a->index_format == b->index_format && a->count == b->count;
 }
 
 /* Time the whole scan once, avoiding a pair of clock reads per input. */
@@ -214,9 +224,8 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 	uint64_t start = SDL_GetTicksNS();
 	vrx_t2cmd_list_clear(list);
 	if ((mode != VRX_COMPILE_OPTIMIZED && mode != VRX_COMPILE_REFERENCE) ||
-	    !vrx_t2cmd_validate_stream(stream) ||
-	    (ring && (!ring->mapped_base || !ring->generation)) ||
-	    (transforms && (!ring || transforms->ring != ring)))
+	    !stream || !ring || !ring->mapped_base || !vrx_registry_active(stream->resources, ring, stream->generation) ||
+	    (transforms && transforms->ring != ring) || !vrx_t2cmd_validate_stream(stream, transforms))
 		return false;
 	vrx_compile_stats_t *stats = &list->stats;
 	stats->sort_ns = stream->sort_ns;
@@ -271,13 +280,8 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 				batch_end = batch.end;
 				instances = batch.instances;
 			}
-			if (!transforms || instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t))
+			if (instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t))
 				goto fail;
-			for (size_t batch_i = i; batch_i < batch_end; ++batch_i) {
-				const vrx_gcmd_indexed_t *batched = vrx_stream_payload(stream, stream->sorted[batch_i]);
-				if (!vrx_transforms_valid(transforms, batched->transform_index, batched->instance_count))
-					goto fail;
-			}
 			vrx_gring_slice_t index_list;
 			uint32_t index_list_bytes = (uint32_t)(instances * sizeof(vrx_t2_instance_index_t));
 			if (!vrx_gring_alloc(ring, index_list_bytes, 16, &index_list))
@@ -288,28 +292,28 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 				const vrx_gcmd_indexed_t *batched = vrx_stream_payload(stream, stream->sorted[batch_i]);
 				for (uint32_t instance = 0; instance < batched->instance_count; ++instance) {
 					indices[write_index++] = (vrx_t2_instance_index_t){
-					.index = batched->transform_index + instance,
+					.index = batched->transforms.byte_offset / VRX_TRANSFORM_BYTES + instance,
 					};
 				}
 			}
 			uint32_t list_base = index_list.byte_offset / sizeof(vrx_t2_instance_index_t);
-			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_INDEXED, cmd->count, (uint32_t)instances};
-			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->vbo_handle, cmd->vertex_byte_offset) ||
+			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_INDEXED, cmd->geometry.count, (uint32_t)instances};
+			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->geometry.vertices, cmd->geometry.vertex_stride) ||
 			    !emit_handle(list, VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
 			        VRX_DYNAMIC_STORAGE_BUFFER) ||
 			    !emit(list, &(vrx_t2cmd_bind_storage_t){VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER,
 			        VRX_DYNAMIC_STORAGE_BUFFER, 1}, sizeof(vrx_t2cmd_bind_storage_t)) ||
 			    !emit(list, &(vrx_t2cmd_instance_index_offset_t){VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, list_base},
 			        sizeof(vrx_t2cmd_instance_index_offset_t)) ||
-			    !emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, cmd->ibo_handle, cmd->index_byte_offset))
+			    !emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, cmd->geometry.indices, cmd->geometry.index_format))
 				goto fail;
 			stats->buffer_changes += 4;
 			i = batch_end;
 		} else if (entry.tag == VRX_GCMD_TAG_ARRAY) {
 			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
 			memcpy(matrix.matrix, cmd->model_matrix, sizeof(matrix.matrix));
-			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_ARRAY, cmd->count, cmd->instance_count};
-			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->vbo_handle, cmd->vertex_byte_offset) ||
+			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_ARRAY, cmd->geometry.count, cmd->instance_count};
+			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->geometry.vertices, cmd->geometry.vertex_stride) ||
 			    !emit(list, &matrix, sizeof(matrix)))
 				goto fail;
 			++stats->buffer_changes;
@@ -324,36 +328,34 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 	}
 	if (!emit_op(list, VRX_T2OP_END_RENDER_PASS))
 		goto fail;
-	if (ring) {
-		uint32_t offset, size;
-		vrx_gring_get_dirty_range(ring, &offset, &size);
-		list->ring = ring;
-		list->generation = ring->generation;
-		list->staging_size = size;
-		vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
-		stats->peak_bytes += size;
-		if (transforms)
-			stats->peak_bytes += transforms->capacity;
-		if (size) {
-			uint32_t padded_size = (size + 3u) & ~3u;
-			vrx_t2cmd_op_t begin = {VRX_T2OP_BEGIN_COPY_PASS};
-			vrx_t2cmd_op_t end = {VRX_T2OP_END_COPY_PASS};
-			vrx_t2cmd_upload_buffer_t uploads[VRX_DYNAMIC_BUFFER_COUNT];
-			for (uint32_t i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i)
-				uploads[i] = (vrx_t2cmd_upload_buffer_t){VRX_T2OP_UPLOAD_BUFFER, i, 0, offset, padded_size};
-			stats->emitted_copies = VRX_DYNAMIC_BUFFER_COUNT;
-			stats->transferred_bytes = (uint64_t)padded_size * VRX_DYNAMIC_BUFFER_COUNT;
-			size_t prefix_size = sizeof(begin) + sizeof(uploads) + sizeof(end);
-			size_t draw_size = list->head;
-			if (!emit(list, &begin, sizeof(begin)) ||
-			    !emit(list, uploads, sizeof(uploads)) ||
-			    !emit(list, &end, sizeof(end)))
-				goto fail;
-			memmove(list->buffer + prefix_size, list->buffer, draw_size);
-			memcpy(list->buffer, &begin, sizeof(begin));
-			memcpy(list->buffer + sizeof(begin), uploads, sizeof(uploads));
-			memcpy(list->buffer + sizeof(begin) + sizeof(uploads), &end, sizeof(end));
-		}
+	uint32_t offset, size;
+	vrx_gring_get_dirty_range(ring, &offset, &size);
+	list->ring = ring;
+	list->generation = ring->generation;
+	list->staging_size = size;
+	vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
+	stats->peak_bytes += size;
+	if (transforms)
+		stats->peak_bytes += transforms->capacity;
+	if (size) {
+		uint32_t padded_size = (size + 3u) & ~3u;
+		vrx_t2cmd_op_t begin = {VRX_T2OP_BEGIN_COPY_PASS};
+		vrx_t2cmd_op_t end = {VRX_T2OP_END_COPY_PASS};
+		vrx_t2cmd_upload_buffer_t uploads[VRX_DYNAMIC_BUFFER_COUNT];
+		for (uint32_t i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i)
+			uploads[i] = (vrx_t2cmd_upload_buffer_t){VRX_T2OP_UPLOAD_BUFFER, i, 0, offset, padded_size};
+		stats->emitted_copies = VRX_DYNAMIC_BUFFER_COUNT;
+		stats->transferred_bytes = (uint64_t)padded_size * VRX_DYNAMIC_BUFFER_COUNT;
+		size_t prefix_size = sizeof(begin) + sizeof(uploads) + sizeof(end);
+		size_t draw_size = list->head;
+		if (!emit(list, &begin, sizeof(begin)) ||
+		    !emit(list, uploads, sizeof(uploads)) ||
+		    !emit(list, &end, sizeof(end)))
+			goto fail;
+		memmove(list->buffer + prefix_size, list->buffer, draw_size);
+		memcpy(list->buffer, &begin, sizeof(begin));
+		memcpy(list->buffer + sizeof(begin), uploads, sizeof(uploads));
+		memcpy(list->buffer + sizeof(begin) + sizeof(uploads), &end, sizeof(end));
 	}
 	stats->peak_bytes += list->head;
 	stats->compile_ns = SDL_GetTicksNS() - start;

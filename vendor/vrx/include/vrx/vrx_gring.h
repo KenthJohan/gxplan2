@@ -8,6 +8,7 @@
  *  for upload.
  */
 
+#include "vrx/vrx_buffer.h"
 #include <stdint.h>
 #include <stddef.h>
 #include <stdatomic.h>
@@ -16,22 +17,39 @@
 /** @brief Number of frame slots used by the VRX SDL GPU backend. */
 #define VRX_FRAMES_IN_FLIGHT 3
 
+/** @brief Reserved destinations of a replicated staging allocation. */
+typedef enum {
+	VRX_DYNAMIC_VERTEX_BUFFER,  /**< Vertex input. */
+	VRX_DYNAMIC_INDEX_BUFFER,   /**< Index input. */
+	VRX_DYNAMIC_STORAGE_BUFFER, /**< Graphics storage. */
+	VRX_DYNAMIC_BUFFER_COUNT    /**< Number of destinations. */
+} vrx_dynamic_buffer_t;
+
 /** @brief A reserved byte range in the current mapped frame. */
 typedef struct {
 	/** Byte offset in the destination buffer, including frame-slot partitioning. */
 	uint32_t byte_offset;
+	uint32_t byte_size;  /**< Requested bytes excluding alignment gaps. */
+	uint64_t generation; /**< Identity captured at reservation time. */
 	/** Writable pointer into the current frame's mapped transfer buffer. */
-	void    *cpu_ptr;
+	void *cpu_ptr;
 } vrx_gring_slice_t;
+
+/** @brief Select a replicated destination, retaining the reservation generation.
+ *  @param[in] slice Reservation returned by the ring or transform allocator.
+ *  @param[in] role Dynamic destination to select.
+ *  @return A frame slice, or a zero slice for an invalid role.
+ */
+vrx_buffer_slice_t vrx_gring_buffer(vrx_gring_slice_t slice, vrx_dynamic_buffer_t role);
 
 /** @brief Frame-local concurrent bump allocator over externally owned storage. */
 typedef struct {
-	uint8_t    *mapped_base; /**< Current mapped transfer buffer base. */
-	uint32_t    slice_size;  /**< Capacity in bytes for each frame slot. */
-	uint32_t    frame_index; /**< Active destination slot. */
-	uint64_t    generation;  /**< Identity of the active frame. */
-	atomic_uint head;        /**< Atomic next byte in the active slot. */
-	atomic_uint_fast64_t usage; /**< Packed allocation count and useful bytes. */
+	uint8_t             *mapped_base; /**< Current mapped transfer buffer base. */
+	uint32_t             slice_size;  /**< Capacity in bytes for each frame slot. */
+	uint32_t             frame_index; /**< Active destination slot. */
+	uint64_t             generation;  /**< Identity of the active frame. */
+	atomic_uint          head;        /**< Atomic next byte in the active slot. */
+	atomic_uint_fast64_t usage;       /**< Packed allocation count and useful bytes. */
 } vrx_gring_allocator_t;
 
 /** @brief Initialize ring metadata without allocating staging storage.

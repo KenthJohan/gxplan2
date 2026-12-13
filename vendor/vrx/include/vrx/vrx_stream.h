@@ -9,6 +9,7 @@
  *  or destroying the stream.
  */
 
+#include "vrx/vrx_resource.h"
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -38,24 +39,26 @@ typedef struct {
 
 /** @brief Thread-local command storage within a stream. */
 typedef struct {
-	vrx_sortentry_t *indices; /**< Fixed command-index allocation. */
-	size_t           count;   /**< Number of submitted entries. */
+	vrx_sortentry_t *indices;  /**< Fixed command-index allocation. */
+	size_t           count;    /**< Number of submitted entries. */
 	size_t           capacity; /**< Maximum entry count. */
-	vrx_arena_t      arena;   /**< Fixed copied-payload arena. */
+	vrx_arena_t      arena;    /**< Fixed copied-payload arena. */
 } vrx_tbucket_t;
 
 /** @brief Reusable, fixed-capacity command stream. */
 typedef struct {
-	vrx_tbucket_t *buckets;     /**< Per-producer bucket storage. */
-	size_t         num_threads; /**< Number of producer buckets. */
+	vrx_resources_t *resources;   /**< Registry of the recording frame. */
+	uint64_t         generation;  /**< Frame captured by stream begin. */
+	vrx_tbucket_t   *buckets;     /**< Per-producer bucket storage. */
+	size_t           num_threads; /**< Number of producer buckets. */
 
-	vrx_sortentry_t *sorted; /**< Gathered sorted snapshot. */
-	vrx_sortentry_t *scratch; /**< Temporary radix-sort destination. */
+	vrx_sortentry_t *sorted;       /**< Gathered sorted snapshot. */
+	vrx_sortentry_t *scratch;      /**< Temporary radix-sort destination. */
 	size_t           sorted_count; /**< Number of entries in the snapshot. */
 	size_t           sorted_cap;   /**< Maximum snapshot entry count. */
 	bool             sorted_valid; /**< Snapshot exists; not proof of freshness. */
-	bool             ranked; /**< Order by pass and unique low 24-bit rank. */
-	uint64_t         sort_ns; /**< Gather and sort duration of this snapshot. */
+	bool             ranked;       /**< Order by pass and unique low 24-bit rank. */
+	uint64_t         sort_ns;      /**< Gather and sort duration of this snapshot. */
 } vrx_stream_t;
 
 /** @brief Allocate and initialize a stream.
@@ -72,6 +75,13 @@ typedef struct {
  *  @note Not a hot path. Initialize once and reuse across frames.
  */
 bool vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_thread, size_t arena_bytes);
+
+/** @brief Reset buckets and bind the stream to an active recording frame.
+ *  @param[in,out] s Initialized stream with joined producers.
+ *  @param[in] resources Registry kept alive throughout recording and compilation.
+ *  @return False unless the stream is initialized and a frame is active.
+ */
+bool vrx_stream_begin(vrx_stream_t *s, vrx_resources_t *resources);
 
 /** @brief Reset all buckets and invalidate the sorted snapshot.
  *

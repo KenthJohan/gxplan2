@@ -1,19 +1,51 @@
 # VRX SDL GPU backend
 
-The caller creates the SDL GPU device, claims the window, and owns the
-pipelines, materials, and registered static buffers. Initialize the backend
-with a per-frame dynamic capacity that is a nonzero multiple of 256 bytes.
-Backend finalization releases its own buffers, transfer buffers, and fences;
-it does not release caller-owned resources. Keep caller-owned resources alive
-until all submissions using them have completed.
+Create an SDL GPU device, claim a window and initialize the backend with a
+nonzero per-frame capacity divisible by 256. The application owns the device,
+window, pipeline and material tables, sampler bindings and optional offscreen
+target. Keep those tables immutable and their contents alive through completion.
 
-The renderer reserves `VRX_DYNAMIC_VERTEX_BUFFER`, `VRX_DYNAMIC_INDEX_BUFFER`,
-and `VRX_DYNAMIC_STORAGE_BUFFER` for the dynamic vertex, index, and
-graphics-storage buffers. Register static vertex or index buffers with handles
-`VRX_DYNAMIC_BUFFER_COUNT` through `VRX_MAX_GPU_BUFFERS - 1`, their actual byte
-sizes, and their SDL usage flags. SDL does not allow vertex and index usage on the same buffer.
-The storage buffer contains the frame's transform table and is bound for
-indexed vertex shaders.
+## Resource identity and ownership
+
+The six distinct handle types in `vrx_resource.h` carry a slot and generation
+in an opaque ID. Only buffers have a registry today. Pipeline and material
+**sort keys** still contain compact indices into caller-owned tables.
+A zero ID is invalid. The low eight bits select a slot. The remaining 56 bits
+are a nonzero process-wide generation, shared by frame begins and buffer
+registrations. Exhaustion fails new requests permanently before wraparound.
+Copy handles by value. Never construct IDs from slot numbers.
+
+A `vrx_buffer_desc_t` describes bytes, usage, memory class and an optional
+debug name (copied on creation). Lifetime is separate. Use
+`vrx_buffer_create` for persistent owned buffers. GPU memory supports vertex,
+index or read-only graphics storage usage. Upload and readback memory use
+copy-source and copy-destination usage respectively and cannot be drawn.
+`vrx_t2_sdlgpu_import_buffer` borrows an existing GPU buffer. Supply its true
+size and usage and retain it until every referencing submission completes.
+VRX never frees imports. Use imports for prefilled static geometry. The
+existing staging uploads still target only the three dynamic buffers. The
+registry owns these partitioned buffers and exposes frame-lifetime slices.
+Transient lifetime is reserved for graph planning. The 32 slots include
+three reserved dynamic roles.
+
+```c
+vrx_buffer_handle_t vertices;
+vrx_buffer_desc_t desc = { 60, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "triangle" };
+if (!vrx_t2_sdlgpu_import_buffer(&backend, native_vertices, &desc, &vertices))
+    return false;
+vrx_geometry_t mesh = {
+    .vertices = { vertices, 0, 60 }, .vertex_stride = 20, .count = 3
+};
+```
+
+Serialize creation, import and `vrx_buffer_release` with producer work and
+frame operations. Release invalidates a handle for new recordings immediately.
+Successful recording pins referenced storage for the frame, including across
+stream clears and recompilation. An already recorded draw can still compile
+and submit. A released, pinned slot becomes available at submission or
+cancellation. Each submitted frame retains its own allocation references until
+its fence completes, independently of slot reuse. Release an import through
+the same API to unregister it. External GPU work is outside this accounting.
 
 ## Frame representations
 
@@ -31,9 +63,11 @@ indexed vertex shaders.
 ## Frame lifecycle
 
 1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
-   fence and maps that slot's upload buffer.
+   fence, retires completed references and maps that slot's upload buffer.
+   Call `vrx_stream_begin(&stream, backend.resources)` to reset and attach
+   each stream to this recording generation.
 2. Allocate geometry or generic storage as byte ranges with `vrx_gring_alloc`.
-   The ring returns an offset and mapped pointer, not a GPU buffer handle.
+   The ring returns a mapped pointer, byte offset, size and frame generation.
    Allocate matrices with `vrx_transforms_alloc(&backend.transforms, count, &slice)`;
    it reserves contiguous, 64-byte-aligned storage and records the matrix slots
    for validation. Allocations may be made concurrently.
@@ -41,10 +75,10 @@ indexed vertex shaders.
    must meet it. Check the return value for invalid requests or exhausted
    capacity.
 3. Fill each slice and submit draws with `vrx_stream_submit_indexed` or
-   `vrx_stream_submit_array`. For dynamic geometry, select
-   `VRX_DYNAMIC_VERTEX_BUFFER` and `VRX_DYNAMIC_INDEX_BUFFER` in the draw and
-   use the corresponding slice offsets. Each thread must use its own stream
-   bucket. Join all producers before executing; the allocator's atomic head
+   `vrx_stream_submit_array`. For dynamic geometry use
+   `vrx_gring_buffer(vertex, VRX_DYNAMIC_VERTEX_BUFFER)` and
+   `vrx_gring_buffer(index, VRX_DYNAMIC_INDEX_BUFFER)` for the two slices.
+   Each thread must use its own stream bucket. Join all producers before executing; the allocator's atomic head
    alone does not publish their writes.
 4. For state-first work sort with `vrx_stream_rsort`. For a known legal
    sequence use `vrx_stream_sort_ranked` (see ordering below). Then call
@@ -58,47 +92,46 @@ indexed vertex shaders.
    subsequent successful submission; even an empty stream must be sorted.
    Do not allocate or modify staging after compilation; a changed allocation
    range or frame generation invalidates the list. Free the list when finished.
-5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then clear the stream
-   before the next frame. Submission validates the list before unmapping staging
+5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then begin a fresh stream
+   in the next frame. Submission validates the list before unmapping staging
    memory, replays the list's uploads to all three dynamic GPU buffers and draws,
    and fences the submission. The caller retains the list. Do not retain
    slice pointers after execution, or reference a dynamic slice in a later
    frame or in external GPU submissions.
 
-Swapchain acquisition and command-buffer submission are backend frame lifecycle
-operations, not Tier-2 commands. If no swapchain texture is available, the
-backend skips replay and still submits and fences the command buffer. Submit is
-the only replay entry point: it validates the list into a private replay token
-before unmapping staging, so unchecked GPU dispatch is inaccessible to callers.
-
-If compilation or submission validation fails, the frame remains mapped and
-active for correction or finalization. After an SDL failure,
-stop the frame loop and finalize the backend. A submission failure makes the
-backend unusable for subsequent frames.
+Validation failure leaves staging mapped for correction. After joining
+producers, `vrx_t2_sdlgpu_cancel` unmaps, drops recording pins and keeps the
+same slot for a new generation. Acquisition failure also drops recording pins.
+A missing swapchain texture skips replay and releases the pins immediately.
+The backend still submits and fences the empty command buffer. A partial
+replay retains pins through its fence. A failed submission blocks new frames
+and requires device idle at finalization. Finalization cancels active recording
+and waits for outstanding work before releasing owned storage. If waiting
+fails, finalization returns false and retains resources for a retry.
 
 ## Draw contract
 
-`vrx_gcmd_indexed_t` describes an indexed draw and `vrx_gcmd_array_t`
-describes a non-indexed draw. Both contain a vertex buffer handle and byte
-offset, count, and instance count. Indexed draws carry a `transform_index`
-instead of a model matrix; it selects the first `mat4` in the frame's dynamic
-storage buffer. Allocate matrices with `vrx_transforms_alloc`, initialize every
-matrix used by the draw, and set `transform_index` to
-`slice.byte_offset / sizeof(float[16])`. The compiler gathers each instance's
-transform index into a contiguous list for the GPU. Each referenced matrix slot
-must have been allocated in the current frame; validation does not detect
-uninitialized data. Set
-`VRX_GCMD_INDEXED_BATCHABLE` only for order-independent draws; adjacent marked
-indexed draws with matching pass, pipeline, material, buffers, offsets, and
-index count can become one instanced draw in optimized mode. Other draws
-remain separate in the selected sort order. Array draws retain their single model
-matrix uniform. Indexed draws also require
-an index buffer handle, an aligned byte offset, and an index element size of
-2 or 4 bytes; `count` is the number of indices. Array draw `count` is the
-number of vertices. Both counts must be nonzero. Offsets select the start of
-each binding; first vertex/index and
-first instance are zero. The caller must ensure vertex data and index values
-fit the pipeline's vertex layout and the selected buffers.
+Both draw payloads carry a `vrx_geometry_t` by value. Each buffer slice
+specifies a handle, byte offset and positive byte size. The complete slice
+must fit the buffer and dynamic ranges must fit the current frame's used
+partition. Vertex offsets and nonzero strides are multiples of four.
+For array draws leave the index slice and format zero and provide at least
+`count * vertex_stride` bytes. Indexed draws need at least one complete
+vertex and `count` aligned indices of format `VRX_INDEX_U16` or
+`VRX_INDEX_U32`. The caller must match the pipeline stride and ensure
+index values address complete vertices within the slice. First vertex,
+index and instance are zero. Counts and instance counts must be positive.
+
+For indexed draws set `transforms` to
+`vrx_gring_buffer(transform, VRX_DYNAMIC_STORAGE_BUFFER)` from a
+`vrx_transforms_alloc` reservation. Subranges must contain enough consecutive
+64-byte matrix slots for all instances. The compiler checks frame identity,
+alignment, range and allocation coverage, then gathers absolute matrix indices.
+Initialize every referenced matrix. Mark only order-independent draws with
+`VRX_GCMD_INDEXED_BATCHABLE`. Adjacent marked draws can batch when pass,
+pipeline, material and complete geometry match. Array draws retain one
+inline model matrix.
+
 Indexed vertex shaders read the transform table from vertex storage slot 0 and
 the gathered, 16-byte-stride instance-index list from slot 1. Vertex uniform
 slot 0 contains the base index into that list; `gl_InstanceIndex` selects each
@@ -110,7 +143,8 @@ Compiler-generated instance lists use generic storage and are not matrices.
 
 Public API Doxygen comments label three execution phases. **Hot path** functions
 run while individual producers record a frame and must remain allocation-free;
-keep sorting, synchronization, validation, and GPU work out of those calls.
+recording checks handle identity and marks a shared bit on first use of a
+static slot. Full range checks, sorting and GPU work stay at frame boundaries.
 **Frame-boundary hot path** functions run once per frame after producers join or
 when the backend rotates slots. **Setup and teardown paths** allocate or release
 reusable resources and are never part of steady-state recording.
@@ -118,6 +152,9 @@ reusable resources and are never part of steady-state recording.
 For standalone use, initialize a `vrx_transforms_t` with an initialized ring,
 begin each frame with `vrx_transforms_begin` (rather than `vrx_gring_begin`),
 and release it with `vrx_transforms_fini`. Do not reset the ring independently.
+Standalone allocation tests can use a ring without a backend. All draw
+compilation, including array-only work, needs a registry and its active ring
+so the compiler can check identities and bounds.
 The registry records one byte per possible 64-byte matrix slot. Begin/reset,
 validation, and finalization must not race with allocations or writes.
 
@@ -179,12 +216,16 @@ The typed submission API constructs the tag and copies the full payload.
 Sort entries remain 16 bytes with 16-byte alignment, and their arrays start on
 64-byte boundaries. Stream initialization and submission report failure; the
 caller must handle capacity exhaustion. Do not mutate stream internals or
-registered backend resources while a frame is being recorded or executed.
+backend storage. Keep a backend at a stable address and finish using attached
+streams before finalizing it.
 
 ## Tests
 
 From the repository root, with SDL3 development files and pkg-config installed,
-run the stream, backend dispatch and compiler baseline suites together.
+run the stream, backend dispatch, resource lifetime and compiler baseline
+suites together. These tests use `tests/vrx_test_gpu.c` for SDL allocation
+and fence operations and include only public VRX headers. The runner links
+both `vendor/vrx/src/*.c` and `vendor/vrx/src/resources/*.c`.
 The script builds them with GNU C11, `-O2 -Wall -Wextra -Werror` and pthreads.
 
 ```sh
@@ -196,12 +237,14 @@ diff -u /tmp/vrx-before.csv /tmp/vrx-after.csv
 
 Compare rows by scene, worker count and mode. Each row reports the trial
 with median CPU time among five measured frames after one warm-up. CPU
-time includes recording and worker creation/join, excludes the independent
-replay checks. Single-worker cases run inline. The runner compares expanded
+time includes backend and stream begin, recording and worker creation/join.
+Independent replay checks and cancellation are outside the timed interval.
+Single-worker cases run inline. The runner compares expanded
 instances, geometry, state, ordering and uploaded bytes against explicit
 expected results. Random materials use fixed inputs. Raw timings vary
-between runs. A correctness mismatch fails the run. The initial CPU
-snapshot is in `docs/vrx-baseline.csv`.
+between runs. A correctness mismatch fails the run. Compare the original CPU snapshot in
+`docs/vrx-baseline.csv` with `docs/vrx-milestone-2.csv` for the registry
+and slice contracts.
 
 For full integration run both Bake rebuilds after header changes. The
 GPU option runs the CPU suites again, compares two independent 800 × 600

@@ -1,5 +1,6 @@
 #include "vrx/vrx_stream.h"
 #include "vrx/vrx_gcmd.h"
+#include "resources/registry.h"
 #include "vrx/vrx_key.h"
 #include <SDL3/SDL_timer.h>
 #include <stdlib.h>
@@ -66,6 +67,16 @@ bool vrx_stream_init(vrx_stream_t *s, size_t num_threads, size_t max_cmds_per_th
 fail:
 	vrx_stream_fini(s);
 	return false;
+}
+
+bool vrx_stream_begin(vrx_stream_t *s, vrx_resources_t *resources)
+{
+	if (!s || !s->buckets || !resources || !vrx_registry_generation(resources))
+		return false;
+	vrx_stream_clear(s);
+	s->resources = resources;
+	s->generation = vrx_registry_generation(resources);
+	return true;
 }
 
 void vrx_stream_clear(vrx_stream_t *s)
@@ -202,6 +213,15 @@ static bool vrx_stream_submit(vrx_stream_t *s, uint16_t tid, uint64_t key, uint1
 	size_t aligned = (b->arena.head + align - 1) & ~(align - 1);
 	if (aligned > b->arena.capacity || size > b->arena.capacity - aligned)
 		return false;
+	if (tag == VRX_GCMD_TAG_INDEXED) {
+		const vrx_gcmd_indexed_t *cmd = payload;
+		if (!vrx_registry_pin(s->resources, s->generation, &cmd->geometry, &cmd->transforms))
+			return false;
+	} else {
+		const vrx_gcmd_array_t *cmd = payload;
+		if (!vrx_registry_pin(s->resources, s->generation, &cmd->geometry, NULL))
+			return false;
+	}
 	uint32_t offset = (uint32_t)aligned;
 
 	memcpy(b->arena.buffer + offset, payload, size);

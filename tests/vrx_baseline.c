@@ -1,6 +1,6 @@
 /* Deterministic CPU workloads. Keep the oracle independent of stream order,
  * compiler batch boundaries and the staging allocator. */
-#include <vrx.h>
+#include "vrx_test_gpu.h"
 #include <SDL3/SDL_timer.h>
 #include <assert.h>
 #include <inttypes.h>
@@ -62,7 +62,13 @@ static int by_material(const void *a, const void *b)
 }
 
 typedef struct {
+	vrx_buffer_handle_t vertices, indices;
+} mesh_buffers_t;
+
+typedef struct {
 	const scene_t *scene;
+	mesh_buffers_t buffers;
+	vrx_buffer_slice_t transforms;
 	vrx_stream_t  *stream;
 	float (*matrices)[16];
 	uint16_t worker;
@@ -85,13 +91,13 @@ static void *record(void *arg)
 		}
 		memcpy(job->matrices[id], matrix, sizeof(matrix));
 		vrx_gcmd_indexed_t draw = {
-		.vbo_handle         = 3,
-		.ibo_handle         = 4,
-		.vertex_byte_offset = mesh * 60,
-		.index_byte_offset  = mesh * 6,
-		.count              = 3,
-		.instance_count     = 1,
-		.transform_index    = id,
+		.geometry = {
+			.vertices = {job->buffers.vertices, mesh * 60, 60},
+			.indices = {job->buffers.indices, mesh * 6, 6},
+			.vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3,
+		},
+		.instance_count = 1,
+		.transforms = {job->transforms.buffer, job->transforms.byte_offset + id * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES},
 		.flags              = ordered ? 0 : VRX_GCMD_INDEXED_BATCHABLE,
 		};
 		assert(vrx_stream_submit_indexed(job->stream, job->worker, key, &draw));
@@ -99,7 +105,7 @@ static void *record(void *arg)
 	return NULL;
 }
 
-static void produce(const scene_t *s, vrx_stream_t *stream, vrx_transforms_t *transforms)
+static void produce(const scene_t *s, vrx_stream_t *stream, vrx_transforms_t *transforms, mesh_buffers_t buffers)
 {
 	vrx_gring_slice_t slice;
 	if (s->kind == SMALL) {
@@ -114,7 +120,7 @@ static void produce(const scene_t *s, vrx_stream_t *stream, vrx_transforms_t *tr
 	pthread_t threads[MAX_WORKERS];
 	job_t     jobs[MAX_WORKERS];
 	for (uint16_t w = 0; w < s->workers; ++w) {
-		jobs[w] = (job_t){s, stream, slice.cpu_ptr, w};
+		jobs[w] = (job_t){s, buffers, vrx_gring_buffer(slice, VRX_DYNAMIC_STORAGE_BUFFER), stream, slice.cpu_ptr, w};
 		if (s->workers == 1)
 			record(&jobs[w]);
 		else
@@ -148,7 +154,7 @@ static void reference_bytes(const scene_t *s, const uint32_t *order, uint8_t *by
 /* Replay uploads and expand instanced draws into shader-visible inputs.
  * Check each mode against the same independently generated oracle. */
 static void verify(const scene_t *s, const vrx_t2cmd_list_t *list, const uint32_t *order,
-const uint8_t *expected, uint8_t *storage, bool reference)
+const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_buffers)
 {
 	uint32_t size     = s->kind == SMALL ? UPLOADS * 8 : s->n * 80;
 	uint32_t pipeline = UINT32_MAX, mat = UINT32_MAX, vertex = UINT32_MAX, index = UINT32_MAX;
@@ -190,11 +196,11 @@ const uint8_t *expected, uint8_t *storage, bool reference)
 			vrx_t2cmd_bind_buffer_t bind;
 			memcpy(&bind, data, sizeof(bind));
 			if (op == VRX_T2OP_BIND_VERTEX_BUFFER) {
-				assert(bind.handle == 3);
-				vertex = bind.byte_offset;
+				assert(bind.slice.buffer.id == mesh_buffers.vertices.id && bind.slice.byte_size == 60 && bind.element_size == 20);
+				vertex = bind.slice.byte_offset;
 			} else {
-				assert(bind.handle == 4);
-				index = bind.byte_offset;
+				assert(bind.slice.buffer.id == mesh_buffers.indices.id && bind.slice.byte_size == 6 && bind.element_size == VRX_INDEX_U16);
+				index = bind.slice.byte_offset;
 			}
 			++buffers;
 			break;
@@ -271,38 +277,40 @@ static void run(const scene_t *s, vrx_compile_mode_t mode)
 	if (!capacity)
 		capacity = 256;
 	uint32_t *order   = calloc(s->n + 1, sizeof(*order));
-	uint8_t  *staging = aligned_alloc(256, capacity), *expected = calloc(1, capacity), *storage = malloc(capacity);
-	assert(order && staging && expected && storage);
-	memset(staging, 0, capacity);
+	uint8_t  *expected = calloc(1, capacity), *storage = malloc(capacity);
+	assert(order && expected && storage);
 	for (uint32_t i = 0; i < s->n; ++i)
 		order[i] = s->kind == ALPHA ? s->n - 1 - i : i;
 	if (s->kind == RANDOM)
 		qsort(order, s->n, sizeof(*order), by_material);
 	reference_bytes(s, order, expected);
 	vrx_stream_t          stream;
-	vrx_gring_allocator_t ring;
-	vrx_transforms_t      transforms;
+	vrx_t2_sdlgpu_t backend;
 	vrx_t2cmd_list_t      list;
 	vrx_t2cmd_list_init(&list);
 	uint32_t per_worker = s->n ? s->n / s->workers : 1;
 	assert(vrx_stream_init(&stream, s->workers, per_worker, per_worker * sizeof(vrx_gcmd_indexed_t)));
-	assert(vrx_gring_allocator_init(&ring, capacity) && vrx_transforms_init(&transforms, &ring));
+	test_backend_init(&backend, capacity);
+	mesh_buffers_t buffers = {
+		test_buffer(&backend, VRX_BUFFER_VERTEX, LARGE * 60),
+		test_buffer(&backend, VRX_BUFFER_INDEX, LARGE * 6),
+	};
 	sample_t samples[SAMPLES];
 	bool     reference = mode == VRX_COMPILE_REFERENCE;
 	for (int trial = -1; trial < SAMPLES; ++trial) {
-		vrx_stream_clear(&stream);
 		uint64_t start = SDL_GetTicksNS();
-		assert(vrx_transforms_begin(&transforms, 0, staging));
-		produce(s, &stream, &transforms);
+		test_begin(&backend, &stream);
+		produce(s, &stream, &backend.transforms, buffers);
 		if (s->kind == ALPHA || s->kind == PAINTER)
 			vrx_stream_sort_ranked(&stream);
 		else if (reference)
 			vrx_stream_qsort(&stream);
 		else
 			vrx_stream_rsort(&stream);
-		assert(vrx_t2cmd_compile(&list, &stream, &ring, &transforms, mode));
+		assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, mode));
 		uint64_t cpu = SDL_GetTicksNS() - start;
-		verify(s, &list, order, expected, storage, reference);
+		verify(s, &list, order, expected, storage, reference, buffers);
+		assert(vrx_t2_sdlgpu_cancel(&backend));
 		if (trial >= 0)
 			samples[trial] = (sample_t){cpu, list.stats};
 	}
@@ -314,11 +322,10 @@ static void run(const scene_t *s, vrx_compile_mode_t mode)
 	t->pipeline_changes, t->material_changes, t->buffer_changes, t->requested_copies, t->emitted_copies,
 	t->useful_bytes, t->transferred_bytes, t->peak_bytes, list.head, t->sort_ns, t->batch_ns, t->compile_ns, median->cpu_ns);
 	vrx_t2cmd_list_free(&list);
-	vrx_transforms_fini(&transforms);
+	assert(vrx_t2_sdlgpu_fini(&backend));
 	vrx_stream_fini(&stream);
 	free(storage);
 	free(expected);
-	free(staging);
 	free(order);
 }
 

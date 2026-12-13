@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdalign.h>
 #include "vrx/vrx_stream.h"
+#include "vrx/vrx_geometry.h"
 
 /** @brief Payload tags used by sorted stream entries. */
 typedef enum {
@@ -26,27 +27,18 @@ typedef enum {
 
 /** @brief Indexed draw payload recorded in a command stream. */
 typedef struct {
-	uint16_t vbo_handle;       /**< Registered vertex buffer handle. */
-	uint16_t ibo_handle;       /**< Registered index buffer handle. */
-	/** Vertex buffer byte offset, or a dynamic staging slice byte offset. */
-	uint32_t vertex_byte_offset;
-	/** Index buffer byte offset, aligned to the registered index element size. */
-	uint32_t index_byte_offset;
-	uint32_t count;            /**< Number of indices; must be nonzero. */
-	uint32_t instance_count;   /**< Number of instances; must be nonzero. */
-	/** First matrix slot. The next @ref instance_count slots must be allocated. */
-	uint32_t transform_index;
+	vrx_geometry_t     geometry;       /**< Indexed geometry. */
+	vrx_buffer_slice_t transforms;     /**< Current frame matrix range. */
+	uint32_t           instance_count; /**< Positive number of consecutive matrices. */
 	/** Combination of @ref vrx_gcmd_indexed_flags_t values. */
 	uint32_t flags;
 } vrx_gcmd_indexed_t;
 
 /** @brief Non-indexed draw payload carrying one inline model matrix. */
 typedef struct {
-	float    model_matrix[16]; /**< Column-major model matrix expected by the shader. */
-	uint16_t vbo_handle;       /**< Registered vertex buffer handle. */
-	uint32_t vertex_byte_offset; /**< Byte offset in the selected buffer. */
-	uint32_t count;            /**< Number of vertices; must be nonzero. */
-	uint32_t instance_count;   /**< Number of instances; must be nonzero. */
+	float          model_matrix[16]; /**< Column-major model matrix expected by the shader. */
+	vrx_geometry_t geometry;         /**< Non-indexed geometry. */
+	uint32_t       instance_count;   /**< Number of instances; must be nonzero. */
 } vrx_gcmd_array_t;
 
 /** @brief Copy an indexed draw into one thread-owned stream bucket.
@@ -56,14 +48,14 @@ typedef struct {
  *  id must have exactly one producer; different thread ids may submit in
  *  parallel.
  *
- *  @param[in,out] s Initialized stream.
+ *  @param[in,out] s Stream attached to an active recording frame.
  *  @param[in] tid Exclusive bucket id for this producer.
  *  @param[in] key Sort key, normally constructed with @ref VRX_KEY_MAKE.
  *  @param[in] cmd Command to copy; must not be NULL.
- *  @return true on success, false for invalid state, invalid ids, or exhausted
+ *  @return true on success, false for invalid state, invalid ids, stale handles, or exhausted
  *  entry or payload capacity.
- *  @warning Producer hot path. Keep this path allocation-free and avoid adding
- *  sorting, validation, GPU work, or shared synchronization here.
+ *  @warning Producer hot path. Pins buffer identities without allocation. Full
+ *  geometry and transform validation happens at compilation.
  */
 bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_indexed_t *cmd);
 
@@ -72,11 +64,11 @@ bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, cons
  *  Ownership, threading, capacity, and key rules are the same as
  *  @ref vrx_stream_submit_indexed.
  *
- *  @param[in,out] s Initialized stream.
+ *  @param[in,out] s Stream attached to an active recording frame.
  *  @param[in] tid Exclusive bucket id for this producer.
  *  @param[in] key Sort key, normally constructed with @ref VRX_KEY_MAKE.
  *  @param[in] cmd Command to copy; must not be NULL.
- *  @return true on success, false for invalid state or exhausted capacity.
+ *  @return true on success, false for invalid state, stale handles or exhausted capacity.
  *  @warning Producer hot path. The payload is copied by value; do not retain or
  *  perform additional per-draw setup here.
  */

@@ -9,13 +9,16 @@
  *  callers can keep allocation, validation, and synchronization out of the
  *  wrong phase.
  *
- *  The normal frame order is begin, concurrent allocation and command
- *  submission, sort, compile, submit, and clear. See the VRX README for the full
+ *  The normal frame order is begin, stream begin, concurrent allocation and command
+ *  submission, sort, compile, and submit. See the VRX README for the full
  *  lifecycle and draw contracts.
  */
 
 #include <stdint.h>
 #include <stddef.h>
+#include "vrx/vrx_resource.h"
+#include "vrx/vrx_buffer.h"
+#include "vrx/vrx_geometry.h"
 #include "vrx/vrx_stream.h"
 #include "vrx/vrx_key.h"
 #include "vrx/vrx_t2_sdlgpu.h"

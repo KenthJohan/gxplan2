@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
+Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
 
 ## Architecture and module boundaries
 
@@ -19,17 +19,6 @@ Follow the [target layout and dependency rules](docs/architecture.md). Paths bel
 | `backend/` | Backend capabilities, validation, synchronization and GPU execution |
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
-
-## 2. Establish resource identity, ownership and lifetimes
-
-- [ ] Introduce `resources/` with the buffer registry. Put public handle and descriptor declarations in `include/vrx/` and keep registry entries and allocator internals private.
-- [ ] Define typed generational handles for buffers, textures, samplers, pipelines, materials and geometry. Implement the buffer registry first. Keep physical allocation and backend pointers private. Specify stale-handle rejection and generation wraparound.
-- [ ] Separate descriptors from allocations. Describe size, usage, memory class (GPU, upload or readback) and debug name independently of lifetime (persistent, frame, transient or imported).
-- [ ] Define buffer slices as handle, byte offset and byte size. Define geometry using vertex and index slices, stride, index format and count. Use the same draw contract for static and dynamic geometry.
-- [ ] Track frame generations for dynamic slices. Pin referenced resources through recording and submission. Retire owned allocations after the last referencing fence completes. Define cancellation and skipped-swapchain behavior. Keep imported resources under external ownership.
-- [ ] Migrate draw payloads, static registrations, demo and tests. Remove application-visible reserved dynamic handles once frame allocation returns slices in milestone 3.
-
-**Done when** tests reject stale and cross-frame references, overflowing ranges, invalid alignment and incompatible usage. Reusing a slot cannot change a recorded draw or free an in-flight allocation.
 
 ## 3. Replace replicated uploads with destination-aware copies
 
@@ -115,13 +104,15 @@ For each milestone, update the library README and types first, then implementati
 | Area | Existing files and callers |
 |---|---|
 | Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_key.h` |
+| Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
+| Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c` |
 | Recording and ordering | `vendor/vrx/include/vrx/vrx_stream.h`, `vendor/vrx/src/vrx_stream.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/vrx_gring.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/vrx_transforms.c` |
 | Compilation and replay | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/vrx_t2.c`, `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/vrx_t2_sdlgpu.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [GPU timestamps](tests/vrx_gpu_time.c) |
+| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [GPU timestamps](tests/vrx_gpu_time.c) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
-- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run both suites with warnings as errors, plus new compiler and graph tests.
+- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the stream, backend, resource and baseline suites with warnings as errors, plus new compiler and graph tests.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
-- Compare against the [Milestone 1 CPU snapshot](docs/vrx-baseline.csv) and [demo measurements](TODO-DONE.md#1-establish-correctness-and-performance-baselines) and record workload, hardware, backend and results. Remove superseded contracts and update examples before closing each milestone.
+- Compare against the [Milestone 1 CPU snapshot](docs/vrx-baseline.csv) and [demo measurements](TODO-DONE.md#1-establish-correctness-and-performance-baselines). Record workload, hardware, backend and results. The [Milestone 2 CPU snapshot](docs/vrx-milestone-2.csv) includes resource validation. Remove superseded contracts and update examples before closing each milestone.

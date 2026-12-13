@@ -84,28 +84,27 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pa
 	{{0.65f, 0.55f}, {0.2f, 0.85f, 0.45f}},
 	{{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}},
 	};
-	const uint16_t         indices[]                      = {0, 1, 2};
-	const uint32_t         index_bytes                    = sizeof(indices);
-	const uint32_t         index_size                     = sizeof(uint16_t);
-	vrx_gring_allocator_t *ring                           = &backend->ring;
-	backend->buffers[VRX_DYNAMIC_INDEX_BUFFER].index_size = (uint8_t)index_size;
-	vrx_gring_slice_t vertex, index, transform;
+	const uint16_t         indices[] = {0, 1, 2};
+	vrx_gring_allocator_t *ring      = &backend->ring;
+	vrx_gring_slice_t      vertex, index, transform;
 	if (!vrx_gring_alloc(ring, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, index_bytes, index_size, &index) ||
+	    !vrx_gring_alloc(ring, sizeof(indices), alignof(uint16_t), &index) ||
 	    !vrx_transforms_alloc(&backend->transforms, pair ? 2 : 1, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
-	memcpy(index.cpu_ptr, indices, index_bytes);
+	memcpy(index.cpu_ptr, indices, sizeof(indices));
 	const float model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 	float(*models)[16]           = transform.cpu_ptr;
 	vrx_gcmd_indexed_t cmd       = {
-	      .vbo_handle         = VRX_DYNAMIC_VERTEX_BUFFER,
-	      .ibo_handle         = VRX_DYNAMIC_INDEX_BUFFER,
-	      .vertex_byte_offset = vertex.byte_offset,
-	      .index_byte_offset  = index.byte_offset,
-	      .count              = 3,
-	      .instance_count     = 1,
-	      .flags              = VRX_GCMD_INDEXED_BATCHABLE,
+	      .geometry = {
+	      .vertices      = vrx_gring_buffer(vertex, VRX_DYNAMIC_VERTEX_BUFFER),
+	      .indices       = vrx_gring_buffer(index, VRX_DYNAMIC_INDEX_BUFFER),
+	      .vertex_stride = sizeof(vertex_t),
+	      .index_format  = VRX_INDEX_U16,
+	      .count         = 3,
+    },
+	      .instance_count = 1,
+	      .flags          = VRX_GCMD_INDEXED_BATCHABLE,
     };
 	for (unsigned i = 0; i < (pair ? 2u : 1u); ++i) {
 		memcpy(models[i], model_matrix, sizeof(model_matrix));
@@ -113,16 +112,16 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pa
 			models[i][0]  = 0.6f;
 			models[i][12] = i ? 0.5f : -0.5f;
 		}
-		cmd.transform_index = transform.byte_offset / sizeof(float[16]) + i;
+		cmd.transforms = vrx_gring_buffer(transform, VRX_DYNAMIC_STORAGE_BUFFER);
+		cmd.transforms.byte_offset += i * VRX_TRANSFORM_BYTES;
+		cmd.transforms.byte_size = VRX_TRANSFORM_BYTES;
 		if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, i), &cmd))
 			return SDL_SetError("VRX stream is full");
 	}
 	vrx_gcmd_array_t particles = {
-	.model_matrix       = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
-	.vbo_handle         = VRX_DYNAMIC_VERTEX_BUFFER,
-	.vertex_byte_offset = vertex.byte_offset,
-	.count              = 3,
-	.instance_count     = 32,
+	.model_matrix   = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+	.geometry       = {.vertices = cmd.geometry.vertices, .vertex_stride = sizeof(vertex_t), .count = 3},
+	.instance_count = 32,
 	};
 	if (!vrx_stream_submit_array(stream, 0, VRX_KEY_MAKE(1, 1, 0, 0), &particles))
 		return SDL_SetError("VRX stream is full");
@@ -133,10 +132,9 @@ enum { WIDTH    = 800,
 	HEIGHT      = 600,
 	IMAGE_BYTES = WIDTH * HEIGHT * 4 };
 
-static bool compare_image(vrx_t2_sdlgpu_t *backend, SDL_GPUTransferBuffer *download,
+static bool compare_image(SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download,
 void *reference, bool first)
 {
-	SDL_GPUDevice        *device   = backend->device;
 	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(device);
 	if (!commands)
 		return false;
@@ -145,7 +143,7 @@ void *reference, bool first)
 		SDL_CancelGPUCommandBuffer(commands);
 		return false;
 	}
-	SDL_GPUTextureRegion       source = {.texture = backend->offscreen_target, .w = WIDTH, .h = HEIGHT, .d = 1};
+	SDL_GPUTextureRegion       source = {.texture = target, .w = WIDTH, .h = HEIGHT, .d = 1};
 	SDL_GPUTextureTransferInfo dest   = {.transfer_buffer = download};
 	SDL_DownloadFromGPUTexture(pass, &source, &dest);
 	SDL_EndGPUCopyPass(pass);
@@ -251,7 +249,7 @@ int main(int argc, char **argv)
 
 		if (verify)
 			backend.offscreen_target = targets[frames];
-		if (!vrx_t2_sdlgpu_begin(&backend))
+		if (!vrx_t2_sdlgpu_begin(&backend) || !vrx_stream_begin(&stream, backend.resources))
 			goto cleanup;
 
 		if (!submit_draws(&stream, &backend, verify))
@@ -278,10 +276,9 @@ int main(int argc, char **argv)
 				SDL_SetError("Unexpected draw count for image comparison");
 				goto cleanup;
 			}
-			if (!compare_image(&backend, download, reference, !frames))
+			if (!compare_image(device, targets[frames], download, reference, !frames))
 				goto cleanup;
 		}
-		vrx_stream_clear(&stream);
 		++frames;
 		if (frame_limit > 0 && frames >= (uint64_t)frame_limit)
 			break;
@@ -301,13 +298,15 @@ cleanup:
 	vrx_stream_fini(&stream);
 	vrx_t2cmd_list_free(&commands);
 	if (device) {
-		SDL_WaitForGPUIdle(device);
+		if (!vrx_t2_sdlgpu_fini(&backend)) {
+			fprintf(stderr, "VRX teardown failed: %s\n", SDL_GetError());
+			result = 1;
+		}
 		if (download)
 			SDL_ReleaseGPUTransferBuffer(device, download);
 		for (size_t i = 0; i < SDL_arraysize(targets); ++i)
 			if (targets[i])
 				SDL_ReleaseGPUTexture(device, targets[i]);
-		vrx_t2_sdlgpu_fini(&backend);
 		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i)
 			if (pipelines[i])
 				SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);

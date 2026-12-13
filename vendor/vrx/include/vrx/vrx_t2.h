@@ -14,14 +14,6 @@
 #include "vrx/vrx_transforms.h"
 #include "vrx/vrx_stream.h"
 
-/** @brief Reserved dynamic buffer handles shared by compiler and backend. */
-enum {
-	VRX_DYNAMIC_VERTEX_BUFFER = 0,
-	VRX_DYNAMIC_INDEX_BUFFER = 1,
-	VRX_DYNAMIC_STORAGE_BUFFER = 2,
-	VRX_DYNAMIC_BUFFER_COUNT = 3
-};
-
 /** @brief Tier-2 command opcodes. */
 typedef enum {
 	VRX_T2OP_BEGIN_COPY_PASS,
@@ -63,9 +55,9 @@ typedef struct {
 
 /** @brief Buffer binding command. */
 typedef struct {
-	uint32_t op;          /**< @ref vrx_t2op_t value. */
-	uint32_t handle;      /**< Registered buffer handle. */
-	uint32_t byte_offset; /**< Binding byte offset. */
+	uint32_t           op;           /**< @ref vrx_t2op_t value. */
+	uint32_t           element_size; /**< Vertex stride or index element size in bytes. */
+	vrx_buffer_slice_t slice;        /**< Full range and identity for replay validation. */
 } vrx_t2cmd_bind_buffer_t;
 
 /** @brief Inline model-matrix push command for array draws. */
@@ -114,21 +106,21 @@ typedef enum {
 
 /** @brief Statistics for one successful compile, including its sorted input. */
 typedef struct {
-	uint32_t input_draws; /**< T1 draws. */
-	uint32_t emitted_draws; /**< T2 draws. */
-	uint32_t batches; /**< Runs combining two or more draws. */
-	uint64_t instances; /**< Total instances including array draws. */
-	uint32_t pipeline_changes; /**< Pipeline binds. */
-	uint32_t material_changes; /**< Material binds. */
-	uint64_t buffer_changes; /**< Vertex, index and storage binds. */
-	uint32_t requested_copies; /**< Successful staging allocations. */
-	uint32_t emitted_copies; /**< Physical uploads. */
-	uint64_t useful_bytes; /**< Requested staging bytes. */
+	uint32_t input_draws;       /**< T1 draws. */
+	uint32_t emitted_draws;     /**< T2 draws. */
+	uint32_t batches;           /**< Runs combining two or more draws. */
+	uint64_t instances;         /**< Total instances including array draws. */
+	uint32_t pipeline_changes;  /**< Pipeline binds. */
+	uint32_t material_changes;  /**< Material binds. */
+	uint64_t buffer_changes;    /**< Vertex, index and storage binds. */
+	uint32_t requested_copies;  /**< Successful staging allocations. */
+	uint32_t emitted_copies;    /**< Physical uploads. */
+	uint64_t useful_bytes;      /**< Requested staging bytes. */
 	uint64_t transferred_bytes; /**< Physical upload bytes. */
-	uint64_t peak_bytes; /**< Frame working set as defined in the README. */
-	uint64_t sort_ns; /**< Input gathering and sorting. */
-	uint64_t batch_ns; /**< Batch formation within compilation. */
-	uint64_t compile_ns; /**< Full compilation excluding sorting. */
+	uint64_t peak_bytes;        /**< Frame working set as defined in the README. */
+	uint64_t sort_ns;           /**< Input gathering and sorting. */
+	uint64_t batch_ns;          /**< Batch formation within compilation. */
+	uint64_t compile_ns;        /**< Full compilation excluding sorting. */
 } vrx_compile_stats_t;
 
 /** @brief Internal reusable batch storage. */
@@ -140,15 +132,15 @@ typedef struct vrx_t2_batch vrx_t2_batch_t;
  *  implementing a VRX backend in lockstep with @ref vrx_t2op_t.
  */
 typedef struct {
-	uint8_t *buffer;   /**< Owned encoded command storage. */
-	size_t   head;     /**< Number of valid bytes. */
-	size_t   capacity; /**< Allocation capacity in bytes. */
-	const vrx_gring_allocator_t *ring; /**< Frame whose staging data is referenced. */
-	uint64_t generation; /**< Frame identity captured during compilation. */
-	uint32_t staging_size; /**< Unpadded staging bytes captured after compilation. */
-	vrx_compile_stats_t stats; /**< Cleared on reset or failure. */
-	vrx_t2_batch_t *batches; /**< Owned batch workspace. */
-	size_t batch_capacity; /**< Number of allocated batch records. */
+	uint8_t                     *buffer;         /**< Owned encoded command storage. */
+	size_t                       head;           /**< Number of valid bytes. */
+	size_t                       capacity;       /**< Allocation capacity in bytes. */
+	const vrx_gring_allocator_t *ring;           /**< Frame whose staging data is referenced. */
+	uint64_t                     generation;     /**< Frame identity captured during compilation. */
+	uint32_t                     staging_size;   /**< Unpadded staging bytes captured after compilation. */
+	vrx_compile_stats_t          stats;          /**< Cleared on reset or failure. */
+	vrx_t2_batch_t              *batches;        /**< Owned batch workspace. */
+	size_t                       batch_capacity; /**< Number of allocated batch records. */
 } vrx_t2cmd_list_t;
 
 /** @brief Initialize an empty command list.
@@ -184,8 +176,7 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
  *
  *  @param[in,out] list Initialized reusable destination list.
  *  @param[in] stream Stream whose sorted snapshot represents the frame.
- *  @param[in,out] ring Active staging ring, or NULL for offline array-only
- *  compilation. A list without a ring cannot be submitted as a frame.
+ *  @param[in,out] ring Active staging ring for the stream recording generation.
  *  @param[in,out] transforms Active transform registry for @p ring, required
  *  for indexed commands.
  *  @param[in] mode Optimized emission or individual reference draws.

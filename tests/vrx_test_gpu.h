@@ -1,0 +1,23 @@
+#pragma once
+
+/* SDL allocation and completion doubles. Exercise VRX only via public headers. */
+#include <vrx.h>
+#include <assert.h>
+
+typedef struct {
+	SDL_GPUBufferUsageFlags usage;
+	uint32_t                size;
+	bool                    released;
+} test_buffer_t;
+
+typedef struct {
+	test_buffer_t buffers[128];
+	unsigned      created, released, transfers, waits, fences, idle;
+	bool          fail_wait, fail_idle, mapped;
+} test_gpu_t;
+
+extern test_gpu_t gpu;
+
+void                test_backend_init(vrx_t2_sdlgpu_t *backend, uint32_t capacity);
+vrx_buffer_handle_t test_buffer(vrx_t2_sdlgpu_t *backend, vrx_buffer_usage_t usage, uint32_t bytes);
+void                test_begin(vrx_t2_sdlgpu_t *backend, vrx_stream_t *stream);

@@ -1,0 +1,54 @@
+#pragma once
+
+/** @file
+ *  @brief Portable buffer contracts and registry operations.
+ */
+#include <stdbool.h>
+#include "vrx/vrx_resource.h"
+
+/** @brief Buffer memory class. */
+typedef enum {
+	VRX_MEMORY_GPU,      /**< Device-local draw or shader data. */
+	VRX_MEMORY_UPLOAD,   /**< CPU-to-GPU transfer source. */
+	VRX_MEMORY_READBACK, /**< GPU-to-CPU transfer destination. */
+} vrx_memory_class_t;
+
+/** @brief Supported buffer roles. Select one per descriptor. */
+typedef enum {
+	VRX_BUFFER_VERTEX   = 1u << 0, /**< Vertex input. */
+	VRX_BUFFER_INDEX    = 1u << 1, /**< Index input. */
+	VRX_BUFFER_STORAGE  = 1u << 2, /**< Read-only graphics storage. */
+	VRX_BUFFER_COPY_SRC = 1u << 3, /**< Upload source. */
+	VRX_BUFFER_COPY_DST = 1u << 4, /**< Readback destination. */
+} vrx_buffer_usage_t;
+
+/** @brief Allocation-independent buffer description. */
+typedef struct {
+	uint32_t           byte_size;  /**< Nonzero byte capacity. */
+	vrx_buffer_usage_t usage;      /**< Required access. */
+	vrx_memory_class_t memory;     /**< Placement. */
+	const char        *debug_name; /**< Optional name copied by the registry. */
+} vrx_buffer_desc_t;
+
+/** @brief A bounded byte range, shared by static and frame geometry. */
+typedef struct {
+	vrx_buffer_handle_t buffer;      /**< Generational identity. */
+	uint32_t            byte_offset; /**< Absolute byte offset. */
+	uint32_t            byte_size;   /**< Accessible byte length. */
+} vrx_buffer_slice_t;
+
+/** @brief Allocate a persistent owned buffer at setup. Serialize with producers.
+ *  @param[in,out] resources Backend registry.
+ *  @param[in] desc Buffer description copied on success.
+ *  @param[out] out New handle on success.
+ *  @return False on invalid input, allocation failure or exhaustion.
+ */
+bool vrx_buffer_create(vrx_resources_t *resources, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
+
+/** @brief Invalidate a persistent or imported handle after joining producers.
+ *  Existing recording and fence references retain the allocation.
+ *  @param[in,out] resources Backend registry.
+ *  @param[in] buffer Live handle to release.
+ *  @return False for a stale, foreign or frame handle.
+ */
+bool vrx_buffer_release(vrx_resources_t *resources, vrx_buffer_handle_t buffer);
