@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. [Milestone 3](TODO-DONE.md#3-replace-replicated-uploads-with-destination-aware-copies) introduced destination-aware uploads. [Milestone 4](TODO-DONE.md#4-separate-recording-scheduling-and-phase-ordering) moved pass sequencing and phase ordering into frame compilation. [Milestone 5](TODO-DONE.md#5-separate-batching-allocation-planning-and-t2-emission) completed the graph-free compiler with independent phase plans, ordered allocation and private T2 emission. See the [compiler measurements](docs/benchmarks.md#milestone-5-comparison). Milestone 6 contains independent experiments. Milestone 7 can proceed first if scheduling matters more than CPU throughput.
+Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. [Milestone 3](TODO-DONE.md#3-replace-replicated-uploads-with-destination-aware-copies) introduced destination-aware uploads. [Milestone 4](TODO-DONE.md#4-separate-recording-scheduling-and-phase-ordering) moved pass sequencing and phase ordering into frame compilation. [Milestone 5](TODO-DONE.md#5-separate-batching-allocation-planning-and-t2-emission) completed the graph-free compiler with independent phase plans, ordered allocation and private T2 emission. See the [compiler measurements](docs/benchmarks.md#milestone-5-comparison). Complete the Milestone 6 performance evaluation before starting the Milestone 7 render graph.
 
 ## Architecture and module boundaries
 
@@ -24,23 +24,65 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-Start with serial compilation. The [Milestone 4 worker measurements](docs/benchmarks.md#recording-and-total-time) show that recording scales better than total frame compilation. Use the single-phase and four-phase 100k workloads to distinguish per-phase overhead from potential parallel gains.
+Work through 6A–6G in order. Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
 
-- [ ] Rank serial stages by elapsed time from Milestone 5. Optimize the largest measured costs first and check the effect on total CPU time before tuning worker recording further.
-- [ ] Profile the [Milestone 4 gathering and ordering costs](docs/benchmarks.md#ordering-costs) and [short-frame regressions](docs/benchmarks.md#milestone-4-comparison). Separate packet traversal, partitioning, logical sequence validation and timing overhead on matching inputs.
-- [ ] Benchmark combined gathering and partitioning, key generation during gathering and compact ordering data against the existing passes. Skip sequence work only where uniqueness, deterministic ties, side-effect isolation and explicit boundaries remain guaranteed.
-- [ ] Compare serial and parallel ordering and batch planning for independent phases with 1, 2, 4 and 8 persistent workers. Include balanced and skewed phase sizes. Measure dispatch, synchronization, ordered assembly, peak scratch bytes and total CPU median and tails. Verify equivalent replay under shuffled completion and check single-phase overhead.
-- [ ] Investigate the [Milestone 3 small-write regression](docs/benchmarks.md#upload-and-memory-costs). Separate reservation, padding and planning costs. Measure metadata bytes per request and per allocation.
-- [ ] Compare incremental coalescing during recording with compiler-only merging. Check worker ordering, alignment gaps, rollback and overlapping writes.
-- [ ] Run real GPU uploads of 1, 4, 16, 32 and 64 MiB. Isolate GPU copy time and throughput from CPU submission overhead and synchronization waits. Include a no-copy control.
-- [ ] Investigate cumulative CPU regressions against Milestone 1 by stage. Where counters are available, profile cache misses and memory bandwidth for large command streams.
-- [ ] Keep sorting experiments in `compiler/`, allocation experiments in `resources/` and SDL cycling in `backend/sdlgpu/`. Run comparisons through the existing baseline harness.
-- [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation costs for moving or deleted objects.
-- [ ] Compare state-first ordering with coarse front-to-back depth buckets. Measure GPU overdraw and CPU cost together.
-- [ ] Compare per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 concurrent allocating workers. Measure contention, unused space and peak capacity before choosing block sizes.
-- [ ] Evaluate SDL resource cycling against explicit frame-slot fencing. Document which mechanism owns reuse for each allocation.
+For each experiment, save an unchanged control before editing, compare matched inputs with the existing harness, verify reference replay and record raw results and decisions in the [benchmark history](docs/benchmarks.md). Report total time alongside stage costs, memory and tail latency. A rejected optimization is a valid result. Keep changes only when a representative workload improves and the tradeoffs are documented.
 
-**Done when** each retained optimization improves a representative workload with documented tradeoffs and passes the reference comparisons.
+### 6A. Benchmark controls and hardware profiling
+
+- [ ] Reproduce the [Milestone 5 persistent workloads](docs/benchmarks.md#persistent-compiler-workloads) and rank serial costs by scene. Include sorted, unique, random-material, empty and one-draw cases. Compare shared workloads with Milestone 1 and flag timing boundary changes.
+- [ ] Measure instrumentation overhead with paired builds. Use the [unchanged control](docs/vrx-milestone-5-control.csv) for historical elapsed-time comparisons. The [per-lookup timers](docs/benchmarks.md#compiler-timing-and-trust-boundaries) added 600,000 clock reads for 100k indexed draws.
+- [ ] Capture cache misses and memory bandwidth for large streams where available. Establish matching GPU draw and upload controls for 6G before changing the paths under test.
+
+**Done when** repeat runs reproduce logical results, quantify timing overhead and variability, and identify the dominant stages for each workload. Record unavailable hardware counters explicitly.
+
+### 6B. Validation and recording efficiency
+
+- [ ] Separate immutable descriptor checks from frame-dependent checks. Compare shared geometry validation, bulk instance-range checks and compact validation metadata on identical, unique and four-phase 100k inputs.
+- [ ] Isolate the [single-worker recording regression](docs/benchmarks.md#milestone-5-comparison) from compiler and timer costs. Compare packet writes, handle checks and pinning with 1, 2, 4 and 8 persistent workers.
+
+**Done when** recording and validation costs per draw are measured separately and stale handles, invalid ranges, incompatible usage, missing matrix coverage and premature retirement remain covered at the relevant trust boundaries.
+
+### 6C. Gathering, sorting and opaque binning
+
+- [ ] Profile [gathering and ordering](docs/benchmarks.md#ordering-costs) in `compiler/`. Separate packet traversal, partitioning and sequence validation. Compare fused gathering and partitioning, early key generation and compact ordering data.
+- [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation for moving or deleted objects.
+- [ ] Compare state-first ordering with coarse front-to-back depth buckets. Measure CPU cost and GPU overdraw together on workloads where both orders are legal.
+
+**Done when** comparisons cover sorted and shuffled inputs, single and multiple phases, and preserve duplicate detection, deterministic ties, depth and painter order, side effects and explicit boundaries.
+
+### 6D. Parallel phase compilation
+
+- [ ] Compare serial and parallel ordering, validation and batch planning using 1, 2, 4 and 8 persistent workers. Include balanced and skewed phases and a single large opaque phase to expose scaling limits.
+- [ ] Measure dispatch, synchronization, ordered assembly, peak scratch bytes and total CPU median, P95 and P99. Vary completion order and exercise failed planning and rollback.
+
+**Done when** the comparison identifies where parallel work pays off and shuffled completion produces the same T2 and staging bytes as serial planning, including deterministic instance offsets and bindings.
+
+### 6E. Allocation planning and T2 emission
+
+- [ ] Profile the [unique 100k case](docs/vrx-milestone-5.csv), where M5 spent 2.17 ms emitting T2 and 0.73 ms planning allocations. Compare exact size calculation, a single output reservation and sequential writes, including the cost of sizing.
+- [ ] Evaluate independent output ranges for future parallel emission. Account for pass boundaries and inherited binding state. Compare against heavily batched scenes and short frames.
+
+**Done when** results include allocation and emission time, T2 bytes per draw and peak memory. Verify exact capacity, overflow, rollback, binding invalidation and reference replay.
+
+### 6F. Upload allocation and fragmentation
+
+- [ ] Revisit the [small-write regression](docs/benchmarks.md#upload-and-memory-costs) in `resources/`. Measure reservation, padding, metadata per allocation and request, contention and unused capacity for per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 workers.
+- [ ] Reproduce the [destination patterns](docs/benchmarks.md#destination-patterns). M5 emitted one contiguous copy versus 8,192 fragmented or interleaved copies for the same 40 KiB payload. Compare destination-specific staging arenas, grouped worker blocks, compiler placement and conditional repacking. Charge any extra CPU copies to the candidate.
+- [ ] Compare incremental and compiler-only coalescing. Merge across padding only when the bytes are initialized, exclusively owned and safe to overwrite. Test alignment gaps, overlapping writes, worker ordering and rollback.
+
+**Done when** all three patterns reproduce expected destination bytes and report physical copies, transferred bytes, CPU cost and peak memory. Carry promising strategies and their controls into 6G.
+
+### 6G. Real GPU performance and integration
+
+- [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Include the 6F small-write patterns. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
+- [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
+- [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
+- [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
+
+**Done when** real GPU results and reference comparisons establish the combined impact of retained changes, including submission overhead, memory cost and tail latency.
+
+**Milestone 6 is done when** 6A–6G are verified, each retained optimization has measured benefits and documented tradeoffs, and the shared verification checklist passes.
 
 ## 7. Add dependency-driven scheduling and the render graph
 
