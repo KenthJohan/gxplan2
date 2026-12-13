@@ -324,6 +324,13 @@ and combined batches separately. A zero denominator yields `NA`. The latter
 two ratios differ when the frame includes individual draws. Sampler changes
 count texture/sampler pairs written, including each slot in a range.
 
+For benchmark builds only, `VRX_BENCH_NO_COMPILER_TIMERS` compiles out
+the compiler clock reads. The ten stage durations and `compile_ns` stay
+zero in the struct and are unavailable (`NA`, including the derived
+remainder) in the CSV. Command accounting, backend and harness clocks,
+outer serial and CPU intervals and replay checks remain active in both
+builds. Normal builds retain all measurements.
+
 CPU frame time covers begin through submit including waits (through compile
 in CPU tests). GPU time is measured independently with device timestamps
 in the Vulkan demo test. CPU-only runs report GPU time as unavailable.
@@ -423,3 +430,38 @@ It is never installed or linked into VRX. For image checks without the probe,
 run `bake run apps/demo1 -- --verify`. The backend accepts a borrowed
 `offscreen_target` in the swapchain format for this test. Submission still
 validates, records and fences the frame, skipping swapchain acquisition.
+
+### Milestone 6 controls
+
+Use fresh output directories to retain each experiment. Run on an idle
+machine and keep the same compiler, driver and workload definitions.
+
+```sh
+bash tests/vrx_baseline.sh --controls /tmp/vrx-cpu
+bash tests/vrx_baseline.sh --gpu-controls /tmp/vrx-gpu
+# Recheck saved CPU pairs and regenerate the summary on stdout.
+python3 tests/vrx_percentiles.py --paired /tmp/vrx-cpu/{on-1,off-1,on-2,off-2}.csv
+```
+
+Both commands write `percentiles.csv` in the specified directory. GPU
+samples are in `samples.csv` and CPU trials in the four files above.
+These focused commands run separately from the eight CPU suites.
+
+The CPU runner alternates normal and compiler-clock-free binaries twice
+with the same inputs, flags and independent oracle. The CSV identifies
+the compiler timers as `on` or `off`. Each run covers the original extended
+groups, unique geometry and random materials at all four worker counts,
+and sorted, empty and one-draw cases at one worker. Sorted uses one
+worker to keep the gathered sequence sorted. Empty skips dispatch.
+The summary checks sample IDs, timing bounds and matching counts and
+footprints across all trials and builds. Use outer serial deltas to
+estimate probe cost and normal builds to rank stages. Retain both runs.
+
+The GPU controls use the same test-only Vulkan layer and demo shaders
+with an offscreen target. They compare reference and optimized readbacks
+before measuring optimized command buffers. Each run includes a clear
+with no copy, 1, 4, 16, 32 and 64 MiB uploads, the three small-write
+patterns and 4,096 unique, batched and four-phase inputs. Keep GPU
+command-buffer times separate from CPU begin-through-submit times.
+See [benchmark history](../../docs/benchmarks.md#milestone-6a-controls)
+for sampling, hardware access and interpretation.

@@ -1,4 +1,4 @@
-/* Explicit Vulkan layer for the bounded single-device SDL demo only.
+/* Explicit Vulkan layer for the bounded single-device SDL demo and controls only.
  * One primary command buffer recorded at a time, no buffer resubmission.
  * Read timestamp pairs after the run so measurement never drains the queue
  * between frames. Ignore setup and download buffers without render passes. */
@@ -13,7 +13,7 @@
 #error The timestamp test requires assertions
 #endif
 
-enum { MAX_RECORDINGS = 256 };
+enum { MAX_RECORDINGS = 2048 };
 static PFN_vkGetInstanceProcAddr next_instance;
 static PFN_vkGetDeviceProcAddr   next_device;
 static VkInstance                instance;
@@ -57,12 +57,15 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 		return result;
 	device = *out;
 	VkPhysicalDeviceProperties props;
-	INSTANCE_FN(GetPhysicalDeviceProperties)(physical, &props);
+	INSTANCE_FN(GetPhysicalDeviceProperties)
+	(physical, &props);
 	ns_per_tick = props.limits.timestampPeriod;
 	uint32_t n  = 0;
-	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)(physical, &n, NULL);
+	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)
+	(physical, &n, NULL);
 	VkQueueFamilyProperties queues[n];
-	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)(physical, &n, queues);
+	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)
+	(physical, &n, queues);
 	uint32_t bits = queues[info->pQueueCreateInfos[0].queueFamilyIndex].timestampValidBits;
 	assert(bits && ns_per_tick > 0);
 	mask                       = UINT64_MAX >> (64 - bits);
@@ -82,8 +85,10 @@ static VkResult VKAPI_CALL begin(VkCommandBuffer cmd, const VkCommandBufferBegin
 	VkResult result = DEVICE_FN(BeginCommandBuffer)(cmd, info);
 	if (result == VK_SUCCESS) {
 		active = cmd;
-		DEVICE_FN(CmdResetQueryPool)(cmd, pool, recordings * 2, 2);
-		DEVICE_FN(CmdWriteTimestamp)(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, recordings * 2);
+		DEVICE_FN(CmdResetQueryPool)
+		(cmd, pool, recordings * 2, 2);
+		DEVICE_FN(CmdWriteTimestamp)
+		(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, recordings * 2);
 	}
 	return result;
 }
@@ -92,13 +97,15 @@ static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *
 {
 	assert(cmd == active);
 	rendered[recordings] = true;
-	DEVICE_FN(CmdBeginRenderPass)(cmd, info, contents);
+	DEVICE_FN(CmdBeginRenderPass)
+	(cmd, info, contents);
 }
 
 static VkResult VKAPI_CALL end(VkCommandBuffer cmd)
 {
 	assert(cmd == active);
-	DEVICE_FN(CmdWriteTimestamp)(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * 2 + 1);
+	DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * 2 + 1);
 	++recordings;
 	active = NULL;
 	return DEVICE_FN(EndCommandBuffer)(cmd);
@@ -116,8 +123,10 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
 		printf("gpu_frame=%u gpu_ns=%" PRIu64 "\n", ++frame, ns);
 	}
-	DEVICE_FN(DestroyQueryPool)(device, pool, NULL);
-	DEVICE_FN(DestroyDevice)(device, allocator);
+	DEVICE_FN(DestroyQueryPool)
+	(device, pool, NULL);
+	DEVICE_FN(DestroyDevice)
+	(device, allocator);
 	device = VK_NULL_HANDLE;
 }
 

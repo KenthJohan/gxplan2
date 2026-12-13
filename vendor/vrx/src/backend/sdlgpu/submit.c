@@ -3,10 +3,12 @@
 #include <stdlib.h>
 #include <SDL3/SDL_timer.h>
 
+#ifndef VRX_BENCH_NO_COMPILER_TIMERS
 uint64_t vrx_now_ns(void)
 {
 	return SDL_GetTicksNS();
 }
+#endif
 
 static bool material_size(const void *context, uint32_t id, uint32_t *count)
 {

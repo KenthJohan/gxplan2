@@ -1,26 +1,52 @@
 #!/usr/bin/env bash
 # Run from the repository root. CPU output is CSV, diagnostics go to stderr.
 set -euo pipefail
-if [[ $# -gt 1 || ( $# -eq 1 && $1 != --gpu && $1 != --extended ) ]]; then
-    echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended]" >&2
-    exit 2
-fi
+case "${1:-}:$#" in
+    :0|--gpu:1|--extended:1) ;;
+    --controls:2|--gpu-controls:2) mkdir -- "$2" ;;
+    *)
+        echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended|--controls DIR|--gpu-controls DIR]" >&2
+        exit 2 ;;
+esac
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
-for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
-    cc "${flags[@]}" -pthread -Ivendor/vrx/include "tests/$test.c" tests/vrx_test_gpu.c vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/sdlgpu/*.c "${sdl[@]}" -o "$build/$test"
-    if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
-        "$build/$test" --extended
-    else
-        "$build/$test"
-    fi
-    echo "$test passed" >&2
-done
+sources=(vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c
+         vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/sdlgpu/*.c)
+compile_test() {
+    cc "${flags[@]}" -pthread -Ivendor/vrx/include "$@" "${sources[@]}" "${sdl[@]}"
+}
 
-if [[ ${1:-} != --gpu ]]; then
+if [[ ${1:-} == --controls ]]; then
+    compile_test tests/vrx_baseline.c tests/vrx_test_gpu.c -o "$build/on"
+    compile_test -DVRX_BENCH_NO_COMPILER_TIMERS tests/vrx_baseline.c tests/vrx_test_gpu.c -o "$build/off"
+    files=()
+    for repeat in 1 2; do
+        for timers in on off; do
+            file="$2/$timers-$repeat.csv"
+            "$build/$timers" --controls > "$file"
+            files+=("$file")
+        done
+    done
+    python3 tests/vrx_percentiles.py --paired "${files[@]}" > "$2/percentiles.csv"
     exit 0
+fi
+
+if [[ ${1:-} != --gpu-controls ]]; then
+    for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
+        compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
+        if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
+            "$build/$test" --extended
+        else
+            "$build/$test"
+        fi
+        echo "$test passed" >&2
+    done
+
+    if [[ ${1:-} != --gpu ]]; then
+        exit 0
+    fi
 fi
 cc "${flags[@]}" -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
 cat > "$build/time.json" <<'JSON'
@@ -36,6 +62,15 @@ cat > "$build/time.json" <<'JSON'
   }
 }
 JSON
+if [[ $1 == --gpu-controls ]]; then
+    compile_test tests/vrx_gpu_controls.c -o "$build/controls"
+    for repeat in 1 2; do
+        VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+            "$build/controls" > "$build/$repeat.log"
+    done
+    python3 -B tests/vrx_gpu_samples.py "$2" "$build/1.log" "$build/2.log"
+    exit 0
+fi
 bake run apps/demo1 -- --verify
 VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
     bake run apps/demo1 -- --frames 12 | tee "$build/frames"

@@ -21,4 +21,11 @@ typedef struct {
 } vrx_buffer_ops_t;
 
 /* Monotonic clock shared with the host frame measurement. */
+#ifdef VRX_BENCH_NO_COMPILER_TIMERS
+static inline uint64_t vrx_now_ns(void)
+{
+	return 0;
+}
+#else
 uint64_t vrx_now_ns(void);
+#endif

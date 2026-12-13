@@ -30,11 +30,15 @@ For each experiment, save an unchanged control before editing, compare matched i
 
 ### 6A. Benchmark controls and hardware profiling
 
-- [ ] Reproduce the [Milestone 5 persistent workloads](docs/benchmarks.md#persistent-compiler-workloads) and rank serial costs by scene. Include sorted, unique, random-material, empty and one-draw cases. Compare shared workloads with Milestone 1 and flag timing boundary changes.
-- [ ] Measure instrumentation overhead with paired builds. Use the [unchanged control](docs/vrx-milestone-5-control.csv) for historical elapsed-time comparisons. The [per-lookup timers](docs/benchmarks.md#compiler-timing-and-trust-boundaries) added 600,000 clock reads for 100k indexed draws.
-- [ ] Capture cache misses and memory bandwidth for large streams where available. Establish matching GPU draw and upload controls for 6G before changing the paths under test.
+- [x] Reproduce the [Milestone 5 persistent workloads](docs/benchmarks.md#persistent-compiler-workloads) and rank serial costs by scene. Include sorted, unique, random-material, empty and one-draw cases. Compare shared workloads with Milestone 1 and flag timing boundary changes.
+- [x] Measure instrumentation overhead with paired builds. Use the [unchanged control](docs/vrx-milestone-5-control.csv) for historical elapsed-time comparisons. The [per-lookup timers](docs/benchmarks.md#compiler-timing-and-trust-boundaries) added 600,000 clock reads for 100k indexed draws.
+- [x] Capture cache misses and memory bandwidth for large streams where available. Establish matching GPU draw and upload controls for 6G before changing the paths under test.
 
 **Done when** repeat runs reproduce logical results, quantify timing overhead and variability, and identify the dominant stages for each workload. Record unavailable hardware counters explicitly.
+
+Verified 2026-12-13 on `4d873c9` plus the 6A harness changes. The [standard comparison](docs/benchmarks.md#matched-standard-workloads) retained all 32 M5 rows and the logical work of all 22 shared M1 rows. The [paired controls](docs/benchmarks.md#timer-cost-and-stage-ranking) matched counts and footprints across 7,676 trials. Removing compiler clocks saved 310 ns on empty frames. Large-scene differences varied in both directions. [Cache and DRAM counters](docs/benchmarks.md#hardware-counters) were unavailable on the host. The [RTX 5080 controls](docs/benchmarks.md#gpu-controls-for-6g) verified readbacks and retained 2,424 samples across two runs.
+
+All eight CPU suites, extended and paired runs, the GPU runner, `bake rebuild -r` and the four-frame demo passed. The normal image check matched 480,000 pixels. Clang warnings and analysis, installed public header checks, sanitizers including leak detection, formatting, Bash syntax, strict mypy and Doxygen passed. The benchmark controls preserve the execution contracts. Keep 6A here with the rest of Milestone 6.
 
 ### 6B. Validation and recording efficiency
 
@@ -144,7 +148,7 @@ For each milestone, update the library README and types first, then implementati
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c) |
+| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
