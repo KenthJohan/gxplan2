@@ -1,0 +1,36 @@
+#include "vrx_t2.h"
+
+size_t vrx_t2_op_size(uint32_t op)
+{
+	switch (op) {
+	case VRX_T2OP_BEGIN_COPY_PASS:
+	case VRX_T2OP_END_COPY_PASS:
+	case VRX_T2OP_END_RENDER_PASS:
+		return sizeof(vrx_t2cmd_op_t);
+	case VRX_T2OP_BEGIN_RENDER_PASS:
+		return sizeof(vrx_t2cmd_render_pass_t);
+	case VRX_T2OP_UPLOAD_BUFFER:
+		return sizeof(vrx_t2cmd_upload_buffer_t);
+	case VRX_T2OP_BIND_SAMPLERS:
+		return sizeof(vrx_t2cmd_samplers_t);
+	case VRX_T2OP_BIND_PIPELINE:
+	case VRX_T2OP_BIND_MATERIAL:
+		return sizeof(vrx_t2cmd_bind_handle_t);
+	case VRX_T2OP_BIND_VERTEX_BUFFER:
+	case VRX_T2OP_BIND_INDEX_BUFFER:
+		return sizeof(vrx_t2cmd_bind_buffer_t);
+	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
+	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER:
+		return sizeof(vrx_t2cmd_bind_storage_t);
+	case VRX_T2OP_PUSH_MODEL_MATRIX:
+		return sizeof(vrx_t2cmd_model_matrix_t);
+	case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
+	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET:
+		return sizeof(vrx_t2cmd_instance_index_offset_t);
+	case VRX_T2OP_DRAW_INDEXED:
+	case VRX_T2OP_DRAW_ARRAY:
+		return sizeof(vrx_t2cmd_draw_t);
+	default:
+		return 0;
+	}
+}

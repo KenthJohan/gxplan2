@@ -14,95 +14,6 @@
 #include "vrx/vrx_transforms.h"
 #include "vrx/vrx_pass.h"
 
-/** @brief Tier-2 command opcodes. */
-typedef enum {
-	VRX_T2OP_BEGIN_COPY_PASS,
-	VRX_T2OP_UPLOAD_BUFFER,
-	VRX_T2OP_END_COPY_PASS,
-	VRX_T2OP_BEGIN_RENDER_PASS,
-	VRX_T2OP_END_RENDER_PASS,
-	VRX_T2OP_BIND_PIPELINE,
-	VRX_T2OP_BIND_MATERIAL,
-	VRX_T2OP_BIND_VERTEX_BUFFER,
-	VRX_T2OP_BIND_INDEX_BUFFER,
-	VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
-	VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER,
-	VRX_T2OP_PUSH_MODEL_MATRIX,
-	VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET,
-	VRX_T2OP_DRAW_INDEXED,
-	VRX_T2OP_DRAW_ARRAY,
-} vrx_t2op_t;
-
-/** @brief Command header without operands. */
-typedef struct {
-	uint32_t op; /**< @ref vrx_t2op_t value. */
-} vrx_t2cmd_op_t;
-
-/** @brief Begin one physical render pass with explicit attachment operations. */
-typedef struct {
-	uint32_t               op;    /**< VRX_T2OP_BEGIN_RENDER_PASS. */
-	vrx_color_attachment_t color; /**< Operations on the selected frame target. */
-} vrx_t2cmd_render_pass_t;
-
-/** @brief Upload from the active frame's transfer buffer to a dynamic buffer. */
-typedef struct {
-	uint32_t           op;                /**< @c VRX_T2OP_UPLOAD_BUFFER. */
-	uint32_t           source_offset;     /**< Offset in the mapped staging buffer. */
-	uint64_t           source_generation; /**< Unique identity of this staging mapping. */
-	vrx_buffer_slice_t destination;       /**< GPU range including four-byte transfer padding. */
-} vrx_t2cmd_upload_buffer_t;
-
-/** @brief Pipeline or material handle binding command. */
-typedef struct {
-	uint32_t op;     /**< @ref vrx_t2op_t value. */
-	uint32_t handle; /**< Pipeline or material handle. */
-} vrx_t2cmd_bind_handle_t;
-
-/** @brief Buffer binding command. */
-typedef struct {
-	uint32_t           op;           /**< @ref vrx_t2op_t value. */
-	uint32_t           element_size; /**< Vertex stride or index element size in bytes. */
-	vrx_buffer_slice_t slice;        /**< Full range and identity for replay validation. */
-} vrx_t2cmd_bind_buffer_t;
-
-/** @brief Inline model-matrix push command for array draws. */
-typedef struct {
-	uint32_t op;         /**< @c VRX_T2OP_PUSH_MODEL_MATRIX. */
-	float    matrix[16]; /**< Column-major model matrix. */
-} vrx_t2cmd_model_matrix_t;
-
-/** @brief Base index in the 16-byte-stride instance-index table. */
-typedef struct {
-	uint32_t op;    /**< @c VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET. */
-	uint32_t index; /**< Index of the first 16-byte instance record. */
-} vrx_t2cmd_instance_index_offset_t;
-
-/** @brief Shader-visible transform index with a 16-byte stride. */
-typedef struct {
-	uint32_t index;      /**< Absolute transform table index. */
-	uint32_t padding[3]; /**< Padding reserved to establish the shader stride. */
-} vrx_t2_instance_index_t;
-
-/** @brief Storage-buffer binding command. */
-typedef struct {
-	uint32_t            op;     /**< @ref vrx_t2op_t value. */
-	uint32_t            slot;   /**< Vertex storage binding slot. */
-	vrx_buffer_handle_t buffer; /**< Frame storage identity. */
-} vrx_t2cmd_bind_storage_t;
-
-/** @brief Indexed or array draw command. */
-typedef struct {
-	uint32_t op;             /**< @ref vrx_t2op_t draw opcode. */
-	uint32_t count;          /**< Index or vertex count. */
-	uint32_t instance_count; /**< Instance count. */
-} vrx_t2cmd_draw_t;
-
-/** @brief Return encoded size, or zero for an unknown opcode.
- *  @param[in] op Encoded opcode.
- *  @return Command size in bytes.
- */
-size_t vrx_t2_op_size(uint32_t op);
-
 /** @brief Compilation policy, independent of the caller's ordering contract. */
 typedef enum {
 	VRX_COMPILE_OPTIMIZED, /**< Combine compatible adjacent draws and uploads. */
@@ -117,6 +28,7 @@ typedef struct {
 	uint64_t instances;         /**< Total instances including array draws. */
 	uint32_t pipeline_changes;  /**< Pipeline binds. */
 	uint32_t material_changes;  /**< Material binds. */
+	uint64_t sampler_changes;   /**< Bound fragment texture/sampler pairs. */
 	uint64_t buffer_changes;    /**< Vertex, index and storage binds. */
 	uint32_t requested_copies;  /**< Successful staging allocations. */
 	uint32_t emitted_copies;    /**< Physical uploads. */
@@ -128,29 +40,26 @@ typedef struct {
 	uint64_t partition_ns;      /**< Schedule and partition by phase. */
 	uint64_t sort_ns;           /**< Phase-local key generation and ordering. */
 	uint64_t batch_ns;          /**< Batch formation within compilation. */
+	uint64_t resolve_ns;        /**< Resolve pinned resources. */
+	uint64_t validate_ns;       /**< Check draw contracts. */
+	uint64_t instance_ns;       /**< Gather instance data. */
+	uint64_t allocate_ns;       /**< Assign storage. */
+	uint64_t copy_ns;           /**< Plan transfers. */
+	uint64_t emit_ns;           /**< Encode commands. */
 	uint64_t compile_ns;        /**< Full compilation including ordering. */
 } vrx_compile_stats_t;
 
-/** @brief Internal reusable batch storage. */
-typedef struct vrx_t2_batch vrx_t2_batch_t;
-
-/** @brief Reusable byte buffer containing a compiled command sequence.
- *
- *  The list owns `buffer`. Treat the encoded bytes as opaque unless
- *  implementing a VRX backend in lockstep with @ref vrx_t2op_t.
- */
+/** @brief Reusable command list. Treat the owned byte stream as opaque. */
 typedef struct {
-	const uint8_t               *buffer;         /**< Read-only view of the list-owned commands. */
-	size_t                       head;           /**< Number of valid bytes. */
-	size_t                       capacity;       /**< Allocation capacity in bytes. */
-	const vrx_gring_allocator_t *ring;           /**< Frame whose staging data is referenced. */
-	uint64_t                     generation;     /**< Frame identity captured during compilation. */
-	uint32_t                     staging_size;   /**< Staging high water including padding and gaps. */
-	uint64_t                     plan_revision;  /**< Frozen upload plan within this frame. */
-	vrx_compile_stats_t          stats;          /**< Cleared on reset or failure. */
-	struct vrx_schedule         *schedule;       /**< Private reusable compiler workspace. */
-	vrx_t2_batch_t              *batches;        /**< Owned batch workspace. */
-	size_t                       batch_capacity; /**< Number of allocated batch records. */
+	const uint8_t               *buffer;        /**< Read-only view of the list-owned commands. */
+	size_t                       head;          /**< Number of valid bytes. */
+	size_t                       capacity;      /**< Allocation capacity in bytes. */
+	const vrx_gring_allocator_t *ring;          /**< Frame whose staging data is referenced. */
+	uint64_t                     generation;    /**< Frame identity captured during compilation. */
+	uint32_t                     staging_size;  /**< Staging high water including padding and gaps. */
+	uint64_t                     plan_revision; /**< Frozen upload plan within this frame. */
+	vrx_compile_stats_t          stats;         /**< Cleared on reset or failure. */
+	struct vrx_workspace        *workspace;     /**< Private reusable compiler storage. */
 } vrx_t2cmd_list_t;
 
 /** @brief Initialize an empty command list.

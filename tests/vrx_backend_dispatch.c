@@ -1,4 +1,5 @@
 #include "vrx_test_gpu.h"
+#include "../vendor/vrx/src/vrx_t2.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <string.h>
@@ -56,7 +57,7 @@ const SDL_GPUBufferRegion *destination, bool cycle)
 		assert(bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0);
 	else if (e.size == 480) {
 		assert(((const float *)bytes)[0] == 1 && ((const float *)bytes)[32] == 3);
-		const vrx_t2_instance_index_t *indices = (const vrx_t2_instance_index_t *)(bytes + 384);
+		const vrx_instance_record_t *indices = (const vrx_instance_record_t *)(bytes + 384);
 		for (unsigned i = 0; i < 6; ++i)
 			assert(indices[i].index == i);
 	} else if (!submissions)

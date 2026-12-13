@@ -12,11 +12,18 @@ typedef struct {
 	uint8_t  tag, flags;
 } vrx_packet_t;
 
+/* The encoder authenticates the only legal storage handle before dropping
+ * it. All other slices retain their complete generational identity. */
+typedef struct {
+	vrx_geometry_t geometry;
+	uint32_t       matrix_offset, matrix_bytes, instance_count, flags;
+} vrx_indexed_packet_t;
+_Static_assert(sizeof(vrx_indexed_packet_t) == 64, "indexed T1 payload budget");
 _Static_assert(sizeof(vrx_packet_t) == 16, "T1 header budget");
-_Static_assert(sizeof(vrx_packet_t) % _Alignof(vrx_gcmd_indexed_t) == 0 &&
+_Static_assert(sizeof(vrx_packet_t) % _Alignof(vrx_indexed_packet_t) == 0 &&
                sizeof(vrx_packet_t) % _Alignof(vrx_gcmd_array_t) == 0 &&
-               sizeof(vrx_gcmd_indexed_t) % _Alignof(vrx_gcmd_array_t) == 0 &&
-               sizeof(vrx_gcmd_array_t) % _Alignof(vrx_gcmd_indexed_t) == 0,
+               sizeof(vrx_indexed_packet_t) % _Alignof(vrx_gcmd_array_t) == 0 &&
+               sizeof(vrx_gcmd_array_t) % _Alignof(vrx_indexed_packet_t) == 0,
 "packet alignment");
 
 static inline const void *vrx_payload(const vrx_packet_t *packet)

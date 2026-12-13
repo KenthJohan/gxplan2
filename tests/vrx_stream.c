@@ -1,4 +1,5 @@
 #include "vrx_test_gpu.h"
+#include "../vendor/vrx/src/vrx_t2.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <stdalign.h>
@@ -125,7 +126,7 @@ static void test_recording(void)
 	indexed.instance_count = 0;
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(list.stats.input_draws == 3);
-	assert(list.stats.t1_bytes == 3 * 16 + sizeof(draw) + 2 * sizeof(indexed));
+	assert(list.stats.t1_bytes == 3 * 16 + sizeof(draw) + 2 * 64);
 	assert(!vrx_encoder_array(worker, meta, &draw));
 	assert(!vrx_frame_begin(&frame, backend.resources, &backend.transforms, &test_desc));
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped); /* compact but unbound */
@@ -336,8 +337,8 @@ static void test_indexed_batch_compile(void)
 		cursor += size;
 	}
 	assert(draw_count == 1 && instance_count == 2 && index_list_base == 12 && storage_bind_count == 2);
-	const vrx_t2_instance_index_t *indices =
-	(const vrx_t2_instance_index_t *)(staging + index_list_base * sizeof(vrx_t2_instance_index_t));
+	const vrx_instance_record_t *indices =
+	(const vrx_instance_record_t *)(staging + index_list_base * sizeof(vrx_instance_record_t));
 	assert(indices[0].index == transform_a.destination.byte_offset / sizeof(float[16]));
 	assert(indices[1].index == transform_b.destination.byte_offset / sizeof(float[16]));
 
@@ -373,8 +374,10 @@ static void test_indexed_batch_compile(void)
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 2}, &draw));
 	draw.geometry.index_format = VRX_INDEX_U32;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 3}, &draw));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(list.stats.emitted_draws == 4 && !list.stats.batches);
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(list.stats.emitted_draws == 4 && !list.stats.batches && list.stats.buffer_changes == 7);
+	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
@@ -426,7 +429,7 @@ static void test_validation(void)
 	REJECT(geometry.count, 0);
 	REJECT(instance_count, UINT32_MAX);
 	REJECT(instance_count, 0);
-	REJECT(flags, 2);
+	REJECT(flags, 4);
 	REJECT(transforms.byte_offset, 1);
 	REJECT(transforms.byte_size, VRX_TRANSFORM_BYTES - 1);
 	REJECT(transforms.byte_size, UINT32_MAX);
@@ -479,7 +482,7 @@ static void test_validation(void)
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &valid));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	vrx_t2_instance_index_t *indices = NULL;
+	vrx_instance_record_t *indices = NULL;
 	for (size_t cursor = 0; cursor < list.head;) {
 		uint8_t       *data = (uint8_t *)list.buffer + cursor;
 		vrx_t2cmd_op_t op;
@@ -521,7 +524,7 @@ static void test_validation(void)
 			uint32_t table = 3 * VRX_TRANSFORM_BYTES;
 			if (upload.destination.buffer.id == transform.destination.buffer.id &&
 			    table >= upload.destination.byte_offset && table - upload.destination.byte_offset < upload.destination.byte_size)
-				indices = (vrx_t2_instance_index_t *)(backend.ring.mapped_base + upload.source_offset + (table - upload.destination.byte_offset));
+				indices = (vrx_instance_record_t *)(backend.ring.mapped_base + upload.source_offset + (table - upload.destination.byte_offset));
 		} else if (op.op == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET) {
 			vrx_t2cmd_instance_index_offset_t offset;
 			memcpy(&offset, data, sizeof(offset));

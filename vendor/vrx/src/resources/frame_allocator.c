@@ -136,9 +136,15 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint
 	return ring && ring->uploads && ring->uploads->state < VRX_SEALED && reserve(ring, usage, bytes, alignment, slice);
 }
 
-bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, vrx_gring_slice_t *slice)
+bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t *request)
 {
-	return ring->uploads->state == VRX_SEALED && reserve(ring, VRX_BUFFER_STORAGE, bytes, 16, slice);
+	/* Only ordered assembly can reserve after sealing. Publish the exact
+	 * request index to both gather and emission once reservation succeeds. */
+	vrx_gring_slice_t table;
+	if (ring->uploads->state != VRX_SEALED || !reserve(ring, VRX_BUFFER_STORAGE, bytes, 16, &table))
+		return false;
+	*request = ring->uploads->used.count - 1;
+	return true;
 }
 
 void vrx_gring_get_usage(const vrx_gring_allocator_t *ring, uint32_t *requests, uint64_t *useful_bytes)

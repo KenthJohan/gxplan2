@@ -1,0 +1,5 @@
+scene,workers,mode,result,input,draws,batches,instances,pipelines,materials,buffers,requests,copies,useful_B,transfer_B,peak_B,t2_B,sort_ns,batch_ns,compile_ns,cpu_ns,gpu_ns,sample,startup_ns,record_ns,sync_ns,gather_ns,partition_ns,serial_ns,t1_B,t1_B_per_draw
+pair_direct,1,reference,ok,2,2,0,2,1,1,8,3,3,160,160,824,356,140,0,441,782,NA,18,0,70,60,30,30,501,176,88.00
+pair_direct,1,optimized,ok,2,2,0,2,1,1,8,3,1,160,160,760,292,141,20,471,821,NA,72,0,60,60,30,30,531,176,88.00
+pair,1,reference,ok,2,2,0,2,1,1,8,3,3,160,160,824,356,140,0,451,802,NA,31,0,60,60,30,30,511,176,88.00
+pair,1,optimized,ok,2,1,1,2,1,1,4,2,1,160,160,652,192,120,21,361,661,NA,84,0,50,50,20,30,421,176,88.00

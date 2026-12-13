@@ -15,12 +15,12 @@ include/
     vrx_pipeline.h
 src/
   recording/    encoder.c   stream.c     arena.c
-  compiler/     compile.c   schedule.c   sort.c       batch.c   coalesce.c   emit.c
+  compiler/     compile.c   schedule.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
   resources/    registry.c  upload.c     frame_allocator.c      retirement.c   transient.c
   graph/        graph.c     dependencies.c   lifetime.c
-  backend/
+  backend/      device.h
     sdlgpu/     submit.c    validate.c   replay.c
-  vrx_t2.h
+  vrx_t2.h      t2.c
 ```
 
 ## Target system architecture
@@ -32,12 +32,13 @@ flowchart TD
     App[Application or ECS] --> Workers[Worker encoders]
     App --> Sequence[Explicit pass sequence]
     App -.-> Graph[Optional T0 render graph]
-    Workers -->|Joined T1 packets| Compiler[Frame compiler seals and orders work]
+    Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
     Sequence --> Compiler
     Graph -.->|Live passes and constraints| Compiler
     Workers -->|Reserve mapped spans| Resources[Resource manager]
     Resources -->|Destination slices| Workers
-    Resources -->|Ordered uploads| Compiler
+    Resources -->|Pinned snapshot and ordered uploads| Compiler
+    Backend -->|Device limits and material views| Compiler
     Resources -->|Frozen coverage| Backend
     Compiler -->|Ordered T2 commands| Backend[GPU backend]
     Backend --> GPU[GPU]
@@ -46,7 +47,7 @@ flowchart TD
 
 ## Target module dependencies
 
-Each arrow points from a consumer to a contract it uses. The current backend and emitter still share the public T2 definitions. The private T2 and graph dependencies below are targets. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
+Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph dependency is a target. The emitter and SDL reader share private opcodes and sizes. Applications use the public list and statistics. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
 
 ```mermaid
 flowchart LR
@@ -56,7 +57,7 @@ flowchart LR
     Compiler --> Resources
     Compiler -.-> Graph[graph analysis API]
     Compiler --> T2[Private T2 definitions]
-    Compiler --> Device[Backend capability and allocation API]
+    Compiler --> Device[Device limits, material views, clock and allocation API]
     Resources --> Device
     SDL[backend/sdlgpu] --> T2
     SDL -->|Validate against frozen requests| Resources
@@ -65,7 +66,7 @@ flowchart LR
 
 ## Target compilation pipeline
 
-Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. Physical pass merging, graph scheduling and full binding deduplication remain future work.
+Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. The current compiler uses the explicit sequence. Physical pass merging and graph scheduling remain future work.
 
 ```mermaid
 flowchart TD
@@ -95,19 +96,25 @@ flowchart TD
     Join --> Seal[Compiler seals packets and producer reservations]
     Seal --> Gather[Gather references in worker order]
     Gather --> Spans[Partition by declared pass and phase]
-    Spans --> Seq[Order by unique logical sequence within phase]
+    Spans --> Resolve[Snapshot pinned resources and device limits]
+    Resolve --> Seq[Order by unique logical sequence within phase]
     Seq --> Split[Split before boundaries and around side effects]
     Split --> Policy{Interval policy}
     Policy -->|Strict or isolated| Keep[Keep sequence]
     Policy -->|Front or back| Depth[Stable depth order]
     Policy -->|Opaque| State[Stable pipeline then material then depth]
     Policy -->|Unordered| Group[Stable pipeline then material]
-    Keep --> Validate[Validate bindings and form adjacent batches within intervals]
+    Keep --> Validate[Validate geometry and matrix coverage]
     Depth --> Validate
     State --> Validate
     Group --> Validate
-    Validate --> Emit[Gather instance tables and emit copies]
-    Emit --> Render[Emit one render pass per declaration including empty passes]
+    Validate --> Batch[Plan adjacent draws and table needs per phase]
+    Batch --> JoinPlans[Consume results in declared order]
+    JoinPlans --> Allocate[Assign request and offsets per indexed batch]
+    Allocate --> Instances[Gather instance records]
+    Instances --> Copies[Freeze uploads and plan physical copies]
+    Copies --> Render[Emit copy commands and one pass per declaration]
+    Render --> Check[Validate T2 and coverage while mapped]
 ```
 
 | Current module under `vendor/vrx/src/` | Responsibility |
@@ -115,16 +122,29 @@ flowchart TD
 | `recording/encoder.c`, `recording/packet.h` | Copy pass and phase declarations, translate logical IDs to dense phase indices, pin buffers and copy typed packets |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous ranges following the explicit sequence |
 | `compiler/sort.c` | Reject duplicate logical IDs and order each interval using stable radix passes over varying digits only |
-| `vrx_t2.c` | Coordinate frame compilation, enforce interval limits on batching, translate logical passes into physical boundaries and invalidate bindings on pass or layout changes |
-| `attachment.h`, `vrx_t2_sdlgpu.c` | Share legal attachment operations with declaration validation. Check the T2 sequence independently and map each pass to SDL load, store and clear values |
+| `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, dispatch phase jobs serially, join before assembly and roll back failed compilations |
+| `compiler/batch.c` | Check ranges against the pinned snapshot, compare complete binding and shader requirements and cut runs at the device limit |
+| `compiler/instances.c` | Assign each table its request in schedule order, then fill disjoint source spans in logical instance order |
+| `compiler/coalesce.c`, `compiler/emit.c` | Materialize the copy plan, then encode T2 with one binding cache per physical pass |
+| `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
+| `backend/device.h`, `backend/sdlgpu/` | Expose allocation operations, limits and opaque material equality keys. Independently validate T2, replay explicit bindings and manage submission |
 
 ```text
 Worker arena, repeated per draw
   16 B header   sequence:u32 depth:u32 phase:u16 pipeline:u16 material:u16 tag:u8 flags:u8
-  payload       indexed:72 B or array:120 B
+  payload       indexed:64 B or array:120 B
+  indexed       geometry:48 B | matrix offset, matrix bytes, instances, flags:u32
 Compiler reference on x86-64
   16 B          packet pointer | temporary radix key, then interval start
+Phase plan on x86-64
+  64 B          entry and scratch spans | order | result vector | combined count | table bytes
+  20 B per draw first, end, skipped instances, emitted instances, request index:u32
+  16 B per instance in storage   matrix index | sequence or zero | local ID or zero | zero
 ```
+
+Each plan references an ordered half-open packet range. Its first packet supplies immutable bindings. The skip and count select a subrange of the expanded instances. This lets a split start partway through a packet. [Shader permissions](../vendor/vrx/README.md#draw-contract) govern both splitting and combining. Only ordered assembly writes shared allocation heads or emits commands. A phase job writes exclusively to its own span and result vector. The [planning tests](../tests/vrx_planning.c) permute execution without starting worker threads. Parallel execution remains a target.
+
+The registry snapshots frame buffers and pinned allocations at compilation and again at submission. Static IDs retain their full generation. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1. Validation checks byte coverage and typed matrix ownership. The backend checks each generated table using its source offset while staging is mapped.
 
 The compiler establishes sequence before sorting each interval so that a boundary stays in effect even if its first draw moves. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one declaration share its attachment operations. A later load requires a stored result.
 
@@ -138,13 +158,15 @@ flowchart TD
     Reserve --> Log[Append request and write payload]
     Log --> Join[Join producers then seal and order phases in the compiler]
     Join --> Validate[Check draw ranges and form batches]
-    Validate --> Tables[Reserve and fill storage for instance indices]
-    Tables --> Freeze[Freeze ordered requests]
+    Validate --> Tables[Reserve generated tables in declared order]
+    Tables --> Fill[Write records using assigned source spans]
+    Fill --> Freeze[Freeze ordered requests]
     Freeze --> Mode{Upload policy}
     Mode -->|Reference| Separate[One copy per request]
     Mode -->|Optimized| Merge[Join adjacent contiguous pairs]
-    Separate --> T2[Emit optional copy pass then rendering]
-    Merge --> T2
+    Separate --> Plan[Complete physical copy plan]
+    Merge --> Plan
+    Plan --> T2[Emit optional copy pass then rendering]
     T2 --> Check[Validate T2 while mapped]
     Freeze -->|Exact required coverage| Check
     Check -->|Valid| Unmap[Unmap and acquire target]
@@ -155,8 +177,8 @@ flowchart TD
 |---|---|
 | `resources/frame_allocator.c`, `resources/transforms.c` | Reserve aligned staging and independent GPU ranges, initialize transfer tails and mark allocated matrix slots |
 | `resources/upload.c`, `resources/registry.c` | Track producer ranges, compiler reservations and plan revisions, validate identity and exact coverage, retire registrations |
-| `vrx_t2.c`, `compiler/coalesce.c` | Gather instance indices, freeze uploads, scan forward within the interval and emit T2 |
-| `vrx_t2_sdlgpu.c` | Own SDL mappings and fences, check T2 against the frozen requests, and dispatch validated commands |
+| `compiler/{instances,compile,coalesce,emit}.c` | Gather instance records, freeze uploads, scan forward within the interval and emit T2 |
+| `backend/sdlgpu/{submit,validate,replay}.c` | Own SDL mappings and fences, check T2 against the frozen requests, and dispatch validated commands |
 
 The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The demo's first slot illustrates why instance validation uses the recorded source offset.
 
@@ -183,7 +205,8 @@ stateDiagram-v2
     Recording --> Sealed : Join and start compilation
     Sealed --> Sealed : Failure rolls back compiler reservations
     Sealed --> Available : Cancel
-    Sealed --> Frozen : Order and validate then freeze requests and emit T2
+    Sealed --> Frozen : Assign tables and gather records then freeze requests
+    Frozen --> Sealed : Copy planning or emission fails and rolls back
     Frozen --> Sealed : Recompile identical producer inputs
     Frozen --> Frozen : Validation fails while mapped
     Frozen --> Available : Cancel

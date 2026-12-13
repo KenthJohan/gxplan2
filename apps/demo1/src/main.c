@@ -170,11 +170,13 @@ static void report_frame(uint64_t frame, const vrx_t2cmd_list_t *list, uint64_t 
 	printf("frame=%" PRIu64 " input=%u draws=%u batches=%u instances=%" PRIu64
 	       " pipelines=%u materials=%u buffers=%" PRIu64 " requests=%u copies=%u"
 	       " useful_B=%" PRIu64 " transfer_B=%" PRIu64 " peak_B=%" PRIu64 " t2_B=%zu"
-	       " t1_B=%" PRIu64 " gather_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " compile_ns=%" PRIu64 " cpu_ns=%" PRIu64 "\n",
+	       " t1_B=%" PRIu64 " gather_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " resolve_ns=%" PRIu64 " validate_ns=%" PRIu64
+	       " allocate_ns=%" PRIu64 " instance_ns=%" PRIu64 " copy_ns=%" PRIu64 " emit_ns=%" PRIu64 " samplers=%" PRIu64
+	       " compile_ns=%" PRIu64 " cpu_ns=%" PRIu64 "\n",
 	frame, s->input_draws, s->emitted_draws, s->batches, s->instances, s->pipeline_changes,
 	s->material_changes, s->buffer_changes, s->requested_copies, s->emitted_copies,
 	s->useful_bytes, s->transferred_bytes, s->peak_bytes, list->head,
-	s->t1_bytes, s->gather_ns, s->partition_ns, s->sort_ns, s->batch_ns, s->compile_ns, cpu_ns);
+	s->t1_bytes, s->gather_ns, s->partition_ns, s->sort_ns, s->batch_ns, s->resolve_ns, s->validate_ns, s->allocate_ns, s->instance_ns, s->copy_ns, s->emit_ns, s->sampler_changes, s->compile_ns, cpu_ns);
 }
 
 int main(int argc, char **argv)

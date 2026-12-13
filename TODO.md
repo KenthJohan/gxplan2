@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. [Milestone 3](TODO-DONE.md#3-replace-replicated-uploads-with-destination-aware-copies) introduced destination-aware uploads. [Milestone 4](TODO-DONE.md#4-separate-recording-scheduling-and-phase-ordering) moved pass sequencing and phase ordering into frame compilation. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
+Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. [Milestone 3](TODO-DONE.md#3-replace-replicated-uploads-with-destination-aware-copies) introduced destination-aware uploads. [Milestone 4](TODO-DONE.md#4-separate-recording-scheduling-and-phase-ordering) moved pass sequencing and phase ordering into frame compilation. [Milestone 5](TODO-DONE.md#5-separate-batching-allocation-planning-and-t2-emission) completed the graph-free compiler with independent phase plans, ordered allocation and private T2 emission. See the [compiler measurements](docs/benchmarks.md#milestone-5-comparison). Milestone 6 contains independent experiments. Milestone 7 can proceed first if scheduling matters more than CPU throughput.
 
 ## Architecture and module boundaries
 
@@ -21,21 +21,6 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 | `backend/` | Backend capabilities, validation, synchronization and GPU execution |
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
-
-## 5. Separate batching, allocation planning and T2 emission
-
-- [ ] Before restructuring, capture the [Milestone 4 persistent-worker workloads](docs/benchmarks.md#persistent-worker-comparison). Time resource resolution, validation, batching, instance gathering, allocation planning, copy planning and T2 emission separately. Reconcile stage times with the serial interval on each trial, accounting for nested timers. Audit repeated lookups and validation across stages while preserving the checks at each trust boundary.
-- [ ] Measure T1 and T2 bytes per input draw and emitted batch. Evaluate compact internal representations against handle, range and lifetime tests.
-- [ ] Compare contiguous, fragmented and interleaved destination writes with the same useful payload. Measure copy count, bytes and planning time and verify destination contents against reference replay.
-- [ ] Move batching and emission from `vrx_t2.c` into `compiler/` and SDL validation and replay from `vrx_t2_sdlgpu.c` into `backend/sdlgpu/`. Share a private T2 contract between emitter and replay.
-- [ ] Build explicit compiler stages for scheduling, phase partitioning, local ordering, batch formation, allocation and copy planning, then T2 emission. Keep backend replay independent of optimization policy.
-- [ ] Define a private batch plan per phase with ordered packet ranges, binding requirements, instance counts and allocation needs. Give each phase its own scratch space and results. Assign shared offsets and emit commands in declared order. Test that varying independent planning order preserves instance order, side effects, binding state and rollback on failure.
-- [ ] Extract batch compatibility from vrx_t2cmd_same_batch. Compare complete effective state, geometry ranges, instance layout and shader semantics. Require permission to combine draws and preserve observable instance order and IDs.
-- [ ] Generalize transform-index gathering into instance-data gathering once a second layout is covered by tests. Retain the transform API only where it provides meaningful matrix allocation or validation.
-- [ ] Select direct or instanced draws using measured costs and backend limits. Split oversized batches. Keep ordered phases limited to compatible adjacent work.
-- [ ] Deduplicate pipeline, material, buffer, texture, sampler and other binding state during emission. Invalidate cached state when required. Keep T2 validation before GPU replay.
-
-**Done when** reference and optimized results agree for mixed indexed and array draws, repeated meshes, incompatible bindings, side effects, batch limits and order-sensitive draws.
 
 ## 6. Measure CPU optimizations independently
 
@@ -115,11 +100,12 @@ For each milestone, update the library README and types first, then implementati
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
-| Compilation and replay | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/vrx_t2.c`, `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/vrx_t2_sdlgpu.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c) |
+| Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
+| SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
+| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
-- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, backend, resource, upload, coalescing and baseline suites with warnings as errors, plus new graph tests when available.
+- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, phase planning, backend, resource, upload, coalescing and baseline suites with warnings as errors, plus new graph tests when available.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
 - Complete the [performance comparison](#performance-and-regression-tracking), document unresolved regressions and link follow-up tasks. Remove superseded contracts and update examples before closing each milestone.

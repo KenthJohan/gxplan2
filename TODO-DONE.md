@@ -23,6 +23,45 @@ List commands, outcomes and evidence that the completion criteria were met.
 Where applicable, record workload, hardware, backend, baseline and measured results with units.
 -->
 
+## 5. Separate batching, allocation planning and T2 emission
+
+Completed 2026-12-13
+
+- [x] Before restructuring, capture the [Milestone 4 persistent-worker workloads](docs/benchmarks.md#persistent-worker-comparison). Time resource resolution, validation, batching, instance gathering, allocation planning, copy planning and T2 emission separately. Reconcile stage times with the serial interval on each trial, accounting for nested timers. Audit repeated lookups and validation across stages while preserving the checks at each trust boundary.
+- [x] Measure T1 and T2 bytes per input draw and emitted batch. Evaluate compact internal representations against handle, range and lifetime tests.
+- [x] Compare contiguous, fragmented and interleaved destination writes with the same useful payload. Measure copy count, bytes and planning time and verify destination contents against reference replay.
+- [x] Move batching and emission from `vrx_t2.c` into `compiler/` and SDL validation and replay from `vrx_t2_sdlgpu.c` into `backend/sdlgpu/`. Share a private T2 contract between emitter and replay.
+- [x] Build explicit compiler stages for scheduling, phase partitioning, local ordering, batch formation, allocation and copy planning, then T2 emission. Keep backend replay independent of optimization policy.
+- [x] Define a private batch plan per phase with ordered packet ranges, binding requirements, instance counts and allocation needs. Give each phase its own scratch space and results. Assign shared offsets and emit commands in declared order. Test that varying independent planning order preserves instance order, side effects, binding state and rollback on failure.
+- [x] Extract batch compatibility from vrx_t2cmd_same_batch. Compare complete effective state, geometry ranges, instance layout and shader semantics. Require permission to combine draws and preserve observable instance order and IDs.
+- [x] Generalize transform-index gathering into instance-data gathering once a second layout is covered by tests. Retain the transform API only where it provides meaningful matrix allocation or validation.
+- [x] Select direct or instanced draws using measured costs and backend limits. Split oversized batches. Keep ordered phases limited to compatible adjacent work.
+- [x] Deduplicate pipeline, material, buffer, texture, sampler and other binding state during emission. Invalidate cached state when required. Keep T2 validation before GPU replay.
+
+**Done when** reference and optimized results agree for mixed indexed and array draws, repeated meshes, incompatible bindings, side effects, batch limits and order-sensitive draws.
+
+### Decisions and deviations
+
+- The compiler used two independent cursors to rediscover the same batches while reserving and emitting tables. The [phase plans](vendor/vrx/src/compiler/plan.h) now store ordered packet ranges, instance spans and table needs. Each phase has disjoint scratch and results. The [compiler](vendor/vrx/src/compiler/compile.c) dispatches phase jobs serially. Only ordered assembly assigns requests and emits commands. Parallel compilation remains future work.
+- Recording verifies the unique frame storage handle before compacting indexed T1 to 80 B. Full geometry handles and ranges survive. The [registry](vendor/vrx/src/resources/registry.c) resolves pinned descriptors once at each trust boundary. Range, usage, matrix coverage, stale generation and retirement checks remain in force.
+- The [draw contract](vendor/vrx/README.md#draw-contract) requires explicit permission to combine or split. The second instance layout carries sequence and original local ID. Side effects and raw-ID-sensitive draws stay indivisible. A measured two-input threshold applies within a single phase and ordering interval. The SDL limit defaults to the uint32 count domain and can be lowered before begin.
+- The [emitter](vendor/vrx/src/compiler/emit.c) consumes complete copy and draw plans. It preserves compatible bindings across phases and emits changed texture/sampler ranges from immutable material tables. The [private T2 contract](vendor/vrx/src/vrx_t2.h) is shared with [validation](vendor/vrx/src/backend/sdlgpu/validate.c) and [replay](vendor/vrx/src/backend/sdlgpu/replay.c). The backend checks coverage and binding state while mapped and performs no batching or copy selection.
+
+### Verification
+
+- `bash tests/vrx_baseline.sh`, `bash tests/vrx_baseline.sh --extended` and `bash tests/vrx_baseline.sh --gpu` passed eight CPU suites with warnings as errors. All 32 standard rows matched the CPU oracle and reproduced command counts and footprints. The 24 shared M4 rows retained draw, instance and transfer totals. The 22 shared M1 rows retained logical work and draw counts.
+- [Planning tests](tests/vrx_planning.c) compared T2 and staging bytes across declared and shuffled completion in both modes. Cases include mixed indexed and array draws, repeated meshes, distinct layouts, empty phases, side effects, a three-instance limit and splits inside a draw. Exhaustion and late emission failure rolled back generated storage. Invalid, missing and mismatched sampler ranges failed before unmapping. [Resource tests](tests/vrx_resources.c) checked actual SDL slot ranges, pipeline invalidation, pinning and fence retirement. The ordering, range, dispatch, upload and overlap suites passed.
+- `bake rebuild`, `bake rebuild -r` and `bake run apps/demo1 -- --frames 4` passed. The offscreen comparison matched 480,000 pixels. Both paths rendered 34 instances with 226 useful and 228 transferred bytes. Reference emitted three draws and five copies, optimized two draws and three copies.
+- Clang 19 syntax, warnings and static analysis, clang-format, Bash syntax, strict mypy, Doxygen and `git diff --check` passed. Installed public headers matched their sources and compiled individually. The demo, resource tests and README frame example compiled against installed headers. GCC AddressSanitizer, UndefinedBehaviorSanitizer and leak checks passed all eight suites and the extended run. All seven [Mermaid diagrams](docs/architecture.md) rendered with Mermaid 12.3.0 in headless Chrome. Local Markdown links resolved. Shared Bake output, display, leak inspection and diagram rendering used host access. No separate project lint or typecheck target was found.
+
+### Performance
+
+Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. The [comparison](docs/benchmarks.md#milestone-5-comparison) links [M1](docs/vrx-baseline.csv), [M4](docs/vrx-milestone-4.csv), the [instrumented before build](docs/vrx-milestone-5-before.csv), [M5](docs/vrx-milestone-5.csv) and all raw persistent trials. The 4,040 [persistent observations](docs/benchmarks.md#persistent-compiler-workloads) include an unchanged control and two runs per instrumented build. Each group used 101 trials after one warm-up. Per-lookup timing inflated the old serial interval. The [timing audit](docs/benchmarks.md#compiler-timing-and-trust-boundaries) accounts for nested timers and compares elapsed times to the control.
+
+At eight workers serial medians were 2.446 and 2.455 ms for identical 100k and 3.731 and 3.718 ms for four phases, versus 2.484 and 3.736 ms in the control. Four-phase T2 fell from 110,700 to 29,100 B. Contiguous, fragmented and interleaved writes transferred 65,536 B each with one, 8,192 and 8,192 optimized copies. [Milestone 6](TODO.md#6-measure-cpu-optimizations-independently) tracks remaining regressions including short frames and single-worker recording.
+
+The GeForce RTX 5080 with driver 620.73.04 produced twelve [Vulkan samples](docs/vrx-milestone-5-gpu.csv). Median command-buffer time was 9,088 ns versus 8,208 ns in M4 and 10,048 ns in M1. CPU time including waits was 15.00 ms versus 16.03 and 15.19 ms respectively.
+
 ## 4. Separate recording, scheduling and phase ordering
 
 Completed 2026-12-13
@@ -82,7 +121,7 @@ Completed 2026-12-13
 - The old allocator lost the intended destination, so the compiler copied one staging range to every GPU buffer. The [allocation contract](vendor/vrx/README.md#frame-allocation) now returns a mapped span and one frame-generation GPU slice. A short atomic critical section reserves both offsets and a request index together. The caller budgets each arena and the request count, including generated instance tables. Failure consumes no capacity.
 - The [resource layer](vendor/vrx/src/resources/frame_allocator.c) manages one staging arena and independent vertex, index and storage partitions per slot. Each GPU buffer has one SDL usage. Mapping, unmapping, submission and fence waits remain in the backend. Requests round up to four bytes with zeroed tails. Draws cannot reference padding or alignment gaps.
 - After workers join, the compiler validates bindings against useful ranges, gathers instance indices, then freezes the ordered requests. Recompilation replaces compiler reservations and invalidates earlier lists. Failed compilation rolls back the generated reservations. The [upload path](docs/architecture.md#current-upload-path) shows the demo layout and module boundaries.
-- Reference mode emits each request separately. The [coalescer](vendor/vrx/src/compiler/coalesce.c) scans only adjacent requests in the pre-render interval. The [backend](vendor/vrx/src/vrx_t2_sdlgpu.c) validates source generation, plan revision, ordered coverage, bounds, storage identities and each instance table before unmapping. It resolves CPU reads through source offsets. The public dynamic selectors, single dirty range and replicated prefix are gone.
+- Reference mode emits each request separately. The [coalescer](vendor/vrx/src/compiler/coalesce.c) scans only adjacent requests in the pre-render interval. The [backend](vendor/vrx/src/backend/sdlgpu/validate.c) validates source generation, plan revision, ordered coverage, bounds, storage identities and each instance table before unmapping. It resolves CPU reads through source offsets. The public dynamic selectors, single dirty range and replicated prefix are gone.
 
 ### Verification
 

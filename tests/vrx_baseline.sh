@@ -9,8 +9,8 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
-for test in vrx_stream vrx_compiler vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
-    cc "${flags[@]}" -pthread -Ivendor/vrx/include "tests/$test.c" tests/vrx_test_gpu.c vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c vendor/vrx/src/compiler/*.c "${sdl[@]}" -o "$build/$test"
+for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
+    cc "${flags[@]}" -pthread -Ivendor/vrx/include "tests/$test.c" tests/vrx_test_gpu.c vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/sdlgpu/*.c "${sdl[@]}" -o "$build/$test"
     if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
         "$build/$test" --extended
     else

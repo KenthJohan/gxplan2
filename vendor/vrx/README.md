@@ -52,6 +52,8 @@ the same API to unregister it. External GPU work is outside this accounting.
   and ordered phases. All uploads precede rendering. Dependency graphs are future work.
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
+  A pinned indexed packet stores matrix offset and length. Its unique frame
+  storage identity comes from the sealed generation.
 - **T2** contains ordered executable copies, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
   acquisition, command submission, fences and slot reuse.
@@ -63,7 +65,7 @@ See “Current upload path” in `docs/architecture.md` for the demo memory layo
 `vrx_frame_limits_t` sets byte capacities per slot. Each must be a positive
 multiple of 256. Each GPU capacity times `VRX_FRAMES_IN_FLIGHT` must fit
 in 32 bits. Set a positive `max_uploads` including one request per emitted
-indexed draw. Budget alignment and tail padding in both source and destination.
+indexed draw (including each split). Budget alignment and tail padding in both source and destination.
 
 | Arena | Capacity field | Alignment and reuse |
 |---|---|---|
@@ -148,14 +150,17 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
    slices and record with `vrx_encoder_indexed` or `vrx_encoder_array`.
    Join all workers before compilation. Reservations alone do not publish writes.
 3. Compilation seals the packets and producer reservations, gathers and orders
-   work, validates ranges, gathers instance indices, freezes all requests and
-   emits T2. Even a draw-free frame runs declared attachment operations.
+   work and validates ranges against a snapshot of pinned resources. Phase plans
+   have independent scratch and results. The compiler reserves tables in declared
+   pass and phase order, gathers records into those ranges, freezes the requests,
+   plans physical copies and finally emits T2. Even a draw-free frame runs declared attachment operations.
    Recording and allocation stay closed after failure. Compiler reservations
    roll back on failure. Retry with the same sealed inputs or cancel and begin
    again to change them. Recompilation replaces generated data and invalidates
    prior plans even at identical sizes. Treat mapped spans and T2 as read-only.
 4. Submission validates generation, revision, exact upload coverage, attachments
-   and bindings before unmapping. It replays and fences the work. Never retain
+   and bindings before unmapping. The backend replays and fences the work.
+   Opcodes and encoded operands are private to the compiler and backend. Never retain
    mapped pointers or use dynamic slices in other generations. Release the list
    with `vrx_t2cmd_list_free` and the frame with `vrx_frame_fini` at teardown.
 
@@ -186,18 +191,39 @@ For indexed draws set `transforms` to `transform.destination` from a
 `vrx_transforms_alloc` reservation. Subranges must contain enough consecutive
 64-byte matrix slots for all instances. The compiler checks frame identity,
 alignment, range and allocation coverage, then gathers absolute matrix indices.
-Initialize every referenced matrix. When instancing preserves observable
-order and shader behavior, set `VRX_GCMD_INDEXED_BATCHABLE`. Adjacent marked
-draws can batch within a phase and ordering interval when pipeline,
-material and complete geometry match. Array draws retain one
-inline model matrix.
+Initialize every referenced matrix. Array draws retain one inline model matrix
+and execute individually. Array shaders receive that matrix in vertex uniform
+slot 0. Indexed shaders bind frame storage in vertex slots 0 (matrices) and 1
+(instance records). Vertex uniform 0 supplies the uint32 base record. Fetch
+record `base + gl_InstanceIndex`. Each record has four uint32 words.
 
-Indexed vertex shaders read the transform table from vertex storage slot 0 and
-the gathered, 16-byte-stride instance-index list from slot 1. Vertex uniform
-slot 0 contains the base index into that list. `gl_InstanceIndex` selects each
-transform index, which then selects the matrix. Array vertex shaders continue
-to receive one model matrix through vertex uniform slot 0.
-Compiler-generated instance lists use generic storage and are not matrices.
+| Indexed shader contract | Record words in order |
+|---|---|
+| Default | Absolute matrix index, zero, zero, zero |
+| `VRX_GCMD_INDEXED_LOGICAL_IDS` | Absolute matrix index, logical sequence, instance within input, zero |
+
+Use a pipeline that consumes the declared layout. The logical ID layout
+preserves the original zero-based local ID even across splits. Sequence IDs
+are unique within a phase. Set `VRX_GCMD_INDEXED_BATCHABLE` only when the
+shader uses the hardware instance ID solely to address records and combining
+or splitting preserves all observable behavior. Shaders that observe the raw
+ID must leave it clear. Side effects always keep their original draw.
+
+The optimized compiler combines two or more adjacent permitted inputs within
+one interval when pipeline, material, geometry (including both full ranges),
+layout and shader semantics agree. It preserves packet and local instance
+order. A singleton stays direct. The SDL backend defaults to the full uint32
+instance-count domain. A smaller positive `max_instances_per_draw` can be set
+before begin. The compiler splits permitted work at that limit, including
+within one input when necessary. Both modes reject oversized indivisible
+draws. Reference mode never combines inputs.
+
+Material indices identify immutable sets of texture and sampler pairs.
+Supply the material table before compilation. Changing a material binds
+only changed contiguous slot runs. Matching matrix uniforms and full buffer
+bindings persist across draws and phase boundaries. A new physical pass,
+pipeline or shader layout invalidates all cached bindings. SDL validates
+the resulting state, ranges and coverage independently before unmapping.
 
 ## Performance boundaries
 
@@ -223,7 +249,6 @@ validation, and finalization must not race with allocations or writes.
 Each indexed pipeline declares two vertex storage buffers and a 4-byte
 vertex uniform. Array pipelines accept a model matrix at vertex uniform slot 0.
 Material samplers start at fragment slot 0 and must match the pipeline.
-A pass, pipeline or indexed/array layout change invalidates binding state.
 
 ## Ordering and reference execution
 
@@ -256,8 +281,8 @@ batching cannot cross these boundaries. These declarations constrain CPU
 ordering only and introduce no GPU memory barrier.
 
 Pass `VRX_COMPILE_OPTIMIZED` or `VRX_COMPILE_REFERENCE` to
-`vrx_frame_compile`. Both use the same phase scheduler. Reference emits one
-draw per input and one copy per reservation. Optimized emission scans
+`vrx_frame_compile`. Both use the same phase scheduler. Reference emits individual
+draws (subject to the same device limit) and one copy per reservation. Optimized copy planning scans
 adjacent requests in order within the single pre-render upload interval.
 It joins only forward-contiguous, four-byte-aligned source and destination
 ranges with identical resource identities. It never sorts writes or bridges
@@ -276,12 +301,28 @@ Every successful ring reservation requests one logical copy, including
 generated instance tables. Useful bytes exclude padding and gaps. Transferred
 bytes sum physical uploads including initialized tails. Peak bytes
 cover occupied T1 packets, compiler references and scratch, phase ranges,
-staging high water, upload records, useful ranges, transform coverage, batch
-records and T2 bytes. They exclude unused capacity, setup descriptors, stack,
+staging high water, upload records, useful ranges, transform coverage, phase
+plans, batch records, physical copy plans and T2 bytes. They exclude unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. `t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
 ordering (including key generation), validation, batching and encoding.
-Stage times are subsets in elapsed nanoseconds.
+The ten stage counters are exclusive elapsed nanoseconds within `compile_ns`.
+The harness checks the sum against compilation and the outer `serial_ns` on
+every trial. `other_ns` is the remainder of that serial interval, including
+sealing, indexing useful ranges, bookkeeping and timer overhead. Stage
+medians taken independently need not sum to the median trial.
+
+| Counter | Timed work |
+|---|---|
+| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, assign phase spans and order locally |
+| `resolve_ns`, `validate_ns` | Snapshot pinned buffer descriptors and device capabilities, then check draw ranges, layouts and counts |
+| `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign generated storage, then fill records |
+| `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes |
+
+The CSV divides total packet and command bytes by input draws, emitted draws
+and combined batches separately. A zero denominator yields `NA`. The latter
+two ratios differ when the frame includes individual draws. Sampler changes
+count texture/sampler pairs written, including each slot in a range.
 
 CPU frame time covers begin through submit including waits (through compile
 in CPU tests). GPU time is measured independently with device timestamps
@@ -304,13 +345,14 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 ## Tests
 
 From the repository root, with SDL3 development files and pkg-config installed,
-run the recording, compiler, backend dispatch, resource lifetime, upload, coalescing
-and baseline suites together. The integration tests use public VRX headers
-and `tests/vrx_test_gpu.c` for SDL allocation and fence operations. The
+run the recording, compiler, phase planning, backend dispatch, resource lifetime, upload, coalescing
+and baseline suites together. The demo and resource tests consume public headers.
+Tests inspecting command bytes include the private T2 contract directly.
+`tests/vrx_test_gpu.c` supplies SDL allocation and fence operations. The
 private coalescing unit test also supplies overlapping write sequences
 that linear reservations cannot produce. The runner links
-`vendor/vrx/src/*.c`, `vendor/vrx/src/recording/*.c`, `vendor/vrx/src/resources/*.c` and
-`vendor/vrx/src/compiler/*.c`.
+`vendor/vrx/src/*.c`, `vendor/vrx/src/recording/*.c`, `vendor/vrx/src/resources/*.c`,
+`vendor/vrx/src/compiler/*.c` and `vendor/vrx/src/backend/sdlgpu/*.c`.
 The script builds them with GNU C11, `-O2 -Wall -Wextra -Werror` and pthreads.
 
 ```sh
@@ -321,7 +363,8 @@ diff -u /tmp/vrx-before.csv /tmp/vrx-after.csv
 ```
 
 Compare rows by scene, worker count and mode. Each row reports the trial
-with median CPU time among five measured frames after one warm-up. CPU
+with median CPU time among five measured frames after one warm-up. The two-draw
+pair cases use 101 trials to measure the smallest possible merge. CPU
 time includes backend and frame begin, recording and worker creation/join.
 Independent replay checks and cancellation are outside the timed interval.
 Single-worker cases run inline. The runner compares expanded
@@ -330,9 +373,12 @@ expected results. Random materials use fixed inputs. Raw timings vary
 between runs. A correctness mismatch fails the run. Compare the
 original CPU snapshot in `docs/vrx-baseline.csv` with the registry results
 in `docs/vrx-milestone-2.csv`, the upload results in `docs/vrx-milestone-3.csv`
-and phase ordering in `docs/vrx-milestone-4.csv`.
+phase ordering in `docs/vrx-milestone-4.csv` and phase planning in
+`docs/vrx-milestone-5.csv`.
 The mixed workload checks 8 MiB of vertices, 2 MiB of indices and 6 MiB
-of storage against three independent destination ranges.
+of storage against three independent destination ranges. The uploads,
+fragmented and interleaved cases each replay 8,192 five-byte writes,
+checking initialized tails and untouched destination gaps.
 
 For persistent-worker comparisons run twice and keep both CSVs. The
 summary script uses Python 3.10 or later.

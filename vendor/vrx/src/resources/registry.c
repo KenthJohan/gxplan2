@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SLOT_COUNT = 32,
+enum { SLOT_COUNT = VRX_BUFFER_SLOTS,
 	SLOT_BITS     = 8 };
 _Static_assert(SLOT_COUNT <= 32 && SLOT_COUNT <= (1u << SLOT_BITS), "Slots must fit the pin mask and handle");
 
@@ -25,6 +25,7 @@ typedef struct {
 
 struct vrx_resources {
 	vrx_buffer_ops_t             ops;
+	vrx_device_t                 device;
 	const vrx_gring_allocator_t *ring;
 	allocation_t                *slots[SLOT_COUNT];
 	submission_t                 submissions[VRX_FRAMES_IN_FLIGHT];
@@ -201,8 +202,9 @@ bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)
 	return true;
 }
 
-void vrx_registry_begin(vrx_resources_t *r)
+void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 {
+	r->device     = device;
 	r->generation = r->ring->generation;
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
 		r->slots[i]->handle = r->ring->uploads->buffers[i];
@@ -268,18 +270,33 @@ const vrx_buffer_slice_t *transforms)
 	return true;
 }
 
-static bool valid_slice(const vrx_resources_t *r, vrx_buffer_slice_t slice, vrx_buffer_usage_t usage)
+/* Resolve every pinned allocation once per trust boundary. Released pins
+ * still reference the original allocation until submission or cancellation. */
+void vrx_registry_resolve(const vrx_resources_t *r, vrx_snapshot_t *out)
 {
-	const allocation_t *a = lookup(r, slice.buffer);
-	if (!a || a->desc.usage != usage || !slice.byte_size || slice.byte_offset > a->desc.byte_size ||
-	    slice.byte_size > a->desc.byte_size - slice.byte_offset)
-		return false;
-	if (a->lifetime != VRX_LIFETIME_FRAME)
-		return atomic_load_explicit(&r->recording, memory_order_relaxed) & (1u << slot_of(slice.buffer));
-	return vrx_uploads_cover(r->ring->uploads, slot_of(slice.buffer), slice);
+	*out          = (vrx_snapshot_t){.uploads = r->ring->uploads, .device = r->device};
+	uint32_t pins = atomic_load_explicit(&r->recording, memory_order_relaxed);
+	for (unsigned i = 0; i < SLOT_COUNT; ++i) {
+		if (i >= VRX_FRAME_ARENAS && !(pins & (1u << i)))
+			continue;
+		const allocation_t *a = r->slots[i];
+		out->buffers[i]       = (vrx_resolved_buffer_t){a->handle, a->desc.byte_size, a->desc.usage};
+	}
 }
 
-bool vrx_registry_binding(const vrx_resources_t *r, vrx_buffer_slice_t slice,
+static bool valid_slice(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buffer_usage_t usage)
+{
+	uint32_t slot = slot_of(slice.buffer);
+	if (slot >= SLOT_COUNT)
+		return false;
+	const vrx_resolved_buffer_t *a = &r->buffers[slot];
+	if (a->handle.id != slice.buffer.id || a->usage != usage || !slice.byte_size ||
+	    slice.byte_offset > a->bytes || slice.byte_size > a->bytes - slice.byte_offset)
+		return false;
+	return slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(r->uploads, slot, slice);
+}
+
+bool vrx_registry_binding(const vrx_snapshot_t *r, vrx_buffer_slice_t slice,
 uint32_t element_size, vrx_buffer_usage_t usage)
 {
 	if (!valid_slice(r, slice, usage) || slice.byte_size < element_size)
@@ -290,7 +307,7 @@ uint32_t element_size, vrx_buffer_usage_t usage)
 	       slice.byte_offset % element_size == 0;
 }
 
-bool vrx_registry_geometry(const vrx_resources_t *r, const vrx_geometry_t *g, bool indexed)
+bool vrx_registry_geometry(const vrx_snapshot_t *r, const vrx_geometry_t *g, bool indexed)
 {
 	if (!g->count || !vrx_registry_binding(r, g->vertices, g->vertex_stride, VRX_BUFFER_VERTEX))
 		return false;
@@ -299,11 +316,6 @@ bool vrx_registry_geometry(const vrx_resources_t *r, const vrx_geometry_t *g, bo
 		       !g->indices.byte_offset && g->count <= g->vertices.byte_size / g->vertex_stride;
 	return vrx_registry_binding(r, g->indices, g->index_format, VRX_BUFFER_INDEX) &&
 	       g->count <= g->indices.byte_size / g->index_format;
-}
-
-bool vrx_registry_storage(const vrx_resources_t *r, vrx_buffer_slice_t slice)
-{
-	return slot_of(slice.buffer) == VRX_FRAME_STORAGE && valid_slice(r, slice, VRX_BUFFER_STORAGE);
 }
 
 void *vrx_registry_native(const vrx_resources_t *r, vrx_buffer_handle_t buffer)

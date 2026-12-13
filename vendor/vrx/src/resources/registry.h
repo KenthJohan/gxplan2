@@ -3,12 +3,21 @@
 #include "vrx/vrx_geometry.h"
 #include "upload.h"
 
-/* Backend allocation interface. Only the backend interprets native pointers. */
+#include "../backend/device.h"
+
+enum { VRX_BUFFER_SLOTS = 32 };
 typedef struct {
-	void *context;
-	void *(*create)(void *context, const vrx_buffer_desc_t *desc);
-	void (*destroy)(void *context, vrx_memory_class_t memory, void *native);
-} vrx_buffer_ops_t;
+	vrx_buffer_handle_t handle;
+	uint32_t            bytes;
+	vrx_buffer_usage_t  usage;
+} vrx_resolved_buffer_t;
+typedef struct {
+	vrx_resolved_buffer_t    buffers[VRX_BUFFER_SLOTS];
+	const vrx_upload_plan_t *uploads;
+	vrx_device_t             device;
+} vrx_snapshot_t;
+
+void vrx_registry_resolve(const vrx_resources_t *resources, vrx_snapshot_t *out);
 
 vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_allocator_t *ring);
 void             vrx_registry_destroy(vrx_resources_t *resources);
@@ -16,7 +25,7 @@ bool             vrx_registry_import(vrx_resources_t *resources, void *native, c
 
 /* One recording at a time, multiple independent submitted frame slots. */
 uint64_t vrx_next_generation(void);
-void     vrx_registry_begin(vrx_resources_t *resources);
+void     vrx_registry_begin(vrx_resources_t *resources, vrx_device_t device);
 void     vrx_registry_end(vrx_resources_t *resources, bool submitted);
 void     vrx_registry_complete(vrx_resources_t *resources, uint32_t slot);
 bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_allocator_t *ring, uint64_t generation);
@@ -24,8 +33,7 @@ bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_a
 /* Pin only live identities. Validation and replay use the pinned snapshot. */
 bool  vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vrx_geometry_t *geometry,
  const vrx_buffer_slice_t *transforms);
-bool  vrx_registry_binding(const vrx_resources_t *resources, vrx_buffer_slice_t slice,
+bool  vrx_registry_binding(const vrx_snapshot_t *snapshot, vrx_buffer_slice_t slice,
  uint32_t element_size, vrx_buffer_usage_t usage);
-bool  vrx_registry_geometry(const vrx_resources_t *resources, const vrx_geometry_t *geometry, bool indexed);
-bool  vrx_registry_storage(const vrx_resources_t *resources, vrx_buffer_slice_t slice);
+bool  vrx_registry_geometry(const vrx_snapshot_t *snapshot, const vrx_geometry_t *geometry, bool indexed);
 void *vrx_registry_native(const vrx_resources_t *resources, vrx_buffer_handle_t buffer);

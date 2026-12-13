@@ -10,11 +10,13 @@
 
 /** @brief Indexed-draw behavioral flags. */
 typedef enum {
-	/** Permit adjacent compatible indexed commands to become one instanced draw.
+	/** Permit combining compatible draws and splitting at the backend limit.
 	 *  The caller asserts that combining these draws preserves required order and
-	 *  that all referenced transforms are contiguous per command.
+	 *  that the raw hardware instance ID is used only to fetch records.
 	 */
 	VRX_GCMD_INDEXED_BATCHABLE = 1u << 0,
+	/** Gather logical sequence and original local instance ID after the matrix index. */
+	VRX_GCMD_INDEXED_LOGICAL_IDS = 1u << 1,
 } vrx_gcmd_indexed_flags_t;
 
 /** @brief Indexed draw payload recorded in a command stream. */

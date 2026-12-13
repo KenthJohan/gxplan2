@@ -1,6 +1,7 @@
 /* Exercise ordering through the public encoder and emitted shader inputs.
  * No compiler headers, sort keys or implementation comparators. */
 #include "vrx_test_gpu.h"
+#include "../vendor/vrx/src/vrx_t2.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -250,7 +251,7 @@ static void intervals(void)
 				assert(draws < list.stats.emitted_draws && cmd.instance_count == (optimized ? runs[draws] : 1));
 				++draws;
 				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
-					vrx_t2_instance_index_t index;
+					vrx_instance_record_t index;
 					assert(seen < 10 && base == 40 + seen);
 					memcpy(&index, backend.ring.mapped_base + base++ * sizeof(index), sizeof(index));
 					assert(index.index == order[seen++]);

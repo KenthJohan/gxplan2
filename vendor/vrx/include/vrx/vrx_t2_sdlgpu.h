@@ -32,16 +32,17 @@ typedef struct vrx_sdlgpu_state vrx_sdlgpu_state_t;
  *  begin while obeying their own allocation contracts.
  */
 typedef struct {
-	vrx_sdlgpu_state_t             *state;            /**< Private backend state. */
-	vrx_resources_t                *resources;        /**< Portable registry owned by this backend. */
-	SDL_GPUGraphicsPipeline *const *pipelines;        /**< Borrowed pipeline table. */
-	size_t                          pipeline_count;   /**< Number of pipeline handles. */
-	const vrx_sdlgpu_material_t    *materials;        /**< Borrowed material table. */
-	size_t                          material_count;   /**< Number of material handles. */
-	vrx_gring_allocator_t           ring;             /**< Active frame staging allocator. */
-	vrx_transforms_t                transforms;       /**< Transform allocation registry. */
-	uint64_t                        cpu_frame_ns;     /**< Begin through successful submission, including waits. */
-	SDL_GPUTexture                 *offscreen_target; /**< Optional borrowed test color target in swapchain format. */
+	vrx_sdlgpu_state_t             *state;                  /**< Private backend state. */
+	vrx_resources_t                *resources;              /**< Portable registry owned by this backend. */
+	SDL_GPUGraphicsPipeline *const *pipelines;              /**< Borrowed pipeline table. */
+	size_t                          pipeline_count;         /**< Number of pipeline handles. */
+	const vrx_sdlgpu_material_t    *materials;              /**< Borrowed material table. */
+	size_t                          material_count;         /**< Number of material handles. */
+	vrx_gring_allocator_t           ring;                   /**< Active frame staging allocator. */
+	vrx_transforms_t                transforms;             /**< Transform allocation registry. */
+	uint32_t                        max_instances_per_draw; /**< Positive device limit. May be lowered before frame begin. */
+	uint64_t                        cpu_frame_ns;           /**< Begin through successful submission, including waits. */
+	SDL_GPUTexture                 *offscreen_target;       /**< Optional borrowed test color target in swapchain format. */
 } vrx_t2_sdlgpu_t;
 
 /** @brief Create a backend and all dynamic per-frame SDL GPU resources.

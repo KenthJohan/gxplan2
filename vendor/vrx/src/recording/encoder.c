@@ -140,7 +140,10 @@ const vrx_geometry_t *geometry, const vrx_buffer_slice_t *transforms)
 
 bool vrx_encoder_indexed(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_indexed_t *cmd)
 {
-	return cmd && record(encoder, draw, VRX_INDEXED, cmd, sizeof(*cmd), &cmd->geometry, &cmd->transforms);
+	if (!cmd)
+		return false;
+	const vrx_indexed_packet_t payload = {cmd->geometry, cmd->transforms.byte_offset, cmd->transforms.byte_size, cmd->instance_count, cmd->flags};
+	return record(encoder, draw, VRX_INDEXED, &payload, sizeof(payload), &cmd->geometry, &cmd->transforms);
 }
 
 bool vrx_encoder_array(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_array_t *cmd)

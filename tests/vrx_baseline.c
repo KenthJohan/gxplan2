@@ -1,6 +1,7 @@
 /* Deterministic CPU workloads. Keep the oracle independent of frame order,
  * compiler batch boundaries and the staging allocator. */
 #include "vrx_test_gpu.h"
+#include "../vendor/vrx/src/vrx_t2.h"
 #include <SDL3/SDL_timer.h>
 #include <assert.h>
 #include <inttypes.h>
@@ -17,6 +18,7 @@ enum { LARGE    = 100000,
 	MAX_WORKERS = 8 };
 typedef enum { EMPTY,
 	TINY,
+	DIRECT,
 	SORTED,
 	IDENTICAL,
 	UNIQUE,
@@ -25,6 +27,8 @@ typedef enum { EMPTY,
 	PAINTER,
 	PHASES,
 	SMALL,
+	FRAGMENTED,
+	INTERLEAVED,
 	MIXED } workload_t;
 typedef struct {
 	const char *name;
@@ -45,7 +49,16 @@ static const scene_t scenes[] = {
 {"painter", PAINTER, 64, 4},
 {"uploads", SMALL, 0, 1},
 {"mixed_16MiB", MIXED, 0, 1},
+{"fragmented", FRAGMENTED, 0, 1},
+{"interleaved", INTERLEAVED, 0, 1},
+{"pair_direct", DIRECT, 2, 1},
+{"pair", IDENTICAL, 2, 1},
 };
+
+static bool small_writes(workload_t kind)
+{
+	return kind == SMALL || kind == FRAGMENTED || kind == INTERLEAVED;
+}
 
 static uint32_t pipeline_id(workload_t kind, uint32_t id)
 {
@@ -120,7 +133,7 @@ static void *record(void *arg)
 		},
 		.instance_count = 1,
 		.transforms     = {job->transforms.buffer, job->transforms.byte_offset + id * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES},
-		.flags          = ordered ? 0 : VRX_GCMD_INDEXED_BATCHABLE,
+		.flags          = (ordered || s->kind == DIRECT) ? 0 : VRX_GCMD_INDEXED_BATCHABLE,
 		};
 		assert(vrx_encoder_indexed(job->encoder, meta, &draw));
 	}
@@ -196,11 +209,15 @@ static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_transforms_t 
 		memset(slice.cpu_ptr, 3, 6 * MIB);
 		targets.storage = slice.destination.buffer;
 	}
-	if (s->kind == SMALL) {
+	if (small_writes(s->kind)) {
 		for (uint32_t i = 0; i < UPLOADS; ++i) {
-			assert(vrx_gring_alloc(transforms->ring, VRX_BUFFER_STORAGE, 5, 8, &slice));
+			bool vertex = s->kind == INTERLEAVED && (i & 1);
+			assert(vrx_gring_alloc(transforms->ring, vertex ? VRX_BUFFER_VERTEX : VRX_BUFFER_STORAGE, 5, s->kind == FRAGMENTED ? 16 : 8, &slice));
 			memset(slice.cpu_ptr, i, 5);
-			targets.storage = slice.destination.buffer;
+			if (vertex)
+				targets.vertices = slice.destination.buffer;
+			else
+				targets.storage = slice.destination.buffer;
 		}
 	}
 	if (!s->n) {
@@ -241,13 +258,21 @@ static void reference_bytes(const scene_t *s, const uint32_t *order, uint8_t *by
 		memset(bytes + 8 * MIB, 2, 2 * MIB);
 		memset(bytes + 10 * MIB, 3, 6 * MIB);
 	}
-	if (s->kind == SMALL) {
-		for (uint32_t i = 0; i < UPLOADS; ++i)
-			memset(bytes + 8 * i, i, 5);
+	if (small_writes(s->kind)) {
+		/* Reference executes each logical write into a separate destination image.
+		 * Untouched gaps retain their sentinel, including the final eight bytes. */
+		if (s->kind == FRAGMENTED)
+			memset(bytes, 0xcd, 16 * UPLOADS);
+		for (uint32_t i = 0; i < UPLOADS; ++i) {
+			uint32_t dst = s->kind == FRAGMENTED ? 16 * i : s->kind == INTERLEAVED ? 8 * (i / 2 + (i % 2) * (UPLOADS / 2)) :
+			                                                                         8 * i;
+			memset(bytes + dst, i, 5);
+			memset(bytes + dst + 5, 0, 3);
+		}
 	}
 	for (uint32_t i = 0; i < s->n; ++i) {
-		float                   model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (float)i, 0, 0, 1};
-		vrx_t2_instance_index_t instance  = {.index = order[i]};
+		float                 model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (float)i, 0, 0, 1};
+		vrx_instance_record_t instance  = {.index = order[i]};
 		if (s->kind == ALPHA || s->kind == PAINTER) {
 			model[12] = 0;
 			model[14] = (float)i / s->n;
@@ -262,10 +287,11 @@ static void reference_bytes(const scene_t *s, const uint32_t *order, uint8_t *by
 static void verify(const scene_t *s, const vrx_t2cmd_list_t *list, const uint32_t *order,
 const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_buffers, targets_t targets)
 {
-	uint32_t size        = s->kind == MIXED ? 16 * MIB : s->kind == SMALL ? UPLOADS * 8 :
-	                                                                        s->n * 80;
+	uint32_t size        = s->kind == MIXED ? 16 * MIB : small_writes(s->kind) ? UPLOADS * 8 :
+	                                                                             s->n * 80;
 	uint32_t transferred = 0;
-	memset(storage, 0xcd, size);
+	uint32_t image_size  = s->kind == FRAGMENTED ? 16 * UPLOADS : size;
+	memset(storage, 0xcd, image_size);
 	uint32_t pipeline = UINT32_MAX, mat = UINT32_MAX, vertex = UINT32_MAX, index = UINT32_MAX;
 	uint32_t base = UINT32_MAX, seen = 0, draws = 0, copies = 0, batches = 0;
 	uint32_t pipes = 0, materials = 0, buffers = 0;
@@ -282,7 +308,7 @@ const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_b
 			vrx_t2cmd_upload_buffer_t upload;
 			memcpy(&upload, data, sizeof(upload));
 			vrx_buffer_slice_t dst = upload.destination;
-			assert(upload.source_generation == list->generation && upload.source_offset == transferred);
+			assert(upload.source_generation == list->generation && upload.source_offset == (s->kind == FRAGMENTED ? 16 * copies : transferred));
 			uint32_t offset = dst.byte_offset;
 			if (s->kind == MIXED) {
 				const uint32_t sizes[]   = {8 * MIB, 2 * MIB, 6 * MIB};
@@ -291,6 +317,13 @@ const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_b
 				assert(copies < 3 && !offset && dst.byte_size == sizes[copies]);
 				assert(dst.buffer.id == handles[copies]);
 				offset = starts[copies];
+			} else if (s->kind == FRAGMENTED) {
+				assert(dst.buffer.id == targets.storage.id && offset == copies * 16 && dst.byte_size == 8);
+			} else if (s->kind == INTERLEAVED) {
+				assert(dst.buffer.id == (copies % 2 ? targets.vertices.id : targets.storage.id));
+				assert(dst.byte_size == 8 && offset == 8 * (copies / 2));
+				if (copies % 2)
+					offset += 4 * UPLOADS;
 			} else {
 				assert(dst.buffer.id == targets.storage.id && offset == transferred);
 				if (reference)
@@ -298,6 +331,8 @@ const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_b
 					                                                          s->n * 64));
 			}
 			assert(dst.byte_size && dst.byte_size <= size - transferred);
+			assert(offset <= image_size && dst.byte_size <= image_size - offset);
+			assert(upload.source_offset <= list->staging_size && dst.byte_size <= list->staging_size - upload.source_offset);
 			memcpy(storage + offset, list->ring->mapped_base + upload.source_offset, dst.byte_size);
 			transferred += dst.byte_size;
 			++copies;
@@ -354,7 +389,7 @@ const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_b
 				assert(vertex == mesh * 60 && index == mesh * 6);
 				assert(mat == material(s->kind, id));
 				assert(pipeline == pipeline_id(s->kind, id));
-				vrx_t2_instance_index_t instance;
+				vrx_instance_record_t instance;
 				memcpy(&instance, storage + base++ * sizeof(instance), sizeof(instance));
 				assert(instance.index == id);
 			}
@@ -369,16 +404,16 @@ const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_b
 			assert(0);
 		}
 	}
-	assert(seen == s->n && transferred == size && !memcmp(storage, expected, size));
-	uint32_t requests = s->kind == MIXED ? 3u : s->kind == SMALL ? UPLOADS :
-	                                                               draws + (s->n != 0);
-	assert(copies == (reference || s->kind == MIXED ? requests : (size != 0)));
+	assert(seen == s->n && transferred == size && !memcmp(storage, expected, image_size));
+	uint32_t requests = s->kind == MIXED ? 3u : small_writes(s->kind) ? UPLOADS :
+	                                                                    draws + (s->n != 0);
+	assert(copies == (reference || s->kind == MIXED || s->kind == FRAGMENTED || s->kind == INTERLEAVED ? requests : (size != 0)));
 	const vrx_compile_stats_t *t = &list->stats;
 	assert(t->input_draws == seen && t->emitted_draws == draws && t->instances == seen);
 	assert(t->batches == batches && t->emitted_copies == copies && t->transferred_bytes == transferred);
 	assert(t->pipeline_changes == pipes && t->material_changes == materials && t->buffer_changes == buffers);
 	assert(t->requested_copies == requests);
-	assert(t->useful_bytes == (s->kind == SMALL ? UPLOADS * 5 : size));
+	assert(t->useful_bytes == (small_writes(s->kind) ? UPLOADS * 5 : size));
 	assert(t->peak_bytes >= list->head + list->staging_size && t->batch_ns <= t->compile_ns);
 	uint32_t expected_draws = s->n;
 	if (!reference && (s->kind == SORTED || s->kind == IDENTICAL))
@@ -396,6 +431,11 @@ typedef struct {
 	vrx_compile_stats_t stats;
 } sample_t;
 
+static uint64_t stage_time(const vrx_compile_stats_t *t)
+{
+	return t->gather_ns + t->partition_ns + t->sort_ns + t->batch_ns + t->resolve_ns + t->validate_ns + t->instance_ns + t->allocate_ns + t->copy_ns + t->emit_ns;
+}
+
 static int by_cpu_time(const void *a, const void *b)
 {
 	uint64_t x = ((const sample_t *)a)->cpu_ns, y = ((const sample_t *)b)->cpu_ns;
@@ -404,8 +444,9 @@ static int by_cpu_time(const void *a, const void *b)
 
 static void run(const scene_t *s, vrx_compile_mode_t mode, bool persistent)
 {
-	uint32_t capacity = s->kind == MIXED ? 16 * MIB : s->kind == SMALL ? UPLOADS * 8 :
-	                                                                     (s->n * 80 + 255) & ~255u;
+	uint32_t capacity = s->kind == MIXED ? 16 * MIB : s->kind == FRAGMENTED ? 16 * UPLOADS :
+	                                                  small_writes(s->kind) ? UPLOADS * 8 :
+	                                                                          (s->n * 80 + 255) & ~255u;
 	if (!capacity)
 		capacity = 256;
 	uint32_t *order    = calloc(s->n + 1, sizeof(*order));
@@ -424,7 +465,9 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, bool persistent)
 	vrx_t2cmd_list_init(&list);
 	uint32_t per_worker = s->n ? s->n / s->workers : 1;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){s->workers, per_worker, per_worker * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_frame_limits_t limits = {capacity, 256, 256, capacity, s->kind == SMALL ? UPLOADS : s->n + 1};
+	vrx_frame_limits_t limits = {capacity, 256, 256, capacity, small_writes(s->kind) ? UPLOADS : s->n + 1};
+	if (s->kind == INTERLEAVED)
+		limits.vertex_bytes = 4 * UPLOADS;
 	if (s->kind == MIXED)
 		limits = (vrx_frame_limits_t){16 * MIB, 8 * MIB, 2 * MIB, 6 * MIB, 3};
 	test_backend_init_limits(&backend, &limits);
@@ -442,7 +485,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, bool persistent)
 	pool_t                 pool = {0};
 	if (persistent)
 		start_workers(&pool, s->workers);
-	int  count     = persistent ? EXTENDED : SAMPLES;
+	int  count     = (persistent || s->n == 2) ? EXTENDED : SAMPLES;
 	bool reference = mode == VRX_COMPILE_REFERENCE;
 	for (int trial = -1; trial < count; ++trial) {
 		uint64_t start = SDL_GetTicksNS();
@@ -452,6 +495,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, bool persistent)
 		uint64_t  serial  = SDL_GetTicksNS();
 		assert(vrx_frame_compile(&frame, &list, mode));
 		uint64_t end = SDL_GetTicksNS();
+		assert(stage_time(&list.stats) <= list.stats.compile_ns && list.stats.compile_ns <= end - serial);
 		verify(s, &list, order, expected, storage, reference, buffers, targets);
 		assert(vrx_t2_sdlgpu_cancel(&backend));
 		if (trial >= 0)
@@ -469,10 +513,15 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, bool persistent)
 		t->pipeline_changes, t->material_changes, t->buffer_changes, t->requested_copies, t->emitted_copies,
 		t->useful_bytes, t->transferred_bytes, t->peak_bytes, list.head, t->sort_ns, t->batch_ns, t->compile_ns, sample->cpu_ns);
 		printf("%d,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",", sample->trial, pool.startup, sample->record, sample->sync, t->gather_ns, t->partition_ns, sample->serial, t->t1_bytes);
+		printf("%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",", t->resolve_ns, t->validate_ns, t->instance_ns, t->allocate_ns, t->copy_ns, t->emit_ns, sample->serial - stage_time(t));
 		if (s->n)
-			printf("%.2f\n", (double)t->t1_bytes / s->n);
+			printf("%.6f,%.6f,%.6f,%.6f,", (double)t->t1_bytes / s->n, (double)list.head / s->n, (double)t->t1_bytes / t->emitted_draws, (double)list.head / t->emitted_draws);
 		else
-			puts("NA");
+			printf("NA,NA,NA,NA,");
+		if (t->batches)
+			printf("%.6f,%.6f\n", (double)t->t1_bytes / t->batches, (double)list.head / t->batches);
+		else
+			puts("NA,NA");
 	}
 	vrx_t2cmd_list_free(&list);
 	assert(vrx_t2_sdlgpu_fini(&backend));
@@ -484,7 +533,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, bool persistent)
 
 int main(int argc, char **argv)
 {
-	puts("scene,workers,mode,result,input,draws,batches,instances,pipelines,materials,buffers,requests,copies,useful_B,transfer_B,peak_B,t2_B,sort_ns,batch_ns,compile_ns,cpu_ns,gpu_ns,sample,startup_ns,record_ns,sync_ns,gather_ns,partition_ns,serial_ns,t1_B,t1_B_per_draw");
+	puts("scene,workers,mode,result,input,draws,batches,instances,pipelines,materials,buffers,requests,copies,useful_B,transfer_B,peak_B,t2_B,sort_ns,batch_ns,compile_ns,cpu_ns,gpu_ns,sample,startup_ns,record_ns,sync_ns,gather_ns,partition_ns,serial_ns,t1_B,resolve_ns,validate_ns,instance_ns,allocate_ns,copy_ns,emit_ns,other_ns,t1_B_per_draw,t2_B_per_input,t1_B_per_emitted,t2_B_per_emitted,t1_B_per_batch,t2_B_per_batch");
 	if (argc == 2 && !strcmp(argv[1], "--extended")) {
 		for (unsigned n = 1; n <= MAX_WORKERS; n *= 2) {
 			run(&(scene_t){"identical", IDENTICAL, LARGE, n}, VRX_COMPILE_OPTIMIZED, true);

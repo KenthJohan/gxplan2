@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "coalesce.h"
 #include "../resources/upload.h"
 
@@ -42,6 +43,27 @@ uint32_t *cursor, vrx_t2cmd_upload_buffer_t *out)
 		if (!vrx_coalesce_upload(out, &next))
 			break;
 		++*cursor;
+	}
+	return true;
+}
+
+bool vrx_plan_copies(vrx_copy_plan_t *copies, const vrx_gring_allocator_t *ring, vrx_compile_mode_t mode)
+{
+	copies->count                    = 0;
+	uint32_t                  cursor = 0;
+	vrx_t2cmd_upload_buffer_t copy;
+	while (vrx_next_upload(ring, mode, &cursor, &copy)) {
+		if (copies->count == copies->capacity) {
+			size_t capacity = copies->capacity ? copies->capacity * 2 : 8;
+			if (capacity > SIZE_MAX / sizeof(copy))
+				return false;
+			void *p = realloc(copies->commands, capacity * sizeof(copy));
+			if (!p)
+				return false;
+			copies->commands = p;
+			copies->capacity = capacity;
+		}
+		copies->commands[copies->count++] = copy;
 	}
 	return true;
 }

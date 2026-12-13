@@ -294,11 +294,57 @@ static void test_frame_identity(void)
 	finish();
 }
 
+static SDL_GPUTextureSamplerBinding active[3], pairs[2][3];
+static unsigned                     sampler_calls;
+void SDLCALL                        SDL_BindGPUFragmentSamplers(SDL_GPURenderPass *pass, Uint32 first,
+                       const SDL_GPUTextureSamplerBinding *bindings, Uint32 count)
+{
+	const unsigned slots[] = {0, 0, 2, 0}, sizes[] = {3, 1, 1, 3};
+	assert(pass && sampler_calls < 4 && first == slots[sampler_calls] && count == sizes[sampler_calls]);
+	for (uint32_t i = 0; i < count; ++i)
+		active[first + i] = bindings[i];
+	++sampler_calls;
+}
+
+static void test_materials(void)
+{
+	setup();
+	static int tokens[8];
+	for (unsigned i = 0; i < 3; ++i)
+		pairs[0][i] = pairs[1][i] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&tokens[i], (SDL_GPUSampler *)&tokens[i + 3]};
+	pairs[1][0].texture                  = (SDL_GPUTexture *)&tokens[6];
+	pairs[1][2].sampler                  = (SDL_GPUSampler *)&tokens[7];
+	vrx_sdlgpu_material_t    materials[] = {{pairs[0], 3}, {pairs[1], 3}, {pairs[1], 3}};
+	SDL_GPUGraphicsPipeline *pipelines[] = {(SDL_GPUGraphicsPipeline *)&tokens[0], (SDL_GPUGraphicsPipeline *)&tokens[1]};
+	backend.pipelines                    = pipelines;
+	backend.pipeline_count               = 2;
+	backend.materials                    = materials;
+	backend.material_count               = 3;
+	vrx_gcmd_array_t draw                = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+		test_begin(&backend, &frame);
+		const unsigned ids[] = {0, 0, 1, 2, 2};
+		for (unsigned i = 0; i < 5; ++i) {
+			vrx_draw_t meta = {.sequence = i, .pipeline = i == 4, .material = ids[i]};
+			assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), meta, &draw));
+		}
+		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(list.stats.material_changes == 4 && list.stats.sampler_changes == 8 && list.stats.buffer_changes == 2);
+		sampler_calls = 0;
+		assert(vrx_t2_sdlgpu_submit(&backend, &list));
+		assert(sampler_calls == 4);
+		for (unsigned i = 0; i < 3; ++i)
+			assert(active[i].texture == pairs[1][i].texture && active[i].sampler == pairs[1][i].sampler);
+	}
+	finish();
+}
+
 int main(void)
 {
 	test_descriptors();
 	test_retirement();
 	test_abandoned_frames();
 	test_frame_identity();
+	test_materials();
 	return 0;
 }

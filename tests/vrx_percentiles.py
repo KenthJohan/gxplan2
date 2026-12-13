@@ -5,7 +5,9 @@ from pathlib import Path
 import sys
 from collections import defaultdict
 
-STAGES = ("record", "sync", "gather", "partition", "sort", "batch", "compile", "serial", "cpu")
+PHASES = ("gather", "partition", "sort", "resolve", "validate", "batch",
+          "allocate", "instance", "copy", "emit")
+STAGES = ("record", "sync", *PHASES, "other", "compile", "serial", "cpu")
 WORKERS = (1, 2, 4, 8)
 
 
@@ -20,6 +22,13 @@ def summarize(path: Path) -> list[list[str | int]]:
         for row in csv.DictReader(source):
             if row["mode"] != "optimized" or row["result"] != "ok":
                 raise ValueError(f"{path} requires successful optimized trials")
+            if "other_ns" in row:
+                parts = [int(row[f"{s}_ns"]) for s in PHASES]
+                serial = int(row["serial_ns"])
+                if (min(parts) < 0 or not sum(parts) <= int(row["compile_ns"]) <= serial
+                        or sum(parts) + int(row["other_ns"]) != serial
+                        or serial + int(row["record_ns"]) + int(row["sync_ns"]) > int(row["cpu_ns"])):
+                    raise ValueError(f"{path} has inconsistent timing in {row}")
             groups[row["scene"], int(row["workers"])].append(row)
 
     if set(groups) != {(s, w) for s in ("identical", "phases") for w in WORKERS}:
@@ -30,9 +39,15 @@ def summarize(path: Path) -> list[list[str | int]]:
         if sorted(int(r["sample"]) for r in rows) != list(range(101)):
             raise ValueError(f"{path} has missing or repeated samples")
         startup, = {int(r["startup_ns"]) for r in rows}
-        stages = {s: percentiles([int(r[f"{s}_ns"]) for r in rows]) for s in STAGES}
+        stages: dict[str, list[int | str]] = {}
+        for stage in STAGES:
+            field = f"{stage}_ns"
+            if field in rows[0]:
+                stages[stage] = list(percentiles([int(r[field]) for r in rows]))
+            else:
+                stages[stage] = ["NA"] * 3
         single = percentiles([int(r["record_ns"]) for r in groups[scene, 1]])[0]
-        record = stages["record"][0]
+        record = int(stages["record"][0])
         speedup = f"{single / record:.3f}" if record else "NA"
         result.append([path.name, scene, workers, len(rows), startup, speedup,
                        *(value for stage in STAGES for value in stages[stage])])

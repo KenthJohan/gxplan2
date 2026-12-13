@@ -1,16 +1,13 @@
 #include "schedule.h"
-#include <SDL3/SDL_timer.h>
+#include "../backend/device.h"
 #include <stdlib.h>
 #include <string.h>
 
 void vrx_schedule_free(vrx_schedule_t *s)
 {
-	if (!s)
-		return;
 	free(s->entries);
 	free(s->scratch);
 	free(s->offsets);
-	free(s);
 }
 
 static bool reserve(vrx_schedule_t *s, size_t count, uint32_t phases)
@@ -79,19 +76,18 @@ static void partition(vrx_schedule_t *s, uint32_t phases)
 	s->scratch       = tmp;
 }
 
-bool vrx_schedule_build(vrx_t2cmd_list_t *list, const vrx_recording_t *r)
+bool vrx_schedule_build(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 {
-	uint64_t start = SDL_GetTicksNS();
-	if (!list->schedule)
-		list->schedule = calloc(1, sizeof(*list->schedule));
-	vrx_schedule_t      *s     = list->schedule;
-	vrx_compile_stats_t *stats = &list->stats;
-	size_t               count = 0;
+	uint64_t start = vrx_now_ns();
+	s->passes      = r->passes;
+	s->pass_count  = r->pass_count;
+	s->phase_count = r->phase_count;
+	size_t count   = 0;
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		count += r->workers[i].count;
 		stats->t1_bytes += r->workers[i].bytes;
 	}
-	if (!s || !reserve(s, count, r->phase_count))
+	if (!reserve(s, count, r->phase_count))
 		return false;
 	stats->input_draws = count;
 	stats->peak_bytes  = stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->phase_count + 1) * sizeof(uint32_t);
@@ -100,7 +96,7 @@ bool vrx_schedule_build(vrx_t2cmd_list_t *list, const vrx_recording_t *r)
 	 * phase spans are empty and require neither reference storage nor ordering. */
 	if (!count) {
 		memset(s->offsets, 0, (r->phase_count + 1) * sizeof(*s->offsets));
-		stats->gather_ns = SDL_GetTicksNS() - start;
+		stats->gather_ns = vrx_now_ns() - start;
 		return true;
 	}
 	vrx_entry_t *out = s->entries;
@@ -110,19 +106,12 @@ bool vrx_schedule_build(vrx_t2cmd_list_t *list, const vrx_recording_t *r)
 		for (uint32_t j = 0; j < w->count; ++j) {
 			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
 			*out++                     = (vrx_entry_t){.packet = packet, .key = packet->sequence};
-			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_gcmd_indexed_t) : sizeof(vrx_gcmd_array_t));
+			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
 		}
 	}
-	uint64_t gathered = SDL_GetTicksNS();
+	uint64_t gathered = vrx_now_ns();
 	partition(s, r->phase_count);
-	uint64_t partitioned = SDL_GetTicksNS();
-	for (uint32_t i = 0; i < r->phase_count; ++i) {
-		uint32_t first = s->offsets[i], n = s->offsets[i + 1] - first;
-		if (n && !vrx_order_phase(s->entries + first, s->scratch, n, r->phases[i].order))
-			return false;
-	}
 	stats->gather_ns    = gathered - start;
-	stats->partition_ns = partitioned - gathered;
-	stats->sort_ns      = SDL_GetTicksNS() - partitioned;
+	stats->partition_ns = vrx_now_ns() - gathered;
 	return true;
 }

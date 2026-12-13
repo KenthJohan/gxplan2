@@ -90,15 +90,15 @@ void test_backend_init(vrx_t2_sdlgpu_t *backend, uint32_t capacity)
 
 void test_backend_init_limits(vrx_t2_sdlgpu_t *backend, const vrx_frame_limits_t *limits)
 {
-	static SDL_GPUGraphicsPipeline    *pipeline = (SDL_GPUGraphicsPipeline *)&gpu;
-	static const vrx_sdlgpu_material_t material = {0};
+	static SDL_GPUGraphicsPipeline    *pipeline                   = (SDL_GPUGraphicsPipeline *)&gpu;
+	static const vrx_sdlgpu_material_t materials[UINT16_MAX + 1u] = {0};
 	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
 	gpu = (test_gpu_t){0};
 	assert(vrx_t2_sdlgpu_init(backend, (SDL_GPUDevice *)&gpu, (SDL_Window *)&gpu, limits));
 	backend->pipelines      = &pipeline;
 	backend->pipeline_count = 1;
-	backend->materials      = &material;
-	backend->material_count = 1;
+	backend->materials      = materials;
+	backend->material_count = SDL_arraysize(materials);
 }
 
 vrx_buffer_handle_t test_buffer(vrx_t2_sdlgpu_t *backend, vrx_buffer_usage_t usage, uint32_t bytes)
