@@ -74,3 +74,13 @@ bake run
 bake run apps/example
 ```
 
+
+## VRX roadmap workflow
+
+When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
+
+1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished milestone whose dependencies are satisfied. Preserve existing milestone numbers and give new milestones unused numbers.
+2. Update the active checklist alongside the work. Check an item only after implementing and verifying it. Leave partial or blocked items unchecked and record what remains beside them. Keep the entire milestone in the active roadmap until it is complete.
+3. Before closing a milestone, confirm every item and its **Done when** criteria, run the shared verification checklist, and update vendor/vrx/README.md for any changed contracts. Record failed or unavailable checks and keep the milestone open if required verification is missing.
+4. In the same change, move the complete milestone section from TODO.md to the top of the entries in TODO-DONE.md. Preserve its number, title, checked tasks and completion criteria. Fill in the archive template with actual results. Keep shared checks in TODO.md and design references in [docs/research.md](docs/research.md).
+5. Check that the milestone appears in exactly one file, update stale roadmap wording and links, and report completed work and remaining blockers. If a completed milestone later needs follow-up work, add a linked task to the active roadmap and preserve the historical entry.

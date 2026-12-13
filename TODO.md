@@ -1,12 +1,14 @@
 # VRX implementation roadmap
 
+See [completed milestones](TODO-DONE.md), [design references](docs/research.md), and the [agent workflow](AGENTS.md#vrx-roadmap-workflow).
+
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
 Work through the numbered milestones in order. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
 
 ## 1. Establish correctness and performance baselines
 
-- [ ] Document the frame lifecycle and three representations in [README.md](README.md). T0 declares passes and resource dependencies, T1 records logical work, and T2 contains ordered executable commands. Keep swapchain acquisition and submission in the backend.
+- [ ] Document the frame lifecycle and three representations in [the library README](vendor/vrx/README.md). T0 declares passes and resource dependencies, T1 records logical work, and T2 contains ordered executable commands. Keep swapchain acquisition and submission in the backend.
 - [ ] Add compiler statistics for input and emitted draws, batches, instances, pipeline/material/buffer changes, requested and emitted copies, useful and transferred bytes, peak memory, and time spent sorting, batching and compiling. Track frame CPU and GPU time separately.
 - [ ] Capture the current demo and test baselines. Include tiny frames, already sorted input, 100k identical and unique meshes, random materials, transparent overlap, many small uploads and varying worker counts.
 - [ ] Add a reference execution mode for tests. Use a known legal order, individual draws and separate copies. Compare observable results against optimized execution, including image comparisons where a GPU is available. Preserve required depth and painter order in both modes.
@@ -96,23 +98,16 @@ Work through the numbered milestones in order. **Milestones 1–5 deliver the fi
 
 ## Implementation and verification checklist
 
-For each milestone, update the README and types first, then implementation, consumers and tests. Introduce modules as their responsibilities become concrete.
+For each milestone, update the library README and types first, then implementation, consumers and tests. Introduce modules as their responsibilities become concrete.
 
 | Area | Existing files and callers |
 |---|---|
-| Public contracts | `include/vrx.h`, `include/vrx/vrx_gcmd.h`, `include/vrx/vrx_key.h` |
-| Recording and ordering | `include/vrx/vrx_stream.h`, `src/vrx_stream.c` |
-| Allocation and instances | `include/vrx/vrx_gring.h`, `src/vrx_gring.c`, `include/vrx/vrx_transforms.h`, `src/vrx_transforms.c` |
-| Compilation and replay | `include/vrx/vrx_t2.h`, `src/vrx_t2.c`, `include/vrx/vrx_t2_sdlgpu.h`, `src/vrx_t2_sdlgpu.c` |
-| Integration | [demo1](../../apps/demo1/src/main.c), [stream tests](../../tests/vrx_stream.c), [backend tests](../../tests/vrx_backend_dispatch.c) |
+| Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_key.h` |
+| Recording and ordering | `vendor/vrx/include/vrx/vrx_stream.h`, `vendor/vrx/src/vrx_stream.c` |
+| Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/vrx_gring.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/vrx_transforms.c` |
+| Compilation and replay | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/vrx_t2.c`, `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/vrx_t2_sdlgpu.c` |
+| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c) |
 
-- [ ] Keep the [test commands](README.md#tests) current as compilation units change. Run both suites with warnings as errors, plus new compiler and graph tests.
-- [ ] From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
-- [ ] Compare against milestone 1 and record workload, hardware, backend and results. Remove superseded contracts and update examples before closing each milestone.
-
-## Design references
-
-- **Recording and ordering** — [bgfx source](https://github.com/bkaradzic/bgfx/tree/master/src), [Bevy sorted and binned phases](https://docs.rs/bevy/latest/bevy/render/render_phase/trait.PhaseItem.html), [Filament renderer](https://github.com/google/filament/tree/main/filament/src)
-- **Resource management** — [SDL GPU transfer and cycling guidance](https://wiki.libsdl.org/SDL3/CategoryGPU)
-- **Scheduling and lifetimes** — [Frostbite FrameGraph, GDC 2017](https://media.gdcvault.com/gdc2017/Presentations/ODonnell_Yuriy_FrameGraph.pdf), [Unreal Engine RDG](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-dependency-graph-in-unreal-engine), [Granite](https://github.com/Themaister/Granite)
-- **GPU-driven rendering** — [The Forge](https://github.com/ConfettiFX/The-Forge)
+- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run both suites with warnings as errors, plus new compiler and graph tests.
+- From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
+- Compare against milestone 1 and record workload, hardware, backend and results. Remove superseded contracts and update examples before closing each milestone.
