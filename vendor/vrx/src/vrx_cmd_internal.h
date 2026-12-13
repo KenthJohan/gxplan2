@@ -30,3 +30,6 @@ struct vrx_recorded_command {
 		struct { uint32_t count, instances, first, first_instance; int32_t vertex_offset; } draw;
 	} value;
 };
+
+bool vrx_commands_append_range(vrx_commands_t *list, const vrx_commands_t *source,
+    size_t start, size_t count, size_t data_start, size_t data_size);

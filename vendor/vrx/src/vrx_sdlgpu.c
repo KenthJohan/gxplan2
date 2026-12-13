@@ -2,7 +2,7 @@
 #include "vrx_sdlgpu_resource.h"
 #include <string.h>
 
-bool vrx_sdlgpu_init(vrx_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame)
+bool vrx_sdlgpu_init(vrx_sdlgpu_t *backend, SDL_GPUDevice *device, uint32_t bytes_per_frame)
 {
 	if (!backend)
 		return SDL_SetError("Invalid VRX backend");
@@ -10,7 +10,6 @@ bool vrx_sdlgpu_init(vrx_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *w
 	if (!device || !vrx_gring_allocator_init(&backend->ring, bytes_per_frame))
 		return SDL_SetError("Invalid VRX device or ring size (must be a nonzero multiple of 256)");
 	backend->device = device;
-	backend->window = window;
 	SDL_GPUTransferBufferCreateInfo info = {
 		.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
 		.size = bytes_per_frame

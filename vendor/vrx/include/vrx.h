@@ -10,6 +10,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "vrx/vrx_resource.h"
+#include "vrx/vrx_pipeline.h"
 #include "vrx/vrx_cmd.h"
+#include "vrx/vrx_t2.h"
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_sdlgpu.h"

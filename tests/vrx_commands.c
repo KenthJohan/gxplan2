@@ -10,11 +10,21 @@ static unsigned unmaps, acquisitions, swapchain_acquisitions, submissions, copie
 static bool swapchain_missing;
 static bool fail_wait, fail_map, fail_acquire, fail_swapchain, fail_cancel, fail_copy, fail_submit;
 static uint32_t swapchain_width = 64, swapchain_height = 64;
+static vrx_swapchain_handle_t swapchain;
+static SDL_Window *missing_window, *failing_window;
+static bool multi_window_test;
+static SDL_GPUTexture *rendered_textures[8];
+static unsigned rendered_count, cancellations;
+static bool t2_dispatch;
+static uint32_t rendered_draws[8];
+static SDL_GPUGraphicsPipeline *rendered_pipelines[8], *current_pipeline;
+static unsigned rendered_draw_count;
 
 SDL_GPUTextureFormat SDLCALL SDL_GetGPUSwapchainTextureFormat(SDL_GPUDevice *device, SDL_Window *window)
 {
 	assert(device && window);
-	return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+	return multi_window_test && window == (SDL_Window *)&tokens[16] ?
+	    SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
 }
 
 SDL_GPUCommandBuffer *SDLCALL SDL_AcquireGPUCommandBuffer(SDL_GPUDevice *device)
@@ -33,9 +43,10 @@ SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
 {
 	assert(commands && window && width && height);
 	++swapchain_acquisitions;
-	if (fail_swapchain)
+	if (fail_swapchain || window == failing_window)
 		return SDL_SetError("swapchain failed");
-	*texture = swapchain_missing ? NULL : (SDL_GPUTexture *)&tokens[1];
+	*texture = swapchain_missing || window == missing_window ? NULL :
+	    (SDL_GPUTexture *)&tokens[window == (SDL_Window *)&tokens[16] ? 17 : 1];
 	*width = swapchain_width;
 	*height = swapchain_height;
 	return true;
@@ -44,6 +55,7 @@ SDL_GPUTexture **texture, Uint32 *width, Uint32 *height)
 bool SDLCALL SDL_CancelGPUCommandBuffer(SDL_GPUCommandBuffer *commands)
 {
 	assert(commands);
+	++cancellations;
 	if (fail_cancel)
 		return SDL_SetError("cancel failed");
 	return true;
@@ -98,6 +110,12 @@ void SDLCALL SDL_EndGPUCopyPass(SDL_GPUCopyPass *copy)
 SDL_GPURenderPass *SDLCALL SDL_BeginGPURenderPass(SDL_GPUCommandBuffer *commands,
 const SDL_GPUColorTargetInfo *color, Uint32 count, const SDL_GPUDepthStencilTargetInfo *depth)
 {
+	if (multi_window_test) {
+		assert(commands && color && count == 1 && !depth && rendered_count < SDL_arraysize(rendered_textures));
+		rendered_textures[rendered_count++] = color->texture;
+		++passes;
+		return (SDL_GPURenderPass *)&tokens[8];
+	}
 	assert(commands && color && count == 1 && color->texture == (SDL_GPUTexture *)&tokens[6] &&
 	    color->load_op == SDL_GPU_LOADOP_CLEAR && color->store_op == SDL_GPU_STOREOP_STORE &&
 	    depth && depth->texture == (SDL_GPUTexture *)&tokens[7] &&
@@ -113,6 +131,12 @@ void SDLCALL SDL_EndGPURenderPass(SDL_GPURenderPass *pass)
 
 void SDLCALL SDL_BindGPUGraphicsPipeline(SDL_GPURenderPass *pass, SDL_GPUGraphicsPipeline *pipeline)
 {
+	if (t2_dispatch) {
+		assert(pass && (pipeline == (SDL_GPUGraphicsPipeline *)&tokens[9] ||
+		    pipeline == (SDL_GPUGraphicsPipeline *)&tokens[18]));
+		current_pipeline = pipeline;
+		return;
+	}
 	assert(pass && pipeline == (SDL_GPUGraphicsPipeline *)&tokens[9]);
 }
 
@@ -157,6 +181,12 @@ Uint32 first, Sint32 vertex_offset, Uint32 first_instance)
 void SDLCALL SDL_DrawGPUPrimitives(SDL_GPURenderPass *pass, Uint32 count, Uint32 instances,
 Uint32 first, Uint32 first_instance)
 {
+	if (t2_dispatch) {
+		assert(pass && instances == 1 && first == 0 && first_instance == 0 && rendered_draw_count < 8);
+		rendered_draws[rendered_draw_count] = count;
+		rendered_pipelines[rendered_draw_count++] = current_pipeline;
+		return;
+	}
 	assert(pass && count == 4 && instances == 1 && first == 0 && first_instance == 0);
 	++draws;
 }
@@ -186,7 +216,7 @@ static void init_backend(vrx_sdlgpu_t *backend)
 {
 	memset(backend, 0, sizeof(*backend));
 	backend->device = (SDL_GPUDevice *)&tokens[13];
-	backend->window = (SDL_Window *)&tokens[14];
+	assert(vrx_sdlgpu_swapchain_register(backend, (SDL_Window *)&tokens[14], &swapchain));
 	backend->transfers[0] = (SDL_GPUTransferBuffer *)&tokens[15];
 	assert(vrx_gring_allocator_init(&backend->ring, sizeof(staging)));
 	assert(vrx_gring_begin(&backend->ring, 0, staging));
@@ -217,10 +247,13 @@ static void test_offscreen_commands(void)
 	vrx_sdlgpu_pipeline_t pipeline = {
 		.pipeline = (SDL_GPUGraphicsPipeline *)&tokens[9],
 		.color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-		.depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+		.depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT
+	};
+	vrx_pipeline_requirements_t requirements = {
 		.vertex_buffers = 1, .vertex_storage = 1, .fragment_samplers = 1, .vertex_uniforms = 1
 	};
 	backend.graphics_pipelines = &pipeline;
+	backend.graphics_requirements = &requirements;
 	backend.graphics_pipeline_count = 1;
 	SDL_GPUSampler *samplers[] = {(SDL_GPUSampler *)&tokens[11]};
 	backend.samplers = samplers;
@@ -232,17 +265,17 @@ static void test_offscreen_commands(void)
 		.color = color, .depth = depth, .color_load = VRX_CLEAR, .color_store = VRX_STORE,
 		.depth_load = VRX_CLEAR, .depth_store = VRX_STORE, .clear_depth = 1.0f
 	};
-	pipeline.vertex_uniforms = 1u << 4;
+	requirements.vertex_uniforms = 1u << 4;
 	assert(vrx_commands_begin_render(&list, &pass));
 	assert(vrx_commands_bind_pipeline(&list, 0));
 	assert(vrx_commands_end_render(&list));
 	assert(!vrx_sdlgpu_submit_commands(&backend, &list));
 	assert(strstr(SDL_GetError(), "uniform slots") && backend.frame_active && acquisitions == 0);
-	pipeline.vertex_uniforms = 1;
-	pipeline.fragment_uniforms = 1u << 4;
+	requirements.vertex_uniforms = 1;
+	requirements.fragment_uniforms = 1u << 4;
 	assert(!vrx_sdlgpu_submit_commands(&backend, &list));
 	assert(strstr(SDL_GetError(), "uniform slots") && backend.frame_active && acquisitions == 0);
-	pipeline.fragment_uniforms = 0;
+	requirements.fragment_uniforms = 0;
 	uint32_t invalid_uniform = 7;
 	for (int stage = VRX_STAGE_VERTEX; stage <= VRX_STAGE_FRAGMENT; ++stage) {
 		assert(vrx_commands_reset(&list, &backend.ring));
@@ -329,7 +362,7 @@ static void test_swapchain_retry(void)
 	assert(vrx_commands_init(&list, 4, 0));
 	assert(vrx_commands_reset(&list, &backend.ring));
 	vrx_render_pass_desc_t pass = {
-		.swapchain = true, .depth = depth, .color_load = VRX_CLEAR, .color_store = VRX_STORE,
+		.swapchain = swapchain, .depth = depth, .color_load = VRX_CLEAR, .color_store = VRX_STORE,
 		.depth_load = VRX_CLEAR, .depth_store = VRX_STORE, .clear_depth = 1.0f
 	};
 	assert(vrx_commands_begin_render(&list, &pass));
@@ -384,7 +417,7 @@ static void test_failures(void)
 	fail_acquire = false;
 	backend.backend_failed = false;
 
-	vrx_render_pass_desc_t pass = {.swapchain = true, .color_load = VRX_CLEAR, .color_store = VRX_STORE};
+	vrx_render_pass_desc_t pass = {.swapchain = swapchain, .color_load = VRX_CLEAR, .color_store = VRX_STORE};
 	assert(vrx_commands_begin_render(&list, &pass));
 	assert(vrx_commands_end_render(&list));
 	fail_swapchain = true;
@@ -423,10 +456,151 @@ static void test_failures(void)
 	vrx_sdlgpu_fini(&backend);
 }
 
+static void test_multiple_windows(void)
+{
+	multi_window_test = true;
+	for (int scenario = 0; scenario < 5; ++scenario) {
+		vrx_sdlgpu_t backend;
+		init_backend(&backend);
+		vrx_swapchain_handle_t first = swapchain, second;
+		backend.frame_active = false;
+		assert(vrx_sdlgpu_swapchain_register(&backend, (SDL_Window *)&tokens[16], &second));
+		assert(!vrx_sdlgpu_swapchain_register(&backend, (SDL_Window *)&tokens[16], &second));
+		vrx_texture_desc_t desc = {32, 16, VRX_TEXTURE_RGBA8_UNORM, VRX_TEXTURE_COLOR_TARGET};
+		vrx_texture_handle_t offscreen;
+		assert(vrx_sdlgpu_texture_import(&backend, (SDL_GPUTexture *)&tokens[6], &desc, &offscreen));
+		vrx_buffer_desc_t buffer_desc = {64, VRX_BUFFER_VERTEX};
+		vrx_buffer_handle_t buffer;
+		assert(vrx_sdlgpu_buffer_import(&backend, (SDL_GPUBuffer *)&tokens[3], &buffer_desc, &buffer));
+		vrx_texture_handle_t depth = {0};
+		if (scenario == 3) {
+			vrx_texture_desc_t depth_desc = {64, 32, VRX_TEXTURE_D32_FLOAT, VRX_TEXTURE_DEPTH_TARGET};
+			assert(vrx_sdlgpu_texture_import(&backend, (SDL_GPUTexture *)&tokens[7], &depth_desc, &depth));
+		}
+		backend.frame_active = true;
+		vrx_gring_slice_t slice;
+		assert(vrx_gring_alloc(&backend.ring, 16, 4, &slice));
+		vrx_commands_t list;
+		assert(vrx_commands_init(&list, 9, 0));
+		assert(vrx_commands_reset(&list, &backend.ring));
+		assert(vrx_commands_upload(&list, buffer, 4, slice.byte_offset, 16));
+		vrx_render_pass_desc_t first_pass = {.swapchain = first, .color_load = VRX_CLEAR, .color_store = VRX_STORE};
+		vrx_render_pass_desc_t offscreen_pass = {.color = offscreen, .color_load = VRX_CLEAR, .color_store = VRX_STORE};
+		vrx_render_pass_desc_t second_pass = {
+			.swapchain = second, .depth = depth, .color_load = VRX_CLEAR, .color_store = VRX_STORE,
+			.depth_load = VRX_CLEAR, .depth_store = VRX_STORE, .clear_depth = 1
+		};
+		assert(vrx_commands_begin_render(&list, &first_pass) && vrx_commands_end_render(&list));
+		assert(vrx_commands_begin_render(&list, &offscreen_pass) && vrx_commands_end_render(&list));
+		assert(vrx_commands_begin_render(&list, &second_pass) && vrx_commands_end_render(&list));
+		assert(vrx_commands_begin_render(&list, &first_pass) && vrx_commands_end_render(&list));
+		rendered_count = 0;
+		unsigned acquired_before = swapchain_acquisitions, submitted_before = submissions;
+		unsigned cancelled_before = cancellations, copied_before = copies;
+		missing_window = scenario == 1 ? (SDL_Window *)&tokens[16] :
+		    scenario == 4 ? (SDL_Window *)&tokens[14] : NULL;
+		failing_window = scenario == 2 ? (SDL_Window *)&tokens[16] : NULL;
+		if (scenario == 2 || scenario == 3) {
+			assert(!vrx_sdlgpu_submit_commands(&backend, &list));
+			assert(backend.backend_failed == (scenario == 2) && backend.frame_active && rendered_count == 0);
+			assert(strstr(SDL_GetError(), scenario == 2 ? "swapchain failed" : "swapchain extent") &&
+			    cancellations == cancelled_before);
+		} else {
+			assert(vrx_sdlgpu_submit_commands(&backend, &list));
+			assert(!backend.frame_active && !backend.backend_failed);
+			if (scenario == 4) {
+				assert(rendered_count == 2 && rendered_textures[0] == (SDL_GPUTexture *)&tokens[6] &&
+				    rendered_textures[1] == (SDL_GPUTexture *)&tokens[17]);
+			} else {
+				assert(rendered_count == (scenario == 0 ? 4u : 3u));
+				assert(rendered_textures[0] == (SDL_GPUTexture *)&tokens[1]);
+				assert(rendered_textures[1] == (SDL_GPUTexture *)&tokens[6]);
+				if (scenario == 0)
+					assert(rendered_textures[2] == (SDL_GPUTexture *)&tokens[17]);
+				assert(rendered_textures[rendered_count - 1] == (SDL_GPUTexture *)&tokens[1]);
+			}
+		}
+		assert(swapchain_acquisitions == acquired_before + 2 && submissions == submitted_before + 1);
+		assert(copies == copied_before + (scenario == 2 || scenario == 3 ? 0u : 1u));
+		vrx_commands_fini(&list);
+		vrx_sdlgpu_fini(&backend);
+	}
+	missing_window = NULL;
+	failing_window = NULL;
+	multi_window_test = false;
+}
+
+static void test_packets_across_windows(void)
+{
+	multi_window_test = true;
+	t2_dispatch = true;
+	vrx_sdlgpu_t backend;
+	init_backend(&backend);
+	vrx_swapchain_handle_t first = swapchain, second;
+	backend.frame_active = false;
+	assert(vrx_sdlgpu_swapchain_register(&backend, (SDL_Window *)&tokens[16], &second));
+	backend.frame_active = true;
+	vrx_sdlgpu_pipeline_t pipelines[] = {
+		{(SDL_GPUGraphicsPipeline *)&tokens[9], SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, SDL_GPU_TEXTUREFORMAT_INVALID},
+		{(SDL_GPUGraphicsPipeline *)&tokens[18], SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREFORMAT_INVALID}
+	};
+	vrx_pipeline_requirements_t requirements[2] = {{0}, {0}};
+	backend.graphics_pipelines = pipelines;
+	backend.graphics_requirements = requirements;
+	backend.graphics_pipeline_count = 2;
+	vrx_t2_producer_t producers[2];
+	vrx_t2_producer_t *order[] = {&producers[0], &producers[1]};
+	for (size_t i = 0; i < 2; ++i) {
+		assert(vrx_t2_producer_init(&producers[i], 2, 4, 0));
+		assert(vrx_t2_producer_reset(&producers[i], &backend.ring));
+	}
+	vrx_t2_draw_t draw = {.pass = 22, .pipeline = 1, .key = 5, .count = 20, .instances = 1};
+	assert(vrx_t2_producer_draw(&producers[0], &draw));
+	draw = (vrx_t2_draw_t){.pass = 11, .pipeline = 0, .key = 8, .count = 10, .instances = 1};
+	assert(vrx_t2_producer_draw(&producers[0], &draw));
+	draw = (vrx_t2_draw_t){.pass = 11, .pipeline = 0, .key = 1, .count = 11, .instances = 1};
+	assert(vrx_t2_producer_draw(&producers[1], &draw));
+	draw = (vrx_t2_draw_t){.pass = 22, .pipeline = 1, .key = 2, .count = 21, .instances = 1};
+	assert(vrx_t2_producer_draw(&producers[1], &draw));
+	vrx_t2_collector_t collector;
+	assert(vrx_t2_collector_init(&collector, 4));
+	vrx_commands_t commands;
+	assert(vrx_commands_init(&commands, 12, 0));
+	assert(vrx_commands_reset(&commands, &backend.ring));
+	const uint32_t pass_ids[] = {11, 22};
+	vrx_render_pass_desc_t pass = {.swapchain = first, .color_load = VRX_CLEAR, .color_store = VRX_STORE};
+	assert(vrx_commands_begin_render(&commands, &pass));
+	assert(vrx_t2_emit_pass(&collector, &commands, 11, pass_ids, 2, order, 2, requirements, 2));
+	assert(vrx_commands_end_render(&commands));
+	pass.swapchain = second;
+	assert(vrx_commands_begin_render(&commands, &pass));
+	assert(vrx_t2_emit_pass(&collector, &commands, 22, pass_ids, 2, order, 2, requirements, 2));
+	assert(vrx_commands_end_render(&commands));
+	rendered_count = rendered_draw_count = 0;
+	assert(vrx_sdlgpu_submit_commands(&backend, &commands));
+	assert(rendered_count == 2 && rendered_textures[0] == (SDL_GPUTexture *)&tokens[1] &&
+	    rendered_textures[1] == (SDL_GPUTexture *)&tokens[17]);
+	assert(rendered_draw_count == 4 && rendered_draws[0] == 11 && rendered_draws[1] == 10 &&
+	    rendered_draws[2] == 21 && rendered_draws[3] == 20);
+	assert(rendered_pipelines[0] == (SDL_GPUGraphicsPipeline *)&tokens[9] &&
+	    rendered_pipelines[1] == (SDL_GPUGraphicsPipeline *)&tokens[9] &&
+	    rendered_pipelines[2] == (SDL_GPUGraphicsPipeline *)&tokens[18] &&
+	    rendered_pipelines[3] == (SDL_GPUGraphicsPipeline *)&tokens[18]);
+	vrx_commands_fini(&commands);
+	vrx_t2_collector_fini(&collector);
+	for (size_t i = 0; i < 2; ++i)
+		vrx_t2_producer_fini(&producers[i]);
+	vrx_sdlgpu_fini(&backend);
+	t2_dispatch = false;
+	multi_window_test = false;
+}
+
 int main(void)
 {
 	test_offscreen_commands();
 	test_swapchain_retry();
 	test_failures();
+	test_multiple_windows();
+	test_packets_across_windows();
 	return 0;
 }

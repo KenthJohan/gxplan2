@@ -4,7 +4,8 @@
 
 typedef enum {
 	VRX_RESOURCE_BUFFER,
-	VRX_RESOURCE_TEXTURE
+	VRX_RESOURCE_TEXTURE,
+	VRX_RESOURCE_SWAPCHAIN
 } vrx_resource_kind_t;
 
 typedef struct {
@@ -155,6 +156,16 @@ bool vrx_sdlgpu_texture_resolve(vrx_sdlgpu_t *backend, vrx_texture_handle_t hand
 		*texture = resource->object;
 	if (desc)
 		*desc = resource->desc.texture;
+	return true;
+}
+
+bool vrx_sdlgpu_swapchain_resolve(vrx_sdlgpu_t *backend, vrx_swapchain_handle_t handle, SDL_Window **window)
+{
+	vrx_sdlgpu_resource_t *resource = resource_find(backend, handle.slot, handle.generation, VRX_RESOURCE_SWAPCHAIN);
+	if (!resource)
+		return SDL_SetError("Invalid VRX swapchain handle");
+	if (window)
+		*window = resource->object;
 	return true;
 }
 
@@ -334,6 +345,42 @@ bool vrx_sdlgpu_texture_destroy(vrx_sdlgpu_t *backend, vrx_texture_handle_t hand
 	vrx_sdlgpu_resource_t *resource = resource_find(backend, handle.slot, handle.generation, VRX_RESOURCE_TEXTURE);
 	if (!resource)
 		return SDL_SetError("Invalid VRX texture handle");
+	resource_retire(backend, resource);
+	return true;
+}
+
+bool vrx_sdlgpu_swapchain_register(vrx_sdlgpu_t *backend, SDL_Window *window, vrx_swapchain_handle_t *handle)
+{
+	if (!resource_backend_valid(backend))
+		return false;
+	if (!window || !handle)
+		return SDL_SetError("Invalid VRX swapchain registration");
+	if (backend->resources) {
+		for (size_t i = 0; i < backend->resources->capacity; ++i) {
+			vrx_sdlgpu_resource_t *resource = &backend->resources->slots[i];
+			if (resource->active && resource->kind == VRX_RESOURCE_SWAPCHAIN && resource->object == window)
+				return SDL_SetError("VRX window is already registered");
+		}
+	}
+	uint32_t slot;
+	vrx_sdlgpu_resource_t *resource = resource_alloc(backend, &slot);
+	if (!resource)
+		return false;
+	resource->object = window;
+	resource->kind = VRX_RESOURCE_SWAPCHAIN;
+	resource->active = true;
+	resource->owned = false;
+	*handle = (vrx_swapchain_handle_t){slot, resource->generation};
+	return true;
+}
+
+bool vrx_sdlgpu_swapchain_unregister(vrx_sdlgpu_t *backend, vrx_swapchain_handle_t handle)
+{
+	if (!resource_backend_valid(backend))
+		return false;
+	vrx_sdlgpu_resource_t *resource = resource_find(backend, handle.slot, handle.generation, VRX_RESOURCE_SWAPCHAIN);
+	if (!resource)
+		return SDL_SetError("Invalid VRX swapchain handle");
 	resource_retire(backend, resource);
 	return true;
 }

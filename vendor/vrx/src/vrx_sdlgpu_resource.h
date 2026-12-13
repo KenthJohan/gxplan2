@@ -8,3 +8,5 @@ bool vrx_sdlgpu_buffer_resolve(vrx_sdlgpu_t *backend, vrx_buffer_handle_t handle
     SDL_GPUBuffer **buffer, vrx_buffer_desc_t *desc);
 bool vrx_sdlgpu_texture_resolve(vrx_sdlgpu_t *backend, vrx_texture_handle_t handle,
     SDL_GPUTexture **texture, vrx_texture_desc_t *desc);
+bool vrx_sdlgpu_swapchain_resolve(vrx_sdlgpu_t *backend, vrx_swapchain_handle_t handle,
+    SDL_Window **window);

@@ -95,6 +95,19 @@ int main(void)
 	assert(vrx_sdlgpu_buffer_import(&other, (SDL_GPUBuffer *)&tokens[2], &buffer_desc, &other_buffer));
 	assert(!vrx_sdlgpu_buffer_destroy(&other, buffer));
 	assert(vrx_sdlgpu_buffer_destroy(&other, other_buffer));
+	vrx_swapchain_handle_t window_handle, other_window, reused_window;
+	SDL_Window *window = (SDL_Window *)&tokens[3];
+	assert(vrx_sdlgpu_swapchain_register(&backend, window, &window_handle));
+	assert(!vrx_sdlgpu_swapchain_register(&backend, window, &reused_window));
+	assert(vrx_sdlgpu_swapchain_register(&other, window, &other_window));
+	assert(!vrx_sdlgpu_swapchain_unregister(&other, window_handle));
+	assert(vrx_sdlgpu_swapchain_unregister(&other, other_window));
+	assert(vrx_sdlgpu_swapchain_unregister(&backend, window_handle));
+	assert(!vrx_sdlgpu_swapchain_unregister(&backend, window_handle));
+	assert(vrx_sdlgpu_swapchain_register(&backend, window, &reused_window));
+	assert(reused_window.slot == window_handle.slot && reused_window.generation != window_handle.generation);
+	assert(!vrx_sdlgpu_swapchain_unregister(&backend, window_handle));
+	assert(vrx_sdlgpu_swapchain_unregister(&backend, reused_window));
 	vrx_sdlgpu_fini(&other);
 
 	backend.fences[0] = (SDL_GPUFence *)&tokens[12];

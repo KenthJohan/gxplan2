@@ -1,6 +1,23 @@
 #include "vrx/vrx_sdlgpu.h"
 #include "vrx_cmd_internal.h"
 #include "vrx_sdlgpu_resource.h"
+#include <stdlib.h>
+
+typedef struct {
+	vrx_swapchain_handle_t handle;
+	SDL_Window *window;
+	SDL_GPUTexture *texture;
+	uint32_t width, height;
+} vrx_acquired_swapchain_t;
+
+static vrx_acquired_swapchain_t *find_swapchain(vrx_acquired_swapchain_t *swapchains,
+    size_t count, vrx_swapchain_handle_t handle)
+{
+	for (size_t i = 0; i < count; ++i)
+		if (swapchains[i].handle.slot == handle.slot && swapchains[i].handle.generation == handle.generation)
+			return &swapchains[i];
+	return NULL;
+}
 
 typedef struct {
 	bool pass;
@@ -18,7 +35,7 @@ typedef struct {
 	uint32_t storage[2];
 	uint32_t samplers[2];
 	uint32_t uniforms[2];
-	const vrx_sdlgpu_pipeline_t *pipeline;
+	const vrx_pipeline_requirements_t *requirements;
 } vrx_command_validation_t;
 
 static SDL_GPUTextureFormat texture_format(vrx_texture_format_t format)
@@ -49,16 +66,18 @@ static bool validate_pass(vrx_sdlgpu_t *backend, const vrx_render_pass_desc_t *p
     vrx_command_validation_t *state)
 {
 	if (state->pass || !pass_ops_valid(pass) ||
-	    (pass->swapchain ? (pass->color.generation || pass->color.slot) : !pass->color.generation) ||
+	    (pass->swapchain.generation ? (pass->color.generation || pass->color.slot) : !pass->color.generation) ||
+	    (!pass->swapchain.generation && pass->swapchain.slot) ||
 	    (!pass->depth.generation && pass->depth.slot))
 		return SDL_SetError("Invalid VRX render pass");
 	vrx_texture_desc_t color = {0}, depth = {0};
 	state->color = NULL;
 	state->depth = NULL;
-	if (pass->swapchain) {
-		if (!backend->window)
-			return SDL_SetError("VRX swapchain pass requires a window");
-		state->color_format = SDL_GetGPUSwapchainTextureFormat(backend->device, backend->window);
+	if (pass->swapchain.generation) {
+		SDL_Window *window;
+		if (!vrx_sdlgpu_swapchain_resolve(backend, pass->swapchain, &window))
+			return false;
+		state->color_format = SDL_GetGPUSwapchainTextureFormat(backend->device, window);
 		if (state->color_format == SDL_GPU_TEXTUREFORMAT_INVALID) {
 			backend->backend_failed = true;
 			return false;
@@ -76,7 +95,7 @@ static bool validate_pass(vrx_sdlgpu_t *backend, const vrx_render_pass_desc_t *p
 		if (!vrx_sdlgpu_texture_resolve(backend, pass->depth, &state->depth, &depth))
 			return false;
 		if (!(depth.usage & VRX_TEXTURE_DEPTH_TARGET) ||
-		    (!pass->swapchain && (color.width != depth.width || color.height != depth.height)))
+		    (!pass->swapchain.generation && (color.width != depth.width || color.height != depth.height)))
 			return SDL_SetError("Invalid VRX depth attachment or dimensions");
 		state->depth_format = texture_format(depth.format);
 	}
@@ -92,7 +111,7 @@ static bool validate_pass(vrx_sdlgpu_t *backend, const vrx_render_pass_desc_t *p
 
 static bool draw_bindings_valid(const vrx_command_validation_t *state)
 {
-	const vrx_sdlgpu_pipeline_t *pipeline = state->pipeline;
+	const vrx_pipeline_requirements_t *pipeline = state->requirements;
 	return state->pass && state->pipeline_bound &&
 	    (state->vertex_buffers & pipeline->vertex_buffers) == pipeline->vertex_buffers &&
 	    (state->storage[0] & pipeline->vertex_storage) == pipeline->vertex_storage &&
@@ -142,13 +161,14 @@ static bool validate_commands(vrx_sdlgpu_t *backend, const vrx_commands_t *list,
 			state.pass = false;
 			break;
 		case VRX_CMD_BIND_PIPELINE:
-			if (!state.pass || !backend->graphics_pipelines ||
+			if (!state.pass || !backend->graphics_pipelines || !backend->graphics_requirements ||
 			    cmd->value.pipeline >= backend->graphics_pipeline_count)
 				return SDL_SetError("Invalid VRX graphics pipeline");
-			state.pipeline = &backend->graphics_pipelines[cmd->value.pipeline];
-			if (!state.pipeline->pipeline || state.pipeline->color_format != state.color_format ||
-			    state.pipeline->depth_format != state.depth_format ||
-			    (state.pipeline->vertex_uniforms & ~0xFu) || (state.pipeline->fragment_uniforms & ~0xFu))
+			const vrx_sdlgpu_pipeline_t *pipeline = &backend->graphics_pipelines[cmd->value.pipeline];
+			state.requirements = &backend->graphics_requirements[cmd->value.pipeline];
+			if (!pipeline->pipeline || pipeline->color_format != state.color_format ||
+			    pipeline->depth_format != state.depth_format ||
+			    (state.requirements->vertex_uniforms & ~0xFu) || (state.requirements->fragment_uniforms & ~0xFu))
 				return SDL_SetError("Invalid VRX pipeline formats or uniform slots");
 			state.pipeline_bound = true;
 			break;
@@ -227,15 +247,18 @@ static bool validate_commands(vrx_sdlgpu_t *backend, const vrx_commands_t *list,
 }
 
 static bool validate_swapchain_extent(vrx_sdlgpu_t *backend, const vrx_commands_t *list,
-    uint32_t width, uint32_t height)
+    vrx_acquired_swapchain_t *swapchains, size_t count)
 {
 	for (size_t i = 0; i < list->count; ++i) {
 		const vrx_recorded_command_t *cmd = &list->commands[i];
-		if (cmd->op == VRX_CMD_BEGIN_RENDER && cmd->value.pass.swapchain && cmd->value.pass.depth.generation) {
+		if (cmd->op == VRX_CMD_BEGIN_RENDER && cmd->value.pass.swapchain.generation && cmd->value.pass.depth.generation) {
+			vrx_acquired_swapchain_t *swapchain = find_swapchain(swapchains, count, cmd->value.pass.swapchain);
+			if (!swapchain || !swapchain->texture)
+				continue;
 			vrx_texture_desc_t depth;
 			if (!vrx_sdlgpu_texture_resolve(backend, cmd->value.pass.depth, NULL, &depth))
 				return false;
-			if (depth.width != width || depth.height != height)
+			if (depth.width != swapchain->width || depth.height != swapchain->height)
 				return SDL_SetError("VRX depth attachment does not match swapchain extent");
 		}
 	}
@@ -255,14 +278,20 @@ static SDL_GPUStoreOp store_op(vrx_store_op_t op)
 }
 
 static bool replay_commands(vrx_sdlgpu_t *backend, const vrx_commands_t *list,
-    SDL_GPUCommandBuffer *commands, SDL_GPUTexture *swapchain)
+    SDL_GPUCommandBuffer *commands, vrx_acquired_swapchain_t *swapchains, size_t swapchain_count)
 {
 	SDL_GPURenderPass *pass = NULL;
+	bool skip_pass = false;
 	uint32_t dirty_offset, dirty_size;
 	vrx_gring_get_dirty_range(&backend->ring, &dirty_offset, &dirty_size);
 	(void)dirty_size;
 	for (size_t i = 0; i < list->count; ++i) {
 		const vrx_recorded_command_t *cmd = &list->commands[i];
+		if (skip_pass) {
+			if (cmd->op == VRX_CMD_END_RENDER)
+				skip_pass = false;
+			continue;
+		}
 		SDL_GPUBuffer *buffer;
 		SDL_GPUTexture *texture;
 		switch (cmd->op) {
@@ -284,9 +313,16 @@ static bool replay_commands(vrx_sdlgpu_t *backend, const vrx_commands_t *list,
 		}
 		case VRX_CMD_BEGIN_RENDER: {
 			const vrx_render_pass_desc_t *desc = &cmd->value.pass;
-			if (desc->swapchain)
-				texture = swapchain;
-			else if (!vrx_sdlgpu_texture_resolve(backend, desc->color, &texture, NULL))
+			if (desc->swapchain.generation) {
+				vrx_acquired_swapchain_t *swapchain = find_swapchain(swapchains, swapchain_count, desc->swapchain);
+				if (!swapchain)
+					return SDL_SetError("Missing VRX acquired swapchain");
+				texture = swapchain->texture;
+				if (!texture) {
+					skip_pass = true;
+					break;
+				}
+			} else if (!vrx_sdlgpu_texture_resolve(backend, desc->color, &texture, NULL))
 				return false;
 			SDL_GPUColorTargetInfo color = {
 				.texture = texture,
@@ -378,32 +414,74 @@ bool vrx_sdlgpu_submit_commands(vrx_sdlgpu_t *backend, const vrx_commands_t *lis
 	bool uses_swapchain;
 	if (!validate_commands(backend, list, &uses_swapchain))
 		return false;
+	vrx_acquired_swapchain_t *swapchains = NULL;
+	size_t swapchain_count = 0;
+	if (uses_swapchain) {
+		size_t swapchain_pass_count = 0;
+		for (size_t i = 0; i < list->count; ++i)
+			if (list->commands[i].op == VRX_CMD_BEGIN_RENDER && list->commands[i].value.pass.swapchain.generation)
+				++swapchain_pass_count;
+		if (swapchain_pass_count > SIZE_MAX / sizeof(*swapchains))
+			return SDL_SetError("VRX swapchain list too large");
+		swapchains = calloc(swapchain_pass_count, sizeof(*swapchains));
+		if (!swapchains)
+			return SDL_SetError("VRX swapchain list allocation failed");
+		for (size_t i = 0; i < list->count; ++i) {
+			const vrx_recorded_command_t *cmd = &list->commands[i];
+			if (cmd->op != VRX_CMD_BEGIN_RENDER || !cmd->value.pass.swapchain.generation ||
+			    find_swapchain(swapchains, swapchain_count, cmd->value.pass.swapchain))
+				continue;
+			vrx_acquired_swapchain_t *entry = &swapchains[swapchain_count++];
+			entry->handle = cmd->value.pass.swapchain;
+			if (!vrx_sdlgpu_swapchain_resolve(backend, entry->handle, &entry->window)) {
+				free(swapchains);
+				return false;
+			}
+		}
+	}
 	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(backend->device);
 	if (!commands) {
+		free(swapchains);
 		backend->backend_failed = true;
 		return false;
 	}
-	SDL_GPUTexture *swapchain = NULL;
-	uint32_t width = 0, height = 0;
-	if (uses_swapchain && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, backend->window, &swapchain, &width, &height)) {
-		char acquire_error[1024];
-		SDL_strlcpy(acquire_error, SDL_GetError(), sizeof(acquire_error));
-		backend->backend_failed = true;
-		if (!SDL_CancelGPUCommandBuffer(commands)) {
-			char cancel_error[1024];
-			SDL_strlcpy(cancel_error, SDL_GetError(), sizeof(cancel_error));
-			return SDL_SetError("VRX swapchain acquisition failed: %s; command cancellation failed: %s",
-			    acquire_error, cancel_error);
+	bool acquired_image = false;
+	for (size_t i = 0; i < swapchain_count; ++i) {
+		vrx_acquired_swapchain_t *entry = &swapchains[i];
+		if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, entry->window, &entry->texture, &entry->width, &entry->height)) {
+			char acquire_error[1024];
+			SDL_strlcpy(acquire_error, SDL_GetError(), sizeof(acquire_error));
+			free(swapchains);
+			backend->backend_failed = true;
+			if (acquired_image) {
+				SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+				if (!fence) {
+					char submit_error[1024];
+					SDL_strlcpy(submit_error, SDL_GetError(), sizeof(submit_error));
+					return SDL_SetError("VRX swapchain acquisition failed: %s; empty submission failed: %s",
+					    acquire_error, submit_error);
+				}
+				SDL_ReleaseGPUFence(backend->device, fence);
+			} else if (!SDL_CancelGPUCommandBuffer(commands)) {
+				char cancel_error[1024];
+				SDL_strlcpy(cancel_error, SDL_GetError(), sizeof(cancel_error));
+				return SDL_SetError("VRX swapchain acquisition failed: %s; command cancellation failed: %s",
+				    acquire_error, cancel_error);
+			}
+			return SDL_SetError("VRX swapchain acquisition failed: %s", acquire_error);
 		}
-		return SDL_SetError("VRX swapchain acquisition failed: %s", acquire_error);
+		acquired_image |= entry->texture != NULL;
 	}
-	if (swapchain && !validate_swapchain_extent(backend, list, width, height)) {
+	if (!validate_swapchain_extent(backend, list, swapchains, swapchain_count)) {
 		char validation_error[1024];
 		SDL_strlcpy(validation_error, SDL_GetError(), sizeof(validation_error));
+		free(swapchains);
 		SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 		if (!fence) {
 			backend->backend_failed = true;
-			return false;
+			char submit_error[1024];
+			SDL_strlcpy(submit_error, SDL_GetError(), sizeof(submit_error));
+			return SDL_SetError("VRX validation failed: %s; empty submission failed: %s", validation_error, submit_error);
 		}
 		SDL_ReleaseGPUFence(backend->device, fence);
 		return SDL_SetError("%s", validation_error);
@@ -412,7 +490,8 @@ bool vrx_sdlgpu_submit_commands(vrx_sdlgpu_t *backend, const vrx_commands_t *lis
 	SDL_UnmapGPUTransferBuffer(backend->device, backend->transfers[slot]);
 	backend->ring.mapped_base = NULL;
 	backend->frame_active = false;
-	bool ok = (!uses_swapchain || swapchain) ? replay_commands(backend, list, commands, swapchain) : true;
+	bool ok = replay_commands(backend, list, commands, swapchains, swapchain_count);
+	free(swapchains);
 	char replay_error[1024];
 	if (!ok)
 		SDL_strlcpy(replay_error, SDL_GetError(), sizeof(replay_error));

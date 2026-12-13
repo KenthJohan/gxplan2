@@ -18,6 +18,12 @@ typedef struct {
 	uint64_t generation; /**< Identity of this allocation in the slot. */
 } vrx_texture_handle_t;
 
+/** @brief A registered swapchain identifier. A zero generation is invalid. */
+typedef struct {
+	uint32_t slot;       /**< Resource table slot. */
+	uint64_t generation; /**< Identity of this registration. */
+} vrx_swapchain_handle_t;
+
 /** @brief Permitted buffer roles. */
 typedef enum {
 	VRX_BUFFER_VERTEX = 1u << 0,       /**< Vertex input. */

@@ -31,12 +31,11 @@ typedef enum {
 
 /** @brief One color attachment and an optional depth attachment.
  *
- *  When @c swapchain is true, @c color must be a zero handle. Otherwise it
- *  identifies an offscreen color texture. Depth is present when its generation
- *  is nonzero.
+ *  Set exactly one of @c swapchain and @c color. Depth is present when its
+ *  generation is nonzero.
  */
 typedef struct {
-	bool swapchain;               /**< Use the window swapchain as color target. */
+	vrx_swapchain_handle_t swapchain; /**< Registered window swapchain, or zero. */
 	vrx_texture_handle_t color;   /**< Offscreen color target, or zero. */
 	vrx_texture_handle_t depth;   /**< Optional depth target, or zero. */
 	vrx_load_op_t color_load;     /**< Color load operation. */

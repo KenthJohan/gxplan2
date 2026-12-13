@@ -32,34 +32,44 @@ bool vrx_commands_reset(vrx_commands_t *list, const vrx_gring_allocator_t *ring)
 	return true;
 }
 
-bool vrx_commands_append(vrx_commands_t *list, const vrx_commands_t *source)
+bool vrx_commands_append_range(vrx_commands_t *list, const vrx_commands_t *source,
+    size_t source_start, size_t count, size_t data_start, size_t data_size)
 {
 	if (!list || !source || list == source || !list->commands || !source->commands ||
 	    !list->ring || list->ring != source->ring || !list->ring->mapped_base ||
 	    list->generation != list->ring->generation || source->generation != list->generation ||
 	    list->count > list->capacity || source->count > source->capacity ||
-	    source->count > list->capacity - list->count ||
+	    source_start > source->count || count > source->count - source_start ||
+	    count > list->capacity - list->count ||
 	    list->data_size > list->data_capacity || source->data_size > source->data_capacity ||
-	    source->data_size > list->data_capacity - list->data_size ||
-	    (source->data_size && (!source->data || !list->data)))
+	    data_start > source->data_size || data_size > source->data_size - data_start ||
+	    data_size > list->data_capacity - list->data_size ||
+	    (data_size && (!source->data || !list->data)))
 		return false;
-	for (size_t i = 0; i < source->count; ++i) {
-		const vrx_recorded_command_t *cmd = &source->commands[i];
+	for (size_t i = 0; i < count; ++i) {
+		const vrx_recorded_command_t *cmd = &source->commands[source_start + i];
 		if (cmd->op == VRX_CMD_UNIFORM &&
-		    (cmd->value.uniform.offset > source->data_size ||
-		    cmd->value.uniform.size > source->data_size - cmd->value.uniform.offset))
+		    (cmd->value.uniform.offset < data_start ||
+		    cmd->value.uniform.offset - data_start > data_size ||
+		    cmd->value.uniform.size > data_size - (cmd->value.uniform.offset - data_start)))
 			return false;
 	}
 	size_t start = list->count;
-	memcpy(list->commands + start, source->commands, source->count * sizeof(*list->commands));
-	if (source->data_size)
-		memcpy(list->data + list->data_size, source->data, source->data_size);
-	for (size_t i = 0; i < source->count; ++i)
+	memcpy(list->commands + start, source->commands + source_start, count * sizeof(*list->commands));
+	if (data_size)
+		memcpy(list->data + list->data_size, source->data + data_start, data_size);
+	for (size_t i = 0; i < count; ++i)
 		if (list->commands[start + i].op == VRX_CMD_UNIFORM)
-			list->commands[start + i].value.uniform.offset += list->data_size;
-	list->count += source->count;
-	list->data_size += source->data_size;
+			list->commands[start + i].value.uniform.offset =
+			    list->commands[start + i].value.uniform.offset - data_start + list->data_size;
+	list->count += count;
+	list->data_size += data_size;
 	return true;
+}
+
+bool vrx_commands_append(vrx_commands_t *list, const vrx_commands_t *source)
+{
+	return source && vrx_commands_append_range(list, source, 0, source->count, 0, source->data_size);
 }
 
 void vrx_commands_fini(vrx_commands_t *list)

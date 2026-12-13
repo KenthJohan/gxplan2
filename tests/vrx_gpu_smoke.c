@@ -6,6 +6,8 @@
 
 #include "../apps/demo1/src/triangle_vert.h"
 #include "../apps/demo1/src/triangle_frag.h"
+#include "../apps/demo1/src/fullscreen_vert.h"
+#include "../apps/demo1/src/fullscreen_frag.h"
 
 typedef struct {
 	float position[2];
@@ -20,12 +22,15 @@ int main(void)
 	SDL_GPUTextureCreateInfo color_info = {
 		.type = SDL_GPU_TEXTURETYPE_2D,
 		.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-		.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+		.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
 		.width = 32, .height = 16, .layer_count_or_depth = 1,
 		.num_levels = 1, .sample_count = SDL_GPU_SAMPLECOUNT_1
 	};
 	SDL_GPUTexture *color_texture = SDL_CreateGPUTexture(device, &color_info);
 	assert(color_texture);
+	color_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+	SDL_GPUTexture *output_texture = SDL_CreateGPUTexture(device, &color_info);
+	assert(output_texture);
 	SDL_GPUShaderCreateInfo shader_info = {
 		.code_size = sizeof(triangle_vert), .code = (const Uint8 *)triangle_vert,
 		.entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV,
@@ -66,18 +71,54 @@ int main(void)
 	assert(pipeline);
 	SDL_ReleaseGPUShader(device, vertex_shader);
 	SDL_ReleaseGPUShader(device, fragment_shader);
-	vrx_sdlgpu_t backend;
-	assert(vrx_sdlgpu_init(&backend, device, NULL, 256));
-	vrx_sdlgpu_pipeline_t pipeline_metadata = {
-		.pipeline = pipeline, .color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-		.depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, .vertex_buffers = 1, .vertex_uniforms = 1
+	shader_info = (SDL_GPUShaderCreateInfo){
+		.code_size = sizeof(fullscreen_vert), .code = (const Uint8 *)fullscreen_vert,
+		.entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX
 	};
-	backend.graphics_pipelines = &pipeline_metadata;
-	backend.graphics_pipeline_count = 1;
-	vrx_texture_desc_t color_desc = {32, 16, VRX_TEXTURE_RGBA8_UNORM, VRX_TEXTURE_COLOR_TARGET};
+	vertex_shader = SDL_CreateGPUShader(device, &shader_info);
+	assert(vertex_shader);
+	shader_info.code_size = sizeof(fullscreen_frag);
+	shader_info.code = (const Uint8 *)fullscreen_frag;
+	shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+	shader_info.num_samplers = 1;
+	fragment_shader = SDL_CreateGPUShader(device, &shader_info);
+	assert(fragment_shader);
+	pipeline_info.vertex_shader = vertex_shader;
+	pipeline_info.fragment_shader = fragment_shader;
+	pipeline_info.vertex_input_state = (SDL_GPUVertexInputState){0};
+	pipeline_info.depth_stencil_state = (SDL_GPUDepthStencilState){0};
+	pipeline_info.target_info.has_depth_stencil_target = false;
+	SDL_GPUGraphicsPipeline *sample_pipeline = SDL_CreateGPUGraphicsPipeline(device, &pipeline_info);
+	assert(sample_pipeline);
+	SDL_ReleaseGPUShader(device, vertex_shader);
+	SDL_ReleaseGPUShader(device, fragment_shader);
+	SDL_GPUSamplerCreateInfo sampler_info = {
+		.min_filter = SDL_GPU_FILTER_NEAREST, .mag_filter = SDL_GPU_FILTER_NEAREST
+	};
+	SDL_GPUSampler *sampler = SDL_CreateGPUSampler(device, &sampler_info);
+	assert(sampler);
+	vrx_sdlgpu_t backend;
+	assert(vrx_sdlgpu_init(&backend, device, 256));
+	vrx_sdlgpu_pipeline_t pipeline_metadata[] = {
+		{.pipeline = pipeline, .color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+		 .depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT},
+		{.pipeline = sample_pipeline, .color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+		 .depth_format = SDL_GPU_TEXTUREFORMAT_INVALID}
+	};
+	vrx_pipeline_requirements_t requirements[] = {
+		{.vertex_buffers = 1, .vertex_uniforms = 1}, {.fragment_samplers = 1}
+	};
+	backend.graphics_pipelines = pipeline_metadata;
+	backend.graphics_requirements = requirements;
+	backend.graphics_pipeline_count = SDL_arraysize(pipeline_metadata);
+	backend.samplers = &sampler;
+	backend.sampler_count = 1;
+	vrx_texture_desc_t color_desc = {32, 16, VRX_TEXTURE_RGBA8_UNORM, VRX_TEXTURE_COLOR_TARGET | VRX_TEXTURE_SAMPLED};
+	vrx_texture_desc_t output_desc = {32, 16, VRX_TEXTURE_RGBA8_UNORM, VRX_TEXTURE_COLOR_TARGET};
 	vrx_texture_desc_t depth_desc = {32, 16, VRX_TEXTURE_D32_FLOAT, VRX_TEXTURE_DEPTH_TARGET};
-	vrx_texture_handle_t color, depth;
+	vrx_texture_handle_t color, depth, output;
 	assert(vrx_sdlgpu_texture_import(&backend, color_texture, &color_desc, &color));
+	assert(vrx_sdlgpu_texture_import(&backend, output_texture, &output_desc, &output));
 	assert(vrx_sdlgpu_texture_create(&backend, &depth_desc, &depth));
 	const vertex_t vertices[] = {
 		{{-0.8f, -0.8f}, {0, 1, 0}}, {{0.8f, -0.8f}, {0, 1, 0}}, {{0, 0.8f}, {0, 1, 0}},
@@ -96,7 +137,7 @@ int main(void)
 	memcpy(vertex_slice.cpu_ptr, vertices, sizeof(vertices));
 	memcpy(index_slice.cpu_ptr, indices, sizeof(indices));
 	vrx_commands_t commands;
-	assert(vrx_commands_init(&commands, 20, 2 * sizeof(float[16])));
+	assert(vrx_commands_init(&commands, 24, 2 * sizeof(float[16])));
 	assert(vrx_commands_reset(&commands, &backend.ring));
 	assert(vrx_commands_upload(&commands, vertex_buffer, 0, vertex_slice.byte_offset, sizeof(vertices)));
 	assert(vrx_commands_upload(&commands, index_buffer, 0, index_slice.byte_offset, sizeof(indices)));
@@ -107,21 +148,43 @@ int main(void)
 	};
 	const float near_model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 	const float far_model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.5f, 1};
+	vrx_t2_producer_t producer;
+	vrx_t2_collector_t collector;
+	assert(vrx_t2_producer_init(&producer, 2, 12, 2 * sizeof(near_model)));
+	assert(vrx_t2_producer_reset(&producer, &backend.ring));
+	assert(vrx_t2_collector_init(&collector, 2));
+	vrx_t2_vertex_t vertex = {0, vertex_buffer, 3 * sizeof(vertex_t)};
+	vrx_t2_uniform_t uniform = {VRX_STAGE_VERTEX, 0, far_model, sizeof(far_model)};
+	vrx_t2_draw_t draw = {
+		.pass = 1, .key = 1, .pipeline = 0, .vertices = &vertex, .vertex_count = 1,
+		.uniforms = &uniform, .uniform_count = 1, .indexed = true, .index_buffer = index_buffer,
+		.index_size = sizeof(uint16_t), .count = 3, .instances = 1
+	};
+	assert(vrx_t2_producer_draw(&producer, &draw));
+	vertex.offset = 0;
+	uniform.data = near_model;
+	draw.pass = 0;
+	assert(vrx_t2_producer_draw(&producer, &draw));
+	const uint32_t pass_ids[] = {0, 1};
+	vrx_t2_producer_t *producers[] = {&producer};
 	assert(vrx_commands_begin_render(&commands, &pass));
-	assert(vrx_commands_bind_pipeline(&commands, 0));
-	assert(vrx_commands_bind_vertex(&commands, 0, vertex_buffer, 0));
-	assert(vrx_commands_bind_index(&commands, index_buffer, 0, sizeof(uint16_t)));
-	assert(vrx_commands_uniform(&commands, VRX_STAGE_VERTEX, 0, near_model, sizeof(near_model)));
-	assert(vrx_commands_draw_indexed(&commands, 3, 1, 0, 0, 0));
+	assert(vrx_t2_emit_pass(&collector, &commands, 0, pass_ids, 2, producers, 1, requirements, 2));
 	assert(vrx_commands_end_render(&commands));
 	pass.color_load = VRX_LOAD;
 	pass.depth_load = VRX_LOAD;
 	assert(vrx_commands_begin_render(&commands, &pass));
-	assert(vrx_commands_bind_pipeline(&commands, 0));
-	assert(vrx_commands_bind_vertex(&commands, 0, vertex_buffer, 3 * sizeof(vertex_t)));
-	assert(vrx_commands_bind_index(&commands, index_buffer, 0, sizeof(uint16_t)));
-	assert(vrx_commands_uniform(&commands, VRX_STAGE_VERTEX, 0, far_model, sizeof(far_model)));
-	assert(vrx_commands_draw_indexed(&commands, 3, 1, 0, 0, 0));
+	assert(vrx_t2_emit_pass(&collector, &commands, 1, pass_ids, 2, producers, 1, requirements, 2));
+	assert(vrx_commands_end_render(&commands));
+	vrx_t2_collector_fini(&collector);
+	vrx_t2_producer_fini(&producer);
+	vrx_render_pass_desc_t sample_pass = {
+		.color = output, .color_load = VRX_CLEAR, .color_store = VRX_STORE,
+		.clear_color = {0, 0, 1, 1}
+	};
+	assert(vrx_commands_begin_render(&commands, &sample_pass));
+	assert(vrx_commands_bind_pipeline(&commands, 1));
+	assert(vrx_commands_bind_sampler(&commands, VRX_STAGE_FRAGMENT, 0, color, 0));
+	assert(vrx_commands_draw(&commands, 3, 1, 0, 0));
 	assert(vrx_commands_end_render(&commands));
 	assert(vrx_sdlgpu_submit_commands(&backend, &commands));
 	assert(SDL_WaitForGPUIdle(device));
@@ -135,7 +198,7 @@ int main(void)
 	assert(download);
 	SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(download);
 	assert(copy);
-	SDL_GPUTextureRegion source = {.texture = color_texture, .w = 32, .h = 16, .d = 1};
+	SDL_GPUTextureRegion source = {.texture = output_texture, .w = 32, .h = 16, .d = 1};
 	SDL_GPUTextureTransferInfo destination = {.transfer_buffer = transfer, .pixels_per_row = 64, .rows_per_layer = 16};
 	SDL_DownloadFromGPUTexture(copy, &source, &destination);
 	SDL_EndGPUCopyPass(copy);
@@ -153,7 +216,10 @@ int main(void)
 	vrx_commands_fini(&commands);
 	vrx_sdlgpu_fini(&backend);
 	SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
+	SDL_ReleaseGPUGraphicsPipeline(device, sample_pipeline);
+	SDL_ReleaseGPUSampler(device, sampler);
 	SDL_ReleaseGPUTexture(device, color_texture);
+	SDL_ReleaseGPUTexture(device, output_texture);
 	SDL_DestroyGPUDevice(device);
 	SDL_Quit();
 	return 0;

@@ -9,29 +9,23 @@
  */
 
 #include "vrx/vrx_cmd.h"
+#include "vrx/vrx_pipeline.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
 
 /** @brief Private resource table implementation. */
 typedef struct vrx_sdlgpu_resources vrx_sdlgpu_resources_t;
 
-/** @brief Borrowed pipeline and the bindings its shaders require.
+/** @brief Borrowed pipeline and its attachment formats.
  *
- *  Each mask uses bit N for binding slot N. The caller supplies metadata
- *  matching the SDL pipeline and keeps it alive through GPU completion.
- *  SDL supports uniform slots 0 through 3 in each graphics stage.
+ *  The caller supplies metadata matching the SDL pipeline and keeps it alive
+ *  through GPU completion. Requirements are supplied in a separate shared
+ *  table with the same indices.
  */
 typedef struct {
 	SDL_GPUGraphicsPipeline *pipeline; /**< Borrowed graphics pipeline. */
 	SDL_GPUTextureFormat color_format; /**< Single color attachment format. */
 	SDL_GPUTextureFormat depth_format; /**< Depth format, or INVALID when absent. */
-	uint32_t vertex_buffers;          /**< Required vertex buffer slot mask. */
-	uint32_t vertex_storage;          /**< Required vertex storage slot mask. */
-	uint32_t fragment_storage;        /**< Required fragment storage slot mask. */
-	uint32_t vertex_samplers;         /**< Required vertex sampler slot mask. */
-	uint32_t fragment_samplers;       /**< Required fragment sampler slot mask. */
-	uint32_t vertex_uniforms;         /**< Required vertex uniform slot mask. */
-	uint32_t fragment_uniforms;       /**< Required fragment uniform slot mask. */
 } vrx_sdlgpu_pipeline_t;
 
 /** @brief Stateful SDL GPU frame backend.
@@ -42,7 +36,6 @@ typedef struct {
  */
 typedef struct {
 	SDL_GPUDevice                  *device; /**< Borrowed caller-owned device. */
-	SDL_Window                     *window; /**< Borrowed window, or NULL for offscreen use. */
 	vrx_gring_allocator_t           ring; /**< Active frame staging allocator. */
 	SDL_GPUTransferBuffer          *transfers[VRX_FRAMES_IN_FLIGHT]; /**< Per-slot uploads. */
 	SDL_GPUFence                   *fences[VRX_FRAMES_IN_FLIGHT]; /**< Per-slot completion fences. */
@@ -51,6 +44,7 @@ typedef struct {
 	bool                            backend_failed; /**< Fatal SDL failure state. */
 	vrx_sdlgpu_resources_t         *resources; /**< Owned and imported resources. */
 	const vrx_sdlgpu_pipeline_t    *graphics_pipelines; /**< Borrowed pipeline table. */
+	const vrx_pipeline_requirements_t *graphics_requirements; /**< Borrowed requirements with matching indices. */
 	size_t                          graphics_pipeline_count; /**< Number of pipeline entries. */
 	SDL_GPUSampler *const          *samplers; /**< Borrowed sampler table. */
 	size_t                          sampler_count; /**< Number of sampler entries. */
@@ -59,11 +53,28 @@ typedef struct {
 /** @brief Create the backend's per-frame upload resources.
  *  @param[out] backend Backend to initialize and later finalize.
  *  @param[in] device Existing initialized SDL GPU device.
- *  @param[in] window Claimed SDL window, or NULL for offscreen-only use.
  *  @param[in] bytes_per_frame Capacity of each frame staging buffer.
  *  @return true on success, false with SDL error state on failure.
  */
-bool vrx_sdlgpu_init(vrx_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame);
+bool vrx_sdlgpu_init(vrx_sdlgpu_t *backend, SDL_GPUDevice *device, uint32_t bytes_per_frame);
+
+/** @brief Register a borrowed window claimed by this device.
+ *
+ *  All registered windows must be created on the submitting thread. Keep each
+ *  window claimed and alive until all dependent submissions have completed.
+ *  @param[in,out] backend Initialized inactive backend.
+ *  @param[in] window Caller-owned claimed SDL window.
+ *  @param[out] handle Receives its swapchain handle.
+ *  @return true on success, false with SDL error state on failure.
+ */
+bool vrx_sdlgpu_swapchain_register(vrx_sdlgpu_t *backend, SDL_Window *window, vrx_swapchain_handle_t *handle);
+
+/** @brief Invalidate a swapchain handle without releasing its borrowed window.
+ *  @param[in,out] backend Initialized inactive backend.
+ *  @param[in] handle Live swapchain handle.
+ *  @return true on success, false with SDL error state on failure.
+ */
+bool vrx_sdlgpu_swapchain_unregister(vrx_sdlgpu_t *backend, vrx_swapchain_handle_t handle);
 
 /** @brief Wait for a frame slot and map its staging storage.
  *  @param[in,out] backend Initialized inactive backend.
@@ -149,9 +160,9 @@ bool vrx_sdlgpu_texture_destroy(vrx_sdlgpu_t *backend, vrx_texture_handle_t hand
  *  Finish all staging writes before submitting; the list and its resources
  *  must not change during submission. Validation failure leaves the frame
  *  active for correction or abort. SDL failure requires finalization. If the
- *  swapchain is unavailable, the whole list is skipped and an empty frame is
- *  submitted. A swapchain/depth extent mismatch submits an empty command
- *  buffer to release the acquired swapchain image before reporting failure.
+ *  swapchain is unavailable, only its render passes are skipped. A
+ *  swapchain/depth extent mismatch submits an empty command buffer to release
+ *  acquired swapchain images before reporting failure.
  *
  *  @param[in,out] backend Active backend.
  *  @param[in] list Ordered commands for the active frame.
