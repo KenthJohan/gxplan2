@@ -24,6 +24,10 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 4. Separate recording, scheduling and phase ordering
 
+- [ ] Before splitting the stream, capture separate recording, worker synchronization and gathering timings plus T1 bytes per input draw. Preserve the existing end-to-end series. Add phase partitioning and local sort timings as those stages land.
+- [ ] Run fixed workloads with 1, 2, 4 and 8 persistent workers. Measure recording speedup separately from serial compilation and report thread startup outside the steady-state interval.
+- [ ] Compare phase-local sorting with the Milestone 3 global radix path on equivalent legal orderings. Keep a separate correctness check for depth and painter order.
+- [ ] Retain individual timing samples and report median, P95 and P99 for extended runs using the [sampling guidance](docs/benchmarks.md#future-comparisons).
 - [ ] Split `vrx_stream.c` between `recording/` for packet production and `compiler/` for scheduling, gathering and sorting. Move sort keys into private compiler headers.
 - [ ] Introduce frame, worker encoder, logical pass and phase descriptors. Start with an explicit pass sequence independent of pass IDs. Declare render attachments, load/store operations and phase order separately from physical pass boundaries.
 - [ ] Keep thread-local arenas and compact packet references. Record phase, pipeline, material, geometry, instance data, depth and logical sequence as appropriate. Define side effects and explicit ordering boundaries. Default to strict ordering unless reordering is permitted.
@@ -36,6 +40,9 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 5. Separate batching, allocation planning and T2 emission
 
+- [ ] Time resource resolution, validation, batching, allocation planning and T2 emission separately. Audit repeated lookups and validation across stages while preserving the checks at each trust boundary.
+- [ ] Measure T1 and T2 bytes per input draw and emitted batch. Evaluate compact internal representations against handle, range and lifetime tests.
+- [ ] Compare contiguous, fragmented and interleaved destination writes with the same useful payload. Measure copy count, bytes and planning time and verify destination contents against reference replay.
 - [ ] Move batching and emission from `vrx_t2.c` into `compiler/` and SDL validation and replay from `vrx_t2_sdlgpu.c` into `backend/sdlgpu/`. Share a private T2 contract between emitter and replay.
 - [ ] Build explicit compiler stages for scheduling, phase partitioning, local ordering, batch formation, allocation and copy planning, then T2 emission. Keep backend replay independent of optimization policy.
 - [ ] Extract batch compatibility from vrx_t2cmd_same_batch. Compare complete effective state, geometry ranges, instance layout and shader semantics. Require permission to combine draws and preserve observable instance order and IDs.
@@ -47,10 +54,14 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
+- [ ] Investigate the [Milestone 3 small-write regression](docs/benchmarks.md#upload-and-memory-costs). Separate reservation, padding and planning costs. Measure metadata bytes per request and per allocation.
+- [ ] Compare incremental coalescing during recording with compiler-only merging. Check worker ordering, alignment gaps, rollback and overlapping writes.
+- [ ] Run real GPU uploads of 1, 4, 16, 32 and 64 MiB. Isolate GPU copy time and throughput from CPU submission overhead and synchronization waits. Include a no-copy control.
+- [ ] Investigate cumulative CPU regressions against Milestone 1 by stage. Where counters are available, profile cache misses and memory bandwidth for large command streams.
 - [ ] Keep sorting experiments in `compiler/`, allocation experiments in `resources/` and SDL cycling in `backend/sdlgpu/`. Run comparisons through the existing baseline harness.
 - [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation costs for moving or deleted objects.
 - [ ] Compare state-first ordering with coarse front-to-back depth buckets. Measure GPU overdraw and CPU cost together.
-- [ ] Benchmark worker-local allocation blocks against per-allocation atomics. Measure contention, unused space and peak capacity before choosing block sizes.
+- [ ] Compare per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 concurrent allocating workers. Measure contention, unused space and peak capacity before choosing block sizes.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing. Document which mechanism owns reuse for each allocation.
 
 **Done when** each retained optimization improves a representative workload with documented tradeoffs and passes the reference comparisons.
@@ -87,6 +98,20 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 **Done when** GPU-generated work matches the reference scene and improves measured frame time on the target workload.
 
+## Performance and regression tracking
+
+Keep this section in the active roadmap. For each milestone, update the [benchmark history](docs/benchmarks.md) and link the raw snapshot. Compare matching workloads with both the preceding milestone and Milestone 1. Document changed measurement boundaries and missing data.
+
+| Area | Report as instrumentation becomes available |
+|---|---|
+| CPU | Recording and compilation time per input draw, separate stage timings and total elapsed time |
+| Commands | T1 bytes per input draw, T2 bytes per emitted draw, input draws per emitted draw |
+| Memory | Peak working bytes and metadata bytes per allocation |
+| Uploads | Useful bytes divided by transferred bytes, requested copies per emitted copy |
+| Parallelism | Single-worker recording time divided by recording time with N workers |
+| GPU | Command-buffer time, isolated copy throughput and CPU submission and wait times |
+| Variability | Sample count, median, P95 and P99 where supported by raw samples |
+
 ## Implementation and verification checklist
 
 For each milestone, update the library README and types first, then implementation, consumers and tests. Introduce modules as their responsibilities become concrete.
@@ -106,4 +131,4 @@ For each milestone, update the library README and types first, then implementati
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
 - Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the stream, backend, resource, upload, coalescing and baseline suites with warnings as errors, plus new compiler and graph tests.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
-- Compare against the [Milestone 1 CPU snapshot](docs/vrx-baseline.csv) and [demo measurements](TODO-DONE.md#1-establish-correctness-and-performance-baselines). Record workload, hardware, backend and results. The [Milestone 2 CPU snapshot](docs/vrx-milestone-2.csv) includes resource validation. The [Milestone 3 snapshot](docs/vrx-milestone-3.csv) adds destination-aware transfers and the 16 MiB workload. Remove superseded contracts and update examples before closing each milestone.
+- Complete the [performance comparison](#performance-and-regression-tracking), document unresolved regressions and link follow-up tasks. Remove superseded contracts and update examples before closing each milestone.
