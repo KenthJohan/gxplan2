@@ -24,7 +24,9 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-Work through 6A–6G in order. Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
+Work through **6A–6G** in order. Upload fragmentation comes next because of the [6A GPU results](docs/benchmarks.md#gpu-controls-for-6g). On the RTX 5080, transferring 64 KiB took 5.34 µs of GPU command-buffer time with one copy and 6.61–7.47 ms with 8,192 copies.
+
+Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
 
 For each experiment, save an unchanged control before editing, compare matched inputs with the existing harness, verify reference replay and record raw results and decisions in the [benchmark history](docs/benchmarks.md). Report total time alongside stage costs, memory and tail latency. A rejected optimization is a valid result. Keep changes only when a representative workload improves and the tradeoffs are documented.
 
@@ -40,14 +42,29 @@ Verified 2026-12-13 on `4d873c9` plus the 6A harness changes. The [standard comp
 
 All eight CPU suites, extended and paired runs, the GPU runner, `bake rebuild -r` and the four-frame demo passed. The normal image check matched 480,000 pixels. Clang warnings and analysis, installed public header checks, sanitizers including leak detection, formatting, Bash syntax, strict mypy and Doxygen passed. The benchmark controls preserve the execution contracts. Keep 6A here with the rest of Milestone 6.
 
-### 6B. Validation and recording efficiency
+### 6B. Upload allocation and fragmentation
+
+- [ ] Before changing allocation, measure 1, 4, 16, 64, 256, 1,024, 4,096 and 8,192 emitted GPU copies at a fixed 64 KiB total. Verify the actual copy count and keep the no-copy control. Repeat the sweep after each candidate change.
+- [ ] Time backend validation, replay, submission and fence waits separately. Record end-to-end CPU and GPU command-buffer timings without adding overlapping intervals. Compare against unchanged builds to quantify timer overhead.
+- [ ] Add representative mixed vertex, index, storage and instance-data updates alongside the stress tests. Compare packing cost, copy count, bytes transferred and measured GPU time to determine when repacking pays off.
+
+- [ ] Revisit the [small-write regression](docs/benchmarks.md#upload-and-memory-costs) in `resources/`. Measure reservation, padding, metadata per allocation and request, contention and unused capacity for per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 workers.
+- [ ] Reproduce the [destination patterns](docs/benchmarks.md#destination-patterns). M5 emitted one contiguous copy versus 8,192 fragmented or interleaved copies for the same 40 KiB payload. Compare destination-specific staging arenas, grouped worker blocks, compiler placement and conditional repacking. Charge any extra CPU copies to the candidate.
+- [ ] Compare incremental and compiler-only coalescing. Merge across padding only when the bytes are initialized, exclusively owned and safe to overwrite. Test alignment gaps, overlapping writes, worker ordering and rollback.
+
+**Done when** all three patterns and mixed workloads reproduce expected destination bytes, preserve untouched gaps and report physical copies, transferred bytes, CPU and GPU timings and peak memory. Verify that retained changes preserve contiguous upload performance within measured run variability. Carry promising strategies and their controls into 6G.
+
+### 6C. Validation and recording efficiency
+
+- [ ] Compare sequential, randomized and material-sorted traversal of the same packets. Hold geometry, resource identity and material assignments fixed, then vary reuse separately. Report validation time per draw for each order against a fresh post-6B control.
+- [ ] Compare validation in recording order before sorting with the current sorted-order path. Move only order-independent checks in the experiment. Keep sequence, boundary and binding checks where their inputs are known. Compare accepted and rejected inputs and final replay.
 
 - [ ] Separate immutable descriptor checks from frame-dependent checks. Compare shared geometry validation, bulk instance-range checks and compact validation metadata on identical, unique and four-phase 100k inputs.
 - [ ] Isolate the [single-worker recording regression](docs/benchmarks.md#milestone-5-comparison) from compiler and timer costs. Compare packet writes, handle checks and pinning with 1, 2, 4 and 8 persistent workers.
 
 **Done when** recording and validation costs per draw are measured separately and stale handles, invalid ranges, incompatible usage, missing matrix coverage and premature retirement remain covered at the relevant trust boundaries.
 
-### 6C. Gathering, sorting and opaque binning
+### 6D. Gathering, sorting and opaque binning
 
 - [ ] Profile [gathering and ordering](docs/benchmarks.md#ordering-costs) in `compiler/`. Separate packet traversal, partitioning and sequence validation. Compare fused gathering and partitioning, early key generation and compact ordering data.
 - [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation for moving or deleted objects.
@@ -55,31 +72,23 @@ All eight CPU suites, extended and paired runs, the GPU runner, `bake rebuild -r
 
 **Done when** comparisons cover sorted and shuffled inputs, single and multiple phases, and preserve duplicate detection, deterministic ties, depth and painter order, side effects and explicit boundaries.
 
-### 6D. Parallel phase compilation
+### 6E. Parallel phase compilation
 
 - [ ] Compare serial and parallel ordering, validation and batch planning using 1, 2, 4 and 8 persistent workers. Include balanced and skewed phases and a single large opaque phase to expose scaling limits.
 - [ ] Measure dispatch, synchronization, ordered assembly, peak scratch bytes and total CPU median, P95 and P99. Vary completion order and exercise failed planning and rollback.
 
 **Done when** the comparison identifies where parallel work pays off and shuffled completion produces the same T2 and staging bytes as serial planning, including deterministic instance offsets and bindings.
 
-### 6E. Allocation planning and T2 emission
+### 6F. Allocation planning and T2 emission
 
 - [ ] Profile the [unique 100k case](docs/vrx-milestone-5.csv), where M5 spent 2.17 ms emitting T2 and 0.73 ms planning allocations. Compare exact size calculation, a single output reservation and sequential writes, including the cost of sizing.
 - [ ] Evaluate independent output ranges for future parallel emission. Account for pass boundaries and inherited binding state. Compare against heavily batched scenes and short frames.
 
 **Done when** results include allocation and emission time, T2 bytes per draw and peak memory. Verify exact capacity, overflow, rollback, binding invalidation and reference replay.
 
-### 6F. Upload allocation and fragmentation
-
-- [ ] Revisit the [small-write regression](docs/benchmarks.md#upload-and-memory-costs) in `resources/`. Measure reservation, padding, metadata per allocation and request, contention and unused capacity for per-allocation synchronization, bulk reservations and worker-local blocks with 1, 2, 4 and 8 workers.
-- [ ] Reproduce the [destination patterns](docs/benchmarks.md#destination-patterns). M5 emitted one contiguous copy versus 8,192 fragmented or interleaved copies for the same 40 KiB payload. Compare destination-specific staging arenas, grouped worker blocks, compiler placement and conditional repacking. Charge any extra CPU copies to the candidate.
-- [ ] Compare incremental and compiler-only coalescing. Merge across padding only when the bytes are initialized, exclusively owned and safe to overwrite. Test alignment gaps, overlapping writes, worker ordering and rollback.
-
-**Done when** all three patterns reproduce expected destination bytes and report physical copies, transferred bytes, CPU cost and peak memory. Carry promising strategies and their controls into 6G.
-
 ### 6G. Real GPU performance and integration
 
-- [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Include the 6F small-write patterns. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
+- [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Reuse the 6B timing breakdown and rerun its small-write and mixed workloads after 6C–6F. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
 - [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.

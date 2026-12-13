@@ -364,7 +364,7 @@ Times in **µs**. GPU top-to-bottom command-buffer timestamps include copies, re
 | 32MiB | 0 | 1 | 33,554,432 | 1,590.006 | 1,115.616 | 1,289.152 | 1,313.248 | 1,173.408 |
 | 64MiB | 0 | 1 | 67,108,864 | 3,020.544 | 2,044.800 | 2,405.952 | 2,468.416 | 2,105.760 |
 
-The 8,192-copy cases took 6.61–7.47 ms at the median versus 5.34 µs for one contiguous copy. Preserve the controls for [6F](../TODO.md#6f-upload-allocation-and-fragmentation) and 6G. The normal [twelve-frame swapchain series](vrx-6a/demo.csv) separately measured 8,512 ns GPU and 14.61 ms CPU including waits, versus 9,088 ns / 15.00 ms in M5 and 10,048 ns / 15.19 ms in M1. Those small samples include startup and presentation pacing. The new offscreen cases have no historical GPU counterparts.
+The 8,192-copy cases took 6.61–7.47 ms at the median versus 5.34 µs for one contiguous copy. Preserve the controls for [6B](../TODO.md#6b-upload-allocation-and-fragmentation) and 6G. The normal [twelve-frame swapchain series](vrx-6a/demo.csv) separately measured 8,512 ns GPU and 14.61 ms CPU including waits, versus 9,088 ns / 15.00 ms in M5 and 10,048 ns / 15.19 ms in M1. Those small samples include startup and presentation pacing. The new offscreen cases have no historical GPU counterparts.
 
 ## Future comparisons
 
