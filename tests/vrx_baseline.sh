@@ -9,8 +9,8 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
-for test in vrx_stream vrx_backend_dispatch vrx_resources vrx_baseline; do
-    cc "${flags[@]}" -pthread -Ivendor/vrx/include "tests/$test.c" tests/vrx_test_gpu.c vendor/vrx/src/*.c vendor/vrx/src/resources/*.c "${sdl[@]}" -o "$build/$test"
+for test in vrx_stream vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
+    cc "${flags[@]}" -pthread -Ivendor/vrx/include "tests/$test.c" tests/vrx_test_gpu.c vendor/vrx/src/*.c vendor/vrx/src/resources/*.c vendor/vrx/src/compiler/*.c "${sdl[@]}" -o "$build/$test"
     "$build/$test"
     echo "$test passed" >&2
 done

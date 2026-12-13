@@ -1,7 +1,7 @@
 #pragma once
 
 #include "vrx/vrx_geometry.h"
-#include "vrx/vrx_gring.h"
+#include "upload.h"
 
 /* Backend allocation interface. Only the backend interprets native pointers. */
 typedef struct {
@@ -23,11 +23,10 @@ uint64_t vrx_registry_generation(const vrx_resources_t *resources);
 bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_allocator_t *ring, uint64_t generation);
 
 /* Pin only live identities. Validation and replay use the pinned snapshot. */
-bool                vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vrx_geometry_t *geometry,
-               const vrx_buffer_slice_t *transforms);
-bool                vrx_registry_binding(const vrx_resources_t *resources, vrx_buffer_slice_t slice,
-               uint32_t element_size, vrx_buffer_usage_t usage);
-bool                vrx_registry_geometry(const vrx_resources_t *resources, const vrx_geometry_t *geometry, bool indexed);
-bool                vrx_registry_storage(const vrx_resources_t *resources, vrx_buffer_slice_t slice);
-vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_dynamic_buffer_t role);
-void               *vrx_registry_native(const vrx_resources_t *resources, vrx_buffer_handle_t buffer);
+bool  vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vrx_geometry_t *geometry,
+ const vrx_buffer_slice_t *transforms);
+bool  vrx_registry_binding(const vrx_resources_t *resources, vrx_buffer_slice_t slice,
+ uint32_t element_size, vrx_buffer_usage_t usage);
+bool  vrx_registry_geometry(const vrx_resources_t *resources, const vrx_geometry_t *geometry, bool indexed);
+bool  vrx_registry_storage(const vrx_resources_t *resources, vrx_buffer_slice_t slice);
+void *vrx_registry_native(const vrx_resources_t *resources, vrx_buffer_handle_t buffer);

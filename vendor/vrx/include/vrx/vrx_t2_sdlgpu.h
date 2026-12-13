@@ -48,19 +48,19 @@ typedef struct {
 /** @brief Create a backend and all dynamic per-frame SDL GPU resources.
  *
  *  The dynamic vertex, index, and storage buffers are frame-partitioned. The
- *  device and window remain caller-owned. @p bytes_per_frame must satisfy the
+ *  device and window remain caller-owned. @p limits must satisfy the
  *  ring capacity rules in @ref vrx_gring_allocator_init.
  *
  *  @param[out] backend Backend to initialize; it must be released with
  *  @ref vrx_t2_sdlgpu_fini.
  *  @param[in] device Existing initialized SDL GPU device.
  *  @param[in] window Claimed SDL window.
- *  @param[in] bytes_per_frame Capacity of each frame slot and transfer buffer.
+ *  @param[in] limits Copied per-slot capacities and request limit.
  *  @return true on success, false with SDL error state on failure.
  *  @note Setup path. Creates GPU resources and heap-backed metadata; never call
  *  this from a frame producer loop.
  */
-bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame);
+bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, const vrx_frame_limits_t *limits);
 
 /** @brief Import a borrowed SDL GPU buffer using its actual size and usage.
  *  Serialize with producers. Unregister with vrx_buffer_release and keep the

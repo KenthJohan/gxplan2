@@ -1,0 +1,47 @@
+#include "coalesce.h"
+#include "../resources/upload.h"
+
+bool vrx_coalesce_upload(vrx_t2cmd_upload_buffer_t *pending, const vrx_t2cmd_upload_buffer_t *next)
+{
+	vrx_buffer_slice_t       *a = &pending->destination;
+	const vrx_buffer_slice_t *b = &next->destination;
+	if (pending->source_generation != next->source_generation || a->buffer.id != b->buffer.id ||
+	    !a->byte_size || !b->byte_size ||
+	    ((pending->source_offset | a->byte_offset | a->byte_size | b->byte_size) & 3u) ||
+	    (uint64_t)pending->source_offset + a->byte_size != next->source_offset ||
+	    (uint64_t)a->byte_offset + a->byte_size != b->byte_offset ||
+	    b->byte_size > UINT32_MAX - next->source_offset || b->byte_size > UINT32_MAX - b->byte_offset)
+		return false;
+	a->byte_size += b->byte_size;
+	return true;
+}
+
+static vrx_t2cmd_upload_buffer_t physical_copy(const vrx_gring_allocator_t *ring, uint32_t index)
+{
+	const vrx_upload_plan_t    *plan = ring->uploads;
+	const vrx_upload_request_t *r    = &plan->requests[index];
+	return (vrx_t2cmd_upload_buffer_t){
+	.op                = VRX_T2OP_UPLOAD_BUFFER,
+	.source_offset     = r->source_offset,
+	.source_generation = ring->generation,
+	.destination       = {plan->buffers[r->arena], r->destination_offset, vrx_transfer_bytes(r->bytes)},
+	};
+}
+
+bool vrx_next_upload(const vrx_gring_allocator_t *ring, vrx_compile_mode_t mode,
+uint32_t *cursor, vrx_t2cmd_upload_buffer_t *out)
+{
+	uint32_t end = ring->uploads->used.count;
+	if (*cursor == end)
+		return false;
+	*out = physical_copy(ring, (*cursor)++);
+	/* Stop at the first incompatible request. Looking past it could
+	 * reverse the order of writes to an overlapping destination. */
+	while (mode == VRX_COMPILE_OPTIMIZED && *cursor < end) {
+		vrx_t2cmd_upload_buffer_t next = physical_copy(ring, *cursor);
+		if (!vrx_coalesce_upload(out, &next))
+			break;
+		++*cursor;
+	}
+	return true;
+}

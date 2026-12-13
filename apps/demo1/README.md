@@ -10,8 +10,10 @@ demo checks both triangles are visible and compares every pixel. The
 [VRX test instructions](../../vendor/vrx/README.md#tests) also cover device
 timestamps and CPU workloads.
 
-The demo uploads a triangle, its indices, and its model matrix to the dynamic
-ring each frame. Indexed draws address matrices allocated through the transform
+Each normal frame reserves vertex, index and matrix slices. The compiler
+appends a storage record containing the matrix index. The resulting three
+uploads transfer 148 bytes for 146 useful bytes, including two zero bytes
+after the 16-bit indices. See the [memory layout](../../docs/architecture.md#current-upload-path). Indexed draws address matrices allocated through the transform
 registry by transform index. It draws the 16-bit indexed triangle and an
 instanced, non-indexed particle grid in separate passes.
 Run at least four frames to exercise reuse of a ring slot.

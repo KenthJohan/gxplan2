@@ -169,8 +169,8 @@ static void test_retirement(void)
 	/* Fill every other slot while the second recording still uses first. */
 	vrx_buffer_desc_t   desc = {12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
 	vrx_buffer_handle_t replacement;
-	for (unsigned i = VRX_DYNAMIC_BUFFER_COUNT + 1; i < 32; ++i)
-		test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	while (vrx_buffer_create(backend.resources, &desc, &replacement))
+		;
 	assert(!vrx_buffer_create(backend.resources, &desc, &replacement));
 	assert(compile());
 	vrx_stream_clear(&stream);
@@ -239,18 +239,18 @@ static void test_abandoned_frames(void)
 static vrx_gcmd_indexed_t dynamic_draw(void)
 {
 	vrx_gring_slice_t vertices, indices, matrices;
-	assert(vrx_gring_alloc(&backend.ring, 12, 4, &vertices));
-	assert(vrx_gring_alloc(&backend.ring, 6, 2, &indices));
+	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 12, 4, &vertices));
+	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, 6, 2, &indices));
 	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
 	return (vrx_gcmd_indexed_t){
 	.geometry = {
-	.vertices      = vrx_gring_buffer(vertices, VRX_DYNAMIC_VERTEX_BUFFER),
-	.indices       = vrx_gring_buffer(indices, VRX_DYNAMIC_INDEX_BUFFER),
+	.vertices      = vertices.destination,
+	.indices       = indices.destination,
 	.vertex_stride = 4,
 	.index_format  = VRX_INDEX_U16,
 	.count         = 3,
 	},
-	.transforms     = vrx_gring_buffer(matrices, VRX_DYNAMIC_STORAGE_BUFFER),
+	.transforms     = matrices.destination,
 	.instance_count = 1,
 	};
 }

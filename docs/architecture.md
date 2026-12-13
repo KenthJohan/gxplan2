@@ -35,7 +35,10 @@ flowchart TD
     Workers -->|Sealed T1 packets| Compiler[Frame compiler]
     Sequence --> Compiler
     Graph -.->|Live passes and constraints| Compiler
-    Resources[Resource manager] -->|Slices and upload requests| Compiler
+    Workers -->|Reserve mapped spans| Resources[Resource manager]
+    Resources -->|Destination slices| Workers
+    Resources -->|Ordered uploads| Compiler
+    Resources -->|Frozen coverage| Backend
     Compiler -->|Ordered T2 commands| Backend[GPU backend]
     Backend --> GPU[GPU]
     Backend -->|Fence completion| Resources
@@ -56,6 +59,7 @@ flowchart LR
     Compiler --> Device[Backend capability and allocation API]
     Resources --> Device
     SDL[backend/sdlgpu] --> T2
+    SDL -->|Validate against frozen requests| Resources
     SDL -->|implements| Device
 ```
 
@@ -80,6 +84,47 @@ flowchart TD
     Copies --> Emit[Emit T2 and omit redundant bindings]
 ```
 
+## Current upload path
+
+The application still joins workers and sorts T1. Uploads share one dependency interval before the first render pass. The [allocation contract](../vendor/vrx/README.md#frame-allocation) defines the byte budgets and alignment.
+
+```mermaid
+flowchart TD
+    Slot[Wait for slot fence and map staging] --> Reserve[Reserve source and one GPU slice]
+    Reserve --> Log[Append request and write payload]
+    Log --> Join[Join all producers and sort T1]
+    Join --> Validate[Check draw ranges and form batches]
+    Validate --> Tables[Reserve and fill storage for instance indices]
+    Tables --> Freeze[Freeze ordered requests]
+    Freeze --> Mode{Upload policy}
+    Mode -->|Reference| Separate[One copy per request]
+    Mode -->|Optimized| Merge[Join adjacent contiguous pairs]
+    Separate --> T2[Emit optional copy pass then rendering]
+    Merge --> T2
+    T2 --> Check[Validate T2 while mapped]
+    Freeze -->|Exact required coverage| Check
+    Check -->|Valid| Unmap[Unmap and acquire target]
+    Unmap -->|Target available| Replay[Replay copies then draws and fence]
+```
+
+| Implemented code under `vendor/vrx/src/` | Responsibility |
+|---|---|
+| `resources/frame_allocator.c`, `resources/transforms.c` | Reserve aligned staging and independent GPU ranges, initialize transfer tails and mark allocated matrix slots |
+| `resources/upload.c`, `resources/registry.c` | Track producer ranges, compiler reservations and plan revisions, validate identity and exact coverage, retire registrations |
+| `vrx_t2.c`, `compiler/coalesce.c` | Gather instance indices, freeze uploads, scan forward within the interval and emit T2 |
+| `vrx_t2_sdlgpu.c` | Own SDL mappings and fences, check T2 against the frozen requests, and dispatch validated commands |
+
+The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The demo's first slot illustrates why instance validation uses the recorded source offset.
+
+```text
+Byte offsets      Half-open ranges
+Staging           [0,60) vertices  [60,66) indices  [66,68) zeros  [68,128) gap
+                  [128,192) matrix  [192,208) instance record
+Vertex GPU        [0,60) vertices
+Index GPU         [0,6) indices  [6,8) zeros
+Storage GPU       [0,64) matrix  [64,80) instance record
+```
+
 ## Current frame lifecycle
 
 Each state describes one frame slot. A new recording generation begins after the previous submission for that slot completes. The [backend contract](../vendor/vrx/README.md#frame-lifecycle) covers failure handling and finalization.
@@ -90,19 +135,23 @@ stateDiagram-v2
     Available --> Recording : Begin and map staging
     Recording --> Sorted : Join workers and sort
     Sorted --> Recording : Record another draw
-    Sorted --> Compiled : Compile while mapped
-    Sorted --> Recording : Correct invalid input
-    Compiled --> Recording : Correct validation failure while mapped
+    Sorted --> Planning : Validate and reserve instance tables
+    Planning --> Recording : Roll back failed compilation
+    Planning --> Frozen : Freeze requests and emit T2
+    Frozen --> Planning : Recompile from producer reservations
+    Frozen --> Frozen : Validation fails while mapped
     Recording --> Available : Join and cancel
     Sorted --> Available : Cancel
-    Compiled --> Available : Cancel
-    Compiled --> InFlight : Submit and fence
+    Frozen --> Available : Cancel
+    Frozen --> Validated : Check coverage and bindings then unmap
+    Validated --> Available : Acquisition fails
+    Validated --> InFlight : Submit and fence
     InFlight --> Available : Wait for fence and retire references
-    Compiled --> Blocked : Submission fails
+    Validated --> Blocked : Submission fails
     Blocked --> [*] : Finalize after device idle
 ```
 
-A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay retains its references through that fence.
+A frozen plan rejects further reservations. Recompilation replaces only the generated requests and gives the plan a new revision. A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay retains its references through that fence.
 
 ## Current buffer lifecycle
 
@@ -121,7 +170,7 @@ stateDiagram-v2
     Retired --> [*] : Free owned storage or forget import
 ```
 
-The slot becomes reusable at **Detached**. Clearing a stream or recompiling leaves its frame pins intact. The external owner keeps imported storage alive through completion. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
+The slot becomes reusable at **Detached**. Clearing a stream or recompiling leaves its frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
 
 ## Dependency and header rules
 

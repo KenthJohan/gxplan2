@@ -40,11 +40,10 @@ typedef struct {
 
 /** @brief Upload from the active frame's transfer buffer to a dynamic buffer. */
 typedef struct {
-	uint32_t op;                 /**< @c VRX_T2OP_UPLOAD_BUFFER. */
-	uint32_t handle;             /**< Dynamic destination buffer handle. */
-	uint32_t source_offset;      /**< Byte offset in the frame transfer buffer. */
-	uint32_t destination_offset; /**< Byte offset in the destination buffer. */
-	uint32_t size;               /**< Four-byte-aligned transfer size. */
+	uint32_t           op;                /**< @c VRX_T2OP_UPLOAD_BUFFER. */
+	uint32_t           source_offset;     /**< Offset in the mapped staging buffer. */
+	uint64_t           source_generation; /**< Unique identity of this staging mapping. */
+	vrx_buffer_slice_t destination;       /**< GPU range including four-byte transfer padding. */
 } vrx_t2cmd_upload_buffer_t;
 
 /** @brief Pipeline or material handle binding command. */
@@ -80,9 +79,9 @@ typedef struct {
 
 /** @brief Storage-buffer binding command. */
 typedef struct {
-	uint32_t op;     /**< @ref vrx_t2op_t value. */
-	uint32_t handle; /**< Registered storage buffer handle. */
-	uint32_t slot;   /**< Vertex storage binding slot. */
+	uint32_t            op;     /**< @ref vrx_t2op_t value. */
+	uint32_t            slot;   /**< Vertex storage binding slot. */
+	vrx_buffer_handle_t buffer; /**< Frame storage identity. */
 } vrx_t2cmd_bind_storage_t;
 
 /** @brief Indexed or array draw command. */
@@ -100,8 +99,8 @@ size_t vrx_t2_op_size(uint32_t op);
 
 /** @brief Compilation policy, independent of the caller's ordering contract. */
 typedef enum {
-	VRX_COMPILE_OPTIMIZED, /**< Combine adjacent compatible batchable inputs. */
-	VRX_COMPILE_REFERENCE, /**< Emit individual draws for comparison. */
+	VRX_COMPILE_OPTIMIZED, /**< Combine compatible adjacent draws and uploads. */
+	VRX_COMPILE_REFERENCE, /**< Emit individual draws and separate uploads. */
 } vrx_compile_mode_t;
 
 /** @brief Statistics for one successful compile, including its sorted input. */
@@ -137,7 +136,8 @@ typedef struct {
 	size_t                       capacity;       /**< Allocation capacity in bytes. */
 	const vrx_gring_allocator_t *ring;           /**< Frame whose staging data is referenced. */
 	uint64_t                     generation;     /**< Frame identity captured during compilation. */
-	uint32_t                     staging_size;   /**< Unpadded staging bytes captured after compilation. */
+	uint32_t                     staging_size;   /**< Staging high water including padding and gaps. */
+	uint64_t                     plan_revision;  /**< Frozen upload plan within this frame. */
 	vrx_compile_stats_t          stats;          /**< Cleared on reset or failure. */
 	vrx_t2_batch_t              *batches;        /**< Owned batch workspace. */
 	size_t                       batch_capacity; /**< Number of allocated batch records. */
@@ -167,12 +167,13 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
  *  Compilation replaces the list contents, emits state changes and draws in
  *  sort order, coalesces only explicitly compatible batchable indexed draws, and
  *  appends generated instance-index tables to the active frame ring. Uploads
- *  covering the final staging range precede the render operations. On
- *  failure the list is cleared. The stream must remain a valid sorted snapshot
- *  until compilation completes.
+ *  covering exactly the frozen requests precede the render operations. On
+ *  failure compiler reservations roll back and the list is cleared. The
+ *  stream must stay sorted until compilation completes.
  *  For frame submission, no allocations or staging writes may occur after
- *  compilation. The ring and its generation must remain valid until submit;
- *  lists must not outlive or be reused across ring reinitialization.
+ *  compilation. Recompilation replaces the frozen plan and invalidates old
+ *  lists. Keep the ring and generation valid until submit. Discard lists
+ *  before reinitializing the ring.
  *
  *  @param[in,out] list Initialized reusable destination list.
  *  @param[in] stream Stream whose sorted snapshot represents the frame.

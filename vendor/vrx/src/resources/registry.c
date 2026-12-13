@@ -56,9 +56,9 @@ static vrx_buffer_handle_t identity(uint64_t generation, uint32_t slot)
 	return (vrx_buffer_handle_t){(generation << SLOT_BITS) | slot};
 }
 
-vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_dynamic_buffer_t role)
+vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t arena)
 {
-	return identity(generation, role);
+	return identity(generation, arena);
 }
 
 static bool valid_desc(const vrx_buffer_desc_t *desc)
@@ -119,13 +119,13 @@ vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_alloc
 	r->ops  = ops;
 	r->ring = ring;
 	atomic_init(&r->recording, 0);
-	uint32_t                size                              = ring->slice_size * VRX_FRAMES_IN_FLIGHT;
-	const vrx_buffer_desc_t dynamic[VRX_DYNAMIC_BUFFER_COUNT] = {
-	[VRX_DYNAMIC_VERTEX_BUFFER]  = {size, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "Frame vertices"},
-	[VRX_DYNAMIC_INDEX_BUFFER]   = {size, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, "Frame indices"},
-	[VRX_DYNAMIC_STORAGE_BUFFER] = {size, VRX_BUFFER_STORAGE, VRX_MEMORY_GPU, "Frame storage"},
-	};
-	for (unsigned i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i) {
+	const vrx_frame_limits_t *limits                    = &ring->uploads->limits;
+	const vrx_buffer_desc_t   dynamic[VRX_FRAME_ARENAS] = {
+    [VRX_FRAME_VERTEX]  = {limits->vertex_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "Frame vertices"},
+    [VRX_FRAME_INDEX]   = {limits->index_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, "Frame indices"},
+    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE, VRX_MEMORY_GPU, "Frame storage"},
+    };
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
 		r->slots[i] = allocate(r, &dynamic[i], VRX_LIFETIME_FRAME, NULL);
 		if (!r->slots[i]) {
 			vrx_registry_destroy(r);
@@ -148,7 +148,7 @@ void *native, vrx_buffer_handle_t *out)
 {
 	if (!r || !out || !valid_desc(desc))
 		return false;
-	uint32_t slot = VRX_DYNAMIC_BUFFER_COUNT;
+	uint32_t slot = VRX_FRAME_ARENAS;
 	while (slot < SLOT_COUNT && r->slots[slot])
 		++slot;
 	if (slot == SLOT_COUNT)
@@ -187,7 +187,7 @@ static allocation_t *lookup(const vrx_resources_t *r, vrx_buffer_handle_t handle
 
 bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)
 {
-	if (!r || slot_of(buffer) < VRX_DYNAMIC_BUFFER_COUNT)
+	if (!r || slot_of(buffer) < VRX_FRAME_ARENAS)
 		return false;
 	allocation_t *a = lookup(r, buffer);
 	if (!a || a->released)
@@ -204,15 +204,15 @@ bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)
 void vrx_registry_begin(vrx_resources_t *r)
 {
 	r->generation = r->ring->generation;
-	for (unsigned i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i)
-		r->slots[i]->handle = identity(r->generation, i);
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
+		r->slots[i]->handle = r->ring->uploads->buffers[i];
 }
 
 void vrx_registry_end(vrx_resources_t *r, bool submitted)
 {
 	submission_t *frame = &r->submissions[r->ring->frame_index];
 	uint32_t      pins  = atomic_exchange_explicit(&r->recording, 0, memory_order_relaxed);
-	for (unsigned i = VRX_DYNAMIC_BUFFER_COUNT; i < SLOT_COUNT && pins; ++i) {
+	for (unsigned i = VRX_FRAME_ARENAS; i < SLOT_COUNT && pins; ++i) {
 		uint32_t bit = 1u << i;
 		if (!(pins & bit))
 			continue;
@@ -263,7 +263,7 @@ const vrx_buffer_slice_t *transforms)
 	uint32_t mask = 0;
 	if (!generation || r->generation != generation || !mark(r, g->vertices.buffer, &mask))
 		return false;
-	if (transforms && (transforms->buffer.id != identity(generation, VRX_DYNAMIC_STORAGE_BUFFER).id ||
+	if (transforms && (transforms->buffer.id != r->slots[VRX_FRAME_STORAGE]->handle.id ||
 	                   !mark(r, g->indices.buffer, &mask)))
 		return false;
 	/* Registry mutation is serialized with workers. Only first-use marks
@@ -281,10 +281,7 @@ static bool valid_slice(const vrx_resources_t *r, vrx_buffer_slice_t slice, vrx_
 		return false;
 	if (a->lifetime != VRX_LIFETIME_FRAME)
 		return atomic_load_explicit(&r->recording, memory_order_relaxed) & (1u << slot_of(slice.buffer));
-	uint32_t start, size;
-	vrx_gring_get_dirty_range(r->ring, &start, &size);
-	return slice.byte_offset >= start && slice.byte_offset - start <= size &&
-	       slice.byte_size <= size - (slice.byte_offset - start);
+	return vrx_uploads_cover(r->ring->uploads, slot_of(slice.buffer), slice);
 }
 
 bool vrx_registry_binding(const vrx_resources_t *r, vrx_buffer_slice_t slice,
@@ -311,7 +308,7 @@ bool vrx_registry_geometry(const vrx_resources_t *r, const vrx_geometry_t *g, bo
 
 bool vrx_registry_storage(const vrx_resources_t *r, vrx_buffer_slice_t slice)
 {
-	return slot_of(slice.buffer) == VRX_DYNAMIC_STORAGE_BUFFER && valid_slice(r, slice, VRX_BUFFER_STORAGE);
+	return slot_of(slice.buffer) == VRX_FRAME_STORAGE && valid_slice(r, slice, VRX_BUFFER_STORAGE);
 }
 
 void *vrx_registry_native(const vrx_resources_t *r, vrx_buffer_handle_t buffer)

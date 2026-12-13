@@ -1,12 +1,13 @@
 #include "vrx/vrx_transforms.h"
+#include "upload.h"
 #include <stdlib.h>
 #include <string.h>
 
 bool vrx_transforms_init(vrx_transforms_t *transforms, vrx_gring_allocator_t *ring)
 {
-	if (!transforms || !ring || !ring->slice_size || ring->slice_size % VRX_TRANSFORM_BYTES)
+	if (!transforms || !ring || !ring->uploads)
 		return false;
-	uint32_t capacity  = ring->slice_size / VRX_TRANSFORM_BYTES;
+	uint32_t capacity  = ring->uploads->limits.storage_bytes / VRX_TRANSFORM_BYTES;
 	uint8_t *allocated = calloc(capacity, sizeof(*allocated));
 	if (!allocated)
 		return false;
@@ -35,9 +36,9 @@ bool vrx_transforms_alloc(vrx_transforms_t *transforms, uint32_t count, vrx_grin
 	if (!transforms || !transforms->allocated || !count || count > UINT32_MAX / VRX_TRANSFORM_BYTES)
 		return false;
 	vrx_gring_allocator_t *ring = transforms->ring;
-	if (!vrx_gring_alloc(ring, count * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES, slice))
+	if (!vrx_gring_alloc(ring, VRX_BUFFER_STORAGE, count * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES, slice))
 		return false;
-	uint32_t first = (slice->byte_offset - ring->frame_index * ring->slice_size) / VRX_TRANSFORM_BYTES;
+	uint32_t first = slice->destination.byte_offset / VRX_TRANSFORM_BYTES - ring->frame_index * transforms->capacity;
 	memset(transforms->allocated + first, 1, count);
 	return true;
 }

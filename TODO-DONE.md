@@ -23,6 +23,67 @@ List commands, outcomes and evidence that the completion criteria were met.
 Where applicable, record workload, hardware, backend, baseline and measured results with units.
 -->
 
+## 3. Replace replicated uploads with destination-aware copies
+
+Completed 2026-12-13
+
+- [x] Move frame allocation and upload tracking into `resources/` as the ring and transform allocation contracts change. Keep SDL mapping and fence operations in the backend.
+- [x] Change the allocation contract first. Return a mapped CPU span and a destination slice. Record source, destination and length for each upload, including transforms and compiler-generated instance indices.
+- [x] Keep fenced staging and separate linear vertex, index and storage destination arenas per frame slot. Respect SDL usage restrictions. Define capacity, alignment, initialized padding and overflow behavior for each arena.
+- [x] Join producers before consuming their writes. Finish compiler allocations before freezing the upload plan. Validate staging generation and referenced ranges before unmapping.
+- [x] Change T2 emission and SDL validation together. Remove the fixed three-copy prefix, zero-source-offset requirement and one-copy-per-buffer mask. Validate exact required coverage, bounds and legal destinations.
+- [x] Merge copies only within a dependency-safe interval when both resource pairs match, both ranges are contiguous in the same direction and backend restrictions hold. Preserve overlapping write order.
+- [x] Update the demo, transform allocation, backend dispatch expectations and README examples. Remove the old replicated upload path.
+
+**Done when** empty frames upload nothing, storage-only frames touch only storage, and 8 MiB of vertices, 2 MiB of indices and 6 MiB of storage transfer 16 MiB before padding. Test gaps, overlap, multiple copies per destination and frame-slot reuse.
+
+### Decisions and deviations
+
+- The old allocator lost the intended destination, so the compiler copied one staging range to every GPU buffer. The [allocation contract](vendor/vrx/README.md#frame-allocation) now returns a mapped span and one frame-generation GPU slice. A short atomic critical section reserves both offsets and a request index together. The caller budgets each arena and the request count, including generated instance tables. Failure consumes no capacity.
+- The [resource layer](vendor/vrx/src/resources/frame_allocator.c) manages one staging arena and independent vertex, index and storage partitions per slot. Each GPU buffer has one SDL usage. Mapping, unmapping, submission and fence waits remain in the backend. Requests round up to four bytes with zeroed tails. Draws cannot reference padding or alignment gaps.
+- After workers join, the compiler validates bindings against useful ranges, gathers instance indices, then freezes the ordered requests. Recompilation replaces compiler reservations and invalidates earlier lists. Failed compilation rolls back the generated reservations. The [upload path](docs/architecture.md#current-upload-path) shows the demo layout and module boundaries.
+- Reference mode emits each request separately. The [coalescer](vendor/vrx/src/compiler/coalesce.c) scans only adjacent requests in the pre-render interval. The [backend](vendor/vrx/src/vrx_t2_sdlgpu.c) validates source generation, plan revision, ordered coverage, bounds, storage identities and each instance table before unmapping. It resolves CPU reads through source offsets. The public dynamic selectors, single dirty range and replicated prefix are gone.
+
+### Verification
+
+- `bash tests/vrx_baseline.sh --gpu` passed all six CPU suites with warnings as errors, 24 workload and mode combinations, an offscreen comparison and twelve paired swapchain timings. All 22 shared rows matched both prior snapshots and a fresh pre-change run for correctness, inputs, draws, batches, instances, bindings, requests and useful bytes. Every nonempty shared row transferred one third as many bytes. A repeat CPU run reproduced all 24 rows for correctness, counts, byte totals, peak memory and T2 sizes.
+- [Upload tests](tests/vrx_uploads.c) cover joined mixed producers, useful subranges, gaps, padding, capacity failures, rollback and stale plans of identical size. [Coalescing tests](tests/vrx_coalesce.c) exercise mismatched resources, opposite directions, overflow and ordered overlapping writes in both modes. [Dispatch tests](tests/vrx_backend_dispatch.c) check slot reuse, independent offsets, multiple copies per destination, omitted and duplicate writes, illegal targets, stale mappings and rejection before unmap. Empty frames emitted no uploads. A five-byte storage request touched only storage and transferred eight bytes.
+- `bake rebuild`, `bake rebuild -r` and `bake run apps/demo1 -- --frames 4` passed. The two 800 × 600 targets matched all 480,000 pixels. Both rendered 34 instances with 226 useful and 228 transferred bytes. Reference emitted three draws and five copies. Optimized emitted two draws and three copies.
+- Clang 19 syntax, warnings and static analysis passed. Each refreshed Bake header matched the source and compiled independently. The demo compiled using installed VRX headers alone. GCC AddressSanitizer, UndefinedBehaviorSanitizer and leak checks passed on all six CPU suites. Bash syntax, clang-format on the demo, resource and compiler modules, changed public headers and new tests, Doxygen and `git diff --check` passed. All six Mermaid diagrams rendered in headless Chrome with Mermaid 12.3.0. All 68 local Markdown links resolved. There are no separate lint or typecheck targets. Shared Bake outputs, video, leak inspection and diagram rendering required host access after sandbox restrictions.
+
+### Performance
+
+Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. The [new snapshot](docs/vrx-milestone-3.csv) uses the [same CPU measurement interval](vendor/vrx/README.md#tests) as [Milestone 2](docs/vrx-milestone-2.csv). Compare the [original snapshot](docs/vrx-baseline.csv) for the pre-registry measurements. Optimized medians below use five begin-through-compile samples after one warm-up. CPU workloads use SDL test doubles. Transfer counts describe encoded T2 copies. The mixed workload was also measured against an isolated build of `4a3797c` with the same three writes and the old allocation API.
+
+| Workload | Useful B | Previous transfer B | New transfer B | New optimized copies |
+|---|---:|---:|---:|---:|
+| Empty | 0 | 0 | 0 | 0 |
+| One mesh | 80 | 240 | 80 | 1 |
+| Each 100k scene | 8,000,000 | 24,000,000 | 8,000,000 | 1 |
+| Each 64-layer scene | 5,120 | 15,360 | 5,120 | 1 |
+| 8,192 five-byte writes | 40,960 | 196,608 | 65,536 | 1 |
+| 8 MiB vertices, 2 MiB indices, 6 MiB storage | 16,777,216 | 50,331,648 | 16,777,216 | 3 |
+| Normal demo frame | 146 | 624 | 148 | 3 |
+
+| Workload | Workers | Milestone 1 ns | Milestone 2 ns | Fresh before ns | Milestone 3 ns |
+|---|---:|---:|---:|---:|---:|
+| Empty | 1 | 160 | 160 | 201 | 200 |
+| One mesh | 1 | 350 | 320 | 381 | 371 |
+| Sorted 100k | 1 | 3,228,142 | 4,269,421 | 4,212,265 | 4,202,115 |
+| Identical 100k | 1 | 3,243,440 | 4,244,765 | 4,267,958 | 4,289,048 |
+| Identical 100k | 2 | 4,533,866 | 5,358,379 | 5,318,214 | 5,078,836 |
+| Identical 100k | 4 | 3,832,944 | 4,804,012 | 4,517,325 | 4,551,099 |
+| Unique 100k | 1 | 7,354,486 | 8,294,185 | 8,347,544 | 8,378,261 |
+| 100k with 256 random materials | 1 | 3,996,490 | 5,906,495 | 6,010,931 | 5,756,996 |
+| 64 transparent layers | 4 | 54,082 | 54,061 | 53,781 | 61,896 |
+| 64 painter layers | 4 | 52,849 | 54,832 | 53,290 | 62,697 |
+| 8,192 five-byte writes | 1 | 27,691 | 27,141 | 27,361 | 67,727 |
+| Mixed 16 MiB | 1 | — | — | 139,211 | 153,518 |
+
+Tiny uploads cost more CPU. Reserving two ranges, recording each mapping, zeroing each tail and planning copies took 67.7 µs versus 27.1 µs in Milestone 2. That scene's measured peak grew from 66,633 to 197,680 bytes. Copy-only frames skip the searchable draw-range index. The unique-mesh scene coalesced 100,001 requests to one copy, with peak working bytes rising from 29,725,092 to 32,525,088. Reference mode emitted all 100,001 copies.
+
+The SDL Vulkan demo ran on an NVIDIA GeForce RTX 5080, driver 620.73.04. Median GPU command-buffer time was 10,832 ns versus 9,984 ns in Milestone 2 and 10,048 ns in Milestone 1. Median CPU frame time including waits was 14.85 ms versus 16.55 ms and 15.19 ms respectively. The normal frame kept two draws, 33 instances, two pipelines, two material binds, five buffer binds and four requests. T2 grew from 308 to 356 bytes and peak working bytes from 876 to 988. The 76.3% transfer reduction did not reduce median GPU time in this twelve-frame sample.
+
 ## 2. Establish resource identity, ownership and lifetimes
 
 Completed 2026-12-13
@@ -42,7 +103,7 @@ Completed 2026-12-13
 - The [private registry](vendor/vrx/src/resources/registry.c) owns metadata and retirement. SDL creates and destroys native objects and reports fence completion. Descriptors carry placement, size, usage and a copied debug name. Creation gives persistent ownership, import borrows, and dynamic slices last one frame. Graph transients remain a declared lifetime for later planning.
 - `vrx_stream_begin` attaches recording to a frame. All compilation, including array-only work, requires an active registry and ring. Workers mark shared static slots on first use. Release rejects new references immediately. Recording pins survive stream clears and compilation. Submitted frames retain allocation pointers independently of slot reuse. Cancellation, failed acquisition and skipped presentation drop recording pins. Partial replay retains them through the fence. A missing submission fence requires device idle before retirement.
 - Both draw forms use bounded geometry slices. T2 preserves the slice and stride or index format. Index width can vary per binding. Vertex offsets and strides use four-byte alignment. Index contents and pipeline layout compatibility remain caller responsibilities.
-- The reserved dynamic roles still select replicas of one staging allocation. Removing them depends on the destination slices in [milestone 3](TODO.md#3-replace-replicated-uploads-with-destination-aware-copies). No upload strategy changed.
+- The reserved dynamic roles still select replicas of one staging allocation. Removing them depends on the destination slices in [milestone 3](#3-replace-replicated-uploads-with-destination-aware-copies). No upload strategy changed.
 
 ### Verification
 

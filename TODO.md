@@ -4,35 +4,23 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
+Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. [Milestone 2](TODO-DONE.md#2-establish-resource-identity-ownership-and-lifetimes) established buffer identity and lifetime rules. [Milestone 3](TODO-DONE.md#3-replace-replicated-uploads-with-destination-aware-copies) introduced destination-aware uploads. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
 
 ## Architecture and module boundaries
 
-See the [target layout](docs/architecture.md#target-layout), [system architecture](docs/architecture.md#target-system-architecture), [module dependencies](docs/architecture.md#target-module-dependencies) and [compilation pipeline](docs/architecture.md#target-compilation-pipeline). Compare changes against the current [frame](docs/architecture.md#current-frame-lifecycle) and [buffer](docs/architecture.md#current-buffer-lifecycle) lifecycles.
+See the [target layout](docs/architecture.md#target-layout), [system architecture](docs/architecture.md#target-system-architecture), [module dependencies](docs/architecture.md#target-module-dependencies) and [compilation pipeline](docs/architecture.md#target-compilation-pipeline). Compare changes against the current [upload path](docs/architecture.md#current-upload-path) and the [frame](docs/architecture.md#current-frame-lifecycle) and [buffer](docs/architecture.md#current-buffer-lifecycle) lifecycles.
 
 Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility changes and keep every milestone buildable.
 
 | Module | Responsibility |
 |---|---|
 | `recording/` | Encoders, worker arenas and logical command packets |
-| `compiler/` | Pass scheduling, phase ordering, batching, physical pass planning and T2 emission |
+| `compiler/` | Pass scheduling, phase ordering, batching, physical pass planning, copy coalescing and T2 emission |
 | `resources/` | Registry, allocation, upload requests and retirement |
 | `graph/` | Resource versions, dependencies, live work and lifetime analysis |
 | `backend/` | Backend capabilities, validation, synchronization and GPU execution |
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
-
-## 3. Replace replicated uploads with destination-aware copies
-
-- [ ] Move frame allocation and upload tracking into `resources/` as the ring and transform allocation contracts change. Keep SDL mapping and fence operations in the backend.
-- [ ] Change the allocation contract first. Return a mapped CPU span and a destination slice. Record source, destination and length for each upload, including transforms and compiler-generated instance indices.
-- [ ] Keep fenced staging and separate linear vertex, index and storage destination arenas per frame slot. Respect SDL usage restrictions. Define capacity, alignment, initialized padding and overflow behavior for each arena.
-- [ ] Join producers before consuming their writes. Finish compiler allocations before freezing the upload plan. Validate staging generation and referenced ranges before unmapping.
-- [ ] Change T2 emission and SDL validation together. Remove the fixed three-copy prefix, zero-source-offset requirement and one-copy-per-buffer mask. Validate exact required coverage, bounds and legal destinations.
-- [ ] Merge copies only within a dependency-safe interval when both resource pairs match, both ranges are contiguous in the same direction and backend restrictions hold. Preserve overlapping write order.
-- [ ] Update the demo, transform allocation, backend dispatch expectations and README examples. Remove the old replicated upload path.
-
-**Done when** empty frames upload nothing, storage-only frames touch only storage, and 8 MiB of vertices, 2 MiB of indices and 6 MiB of storage transfer 16 MiB before padding. Test gaps, overlap, multiple copies per destination and frame-slot reuse.
 
 ## 4. Separate recording, scheduling and phase ordering
 
@@ -109,12 +97,13 @@ For each milestone, update the library README and types first, then implementati
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
 | Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c` |
 | Recording and ordering | `vendor/vrx/include/vrx/vrx_stream.h`, `vendor/vrx/src/vrx_stream.c` |
-| Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/vrx_gring.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/vrx_transforms.c` |
+| Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
+| Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compilation and replay | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/vrx_t2.c`, `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/vrx_t2_sdlgpu.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [GPU timestamps](tests/vrx_gpu_time.c) |
+| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [GPU timestamps](tests/vrx_gpu_time.c) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
-- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the stream, backend, resource and baseline suites with warnings as errors, plus new compiler and graph tests.
+- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the stream, backend, resource, upload, coalescing and baseline suites with warnings as errors, plus new compiler and graph tests.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
-- Compare against the [Milestone 1 CPU snapshot](docs/vrx-baseline.csv) and [demo measurements](TODO-DONE.md#1-establish-correctness-and-performance-baselines). Record workload, hardware, backend and results. The [Milestone 2 CPU snapshot](docs/vrx-milestone-2.csv) includes resource validation. Remove superseded contracts and update examples before closing each milestone.
+- Compare against the [Milestone 1 CPU snapshot](docs/vrx-baseline.csv) and [demo measurements](TODO-DONE.md#1-establish-correctness-and-performance-baselines). Record workload, hardware, backend and results. The [Milestone 2 CPU snapshot](docs/vrx-milestone-2.csv) includes resource validation. The [Milestone 3 snapshot](docs/vrx-milestone-3.csv) adds destination-aware transfers and the 16 MiB workload. Remove superseded contracts and update examples before closing each milestone.

@@ -87,8 +87,8 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pa
 	const uint16_t         indices[] = {0, 1, 2};
 	vrx_gring_allocator_t *ring      = &backend->ring;
 	vrx_gring_slice_t      vertex, index, transform;
-	if (!vrx_gring_alloc(ring, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, sizeof(indices), alignof(uint16_t), &index) ||
+	if (!vrx_gring_alloc(ring, VRX_BUFFER_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
+	    !vrx_gring_alloc(ring, VRX_BUFFER_INDEX, sizeof(indices), alignof(uint16_t), &index) ||
 	    !vrx_transforms_alloc(&backend->transforms, pair ? 2 : 1, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
@@ -97,8 +97,8 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pa
 	float(*models)[16]           = transform.cpu_ptr;
 	vrx_gcmd_indexed_t cmd       = {
 	      .geometry = {
-	      .vertices      = vrx_gring_buffer(vertex, VRX_DYNAMIC_VERTEX_BUFFER),
-	      .indices       = vrx_gring_buffer(index, VRX_DYNAMIC_INDEX_BUFFER),
+	      .vertices      = vertex.destination,
+	      .indices       = index.destination,
 	      .vertex_stride = sizeof(vertex_t),
 	      .index_format  = VRX_INDEX_U16,
 	      .count         = 3,
@@ -112,7 +112,7 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pa
 			models[i][0]  = 0.6f;
 			models[i][12] = i ? 0.5f : -0.5f;
 		}
-		cmd.transforms = vrx_gring_buffer(transform, VRX_DYNAMIC_STORAGE_BUFFER);
+		cmd.transforms = transform.destination;
 		cmd.transforms.byte_offset += i * VRX_TRANSFORM_BYTES;
 		cmd.transforms.byte_size = VRX_TRANSFORM_BYTES;
 		if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, i), &cmd))
@@ -202,9 +202,16 @@ int main(int argc, char **argv)
 	device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, NULL);
 	if (!device || !SDL_ClaimWindowForGPUDevice(device, window))
 		goto cleanup;
-	claimed = true;
+	claimed                         = true;
+	const vrx_frame_limits_t limits = {
+	.staging_bytes = 4096,
+	.vertex_bytes  = 1024,
+	.index_bytes   = 512,
+	.storage_bytes = 2560,
+	.max_uploads   = 128,
+	};
 	if (!create_pipelines(device, window, pipelines) ||
-	    !vrx_t2_sdlgpu_init(&backend, device, window, 4096))
+	    !vrx_t2_sdlgpu_init(&backend, device, window, &limits))
 		goto cleanup;
 	vrx_sdlgpu_material_t material = {0};
 	backend.pipelines              = pipelines;

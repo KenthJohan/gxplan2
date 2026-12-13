@@ -1,6 +1,7 @@
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_gcmd.h"
 #include "resources/registry.h"
+#include "compiler/coalesce.h"
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_key.h"
 #include <SDL3/SDL_timer.h>
@@ -25,7 +26,6 @@ size_t vrx_t2_op_size(uint32_t op)
 	case VRX_T2OP_BIND_INDEX_BUFFER:
 		return sizeof(vrx_t2cmd_bind_buffer_t);
 	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
-		return sizeof(vrx_t2cmd_bind_handle_t);
 	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER:
 		return sizeof(vrx_t2cmd_bind_storage_t);
 	case VRX_T2OP_PUSH_MODEL_MATRIX:
@@ -63,6 +63,7 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list)
 	list->ring = NULL;
 	list->generation = 0;
 	list->staging_size = 0;
+	list->plan_revision = 0;
 	list->stats = (vrx_compile_stats_t){0};
 }
 
@@ -157,7 +158,7 @@ static bool vrx_t2cmd_validate_stream(const vrx_stream_t *stream, const vrx_tran
 			    !vrx_registry_storage(stream->resources, matrices) ||
 			    matrices.byte_offset % VRX_TRANSFORM_BYTES || matrices.byte_size % VRX_TRANSFORM_BYTES ||
 			    cmd->instance_count > matrices.byte_size / VRX_TRANSFORM_BYTES ||
-			    !vrx_transforms_valid(transforms, matrices.byte_offset / VRX_TRANSFORM_BYTES, cmd->instance_count))
+			    !vrx_transforms_valid(transforms, matrices.byte_offset / VRX_TRANSFORM_BYTES, matrices.byte_size / VRX_TRANSFORM_BYTES))
 				return false;
 		} else {
 			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
@@ -216,6 +217,60 @@ static bool form_batches(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, siz
 	return true;
 }
 
+/* The batch scan records only explicitly batchable runs. Unmarked draws
+ * and reference mode each consume one input and one generated table. */
+static vrx_t2_batch_t indexed_batch(const vrx_t2cmd_list_t *list, vrx_compile_mode_t mode,
+const vrx_gcmd_indexed_t *cmd, size_t i, size_t *batch_index)
+{
+	if (mode == VRX_COMPILE_OPTIMIZED && (cmd->flags & VRX_GCMD_INDEXED_BATCHABLE))
+		return list->batches[(*batch_index)++];
+	return (vrx_t2_batch_t){(uint32_t)i + 1, cmd->instance_count};
+}
+
+static bool gather_instances(const vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
+vrx_gring_allocator_t *ring, vrx_compile_mode_t mode)
+{
+	size_t batch_index = 0;
+	for (size_t i = 0; i < stream->sorted_count;) {
+		vrx_sortentry_t entry = stream->sorted[i];
+		if (entry.tag != VRX_GCMD_TAG_INDEXED) {
+			++i;
+			continue;
+		}
+		const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
+		vrx_t2_batch_t batch = indexed_batch(list, mode, cmd, i, &batch_index);
+		vrx_gring_slice_t table;
+		if (batch.instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t) ||
+		    !vrx_gring_alloc(ring, VRX_BUFFER_STORAGE, batch.instances * sizeof(vrx_t2_instance_index_t), 16, &table))
+			return false;
+		vrx_t2_instance_index_t *indices = table.cpu_ptr;
+		for (; i < batch.end; ++i) {
+			const vrx_gcmd_indexed_t *input = vrx_stream_payload(stream, stream->sorted[i]);
+			uint32_t first = input->transforms.byte_offset / VRX_TRANSFORM_BYTES;
+			for (uint32_t j = 0; j < input->instance_count; ++j)
+				*indices++ = (vrx_t2_instance_index_t){.index = first + j};
+		}
+	}
+	return true;
+}
+
+static bool emit_uploads(vrx_t2cmd_list_t *list, const vrx_gring_allocator_t *ring, vrx_compile_mode_t mode)
+{
+	if (!ring->uploads->used.count)
+		return true;
+	if (!emit_op(list, VRX_T2OP_BEGIN_COPY_PASS))
+		return false;
+	uint32_t cursor = 0;
+	vrx_t2cmd_upload_buffer_t copy;
+	while (vrx_next_upload(ring, mode, &cursor, &copy)) {
+		if (!emit(list, &copy, sizeof(copy)))
+			return false;
+		++list->stats.emitted_copies;
+		list->stats.transferred_bytes += copy.destination.byte_size;
+	}
+	return emit_op(list, VRX_T2OP_END_COPY_PASS);
+}
+
 bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
     vrx_gring_allocator_t *ring, vrx_transforms_t *transforms, vrx_compile_mode_t mode)
 {
@@ -225,8 +280,12 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 	vrx_t2cmd_list_clear(list);
 	if ((mode != VRX_COMPILE_OPTIMIZED && mode != VRX_COMPILE_REFERENCE) ||
 	    !stream || !ring || !ring->mapped_base || !vrx_registry_active(stream->resources, ring, stream->generation) ||
-	    (transforms && transforms->ring != ring) || !vrx_t2cmd_validate_stream(stream, transforms))
+	    (transforms && transforms->ring != ring))
 		return false;
+	vrx_upload_plan_t *plan = ring->uploads;
+	vrx_uploads_prepare(plan, stream->sorted_count != 0);
+	if (!vrx_t2cmd_validate_stream(stream, transforms))
+		goto fail;
 	vrx_compile_stats_t *stats = &list->stats;
 	stats->sort_ns = stream->sort_ns;
 	stats->input_draws = (uint32_t)stream->sorted_count;
@@ -241,8 +300,10 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 		stats->batch_ns = SDL_GetTicksNS() - batch_start;
 		stats->peak_bytes += batch_count * sizeof(*list->batches);
 	}
-	if (!emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))
+	if (!gather_instances(list, stream, ring, mode) || !vrx_uploads_freeze(plan) ||
+	    !emit_uploads(list, ring, mode) || !emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))
 		goto fail;
+	uint32_t table_index = plan->producers.count;
 	int active_pass = -1, active_pipeline = -1, active_material = -1;
 	for (size_t i = 0; i < stream->sorted_count;) {
 		vrx_sortentry_t entry    = stream->sorted[i];
@@ -273,42 +334,20 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 		vrx_t2cmd_draw_t         draw;
 		if (entry.tag == VRX_GCMD_TAG_INDEXED) {
 			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
-			size_t batch_end = i + 1;
-			uint32_t instances = cmd->instance_count;
-			if (mode == VRX_COMPILE_OPTIMIZED && (cmd->flags & VRX_GCMD_INDEXED_BATCHABLE)) {
-				vrx_t2_batch_t batch = list->batches[batch_index++];
-				batch_end = batch.end;
-				instances = batch.instances;
-			}
-			if (instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t))
-				goto fail;
-			vrx_gring_slice_t index_list;
-			uint32_t index_list_bytes = (uint32_t)(instances * sizeof(vrx_t2_instance_index_t));
-			if (!vrx_gring_alloc(ring, index_list_bytes, 16, &index_list))
-				goto fail;
-			vrx_t2_instance_index_t *indices = index_list.cpu_ptr;
-			size_t write_index = 0;
-			for (size_t batch_i = i; batch_i < batch_end; ++batch_i) {
-				const vrx_gcmd_indexed_t *batched = vrx_stream_payload(stream, stream->sorted[batch_i]);
-				for (uint32_t instance = 0; instance < batched->instance_count; ++instance) {
-					indices[write_index++] = (vrx_t2_instance_index_t){
-					.index = batched->transforms.byte_offset / VRX_TRANSFORM_BYTES + instance,
-					};
-				}
-			}
-			uint32_t list_base = index_list.byte_offset / sizeof(vrx_t2_instance_index_t);
-			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_INDEXED, cmd->geometry.count, (uint32_t)instances};
+			vrx_t2_batch_t batch = indexed_batch(list, mode, cmd, i, &batch_index);
+			const vrx_upload_request_t *table = &plan->requests[table_index++];
+			uint32_t list_base = table->destination_offset / sizeof(vrx_t2_instance_index_t);
+			draw = (vrx_t2cmd_draw_t){VRX_T2OP_DRAW_INDEXED, cmd->geometry.count, batch.instances};
+			vrx_buffer_handle_t storage = cmd->transforms.buffer;
 			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->geometry.vertices, cmd->geometry.vertex_stride) ||
-			    !emit_handle(list, VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
-			        VRX_DYNAMIC_STORAGE_BUFFER) ||
-			    !emit(list, &(vrx_t2cmd_bind_storage_t){VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER,
-			        VRX_DYNAMIC_STORAGE_BUFFER, 1}, sizeof(vrx_t2cmd_bind_storage_t)) ||
+			    !emit(list, &(vrx_t2cmd_bind_storage_t){VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, storage}, sizeof(vrx_t2cmd_bind_storage_t)) ||
+			    !emit(list, &(vrx_t2cmd_bind_storage_t){VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}, sizeof(vrx_t2cmd_bind_storage_t)) ||
 			    !emit(list, &(vrx_t2cmd_instance_index_offset_t){VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, list_base},
 			        sizeof(vrx_t2cmd_instance_index_offset_t)) ||
 			    !emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, cmd->geometry.indices, cmd->geometry.index_format))
 				goto fail;
 			stats->buffer_changes += 4;
-			i = batch_end;
+			i = batch.end;
 		} else if (entry.tag == VRX_GCMD_TAG_ARRAY) {
 			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
 			memcpy(matrix.matrix, cmd->model_matrix, sizeof(matrix.matrix));
@@ -328,39 +367,19 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 	}
 	if (!emit_op(list, VRX_T2OP_END_RENDER_PASS))
 		goto fail;
-	uint32_t offset, size;
-	vrx_gring_get_dirty_range(ring, &offset, &size);
 	list->ring = ring;
 	list->generation = ring->generation;
-	list->staging_size = size;
+	list->staging_size = plan->used.staging;
+	list->plan_revision = plan->revision;
 	vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
-	stats->peak_bytes += size;
+	stats->peak_bytes += vrx_uploads_working_bytes(plan);
 	if (transforms)
 		stats->peak_bytes += transforms->capacity;
-	if (size) {
-		uint32_t padded_size = (size + 3u) & ~3u;
-		vrx_t2cmd_op_t begin = {VRX_T2OP_BEGIN_COPY_PASS};
-		vrx_t2cmd_op_t end = {VRX_T2OP_END_COPY_PASS};
-		vrx_t2cmd_upload_buffer_t uploads[VRX_DYNAMIC_BUFFER_COUNT];
-		for (uint32_t i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i)
-			uploads[i] = (vrx_t2cmd_upload_buffer_t){VRX_T2OP_UPLOAD_BUFFER, i, 0, offset, padded_size};
-		stats->emitted_copies = VRX_DYNAMIC_BUFFER_COUNT;
-		stats->transferred_bytes = (uint64_t)padded_size * VRX_DYNAMIC_BUFFER_COUNT;
-		size_t prefix_size = sizeof(begin) + sizeof(uploads) + sizeof(end);
-		size_t draw_size = list->head;
-		if (!emit(list, &begin, sizeof(begin)) ||
-		    !emit(list, uploads, sizeof(uploads)) ||
-		    !emit(list, &end, sizeof(end)))
-			goto fail;
-		memmove(list->buffer + prefix_size, list->buffer, draw_size);
-		memcpy(list->buffer, &begin, sizeof(begin));
-		memcpy(list->buffer + sizeof(begin), uploads, sizeof(uploads));
-		memcpy(list->buffer + sizeof(begin) + sizeof(uploads), &end, sizeof(end));
-	}
 	stats->peak_bytes += list->head;
 	stats->compile_ns = SDL_GetTicksNS() - start;
 	return true;
 fail:
+	vrx_uploads_rollback(plan);
 	vrx_t2cmd_list_clear(list);
 	return false;
 }

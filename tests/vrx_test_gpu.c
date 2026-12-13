@@ -84,11 +84,17 @@ bool SDLCALL SDL_WaitForGPUIdle(SDL_GPUDevice *device)
 
 void test_backend_init(vrx_t2_sdlgpu_t *backend, uint32_t capacity)
 {
+	vrx_frame_limits_t limits = test_limits(capacity);
+	test_backend_init_limits(backend, &limits);
+}
+
+void test_backend_init_limits(vrx_t2_sdlgpu_t *backend, const vrx_frame_limits_t *limits)
+{
 	static SDL_GPUGraphicsPipeline    *pipeline = (SDL_GPUGraphicsPipeline *)&gpu;
 	static const vrx_sdlgpu_material_t material = {0};
 	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
 	gpu = (test_gpu_t){0};
-	assert(vrx_t2_sdlgpu_init(backend, (SDL_GPUDevice *)&gpu, (SDL_Window *)&gpu, capacity));
+	assert(vrx_t2_sdlgpu_init(backend, (SDL_GPUDevice *)&gpu, (SDL_Window *)&gpu, limits));
 	backend->pipelines      = &pipeline;
 	backend->pipeline_count = 1;
 	backend->materials      = &material;
