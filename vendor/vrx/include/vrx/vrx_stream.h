@@ -54,6 +54,8 @@ typedef struct {
 	size_t           sorted_count; /**< Number of entries in the snapshot. */
 	size_t           sorted_cap;   /**< Maximum snapshot entry count. */
 	bool             sorted_valid; /**< Snapshot exists; not proof of freshness. */
+	bool             ranked; /**< Order by pass and unique low 24-bit rank. */
+	uint64_t         sort_ns; /**< Gather and sort duration of this snapshot. */
 } vrx_stream_t;
 
 /** @brief Allocate and initialize a stream.
@@ -108,6 +110,12 @@ void vrx_stream_qsort(vrx_stream_t *s);
  *  no heap allocation; avoid adding per-command work here.
  */
 void vrx_stream_rsort(vrx_stream_t *s);
+
+/** @brief Sort by pass and caller-provided rank, ignoring pipeline and material.
+ *  @param[in,out] s Joined stream with a unique low 24-bit rank per pass.
+ *  @note Frame boundary. Comparison sort for an explicitly specified order.
+ */
+void vrx_stream_sort_ranked(vrx_stream_t *s);
 
 /** @brief Resolve a sorted entry to its copied payload.
  *

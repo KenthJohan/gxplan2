@@ -22,3 +22,51 @@ List commands, outcomes and evidence that the completion criteria were met.
 
 Where applicable, record workload, hardware, backend, baseline and measured results with units.
 -->
+
+## 1. Establish correctness and performance baselines
+
+Completed 2026-12-13
+
+- [x] Document the frame lifecycle and three representations in [the library README](vendor/vrx/README.md). T0 declares passes and resource dependencies, T1 records logical work, and T2 contains ordered executable commands. Keep swapchain acquisition and submission in the backend.
+- [x] Add compiler statistics for input and emitted draws, batches, instances, pipeline/material/buffer changes, requested and emitted copies, useful and transferred bytes, peak memory, and time spent sorting, batching and compiling. Track frame CPU and GPU time separately.
+- [x] Capture the current demo and test baselines. Include tiny frames, already sorted input, 100k identical and unique meshes, random materials, transparent overlap, many small uploads and varying worker counts.
+- [x] Add a reference execution mode for tests. Use a known legal order, individual draws and separate copies. Compare observable results against optimized execution, including image comparisons where a GPU is available. Preserve required depth and painter order in both modes.
+- [x] Record regressions for two known limitations. Pipeline-first keys can put transparent objects in the wrong order across materials. Untyped staging allocations cause every byte to be copied to all three dynamic buffers.
+
+**Done when** a repeatable run reports correctness, command counts, bytes and timings for the same workloads before and after each change.
+
+### Decisions and deviations
+
+- T0 is implicit in the current pass and upload conventions. T1 and T2 retain their existing resource model. Acquisition, validation and submission stay in the SDL backend.
+- The full packed key orders state before depth. The regression puts red behind blue and produces 0.25 red instead of 0.5. Both compiler modes now accept a caller-specified order using unique ranks within each pass. The state-first limitation remains for milestone 4.
+- The reference compiler preserves individual draws. The CPU oracle applies separate logical writes and checks the expanded instance sequence, bindings and destination bytes independently of T2 batch boundaries. Both SDL paths still emit three separate uploads for any nonempty staging range. The five-byte regression transfers 24 bytes after padding and replication. Destination-aware copies remain in milestone 3.
+- Batch formation uses a timed scan and reusable records to avoid clock reads inside each draw. Ring accounting adds one relaxed atomic update per reservation. See the [measurement definitions](vendor/vrx/README.md#measurements) for the scope of peak bytes and timings.
+
+### Verification
+
+- Both original suites and the four-frame demo passed before changes. `bash tests/vrx_baseline.sh --gpu` passed both suites with warnings as errors, 22 CPU workload/mode rows, a pixel comparison and twelve paired frame samples. Repeated runs reproduced the command counts and byte totals.
+- `bake rebuild` refreshed the headers. `bake rebuild -r` passed for all packages and applications. `bake run apps/demo1 -- --verify` matched all 480,000 pixels across two independent targets with 34 instances in three reference draws and two optimized draws. `bake run apps/demo1 -- --frames 12` exercised slot reuse.
+- Clang 19 syntax and warning checks, static analysis, clang-format on the changed demo, Bash syntax, Doxygen and `git diff --check` passed. GCC AddressSanitizer and UndefinedBehaviorSanitizer passed for all three CPU suites. The repository has no separate lint or typecheck target.
+- The sandbox blocked shared Bake outputs, video access and leak inspection. Those checks passed with the required host access. An initial Mesa overlay experiment returned zero GPU times and validation errors from its own resources. The final test uses a temporary Vulkan timestamp layer and reported valid nonzero times without those errors.
+
+### Performance
+
+Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. CPU figures are the median of five begin-through-compile samples after one warm-up. Multiple workers include thread creation and join. The original measurements used the same producers against revision `5d0b5e3` with external timing, the original compile signature and state-first radix sort. Original transparent and painter results failed the required ordering. Their times are included for context.
+
+| Workload | Workers | Original CPU ns | Reference CPU ns | Optimized CPU ns | Optimized draws | Useful / transferred B |
+|---|---:|---:|---:|---:|---:|---:|
+| Empty | 1 | 90 | 161 | 160 | 0 | 0 / 0 |
+| One mesh | 1 | 211 | 290 | 350 | 1 | 80 / 240 |
+| Sorted 100k | 1 | 3,091,797 | 9,059,787 | 3,228,142 | 1 | 8,000,000 / 24,000,000 |
+| Identical 100k | 1 | 3,085,174 | 9,423,368 | 3,243,440 | 1 | 8,000,000 / 24,000,000 |
+| Identical 100k | 2 | 4,720,064 | 11,095,778 | 4,533,866 | 1 | 8,000,000 / 24,000,000 |
+| Identical 100k | 4 | 3,716,837 | 10,545,469 | 3,832,944 | 1 | 8,000,000 / 24,000,000 |
+| Unique 100k | 1 | 6,918,229 | 9,441,071 | 7,354,486 | 100,000 | 8,000,000 / 24,000,000 |
+| 100k with 256 random materials | 1 | 3,631,678 | 13,186,401 | 3,996,490 | 256 | 8,000,000 / 24,000,000 |
+| 64 transparent layers | 4 | 57,348 | 62,376 | 54,082 | 64 | 5,120 / 15,360 |
+| 64 painter layers | 4 | 52,048 | 52,428 | 52,849 | 64 | 5,120 / 15,360 |
+| 8,192 five-byte uploads | 1 | 23,003 | 27,601 | 27,691 | 0 | 40,960 / 196,608 |
+
+The [full CPU snapshot](docs/vrx-baseline.csv) includes sort, batch and compile times, T2 sizes, binding counts, copy counts and peak working bytes. Instrumentation has a measurable cost. The small-upload frame increased from 23.0 to 27.7 µs and the unique-mesh frame from 6.92 to 7.35 ms. Use repeated runs on the same host when interpreting changes.
+
+The 800 × 600 SDL Vulkan demo ran on an NVIDIA GeForce RTX 5080, driver 620.73.04. Median GPU command-buffer time across twelve frames was 10,096 ns originally and 10,048 ns after instrumentation. Median CPU frame time was 15.19 ms including waits. The final demo emitted two draws, 33 instances, two pipeline binds, two material binds and five buffer binds. Four reservations carried 146 useful bytes. Three uploads transferred 624 bytes. T2 occupied 272 bytes and the measured frame working set was 756 bytes. See the [repeatable commands](vendor/vrx/README.md#tests).

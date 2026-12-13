@@ -1,0 +1,162 @@
+/* Explicit Vulkan layer for the bounded single-device SDL demo only.
+ * One primary command buffer recorded at a time, no buffer resubmission.
+ * Read timestamp pairs after the run so measurement never drains the queue
+ * between frames. Ignore setup and download buffers without render passes. */
+#include <vulkan/vk_layer.h>
+#include <assert.h>
+#include <stdbool.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef NDEBUG
+#error The timestamp test requires assertions
+#endif
+
+enum { MAX_RECORDINGS = 256 };
+static PFN_vkGetInstanceProcAddr next_instance;
+static PFN_vkGetDeviceProcAddr   next_device;
+static VkInstance                instance;
+static VkDevice                  device;
+static VkQueryPool               pool;
+static VkCommandBuffer           active;
+static double                    ns_per_tick;
+static uint64_t                  mask;
+static uint32_t                  recordings;
+static bool                      rendered[MAX_RECORDINGS];
+
+#define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
+#define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
+
+static VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *allocator, VkInstance *out)
+{
+	VkLayerInstanceCreateInfo *link = (void *)info->pNext;
+	while (link && (link->sType != VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO || link->function != VK_LAYER_LINK_INFO))
+		link = (void *)link->pNext;
+	assert(link);
+	next_instance               = link->u.pLayerInfo->pfnNextGetInstanceProcAddr;
+	link->u.pLayerInfo          = link->u.pLayerInfo->pNext;
+	PFN_vkCreateInstance create = (PFN_vkCreateInstance)next_instance(NULL, "vkCreateInstance");
+	VkResult             result = create(info, allocator, out);
+	if (result == VK_SUCCESS)
+		instance = *out;
+	return result;
+}
+
+static VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const VkDeviceCreateInfo *info,
+const VkAllocationCallbacks *allocator, VkDevice *out)
+{
+	VkLayerDeviceCreateInfo *link = (void *)info->pNext;
+	while (link && (link->sType != VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO || link->function != VK_LAYER_LINK_INFO))
+		link = (void *)link->pNext;
+	assert(link && !device);
+	next_device        = link->u.pLayerInfo->pfnNextGetDeviceProcAddr;
+	link->u.pLayerInfo = link->u.pLayerInfo->pNext;
+	VkResult result    = INSTANCE_FN(CreateDevice)(physical, info, allocator, out);
+	if (result != VK_SUCCESS)
+		return result;
+	device = *out;
+	VkPhysicalDeviceProperties props;
+	INSTANCE_FN(GetPhysicalDeviceProperties)(physical, &props);
+	ns_per_tick = props.limits.timestampPeriod;
+	uint32_t n  = 0;
+	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)(physical, &n, NULL);
+	VkQueueFamilyProperties queues[n];
+	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)(physical, &n, queues);
+	uint32_t bits = queues[info->pQueueCreateInfos[0].queueFamilyIndex].timestampValidBits;
+	assert(bits && ns_per_tick > 0);
+	mask                       = UINT64_MAX >> (64 - bits);
+	VkQueryPoolCreateInfo desc = {
+	.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+	.queryType  = VK_QUERY_TYPE_TIMESTAMP,
+	.queryCount = MAX_RECORDINGS * 2,
+	};
+	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &pool) == VK_SUCCESS);
+	printf("timestamp_device=%s\n", props.deviceName);
+	return VK_SUCCESS;
+}
+
+static VkResult VKAPI_CALL begin(VkCommandBuffer cmd, const VkCommandBufferBeginInfo *info)
+{
+	assert(!active && recordings < MAX_RECORDINGS);
+	VkResult result = DEVICE_FN(BeginCommandBuffer)(cmd, info);
+	if (result == VK_SUCCESS) {
+		active = cmd;
+		DEVICE_FN(CmdResetQueryPool)(cmd, pool, recordings * 2, 2);
+		DEVICE_FN(CmdWriteTimestamp)(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, recordings * 2);
+	}
+	return result;
+}
+
+static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *info, VkSubpassContents contents)
+{
+	assert(cmd == active);
+	rendered[recordings] = true;
+	DEVICE_FN(CmdBeginRenderPass)(cmd, info, contents);
+}
+
+static VkResult VKAPI_CALL end(VkCommandBuffer cmd)
+{
+	assert(cmd == active);
+	DEVICE_FN(CmdWriteTimestamp)(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * 2 + 1);
+	++recordings;
+	active = NULL;
+	return DEVICE_FN(EndCommandBuffer)(cmd);
+}
+
+static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *allocator)
+{
+	assert(dev == device && DEVICE_FN(DeviceWaitIdle)(device) == VK_SUCCESS);
+	unsigned frame = 0;
+	for (uint32_t i = 0; i < recordings; ++i) {
+		if (!rendered[i])
+			continue;
+		uint64_t ticks[2];
+		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * 2, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
+		printf("gpu_frame=%u gpu_ns=%" PRIu64 "\n", ++frame, ns);
+	}
+	DEVICE_FN(DestroyQueryPool)(device, pool, NULL);
+	DEVICE_FN(DestroyDevice)(device, allocator);
+	device = VK_NULL_HANDLE;
+}
+
+static PFN_vkVoidFunction intercept(const char *name)
+{
+#define HOOK(symbol, fn)             \
+	if (!strcmp(name, "vk" #symbol)) \
+	return (PFN_vkVoidFunction)fn
+	HOOK(BeginCommandBuffer, begin);
+	HOOK(CmdBeginRenderPass, render);
+	HOOK(EndCommandBuffer, end);
+	HOOK(DestroyDevice, destroy);
+#undef HOOK
+	return NULL;
+}
+
+static PFN_vkVoidFunction VKAPI_CALL get_device(VkDevice dev, const char *name)
+{
+	PFN_vkVoidFunction fn = intercept(name);
+	return fn ? fn : next_device(dev, name);
+}
+
+static PFN_vkVoidFunction VKAPI_CALL get_instance(VkInstance inst, const char *name)
+{
+	if (!strcmp(name, "vkCreateInstance"))
+		return (PFN_vkVoidFunction)create_instance;
+	if (!strcmp(name, "vkCreateDevice"))
+		return (PFN_vkVoidFunction)create_device;
+	if (!strcmp(name, "vkGetDeviceProcAddr"))
+		return (PFN_vkVoidFunction)get_device;
+	PFN_vkVoidFunction fn = intercept(name);
+	return fn ? fn : next_instance(inst, name);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface *v)
+{
+	v->loaderLayerInterfaceVersion  = 2;
+	v->pfnGetInstanceProcAddr       = get_instance;
+	v->pfnGetDeviceProcAddr         = get_device;
+	v->pfnGetPhysicalDeviceProcAddr = NULL;
+	return VK_SUCCESS;
+}

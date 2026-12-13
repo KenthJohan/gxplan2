@@ -31,6 +31,7 @@ typedef struct {
 	uint32_t    frame_index; /**< Active destination slot. */
 	uint64_t    generation;  /**< Identity of the active frame. */
 	atomic_uint head;        /**< Atomic next byte in the active slot. */
+	atomic_uint_fast64_t usage; /**< Packed allocation count and useful bytes. */
 } vrx_gring_allocator_t;
 
 /** @brief Initialize ring metadata without allocating staging storage.
@@ -89,3 +90,11 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t align
  *  @note Frame-boundary hot path. Constant time and allocation-free.
  */
 void vrx_gring_get_dirty_range(const vrx_gring_allocator_t *ring, uint32_t *out_offset, uint32_t *out_size);
+
+/** @brief Read successful reservation counts and sizes after producers join.
+ *  @param[in] ring Active allocator.
+ *  @param[out] requests Allocation count including compiler allocations.
+ *  @param[out] useful_bytes Sum of requested sizes without gaps.
+ *  @note Frame boundary. Both counters reset at frame begin.
+ */
+void vrx_gring_get_usage(const vrx_gring_allocator_t *ring, uint32_t *requests, uint64_t *useful_bytes);

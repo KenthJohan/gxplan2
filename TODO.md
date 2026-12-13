@@ -4,17 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-Work through the numbered milestones in order. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
-
-## 1. Establish correctness and performance baselines
-
-- [ ] Document the frame lifecycle and three representations in [the library README](vendor/vrx/README.md). T0 declares passes and resource dependencies, T1 records logical work, and T2 contains ordered executable commands. Keep swapchain acquisition and submission in the backend.
-- [ ] Add compiler statistics for input and emitted draws, batches, instances, pipeline/material/buffer changes, requested and emitted copies, useful and transferred bytes, peak memory, and time spent sorting, batching and compiling. Track frame CPU and GPU time separately.
-- [ ] Capture the current demo and test baselines. Include tiny frames, already sorted input, 100k identical and unique meshes, random materials, transparent overlap, many small uploads and varying worker counts.
-- [ ] Add a reference execution mode for tests. Use a known legal order, individual draws and separate copies. Compare observable results against optimized execution, including image comparisons where a GPU is available. Preserve required depth and painter order in both modes.
-- [ ] Record regressions for two known limitations. Pipeline-first keys can put transparent objects in the wrong order across materials. Untyped staging allocations cause every byte to be copied to all three dynamic buffers.
-
-**Done when** a repeatable run reports correctness, command counts, bytes and timings for the same workloads before and after each change.
+Work through the numbered milestones in order. [Milestone 1](TODO-DONE.md#1-establish-correctness-and-performance-baselines) established the baseline. **Milestones 1–5 deliver the first usable compiler without a render graph.** Milestone 6 contains independent experiments. Start the graph after milestone 5 if scheduling matters more than CPU throughput.
 
 ## 2. Establish resource identity, ownership and lifetimes
 
@@ -106,8 +96,8 @@ For each milestone, update the library README and types first, then implementati
 | Recording and ordering | `vendor/vrx/include/vrx/vrx_stream.h`, `vendor/vrx/src/vrx_stream.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/vrx_gring.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/vrx_transforms.c` |
 | Compilation and replay | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/vrx_t2.c`, `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/vrx_t2_sdlgpu.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c) |
+| Integration | [demo1](apps/demo1/src/main.c), [stream tests](tests/vrx_stream.c), [backend tests](tests/vrx_backend_dispatch.c), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [GPU timestamps](tests/vrx_gpu_time.c) |
 
 - Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run both suites with warnings as errors, plus new compiler and graph tests.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for full integration. Run configured lint and type checks and smoke-test with `bake run apps/demo1`.
-- Compare against milestone 1 and record workload, hardware, backend and results. Remove superseded contracts and update examples before closing each milestone.
+- Compare against the [Milestone 1 CPU snapshot](docs/vrx-baseline.csv) and [demo measurements](TODO-DONE.md#1-establish-correctness-and-performance-baselines) and record workload, hardware, backend and results. Remove superseded contracts and update examples before closing each milestone.

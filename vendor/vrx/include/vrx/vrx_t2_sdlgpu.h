@@ -58,6 +58,9 @@ typedef struct {
 	uint32_t                        frame_index; /**< Slot selected for begin or submit. */
 	bool                            frame_active; /**< A transfer buffer is currently mapped. */
 	bool                            submission_failed; /**< Fatal submission state. */
+	uint64_t frame_start_ns; /**< Beginning of the active CPU frame. */
+	uint64_t cpu_frame_ns; /**< Begin through successful submission, including waits. */
+	SDL_GPUTexture *offscreen_target; /**< Optional borrowed test color target in swapchain format. */
 } vrx_t2_sdlgpu_t;
 
 /** @brief Create a backend and all dynamic per-frame SDL GPU resources.
@@ -123,6 +126,8 @@ void vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
 
 /** @brief Validate, upload, replay, and submit one compiled frame.
  *
+ *  With an offscreen target the backend renders there and skips acquisition.
+ *  Keep it alive until GPU completion. The default target is the swapchain.
  *  Validation occurs while staging remains mapped and must complete before the
  *  transfer buffer is unmapped. The command list remains caller-owned and is
  *  not modified or retained. A validation failure leaves the frame mapped and

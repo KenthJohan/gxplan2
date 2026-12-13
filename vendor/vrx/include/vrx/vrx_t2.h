@@ -100,6 +100,40 @@ typedef struct {
 	uint32_t instance_count; /**< Instance count. */
 } vrx_t2cmd_draw_t;
 
+/** @brief Return encoded size, or zero for an unknown opcode.
+ *  @param[in] op Encoded opcode.
+ *  @return Command size in bytes.
+ */
+size_t vrx_t2_op_size(uint32_t op);
+
+/** @brief Compilation policy, independent of the caller's ordering contract. */
+typedef enum {
+	VRX_COMPILE_OPTIMIZED, /**< Combine adjacent compatible batchable inputs. */
+	VRX_COMPILE_REFERENCE, /**< Emit individual draws for comparison. */
+} vrx_compile_mode_t;
+
+/** @brief Statistics for one successful compile, including its sorted input. */
+typedef struct {
+	uint32_t input_draws; /**< T1 draws. */
+	uint32_t emitted_draws; /**< T2 draws. */
+	uint32_t batches; /**< Runs combining two or more draws. */
+	uint64_t instances; /**< Total instances including array draws. */
+	uint32_t pipeline_changes; /**< Pipeline binds. */
+	uint32_t material_changes; /**< Material binds. */
+	uint64_t buffer_changes; /**< Vertex, index and storage binds. */
+	uint32_t requested_copies; /**< Successful staging allocations. */
+	uint32_t emitted_copies; /**< Physical uploads. */
+	uint64_t useful_bytes; /**< Requested staging bytes. */
+	uint64_t transferred_bytes; /**< Physical upload bytes. */
+	uint64_t peak_bytes; /**< Frame working set as defined in the README. */
+	uint64_t sort_ns; /**< Input gathering and sorting. */
+	uint64_t batch_ns; /**< Batch formation within compilation. */
+	uint64_t compile_ns; /**< Full compilation excluding sorting. */
+} vrx_compile_stats_t;
+
+/** @brief Internal reusable batch storage. */
+typedef struct vrx_t2_batch vrx_t2_batch_t;
+
 /** @brief Reusable byte buffer containing a compiled command sequence.
  *
  *  The list owns `buffer`. Treat the encoded bytes as opaque unless
@@ -112,6 +146,9 @@ typedef struct {
 	const vrx_gring_allocator_t *ring; /**< Frame whose staging data is referenced. */
 	uint64_t generation; /**< Frame identity captured during compilation. */
 	uint32_t staging_size; /**< Unpadded staging bytes captured after compilation. */
+	vrx_compile_stats_t stats; /**< Cleared on reset or failure. */
+	vrx_t2_batch_t *batches; /**< Owned batch workspace. */
+	size_t batch_capacity; /**< Number of allocated batch records. */
 } vrx_t2cmd_list_t;
 
 /** @brief Initialize an empty command list.
@@ -151,10 +188,11 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
  *  compilation. A list without a ring cannot be submitted as a frame.
  *  @param[in,out] transforms Active transform registry for @p ring, required
  *  for indexed commands.
+ *  @param[in] mode Optimized emission or individual reference draws.
  *  @return true on success, false for invalid commands, references, or storage
  *  capacity, or for command-list allocation failure.
  *  @warning Frame-boundary hot path. Complexity is proportional to commands,
  *  instances, and validation work. The list may reallocate on a new peak size,
  *  so reuse and warm it; do not call from individual producer threads.
  */
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring, vrx_transforms_t *transforms);
+bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring, vrx_transforms_t *transforms, vrx_compile_mode_t mode);

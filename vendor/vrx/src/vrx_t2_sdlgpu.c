@@ -1,5 +1,6 @@
 #include "vrx/vrx_t2_sdlgpu.h"
 #include <string.h>
+#include <SDL3/SDL_timer.h>
 
 bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, uint32_t bytes_per_frame)
 {
@@ -62,6 +63,8 @@ bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend)
 {
 	if (!backend || !backend->device || backend->frame_active || backend->submission_failed)
 		return SDL_SetError("Invalid VRX frame begin");
+	backend->frame_start_ns = SDL_GetTicksNS();
+	backend->cpu_frame_ns = 0;
 	uint32_t slot = backend->frame_index;
 	if (backend->fences[slot]) {
 		if (!SDL_WaitForGPUFences(backend->device, true, &backend->fences[slot], 1))
@@ -119,38 +122,6 @@ static bool vrx_validate_buffer(const vrx_t2_sdlgpu_t *backend, uint32_t handle,
 	return true;
 }
 
-static size_t vrx_t2_op_size(uint32_t op)
-{
-	switch (op) {
-	case VRX_T2OP_BEGIN_COPY_PASS:
-	case VRX_T2OP_END_COPY_PASS:
-	case VRX_T2OP_BEGIN_RENDER_PASS:
-	case VRX_T2OP_END_RENDER_PASS:
-		return sizeof(vrx_t2cmd_op_t);
-	case VRX_T2OP_UPLOAD_BUFFER:
-		return sizeof(vrx_t2cmd_upload_buffer_t);
-	case VRX_T2OP_BIND_PIPELINE:
-	case VRX_T2OP_BIND_MATERIAL:
-		return sizeof(vrx_t2cmd_bind_handle_t);
-	case VRX_T2OP_BIND_VERTEX_BUFFER:
-	case VRX_T2OP_BIND_INDEX_BUFFER:
-		return sizeof(vrx_t2cmd_bind_buffer_t);
-	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
-		return sizeof(vrx_t2cmd_bind_handle_t);
-	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER:
-		return sizeof(vrx_t2cmd_bind_storage_t);
-	case VRX_T2OP_PUSH_MODEL_MATRIX:
-		return sizeof(vrx_t2cmd_model_matrix_t);
-	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET:
-		return sizeof(vrx_t2cmd_instance_index_offset_t);
-	case VRX_T2OP_DRAW_INDEXED:
-	case VRX_T2OP_DRAW_ARRAY:
-		return sizeof(vrx_t2cmd_draw_t);
-	default:
-		return 0;
-	}
-}
-
 /* Private trust boundary between full validation and unchecked dispatch. */
 typedef struct {
 	const vrx_t2cmd_list_t *list;
@@ -158,17 +129,17 @@ typedef struct {
 	uint32_t                staging_size;
 } vrx_validated_frame_t;
 
-static bool vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list,
+static const char *vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list,
 vrx_validated_frame_t *validated)
 {
 	if (!list || !list->buffer || !list->head || list->head > list->capacity)
-		return SDL_SetError("Invalid VRX Tier 2 command list");
+		return "Invalid VRX Tier 2 command list";
 	uint32_t dirty_offset, dirty_size;
 	vrx_gring_get_dirty_range(&backend->ring, &dirty_offset, &dirty_size);
 	if (!backend->ring.mapped_base || backend->ring.frame_index != backend->frame_index ||
 	    list->ring != &backend->ring || list->generation != backend->ring.generation ||
 	    list->staging_size != dirty_size)
-		return SDL_SetError("Stale VRX frame command list");
+		return "Stale VRX frame command list";
 	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
 	bool                    copy = false, copied = false;
 	uint32_t                uploaded        = 0;
@@ -232,13 +203,13 @@ vrx_validated_frame_t *validated)
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_PIPELINE) {
 				if (!backend->pipelines || cmd.handle >= backend->pipeline_count || !backend->pipelines[cmd.handle])
-					return SDL_SetError("Invalid VRX pipeline or material");
+					return "Invalid VRX pipeline or material";
 				pipeline = true;
 				material = false;
 			} else {
 				if (!pipeline || !backend->materials || cmd.handle >= backend->material_count ||
 				    (backend->materials[cmd.handle].fragment_sampler_count && !backend->materials[cmd.handle].fragment_samplers))
-					return SDL_SetError("Invalid VRX pipeline or material");
+					return "Invalid VRX pipeline or material";
 				material = true;
 			}
 			break;
@@ -251,16 +222,16 @@ vrx_validated_frame_t *validated)
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER) {
 				if (!vrx_validate_buffer(backend, cmd.handle, cmd.byte_offset, 1, SDL_GPU_BUFFERUSAGE_VERTEX))
-					return SDL_SetError("Invalid VRX vertex buffer or draw count");
+					return "Invalid VRX vertex buffer or draw count";
 				vertex = true;
 			} else {
 				if (cmd.handle >= VRX_MAX_GPU_BUFFERS)
-					return SDL_SetError("Invalid VRX index buffer, offset, count or index size");
+					return "Invalid VRX index buffer, offset, count or index size";
 				const vrx_sdlgpu_buffer_t *buffer = &backend->buffers[cmd.handle];
 				if ((buffer->index_size != 2 && buffer->index_size != 4) ||
 				    cmd.byte_offset % buffer->index_size ||
 				    !vrx_validate_buffer(backend, cmd.handle, cmd.byte_offset, buffer->index_size, SDL_GPU_BUFFERUSAGE_INDEX))
-					return SDL_SetError("Invalid VRX index buffer, offset, count or index size");
+					return "Invalid VRX index buffer, offset, count or index size";
 				index_binding = cmd;
 				index         = true;
 			}
@@ -272,7 +243,7 @@ vrx_validated_frame_t *validated)
 			if (!pass || cmd.handle != VRX_DYNAMIC_STORAGE_BUFFER ||
 			    cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
 			    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
-				return SDL_SetError("Invalid VRX transform storage buffer");
+				return "Invalid VRX transform storage buffer";
 			transform_table = true;
 			break;
 		}
@@ -282,7 +253,7 @@ vrx_validated_frame_t *validated)
 			if (!pass || cmd.handle != VRX_DYNAMIC_STORAGE_BUFFER ||
 			    cmd.slot != 1 || cmd.handle >= VRX_MAX_GPU_BUFFERS || !backend->buffers[cmd.handle].buffer ||
 			    !(backend->buffers[cmd.handle].usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
-				return SDL_SetError("Invalid VRX instance-index storage buffer");
+				return "Invalid VRX instance-index storage buffer";
 			index_table = true;
 			break;
 		}
@@ -310,16 +281,16 @@ vrx_validated_frame_t *validated)
 			     !matrix))
 				goto invalid;
 			if (!cmd.count || !cmd.instance_count)
-				return SDL_SetError("Invalid VRX vertex buffer or draw count");
+				return "Invalid VRX vertex buffer or draw count";
 			if (op.op == VRX_T2OP_DRAW_INDEXED) {
 				uint64_t index_offset   = (uint64_t)instance_index_base * sizeof(vrx_t2_instance_index_t);
 				uint32_t storage_handle = VRX_DYNAMIC_STORAGE_BUFFER;
 				if (!backend->ring.mapped_base)
-					return SDL_SetError("Invalid VRX transform staging data");
+					return "Invalid VRX transform staging data";
 				if (index_offset > UINT32_MAX ||
 				    !vrx_validate_buffer(backend, storage_handle, (uint32_t)index_offset,
 				    (uint64_t)cmd.instance_count * sizeof(vrx_t2_instance_index_t), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
-					return SDL_SetError("Invalid VRX instance-index range");
+					return "Invalid VRX instance-index range";
 				uint32_t dirty_start, dirty_size;
 				vrx_gring_get_dirty_range(&backend->ring, &dirty_start, &dirty_size);
 				const vrx_t2_instance_index_t *indices = (const vrx_t2_instance_index_t *)(backend->ring.mapped_base +
@@ -329,11 +300,11 @@ vrx_validated_frame_t *validated)
 					if (matrix_offset > UINT32_MAX || !vrx_transforms_valid(&backend->transforms, indices[i].index, 1) ||
 					    !vrx_validate_buffer(backend, storage_handle, (uint32_t)matrix_offset,
 					    sizeof(float[16]), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ))
-						return SDL_SetError("Invalid VRX transform index in instance list");
+						return "Invalid VRX transform index in instance list";
 				}
 				if (!index || !vrx_validate_buffer(backend, index_binding.handle, index_binding.byte_offset,
 				              (uint64_t)cmd.count * backend->buffers[index_binding.handle].index_size, SDL_GPU_BUFFERUSAGE_INDEX))
-					return SDL_SetError("Invalid VRX index buffer, offset, count or index size");
+					return "Invalid VRX index buffer, offset, count or index size";
 			}
 			matrix = instance_index_offset = false;
 			break;
@@ -345,9 +316,9 @@ vrx_validated_frame_t *validated)
 	if (pass || copy || !begun || (dirty_size && !copied))
 		goto invalid;
 	*validated = (vrx_validated_frame_t){list, backend->frame_index, list->staging_size};
-	return true;
+	return NULL;
 invalid:
-	return SDL_SetError("Invalid VRX Tier 2 command list");
+	return "Invalid VRX Tier 2 command list";
 }
 
 static bool vrx_t2_sdlgpu_replay(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
@@ -359,15 +330,15 @@ bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list
 	    backend->frame_index >= VRX_FRAMES_IN_FLIGHT)
 		return SDL_SetError("Invalid VRX frame");
 	vrx_validated_frame_t frame;
-	if (!vrx_validate_commands(backend, list, &frame))
-		return false;
+	const char *error = vrx_validate_commands(backend, list, &frame);
+	if (error)
+		return SDL_SetError("%s", error);
 
 	uint32_t slot        = frame.slot;
 	uint32_t size        = frame.staging_size;
 	uint32_t padded_size = (size + 3u) & ~3u;
 	if (padded_size > size)
 		memset(backend->ring.mapped_base + size, 0, padded_size - size);
-	size = padded_size;
 	SDL_UnmapGPUTransferBuffer(backend->device, backend->transfers[slot]);
 	backend->ring.mapped_base = NULL;
 	backend->frame_active     = false;
@@ -376,20 +347,22 @@ bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list
 	if (!commands) {
 		return false;
 	}
-	SDL_GPUTexture *swapchain = NULL;
-	if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, backend->window, &swapchain, NULL, NULL)) {
+	SDL_GPUTexture *target = backend->offscreen_target;
+	if (!target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, backend->window, &target, NULL, NULL)) {
 		SDL_CancelGPUCommandBuffer(commands);
 		return false;
 	}
 	bool ok = true;
-	if (swapchain)
-		ok = vrx_t2_sdlgpu_replay(backend, commands, swapchain, &frame);
+	if (target)
+		ok = vrx_t2_sdlgpu_replay(backend, commands, target, &frame);
 	backend->fences[slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 	if (!backend->fences[slot]) {
 		backend->submission_failed = true;
 		return false;
 	}
 	backend->frame_index = (slot + 1) % VRX_FRAMES_IN_FLIGHT;
+	if (ok)
+		backend->cpu_frame_ns = SDL_GetTicksNS() - backend->frame_start_ns;
 	return ok;
 }
 

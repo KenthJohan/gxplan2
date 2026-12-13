@@ -15,6 +15,19 @@ sizes, and their SDL usage flags. SDL does not allow vertex and index usage on t
 The storage buffer contains the frame's transform table and is bound for
 indexed vertex shaders.
 
+## Frame representations
+
+- **T0** declares passes, their dependencies and the resources they read or
+  write. Today the contract is implicit. Uploads precede their consumers,
+  pass IDs increase, the first pass clears and later passes load the same
+  color attachment. There is no graph or T0 object yet.
+- **T1** records logical indexed and array draws in worker buckets. Keys name
+  state and ordering, payloads refer to geometry and frame data. Worker
+  completion order has no rendering meaning.
+- **T2** contains ordered executable copies, pass boundaries, bindings,
+  uniforms and draws. The backend validates this snapshot and owns swapchain
+  acquisition, command submission, fences and slot reuse.
+
 ## Frame lifecycle
 
 1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
@@ -33,8 +46,10 @@ indexed vertex shaders.
    use the corresponding slice offsets. Each thread must use its own stream
    bucket. Join all producers before executing; the allocator's atomic head
    alone does not publish their writes.
-4. Sort with `vrx_stream_rsort`, then call `vrx_t2cmd_compile` with the active
-   ring and transform registry while staging is mapped. The compiler gathers
+4. For state-first work sort with `vrx_stream_rsort`. For a known legal
+   sequence use `vrx_stream_sort_ranked` (see ordering below). Then call
+   `vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED)`
+   while staging is mapped. The compiler gathers
    transform indices into the ring, records a copy pass covering the final staging range before the
    render passes, and may batch adjacent compatible indexed commands explicitly
    marked `VRX_GCMD_INDEXED_BATCHABLE`. Initialize a `vrx_t2cmd_list_t` once
@@ -75,8 +90,8 @@ must have been allocated in the current frame; validation does not detect
 uninitialized data. Set
 `VRX_GCMD_INDEXED_BATCHABLE` only for order-independent draws; adjacent marked
 indexed draws with matching pass, pipeline, material, buffers, offsets, and
-index count are emitted as one instanced draw. Other draws retain their
-original order and remain separate. Array draws retain their single model
+index count can become one instanced draw in optimized mode. Other draws
+remain separate in the selected sort order. Array draws retain their single model
 matrix uniform. Indexed draws also require
 an index buffer handle, an aligned byte offset, and an index element size of
 2 or 4 bytes; `count` is the number of indices. Array draw `count` is the
@@ -110,8 +125,45 @@ Sort keys select pass, pipeline, material, and depth. Pass changes begin a new
 render pass preserving the swapchain contents. Each indexed pipeline must
 declare two vertex storage buffers and a 4-byte vertex uniform; each array
 pipeline must accept a model matrix at vertex uniform slot 0. Each material's
-fragment samplers start at slot 0 and must match its pipeline. Sort keys must
-encode the intended ordering, including any transparency ordering.
+fragment samplers start at slot 0 and must match its pipeline. State-first keys cannot
+encode transparency or painter order across pipelines or materials.
+
+## Ordering and reference execution
+
+Use `vrx_stream_sort_ranked` for an already specified legal order across
+state changes. Supply a unique ascending rank per pass in the low 24 bits
+(e.g. far to near for transparency, logical sequence for painter order).
+Duplicate ranks fail compilation. This is a whole-stream input contract.
+The caller still determines the order. The default radix and comparison
+sorts use the full key and are only suitable when that ordering is legal.
+
+Pass `VRX_COMPILE_OPTIMIZED` or `VRX_COMPILE_REFERENCE` to
+`vrx_t2cmd_compile`. Both respect the chosen order. Reference emits one
+draw per input, preserving its original instances. Today both emit three
+separate physical copies for a nonempty ring. No copy merging exists yet.
+The baseline also executes individual logical writes in a CPU reference
+and checks their destination bytes against the replayed transfers. Never
+compile both modes into one frame's ring. Start each from fresh inputs.
+
+## Measurements
+
+Read `list.stats` after a successful compile. Counts describe the T2 plan,
+even if presentation is skipped. Batches count runs combining multiple
+draws. Changes count emitted bindings, including rebinds and storage slots.
+Every successful ring reservation requests one logical copy, including
+generated instance tables. Useful bytes exclude alignment gaps. Transferred
+bytes sum physical uploads including padding and replication. Peak bytes
+cover occupied recording payloads, bucket and sort entries (including
+scratch), staging high water, transform coverage, batch records and T2
+bytes. This excludes unused capacity, allocator overhead, stack and driver
+memory. Sort time includes gathering. Compile time includes validation,
+batch formation and encoding, excludes sorting. Batch time is a subset.
+All durations are elapsed nanoseconds.
+
+CPU frame time covers begin through submit including waits (through compile
+in CPU tests). GPU time is measured independently with device timestamps
+in the Vulkan demo test. CPU-only runs report GPU time as unavailable.
+No fence or presentation wait is used as a GPU duration.
 
 ## API documentation
 
@@ -131,20 +183,45 @@ registered backend resources while a frame is being recorded or executed.
 
 ## Tests
 
-From the repository root:
+From the repository root, with SDL3 development files and pkg-config installed,
+run the stream, backend dispatch and compiler baseline suites together.
+The script builds them with GNU C11, `-O2 -Wall -Wextra -Werror` and pthreads.
 
 ```sh
-cc -std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include \
-  tests/vrx_stream.c vendor/vrx/src/vrx_stream.c vendor/vrx/src/vrx_gring.c vendor/vrx/src/vrx_transforms.c \
-  vendor/vrx/src/vrx_t2.c \
-  vendor/vrx/src/vrx_t2_sdlgpu.c $(pkg-config --cflags --libs sdl3) \
-  -o /tmp/vrx_stream_test
-/tmp/vrx_stream_test
-cc -std=gnu11 -Wall -Wextra -Werror -Ivendor/vrx/include \
-  tests/vrx_backend_dispatch.c vendor/vrx/src/vrx_stream.c \
-  vendor/vrx/src/vrx_gring.c vendor/vrx/src/vrx_transforms.c \
-  vendor/vrx/src/vrx_t2.c vendor/vrx/src/vrx_t2_sdlgpu.c \
-  $(pkg-config --cflags --libs sdl3) -o /tmp/vrx_backend_dispatch_test
-/tmp/vrx_backend_dispatch_test
-bake rebuild -r
+bash tests/vrx_baseline.sh > /tmp/vrx-before.csv
+# Repeat after the change on the same machine and build configuration.
+bash tests/vrx_baseline.sh > /tmp/vrx-after.csv
+diff -u /tmp/vrx-before.csv /tmp/vrx-after.csv
 ```
+
+Compare rows by scene, worker count and mode. Each row reports the trial
+with median CPU time among five measured frames after one warm-up. CPU
+time includes recording and worker creation/join, excludes the independent
+replay checks. Single-worker cases run inline. The runner compares expanded
+instances, geometry, state, ordering and uploaded bytes against explicit
+expected results. Random materials use fixed inputs. Raw timings vary
+between runs. A correctness mismatch fails the run. The initial CPU
+snapshot is in `docs/vrx-baseline.csv`.
+
+For full integration run both Bake rebuilds after header changes. The
+GPU option runs the CPU suites again, compares two independent 800 × 600
+offscreen targets, then measures twelve normal swapchain frames.
+
+```sh
+bake rebuild
+bake rebuild -r
+bash tests/vrx_baseline.sh --gpu
+```
+
+The optional Linux GPU test requires a display, Vulkan development headers,
+a Vulkan loader supporting `VK_ADD_LAYER_PATH` and a timestamp-capable
+graphics queue. SDL GPU exposes no timestamp queries in the tested build.
+The script builds a temporary explicit Vulkan layer for this bounded,
+single-device demo. It measures top to bottom of each render command buffer
+(including uploads), reads the query pool after completion and pairs
+`gpu_frame` with `frame` by number. It fails on missing samples. The layer
+assumes serial recording and one primary render command buffer per frame.
+It is never installed or linked into VRX. For image checks without the probe,
+run `bake run apps/demo1 -- --verify`. The backend accepts a borrowed
+`offscreen_target` in the swapchain format for this test. Submission still
+validates, records and fences the frame, skipping swapchain acquisition.

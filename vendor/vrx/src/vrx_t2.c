@@ -2,9 +2,47 @@
 #include "vrx/vrx_gcmd.h"
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_key.h"
+#include <SDL3/SDL_timer.h>
 #include <stdalign.h>
 #include <stdlib.h>
 #include <string.h>
+
+size_t vrx_t2_op_size(uint32_t op)
+{
+	switch (op) {
+	case VRX_T2OP_BEGIN_COPY_PASS:
+	case VRX_T2OP_END_COPY_PASS:
+	case VRX_T2OP_BEGIN_RENDER_PASS:
+	case VRX_T2OP_END_RENDER_PASS:
+		return sizeof(vrx_t2cmd_op_t);
+	case VRX_T2OP_UPLOAD_BUFFER:
+		return sizeof(vrx_t2cmd_upload_buffer_t);
+	case VRX_T2OP_BIND_PIPELINE:
+	case VRX_T2OP_BIND_MATERIAL:
+		return sizeof(vrx_t2cmd_bind_handle_t);
+	case VRX_T2OP_BIND_VERTEX_BUFFER:
+	case VRX_T2OP_BIND_INDEX_BUFFER:
+		return sizeof(vrx_t2cmd_bind_buffer_t);
+	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
+		return sizeof(vrx_t2cmd_bind_handle_t);
+	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER:
+		return sizeof(vrx_t2cmd_bind_storage_t);
+	case VRX_T2OP_PUSH_MODEL_MATRIX:
+		return sizeof(vrx_t2cmd_model_matrix_t);
+	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET:
+		return sizeof(vrx_t2cmd_instance_index_offset_t);
+	case VRX_T2OP_DRAW_INDEXED:
+	case VRX_T2OP_DRAW_ARRAY:
+		return sizeof(vrx_t2cmd_draw_t);
+	default:
+		return 0;
+	}
+}
+
+struct vrx_t2_batch {
+	uint32_t end;
+	uint32_t instances;
+};
 
 void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list)
 {
@@ -14,6 +52,7 @@ void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list)
 void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list)
 {
 	free(list->buffer);
+	free(list->batches);
 	memset(list, 0, sizeof(*list));
 }
 
@@ -23,6 +62,7 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list)
 	list->ring = NULL;
 	list->generation = 0;
 	list->staging_size = 0;
+	list->stats = (vrx_compile_stats_t){0};
 }
 
 static bool emit(vrx_t2cmd_list_t *list, const void *cmd, size_t size)
@@ -84,8 +124,13 @@ static bool vrx_t2cmd_validate_stream(const vrx_stream_t *stream)
 		return false;
 	for (size_t i = 0; i < stream->sorted_count; ++i) {
 		vrx_sortentry_t entry = stream->sorted[i];
-		if (entry.thread_id >= stream->num_threads || (i && stream->sorted[i - 1].key > entry.key))
+		if (entry.thread_id >= stream->num_threads)
 			return false;
+		if (i) {
+			uint64_t prev = stream->sorted[i - 1].key;
+			if (stream->ranked ? VRX_KEY_RANKED(prev) >= VRX_KEY_RANKED(entry.key) : prev > entry.key)
+				return false;
+		}
 		size_t payload_size, payload_align;
 		switch (entry.tag) {
 		case VRX_GCMD_TAG_INDEXED:
@@ -130,16 +175,63 @@ static bool vrx_t2cmd_same_batch(const vrx_stream_t *stream, vrx_sortentry_t fir
 	    next->index_byte_offset == first->index_byte_offset && next->count == first->count;
 }
 
+/* Time the whole scan once, avoiding a pair of clock reads per input. */
+static bool form_batches(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, size_t *count)
+{
+	if (stream->sorted_count > list->batch_capacity) {
+		vrx_t2_batch_t *records = realloc(list->batches, stream->sorted_count * sizeof(*records));
+		if (!records)
+			return false;
+		list->batches = records;
+		list->batch_capacity = stream->sorted_count;
+	}
+	for (size_t i = 0; i < stream->sorted_count;) {
+		vrx_sortentry_t entry = stream->sorted[i++];
+		if (entry.tag != VRX_GCMD_TAG_INDEXED)
+			continue;
+		const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
+		if (!(cmd->flags & VRX_GCMD_INDEXED_BATCHABLE))
+			continue;
+		size_t first = i;
+		uint32_t instances = cmd->instance_count;
+		while (i < stream->sorted_count && vrx_t2cmd_same_batch(stream, entry, cmd, stream->sorted[i])) {
+			const vrx_gcmd_indexed_t *next = vrx_stream_payload(stream, stream->sorted[i++]);
+			if (next->instance_count > UINT32_MAX - instances)
+				return false;
+			instances += next->instance_count;
+		}
+		list->batches[(*count)++] = (vrx_t2_batch_t){(uint32_t)i, instances};
+		list->stats.batches += i > first;
+	}
+	return true;
+}
+
 bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
-    vrx_gring_allocator_t *ring, vrx_transforms_t *transforms)
+    vrx_gring_allocator_t *ring, vrx_transforms_t *transforms, vrx_compile_mode_t mode)
 {
 	if (!list)
 		return false;
+	uint64_t start = SDL_GetTicksNS();
 	vrx_t2cmd_list_clear(list);
-	if (!vrx_t2cmd_validate_stream(stream) ||
+	if ((mode != VRX_COMPILE_OPTIMIZED && mode != VRX_COMPILE_REFERENCE) ||
+	    !vrx_t2cmd_validate_stream(stream) ||
 	    (ring && (!ring->mapped_base || !ring->generation)) ||
 	    (transforms && (!ring || transforms->ring != ring)))
 		return false;
+	vrx_compile_stats_t *stats = &list->stats;
+	stats->sort_ns = stream->sort_ns;
+	stats->input_draws = (uint32_t)stream->sorted_count;
+	stats->peak_bytes = 3ull * stream->sorted_count * sizeof(vrx_sortentry_t);
+	for (size_t i = 0; i < stream->num_threads; ++i)
+		stats->peak_bytes += stream->buckets[i].arena.head;
+	size_t batch_count = 0, batch_index = 0;
+	if (mode == VRX_COMPILE_OPTIMIZED && stream->sorted_count) {
+		uint64_t batch_start = SDL_GetTicksNS();
+		if (!form_batches(list, stream, &batch_count))
+			goto fail;
+		stats->batch_ns = SDL_GetTicksNS() - batch_start;
+		stats->peak_bytes += batch_count * sizeof(*list->batches);
+	}
 	if (!emit_op(list, VRX_T2OP_BEGIN_RENDER_PASS))
 		goto fail;
 	int active_pass = -1, active_pipeline = -1, active_material = -1;
@@ -158,12 +250,14 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 		if (pipeline != active_pipeline) {
 			if (!emit_handle(list, VRX_T2OP_BIND_PIPELINE, (uint32_t)pipeline))
 				goto fail;
+			++stats->pipeline_changes;
 			active_pipeline = pipeline;
 			active_material = -1;
 		}
 		if (material != active_material) {
 			if (!emit_handle(list, VRX_T2OP_BIND_MATERIAL, (uint32_t)material))
 				goto fail;
+			++stats->material_changes;
 			active_material = material;
 		}
 		vrx_t2cmd_model_matrix_t matrix = {.op = VRX_T2OP_PUSH_MODEL_MATRIX};
@@ -171,16 +265,11 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 		if (entry.tag == VRX_GCMD_TAG_INDEXED) {
 			const vrx_gcmd_indexed_t *cmd = vrx_stream_payload(stream, entry);
 			size_t batch_end = i + 1;
-			uint64_t instances = cmd->instance_count;
-			if (cmd->flags & VRX_GCMD_INDEXED_BATCHABLE) {
-				while (batch_end < stream->sorted_count &&
-				    vrx_t2cmd_same_batch(stream, entry, cmd, stream->sorted[batch_end])) {
-					const vrx_gcmd_indexed_t *next = vrx_stream_payload(stream, stream->sorted[batch_end]);
-					instances += next->instance_count;
-					if (instances > UINT32_MAX)
-						goto fail;
-					++batch_end;
-				}
+			uint32_t instances = cmd->instance_count;
+			if (mode == VRX_COMPILE_OPTIMIZED && (cmd->flags & VRX_GCMD_INDEXED_BATCHABLE)) {
+				vrx_t2_batch_t batch = list->batches[batch_index++];
+				batch_end = batch.end;
+				instances = batch.instances;
 			}
 			if (!transforms || instances > UINT32_MAX / sizeof(vrx_t2_instance_index_t))
 				goto fail;
@@ -214,6 +303,7 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 			        sizeof(vrx_t2cmd_instance_index_offset_t)) ||
 			    !emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, cmd->ibo_handle, cmd->index_byte_offset))
 				goto fail;
+			stats->buffer_changes += 4;
 			i = batch_end;
 		} else if (entry.tag == VRX_GCMD_TAG_ARRAY) {
 			const vrx_gcmd_array_t *cmd = vrx_stream_payload(stream, entry);
@@ -222,10 +312,13 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 			if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, cmd->vbo_handle, cmd->vertex_byte_offset) ||
 			    !emit(list, &matrix, sizeof(matrix)))
 				goto fail;
+			++stats->buffer_changes;
 			++i;
 		} else {
 			goto fail;
 		}
+		++stats->emitted_draws;
+		stats->instances += draw.instance_count;
 		if (!emit(list, &draw, sizeof(draw)))
 			goto fail;
 	}
@@ -237,6 +330,10 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 		list->ring = ring;
 		list->generation = ring->generation;
 		list->staging_size = size;
+		vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
+		stats->peak_bytes += size;
+		if (transforms)
+			stats->peak_bytes += transforms->capacity;
 		if (size) {
 			uint32_t padded_size = (size + 3u) & ~3u;
 			vrx_t2cmd_op_t begin = {VRX_T2OP_BEGIN_COPY_PASS};
@@ -244,6 +341,8 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 			vrx_t2cmd_upload_buffer_t uploads[VRX_DYNAMIC_BUFFER_COUNT];
 			for (uint32_t i = 0; i < VRX_DYNAMIC_BUFFER_COUNT; ++i)
 				uploads[i] = (vrx_t2cmd_upload_buffer_t){VRX_T2OP_UPLOAD_BUFFER, i, 0, offset, padded_size};
+			stats->emitted_copies = VRX_DYNAMIC_BUFFER_COUNT;
+			stats->transferred_bytes = (uint64_t)padded_size * VRX_DYNAMIC_BUFFER_COUNT;
 			size_t prefix_size = sizeof(begin) + sizeof(uploads) + sizeof(end);
 			size_t draw_size = list->head;
 			if (!emit(list, &begin, sizeof(begin)) ||
@@ -256,6 +355,8 @@ bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream,
 			memcpy(list->buffer + sizeof(begin) + sizeof(uploads), &end, sizeof(end));
 		}
 	}
+	stats->peak_bytes += list->head;
+	stats->compile_ns = SDL_GetTicksNS() - start;
 	return true;
 fail:
 	vrx_t2cmd_list_clear(list);

@@ -1,5 +1,7 @@
 #include "vrx/vrx_stream.h"
 #include "vrx/vrx_gcmd.h"
+#include "vrx/vrx_key.h"
+#include <SDL3/SDL_timer.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
@@ -15,6 +17,13 @@ static inline int vrx_sortentry_cmp(const void *a, const void *b)
 {
 	uint64_t ka = ((const vrx_sortentry_t *)a)->key;
 	uint64_t kb = ((const vrx_sortentry_t *)b)->key;
+	return (ka > kb) - (ka < kb);
+}
+
+static int vrx_rank_cmp(const void *a, const void *b)
+{
+	uint64_t ka = VRX_KEY_RANKED(((const vrx_sortentry_t *)a)->key);
+	uint64_t kb = VRX_KEY_RANKED(((const vrx_sortentry_t *)b)->key);
 	return (ka > kb) - (ka < kb);
 }
 
@@ -81,35 +90,38 @@ void vrx_stream_fini(vrx_stream_t *s)
 	memset(s, 0, sizeof(*s));
 }
 
-void vrx_stream_qsort(vrx_stream_t *s)
+static void gather(vrx_stream_t *s, bool ranked)
 {
-	size_t total = 0;
-	for (size_t t = 0; t < s->num_threads; ++t) {
-		size_t n = s->buckets[t].count;
-		memcpy(s->sorted + total, s->buckets[t].indices, n * sizeof(vrx_sortentry_t));
-		total += n;
-	}
-	qsort(s->sorted, total, sizeof(vrx_sortentry_t), vrx_sortentry_cmp);
-	s->sorted_count = total;
-	s->sorted_valid = true;
-}
-
-void vrx_stream_rsort(vrx_stream_t *s)
-{
-	// 1. Gather all thread-local index arrays into one contiguous buffer
 	s->sorted_count = 0;
 	for (size_t t = 0; t < s->num_threads; ++t) {
 		size_t n = s->buckets[t].count;
-		if (n > 0) {
-			memcpy(s->sorted + s->sorted_count, s->buckets[t].indices, n * sizeof(vrx_sortentry_t));
-			s->sorted_count += n;
-		}
+		memcpy(s->sorted + s->sorted_count, s->buckets[t].indices, n * sizeof(vrx_sortentry_t));
+		s->sorted_count += n;
 	}
-
+	s->ranked = ranked;
 	s->sorted_valid = true;
-	if (s->sorted_count <= 1) {
+}
+
+void vrx_stream_qsort(vrx_stream_t *s)
+{
+	uint64_t start = SDL_GetTicksNS();
+	gather(s, false);
+	qsort(s->sorted, s->sorted_count, sizeof(vrx_sortentry_t), vrx_sortentry_cmp);
+	s->sort_ns = SDL_GetTicksNS() - start;
+}
+
+void vrx_stream_sort_ranked(vrx_stream_t *s)
+{
+	uint64_t start = SDL_GetTicksNS();
+	gather(s, true);
+	qsort(s->sorted, s->sorted_count, sizeof(vrx_sortentry_t), vrx_rank_cmp);
+	s->sort_ns = SDL_GetTicksNS() - start;
+}
+
+static void radix_sort(vrx_stream_t *s)
+{
+	if (s->sorted_count <= 1)
 		return;
-	}
 
 	// 2. Single-pass histogram build for all 8 bytes at once (1 read of keys instead of 8!)
 	uint32_t hist[8][256] = {0};
@@ -170,6 +182,14 @@ void vrx_stream_rsort(vrx_stream_t *s)
 	if (src != s->sorted) {
 		memcpy(s->sorted, src, s->sorted_count * sizeof(vrx_sortentry_t));
 	}
+}
+
+void vrx_stream_rsort(vrx_stream_t *s)
+{
+	uint64_t start = SDL_GetTicksNS();
+	gather(s, false);
+	radix_sort(s);
+	s->sort_ns = SDL_GetTicksNS() - start;
 }
 
 static bool vrx_stream_submit(vrx_stream_t *s, uint16_t tid, uint64_t key, uint16_t tag, const void *payload, size_t size, size_t align)

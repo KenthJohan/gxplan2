@@ -10,6 +10,7 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint32_t bytes_per_fr
 	ring->frame_index       = 0;
 	ring->generation        = 0;
 	atomic_init(&ring->head, 0);
+	atomic_init(&ring->usage, 0);
 	return true;
 }
 
@@ -22,6 +23,7 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
 	++ring->generation;
 	ring->mapped_base = mapped_base;
 	atomic_store_explicit(&ring->head, 0, memory_order_relaxed);
+	atomic_store_explicit(&ring->usage, 0, memory_order_relaxed);
 	return true;
 }
 
@@ -42,6 +44,9 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t align
 			return false;
 		next = aligned + bytes;
 	} while (!atomic_compare_exchange_weak_explicit(&ring->head, &current, next, memory_order_relaxed, memory_order_relaxed));
+	/* Each request consumes at least one byte. Both sums are bounded by
+	 * slice_size, so the byte sum cannot carry into the request count. */
+	atomic_fetch_add_explicit(&ring->usage, (UINT64_C(1) << 32) + bytes, memory_order_relaxed);
 	*slice = (vrx_gring_slice_t){
 	.byte_offset   = ring->frame_index * ring->slice_size + aligned,
 	.cpu_ptr       = ring->mapped_base + aligned,
@@ -53,4 +58,11 @@ void vrx_gring_get_dirty_range(const vrx_gring_allocator_t *ring, uint32_t *out_
 {
 	*out_offset = ring->frame_index * ring->slice_size;
 	*out_size   = atomic_load_explicit(&ring->head, memory_order_relaxed);
+}
+
+void vrx_gring_get_usage(const vrx_gring_allocator_t *ring, uint32_t *requests, uint64_t *useful_bytes)
+{
+	uint64_t usage = atomic_load_explicit(&ring->usage, memory_order_relaxed);
+	*requests = (uint32_t)(usage >> 32);
+	*useful_bytes = (uint32_t)usage;
 }

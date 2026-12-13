@@ -4,8 +4,8 @@
  *  @brief 64-bit render ordering key layout.
  *
  *  Keys sort ascending as 8-bit pass, 16-bit pipeline, 16-bit material, then
- *  24-bit depth. The caller is responsible for encoding transparency order and
- *  for ensuring the chosen depth representation matches that order.
+ *  24-bit depth. State-first sorting cannot preserve depth across materials.
+ *  For ranked sorting the low field instead specifies a unique order per pass.
  */
 
 #include <stdint.h>
@@ -39,3 +39,6 @@
 #define VRX_KEY_GET_MATERIAL(key) (((key) >> VRX_KEY_MATERIAL_SHIFT) & 0xFFFF)
 /** @brief Decode the low 24-bit depth field from a sort key. */
 #define VRX_KEY_GET_DEPTH(key) ((key) & VRX_KEY_DEPTH_MASK)
+
+/** @brief Compare passes and explicit ranks without considering binding state. */
+#define VRX_KEY_RANKED(key) ((key) & (UINT64_C(0xff00000000000000) | VRX_KEY_DEPTH_MASK))

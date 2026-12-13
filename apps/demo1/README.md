@@ -2,7 +2,13 @@
 
 Run from the repository root with `bake run apps/demo1`. Close the window to
 exit. The demo requires SDL 3 GPU support and a Vulkan driver supporting
-SPIR-V. For a bounded smoke test, run the built executable with `--frames 3`.
+SPIR-V. For a bounded smoke test, run `bake run apps/demo1 -- --frames 12`.
+Each line reports compiler counts and begin-to-submit CPU time in nanoseconds.
+Run `bake run apps/demo1 -- --verify` to compare separate reference and
+batched renders of two transformed triangles plus the particle grid. The
+demo checks both triangles are visible and compares every pixel. The
+[VRX test instructions](../../vendor/vrx/README.md#tests) also cover device
+timestamps and CPU workloads.
 
 The demo uploads a triangle, its indices, and its model matrix to the dynamic
 ring each frame. Indexed draws address matrices allocated through the transform
