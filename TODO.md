@@ -24,11 +24,12 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 5. Separate batching, allocation planning and T2 emission
 
-- [ ] Time resource resolution, validation, batching, allocation planning and T2 emission separately. Audit repeated lookups and validation across stages while preserving the checks at each trust boundary.
+- [ ] Before restructuring, capture the [Milestone 4 persistent-worker workloads](docs/benchmarks.md#persistent-worker-comparison). Time resource resolution, validation, batching, instance gathering, allocation planning, copy planning and T2 emission separately. Reconcile stage times with the serial interval on each trial, accounting for nested timers. Audit repeated lookups and validation across stages while preserving the checks at each trust boundary.
 - [ ] Measure T1 and T2 bytes per input draw and emitted batch. Evaluate compact internal representations against handle, range and lifetime tests.
 - [ ] Compare contiguous, fragmented and interleaved destination writes with the same useful payload. Measure copy count, bytes and planning time and verify destination contents against reference replay.
 - [ ] Move batching and emission from `vrx_t2.c` into `compiler/` and SDL validation and replay from `vrx_t2_sdlgpu.c` into `backend/sdlgpu/`. Share a private T2 contract between emitter and replay.
 - [ ] Build explicit compiler stages for scheduling, phase partitioning, local ordering, batch formation, allocation and copy planning, then T2 emission. Keep backend replay independent of optimization policy.
+- [ ] Define a private batch plan per phase with ordered packet ranges, binding requirements, instance counts and allocation needs. Give each phase its own scratch space and results. Assign shared offsets and emit commands in declared order. Test that varying independent planning order preserves instance order, side effects, binding state and rollback on failure.
 - [ ] Extract batch compatibility from vrx_t2cmd_same_batch. Compare complete effective state, geometry ranges, instance layout and shader semantics. Require permission to combine draws and preserve observable instance order and IDs.
 - [ ] Generalize transform-index gathering into instance-data gathering once a second layout is covered by tests. Retain the transform API only where it provides meaningful matrix allocation or validation.
 - [ ] Select direct or instanced draws using measured costs and backend limits. Split oversized batches. Keep ordered phases limited to compatible adjacent work.
@@ -38,10 +39,15 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
+Start with serial compilation. The [Milestone 4 worker measurements](docs/benchmarks.md#recording-and-total-time) show that recording scales better than total frame compilation. Use the single-phase and four-phase 100k workloads to distinguish per-phase overhead from potential parallel gains.
+
+- [ ] Rank serial stages by elapsed time from Milestone 5. Optimize the largest measured costs first and check the effect on total CPU time before tuning worker recording further.
+- [ ] Profile the [Milestone 4 gathering and ordering costs](docs/benchmarks.md#ordering-costs) and [short-frame regressions](docs/benchmarks.md#milestone-4-comparison). Separate packet traversal, partitioning, logical sequence validation and timing overhead on matching inputs.
+- [ ] Benchmark combined gathering and partitioning, key generation during gathering and compact ordering data against the existing passes. Skip sequence work only where uniqueness, deterministic ties, side-effect isolation and explicit boundaries remain guaranteed.
+- [ ] Compare serial and parallel ordering and batch planning for independent phases with 1, 2, 4 and 8 persistent workers. Include balanced and skewed phase sizes. Measure dispatch, synchronization, ordered assembly, peak scratch bytes and total CPU median and tails. Verify equivalent replay under shuffled completion and check single-phase overhead.
 - [ ] Investigate the [Milestone 3 small-write regression](docs/benchmarks.md#upload-and-memory-costs). Separate reservation, padding and planning costs. Measure metadata bytes per request and per allocation.
 - [ ] Compare incremental coalescing during recording with compiler-only merging. Check worker ordering, alignment gaps, rollback and overlapping writes.
 - [ ] Run real GPU uploads of 1, 4, 16, 32 and 64 MiB. Isolate GPU copy time and throughput from CPU submission overhead and synchronization waits. Include a no-copy control.
-- [ ] Profile the [Milestone 4 gathering and ordering costs](docs/benchmarks.md#ordering-costs) and [short-frame regressions](docs/benchmarks.md#milestone-4-comparison). Separate packet traversal, partitioning, logical sequence validation and timing overhead on matching inputs.
 - [ ] Investigate cumulative CPU regressions against Milestone 1 by stage. Where counters are available, profile cache misses and memory bandwidth for large command streams.
 - [ ] Keep sorting experiments in `compiler/`, allocation experiments in `resources/` and SDL cycling in `backend/sdlgpu/`. Run comparisons through the existing baseline harness.
 - [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation costs for moving or deleted objects.
