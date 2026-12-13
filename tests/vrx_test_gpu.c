@@ -109,8 +109,12 @@ vrx_buffer_handle_t test_buffer(vrx_t2_sdlgpu_t *backend, vrx_buffer_usage_t usa
 	return buffer;
 }
 
-void test_begin(vrx_t2_sdlgpu_t *backend, vrx_stream_t *stream)
+static const vrx_phase_desc_t phase     = {VRX_PHASE_STRICT};
+static const vrx_pass_desc_t  pass      = {.phases = &phase, .phase_count = 1};
+const vrx_frame_desc_t        test_desc = {&pass, 1};
+
+void test_begin(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame)
 {
 	assert(vrx_t2_sdlgpu_begin(backend));
-	assert(vrx_stream_begin(stream, backend->resources));
+	assert(vrx_frame_begin(frame, backend->resources, &backend->transforms, &test_desc));
 }

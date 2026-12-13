@@ -3,9 +3,9 @@
 
 void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 {
-	if (plan->frozen)
-		vrx_uploads_rollback(plan);
-	plan->producers = plan->used;
+	if (plan->state == VRX_RECORDING)
+		plan->producers = plan->used;
+	vrx_uploads_rollback(plan);
 	memset(plan->range_count, 0, sizeof(plan->range_count));
 	/* Only draw bindings need a searchable index. Upload validation
 	 * consumes the ordered log directly, including on copy-only frames. */
@@ -35,8 +35,8 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 
 void vrx_uploads_rollback(vrx_upload_plan_t *plan)
 {
-	plan->used   = plan->producers;
-	plan->frozen = false;
+	plan->used  = plan->producers;
+	plan->state = VRX_SEALED;
 }
 
 bool vrx_uploads_freeze(vrx_upload_plan_t *plan)
@@ -44,7 +44,7 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan)
 	if (plan->revision == UINT64_MAX)
 		return false;
 	++plan->revision;
-	plan->frozen = true;
+	plan->state = VRX_FROZEN;
 	return true;
 }
 

@@ -19,7 +19,6 @@ uint64_t vrx_next_generation(void);
 void     vrx_registry_begin(vrx_resources_t *resources);
 void     vrx_registry_end(vrx_resources_t *resources, bool submitted);
 void     vrx_registry_complete(vrx_resources_t *resources, uint32_t slot);
-uint64_t vrx_registry_generation(const vrx_resources_t *resources);
 bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_allocator_t *ring, uint64_t generation);
 
 /* Pin only live identities. Validation and replay use the pinned snapshot. */

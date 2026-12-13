@@ -25,14 +25,14 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. Today T0 is implicit and callers sort T1 draws. Milestone 4 moves ordering into the compiler. Milestone 7 adds the optional graph path.
+Arrows show data and control flow. The explicit sequence and worker path are implemented. The graph path remains a Milestone 7 target.
 
 ```mermaid
 flowchart TD
     App[Application or ECS] --> Workers[Worker encoders]
     App --> Sequence[Explicit pass sequence]
     App -.-> Graph[Optional T0 render graph]
-    Workers -->|Sealed T1 packets| Compiler[Frame compiler]
+    Workers -->|Joined T1 packets| Compiler[Frame compiler seals and orders work]
     Sequence --> Compiler
     Graph -.->|Live passes and constraints| Compiler
     Workers -->|Reserve mapped spans| Resources[Resource manager]
@@ -46,7 +46,7 @@ flowchart TD
 
 ## Target module dependencies
 
-Each arrow points from a consumer to a contract it uses. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
+Each arrow points from a consumer to a contract it uses. The current backend and emitter still share the public T2 definitions. The private T2 and graph dependencies below are targets. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,7 @@ flowchart LR
 
 ## Target compilation pipeline
 
-Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order.
+Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. Physical pass merging, graph scheduling and full binding deduplication remain future work.
 
 ```mermaid
 flowchart TD
@@ -84,15 +84,59 @@ flowchart TD
     Copies --> Emit[Emit T2 and omit redundant bindings]
 ```
 
+## Current recording and ordering
+
+The [frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequence of logical passes. Array position specifies order. IDs address declarations, including out-of-order IDs. A zero-initialized phase preserves painter order. The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution) defines depth, state and effect semantics.
+
+```mermaid
+flowchart TD
+    Begin[Claim generation and copy passes and phases] --> Workers[Exclusive worker arenas]
+    Workers --> Join[Application joins producers]
+    Join --> Seal[Compiler seals packets and producer reservations]
+    Seal --> Gather[Gather references in worker order]
+    Gather --> Spans[Partition by declared pass and phase]
+    Spans --> Seq[Order by unique logical sequence within phase]
+    Seq --> Split[Split before boundaries and around side effects]
+    Split --> Policy{Interval policy}
+    Policy -->|Strict or isolated| Keep[Keep sequence]
+    Policy -->|Front or back| Depth[Stable depth order]
+    Policy -->|Opaque| State[Stable pipeline then material then depth]
+    Policy -->|Unordered| Group[Stable pipeline then material]
+    Keep --> Validate[Validate bindings and form adjacent batches within intervals]
+    Depth --> Validate
+    State --> Validate
+    Group --> Validate
+    Validate --> Emit[Gather instance tables and emit copies]
+    Emit --> Render[Emit one render pass per declaration including empty passes]
+```
+
+| Current module under `vendor/vrx/src/` | Responsibility |
+|---|---|
+| `recording/encoder.c`, `recording/packet.h` | Copy pass and phase declarations, translate logical IDs to dense phase indices, pin buffers and copy typed packets |
+| `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous ranges following the explicit sequence |
+| `compiler/sort.c` | Reject duplicate logical IDs and order each interval using stable radix passes over varying digits only |
+| `vrx_t2.c` | Coordinate frame compilation, enforce interval limits on batching, translate logical passes into physical boundaries and invalidate bindings on pass or layout changes |
+| `attachment.h`, `vrx_t2_sdlgpu.c` | Share legal attachment operations with declaration validation. Check the T2 sequence independently and map each pass to SDL load, store and clear values |
+
+```text
+Worker arena, repeated per draw
+  16 B header   sequence:u32 depth:u32 phase:u16 pipeline:u16 material:u16 tag:u8 flags:u8
+  payload       indexed:72 B or array:120 B
+Compiler reference on x86-64
+  16 B          packet pointer | temporary radix key, then interval start
+```
+
+The compiler establishes sequence before sorting each interval so that a boundary stays in effect even if its first draw moves. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one declaration share its attachment operations. A later load requires a stored result.
+
 ## Current upload path
 
-The application still joins workers and sorts T1. Uploads share one dependency interval before the first render pass. The [allocation contract](../vendor/vrx/README.md#frame-allocation) defines the byte budgets and alignment.
+Uploads share one dependency interval before the first render pass. The [allocation contract](../vendor/vrx/README.md#frame-allocation) defines the byte budgets and alignment.
 
 ```mermaid
 flowchart TD
     Slot[Wait for slot fence and map staging] --> Reserve[Reserve source and one GPU slice]
     Reserve --> Log[Append request and write payload]
-    Log --> Join[Join all producers and sort T1]
+    Log --> Join[Join producers then seal and order phases in the compiler]
     Join --> Validate[Check draw ranges and form batches]
     Validate --> Tables[Reserve and fill storage for instance indices]
     Tables --> Freeze[Freeze ordered requests]
@@ -132,16 +176,16 @@ Each state describes one frame slot. A new recording generation begins after the
 ```mermaid
 stateDiagram-v2
     [*] --> Available
-    Available --> Recording : Begin and map staging
-    Recording --> Sorted : Join workers and sort
-    Sorted --> Recording : Record another draw
-    Sorted --> Planning : Validate and reserve instance tables
-    Planning --> Recording : Roll back failed compilation
-    Planning --> Frozen : Freeze requests and emit T2
-    Frozen --> Planning : Recompile from producer reservations
-    Frozen --> Frozen : Validation fails while mapped
+    Available --> Mapped : Wait for fence and map staging
+    Mapped --> Recording : Claim generation and copy declarations
+    Mapped --> Available : Cancel
     Recording --> Available : Join and cancel
-    Sorted --> Available : Cancel
+    Recording --> Sealed : Join and start compilation
+    Sealed --> Sealed : Failure rolls back compiler reservations
+    Sealed --> Available : Cancel
+    Sealed --> Frozen : Order and validate then freeze requests and emit T2
+    Frozen --> Sealed : Recompile identical producer inputs
+    Frozen --> Frozen : Validation fails while mapped
     Frozen --> Available : Cancel
     Frozen --> Validated : Check coverage and bindings then unmap
     Validated --> Available : Acquisition fails
@@ -151,7 +195,7 @@ stateDiagram-v2
     Blocked --> [*] : Finalize after device idle
 ```
 
-A frozen plan rejects further reservations. Recompilation replaces only the generated requests and gives the plan a new revision. A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay retains its references through that fence.
+Sealing rejects new packets and producer allocations even after a failed compile. Compiler reservations are legal only while sealed. Recompilation replaces only the generated requests and gives the plan a new revision. A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay retains its references through that fence.
 
 ## Current buffer lifecycle
 
@@ -170,7 +214,7 @@ stateDiagram-v2
     Retired --> [*] : Free owned storage or forget import
 ```
 
-The slot becomes reusable at **Detached**. Clearing a stream or recompiling leaves its frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
+The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
 
 ## Dependency and header rules
 

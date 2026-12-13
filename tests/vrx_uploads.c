@@ -5,43 +5,46 @@
 static void test_ranges(void)
 {
 	vrx_t2_sdlgpu_t  backend;
-	vrx_stream_t     stream;
+	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
-	assert(vrx_stream_init(&stream, 1, 4, 1024));
-	test_begin(&backend, &stream);
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
 	vrx_gring_slice_t a, b, c;
-	memset(backend.ring.mapped_base, 0xab, 256);
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 5, 4, &a));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 16, &b));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 8, 4, &c));
-	assert(b.destination.byte_offset == 16 && c.destination.byte_offset == 20);
-	memset(a.cpu_ptr, 1, 5);
-	memset(b.cpu_ptr, 2, 4);
-	memset(c.cpu_ptr, 3, 8);
-	for (unsigned i = 5; i < 16; ++i)
-		assert(backend.ring.mapped_base[i] == (i < 8 ? 0 : 0xab));
-
 	/* Reject transfer tails, gaps, slices crossing gaps and overruns. */
 	const uint32_t   invalid[][2] = {{0, 6}, {4, 4}, {8, 4}, {0, 20}, {16, 13}};
 	vrx_gcmd_array_t draw         = {
-	        .geometry       = {.vertices = a.destination, .vertex_stride = 4, .count = 1},
+	        .geometry       = {.vertex_stride = 4, .count = 1},
 	        .instance_count = 1,
     };
-	for (unsigned i = 0; i < SDL_arraysize(invalid); ++i) {
-		draw.geometry.vertices.byte_offset = invalid[i][0];
-		draw.geometry.vertices.byte_size   = invalid[i][1];
-		assert(vrx_stream_submit_array(&stream, 0, 0, &draw));
-		vrx_stream_rsort(&stream);
-		assert(!vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
-		vrx_stream_clear(&stream);
+	for (unsigned trial = 0; trial <= SDL_arraysize(invalid); ++trial) {
+		test_begin(&backend, &frame);
+
+		memset(backend.ring.mapped_base, 0xab, 256);
+		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 5, 4, &a));
+		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 16, &b));
+		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 8, 4, &c));
+		assert(b.destination.byte_offset == 16 && c.destination.byte_offset == 20);
+		memset(a.cpu_ptr, 1, 5);
+		memset(b.cpu_ptr, 2, 4);
+		memset(c.cpu_ptr, 3, 8);
+		for (unsigned i = 5; i < 16; ++i)
+			assert(backend.ring.mapped_base[i] == (i < 8 ? 0 : 0xab));
+
+		if (trial == SDL_arraysize(invalid)) {
+			draw.geometry.vertices           = b.destination;
+			draw.geometry.vertices.byte_size = 12;
+			draw.geometry.count              = 3;
+			assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
+			assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+			break;
+		}
+		draw.geometry.vertices             = a.destination;
+		draw.geometry.vertices.byte_offset = invalid[trial][0];
+		draw.geometry.vertices.byte_size   = invalid[trial][1];
+		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
+		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		assert(vrx_t2_sdlgpu_cancel(&backend));
 	}
-	draw.geometry.vertices           = b.destination;
-	draw.geometry.vertices.byte_size = 12;
-	draw.geometry.count              = 3;
-	assert(vrx_stream_submit_array(&stream, 0, 0, &draw));
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
 	assert(list.stats.emitted_copies == 2 && list.stats.requested_copies == 3);
 	assert(list.stats.useful_bytes == 17 && list.stats.transferred_bytes == 20 && list.staging_size == 28);
 	vrx_t2cmd_upload_buffer_t copies[2];
@@ -56,7 +59,7 @@ static void test_ranges(void)
 			vrx_t2cmd_bind_buffer_t binding;
 			memcpy(&binding, list.buffer + cursor, sizeof(binding));
 			binding.slice.byte_offset = 0;
-			memcpy(list.buffer + cursor, &binding, sizeof(binding));
+			memcpy((uint8_t *)list.buffer + cursor, &binding, sizeof(binding));
 			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 			assert(strstr(SDL_GetError(), "vertex buffer binding"));
 			rejected = true;
@@ -65,19 +68,19 @@ static void test_ranges(void)
 	}
 	assert(rejected);
 	vrx_t2cmd_list_free(&list);
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
 static void test_compiler_reservations(void)
 {
 	vrx_t2_sdlgpu_t    backend;
-	vrx_stream_t       stream;
+	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   first = {0}, second = {0};
 	vrx_frame_limits_t limits = {512, 256, 256, 256, 2};
 	test_backend_init_limits(&backend, &limits);
-	assert(vrx_stream_init(&stream, 1, 4, 1024));
-	test_begin(&backend, &stream);
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
+	test_begin(&backend, &frame);
 	vrx_gring_slice_t matrices;
 	assert(vrx_transforms_alloc(&backend.transforms, 2, &matrices));
 	memset(matrices.cpu_ptr, 0, 128);
@@ -94,25 +97,24 @@ static void test_compiler_reservations(void)
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
 	draw.transforms.byte_size = 64;
-	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	draw.transforms.byte_offset += 64;
-	assert(vrx_stream_submit_indexed(&stream, 0, 1, &draw));
-	vrx_stream_rsort(&stream);
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &draw));
 
 	/* Reference needs three requests. A failure on the second table
 	 * must return the first table's capacity for the optimized retry. */
-	assert(!vrx_t2cmd_compile(&first, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_REFERENCE));
+	assert(!vrx_frame_compile(&frame, &first, VRX_COMPILE_REFERENCE));
 	uint32_t count;
 	uint64_t bytes;
 	vrx_gring_get_usage(&backend.ring, &count, &bytes);
 	assert(count == 1 && bytes == 128 && !first.head);
-	assert(vrx_t2cmd_compile(&first, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &first, VRX_COMPILE_OPTIMIZED));
 	assert(first.staging_size == 160 && first.stats.requested_copies == 2 && first.stats.emitted_copies == 1);
-	assert(vrx_t2cmd_compile(&second, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &second, VRX_COMPILE_OPTIMIZED));
 	assert(second.staging_size == first.staging_size && second.plan_revision != first.plan_revision);
 	assert(!vrx_t2_sdlgpu_submit(&backend, &first) && gpu.mapped && strstr(SDL_GetError(), "Stale"));
 	assert(vrx_t2_sdlgpu_cancel(&backend));
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	vrx_gring_slice_t storage;
 	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 257, 4, &storage));
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 255, 4, &storage));
@@ -122,7 +124,7 @@ static void test_compiler_reservations(void)
 	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 4, &storage));
 	vrx_t2cmd_list_free(&first);
 	vrx_t2cmd_list_free(&second);
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
@@ -151,12 +153,12 @@ static void *produce(void *arg)
 static void test_joined_writes(void)
 {
 	vrx_t2_sdlgpu_t    backend;
-	vrx_stream_t       stream;
+	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   list   = {0};
 	vrx_frame_limits_t limits = {12 * WORDS, 4 * WORDS, 4 * WORDS, 4 * WORDS, WORKERS * EACH};
 	test_backend_init_limits(&backend, &limits);
-	assert(vrx_stream_init(&stream, 1, 1, 128));
-	test_begin(&backend, &stream);
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 1, 128}));
+	test_begin(&backend, &frame);
 	producer_t producers[WORKERS];
 	pthread_t  workers[WORKERS];
 	for (unsigned i = 0; i < WORKERS; ++i) {
@@ -166,9 +168,8 @@ static void test_joined_writes(void)
 	for (unsigned i = 0; i < WORKERS; ++i)
 		assert(!pthread_join(workers[i], NULL));
 
-	vrx_stream_rsort(&stream);
 	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, mode));
+		assert(vrx_frame_compile(&frame, &list, mode));
 		assert(list.stats.requested_copies == WORKERS * EACH && list.stats.transferred_bytes == 12 * WORDS);
 		uint32_t replay[3][WORDS] = {0};
 		size_t   cursor           = sizeof(vrx_t2cmd_op_t);
@@ -189,7 +190,7 @@ static void test_joined_writes(void)
 				assert(replay[i % 3][producers[w].slices[i].byte_offset / 4] == w * EACH + i + 1);
 	}
 	vrx_t2cmd_list_free(&list);
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 

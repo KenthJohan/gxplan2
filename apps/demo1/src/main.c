@@ -77,7 +77,7 @@ cleanup:
 	return result;
 }
 
-static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pair)
+static bool submit_draws(vrx_frame_t *frame, vrx_t2_sdlgpu_t *backend, bool pair)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
@@ -115,16 +115,16 @@ static bool submit_draws(vrx_stream_t *stream, vrx_t2_sdlgpu_t *backend, bool pa
 		cmd.transforms = transform.destination;
 		cmd.transforms.byte_offset += i * VRX_TRANSFORM_BYTES;
 		cmd.transforms.byte_size = VRX_TRANSFORM_BYTES;
-		if (!vrx_stream_submit_indexed(stream, 0, VRX_KEY_MAKE(0, 0, 0, i), &cmd))
-			return SDL_SetError("VRX stream is full");
+		if (!vrx_encoder_indexed(vrx_frame_encoder(frame, 0), (vrx_draw_t){.sequence = i}, &cmd))
+			return SDL_SetError("VRX frame is full");
 	}
 	vrx_gcmd_array_t particles = {
 	.model_matrix   = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
 	.geometry       = {.vertices = cmd.geometry.vertices, .vertex_stride = sizeof(vertex_t), .count = 3},
 	.instance_count = 32,
 	};
-	if (!vrx_stream_submit_array(stream, 0, VRX_KEY_MAKE(1, 1, 0, 0), &particles))
-		return SDL_SetError("VRX stream is full");
+	if (!vrx_encoder_array(vrx_frame_encoder(frame, 0), (vrx_draw_t){.pipeline = 1, .phase = 1}, &particles))
+		return SDL_SetError("VRX frame is full");
 	return true;
 }
 
@@ -170,11 +170,11 @@ static void report_frame(uint64_t frame, const vrx_t2cmd_list_t *list, uint64_t 
 	printf("frame=%" PRIu64 " input=%u draws=%u batches=%u instances=%" PRIu64
 	       " pipelines=%u materials=%u buffers=%" PRIu64 " requests=%u copies=%u"
 	       " useful_B=%" PRIu64 " transfer_B=%" PRIu64 " peak_B=%" PRIu64 " t2_B=%zu"
-	       " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " compile_ns=%" PRIu64 " cpu_ns=%" PRIu64 "\n",
+	       " t1_B=%" PRIu64 " gather_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " compile_ns=%" PRIu64 " cpu_ns=%" PRIu64 "\n",
 	frame, s->input_draws, s->emitted_draws, s->batches, s->instances, s->pipeline_changes,
 	s->material_changes, s->buffer_changes, s->requested_copies, s->emitted_copies,
 	s->useful_bytes, s->transferred_bytes, s->peak_bytes, list->head,
-	s->sort_ns, s->batch_ns, s->compile_ns, cpu_ns);
+	s->t1_bytes, s->gather_ns, s->partition_ns, s->sort_ns, s->batch_ns, s->compile_ns, cpu_ns);
 }
 
 int main(int argc, char **argv)
@@ -190,7 +190,7 @@ int main(int argc, char **argv)
 	SDL_GPUDevice           *device       = NULL;
 	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
 	vrx_t2_sdlgpu_t          backend      = {0};
-	vrx_stream_t             stream       = {0};
+	vrx_frame_t              frame        = {0};
 	vrx_t2cmd_list_t         commands;
 	bool                     claimed = false;
 	vrx_t2cmd_list_init(&commands);
@@ -218,8 +218,8 @@ int main(int argc, char **argv)
 	backend.pipeline_count         = 2;
 	backend.materials              = &material;
 	backend.material_count         = 1;
-	if (!vrx_stream_init(&stream, 1, 64, 4096)) {
-		SDL_SetError("VRX stream initialization failed");
+	if (!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 64, 4096})) {
+		SDL_SetError("VRX frame initialization failed");
 		goto cleanup;
 	}
 	if (verify) {
@@ -244,7 +244,12 @@ int main(int argc, char **argv)
 		if (!download || !reference)
 			goto cleanup;
 	}
-	bool running = true;
+	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
+	const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0.05f, 0.06f, 0.09f, 1}},
+	     .phases                              = phases,
+	     .phase_count                         = 2};
+	const vrx_frame_desc_t desc     = {&pass, 1};
+	bool                   running  = true;
 	while (running) {
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
@@ -256,19 +261,14 @@ int main(int argc, char **argv)
 
 		if (verify)
 			backend.offscreen_target = targets[frames];
-		if (!vrx_t2_sdlgpu_begin(&backend) || !vrx_stream_begin(&stream, backend.resources))
+		if (!vrx_t2_sdlgpu_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
 			goto cleanup;
 
-		if (!submit_draws(&stream, &backend, verify))
+		if (!submit_draws(&frame, &backend, verify))
 			goto cleanup;
 
 		vrx_compile_mode_t mode = verify && !frames ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
-		if (mode == VRX_COMPILE_REFERENCE)
-			vrx_stream_qsort(&stream);
-		else
-			vrx_stream_rsort(&stream);
-
-		if (!vrx_t2cmd_compile(&commands, &stream, &backend.ring, &backend.transforms, mode)) {
+		if (!vrx_frame_compile(&frame, &commands, mode)) {
 			SDL_SetError("VRX Tier 2 compilation failed");
 			goto cleanup;
 		}
@@ -302,7 +302,7 @@ cleanup:
 	free(reference);
 	if (result)
 		fprintf(stderr, "VRX demo failed: %s\n", SDL_GetError());
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&commands);
 	if (device) {
 		if (!vrx_t2_sdlgpu_fini(&backend)) {

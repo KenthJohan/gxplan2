@@ -38,7 +38,6 @@ typedef struct {
 	size_t                          pipeline_count;   /**< Number of pipeline handles. */
 	const vrx_sdlgpu_material_t    *materials;        /**< Borrowed material table. */
 	size_t                          material_count;   /**< Number of material handles. */
-	SDL_FColor                      clear_color;      /**< Frame's render-pass clear color. */
 	vrx_gring_allocator_t           ring;             /**< Active frame staging allocator. */
 	vrx_transforms_t                transforms;       /**< Transform allocation registry. */
 	uint64_t                        cpu_frame_ns;     /**< Begin through successful submission, including waits. */
@@ -115,6 +114,6 @@ bool vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend);
  *  successfully, false otherwise.
  *  @warning Frame-submit hot boundary, not a draw hot path. This performs full
  *  command validation, upload encoding, command recording, and SDL submission;
- *  call it once after all producers, sorting, and compilation have completed.
+ *  call it once after all producers and compilation have completed.
  */
 bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list);

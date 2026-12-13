@@ -4,13 +4,13 @@
  *  @brief Umbrella include for the VRX rendering command library.
  *
  *  VRX separates frame work into concurrent command/staging producers, a joined
- *  sort and compile boundary, and backend execution. API comments identify
+ *  compile boundary, and backend execution. API comments identify
  *  producer hot paths, frame-boundary work, and setup/teardown operations so
  *  callers can keep allocation, validation, and synchronization out of the
  *  wrong phase.
  *
- *  The normal frame order is begin, stream begin, concurrent allocation and command
- *  submission, sort, compile, and submit. See the VRX README for the full
+ *  The normal frame order is begin, frame begin, concurrent allocation and command
+ *  recording, compile, and submit. See the VRX README for the full
  *  lifecycle and draw contracts.
  */
 
@@ -19,8 +19,7 @@
 #include "vrx/vrx_resource.h"
 #include "vrx/vrx_buffer.h"
 #include "vrx/vrx_geometry.h"
-#include "vrx/vrx_stream.h"
-#include "vrx/vrx_key.h"
+#include "vrx/vrx_frame.h"
 #include "vrx/vrx_t2_sdlgpu.h"
 #include "vrx/vrx_gcmd.h"
 #include "vrx/vrx_gring.h"

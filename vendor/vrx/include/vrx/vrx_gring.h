@@ -66,7 +66,7 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
  *  @param[out] slice Writable span and destination on success.
  *  @return False on invalid input or exhaustion without consuming capacity.
  *  @note Hot path. Concurrent reservations require no heap allocation. Join all
- *  writers before consuming their data. Successful compilation freezes allocation.
+ *  writers before consuming their data. Compilation seals producer allocation.
  */
 bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice);
 

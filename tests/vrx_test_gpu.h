@@ -27,4 +27,6 @@ void test_backend_init_limits(vrx_t2_sdlgpu_t *backend, const vrx_frame_limits_t
 
 void                test_backend_init(vrx_t2_sdlgpu_t *backend, uint32_t capacity);
 vrx_buffer_handle_t test_buffer(vrx_t2_sdlgpu_t *backend, vrx_buffer_usage_t usage, uint32_t bytes);
-void                test_begin(vrx_t2_sdlgpu_t *backend, vrx_stream_t *stream);
+void                test_begin(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame);
+
+extern const vrx_frame_desc_t test_desc;

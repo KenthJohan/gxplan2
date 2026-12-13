@@ -68,7 +68,7 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
 		ring->uploads->buffers[i] = vrx_frame_buffer(generation, i);
 	ring->uploads->used     = (vrx_frame_usage_t){0};
 	ring->uploads->revision = 0;
-	ring->uploads->frozen   = false;
+	ring->uploads->state    = VRX_MAPPED;
 	return true;
 }
 
@@ -78,7 +78,7 @@ static uint32_t align_offset(uint32_t offset, uint32_t alignment)
 	return (offset + alignment - 1) & ~(alignment - 1);
 }
 
-bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
+static bool reserve(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
 {
 	if (!ring || !ring->mapped_base || !slice || !bytes || !alignment ||
 	    alignment > 256 || (alignment & (alignment - 1)))
@@ -86,7 +86,7 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint
 	if (alignment < 4)
 		alignment = 4;
 	vrx_upload_plan_t *plan = ring->uploads;
-	if (plan->frozen || ((uintptr_t)ring->mapped_base & (alignment - 1)) || bytes > plan->limits.staging_bytes)
+	if (((uintptr_t)ring->mapped_base & (alignment - 1)) || bytes > plan->limits.staging_bytes)
 		return false;
 	vrx_frame_arena_t arena;
 	switch (usage) {
@@ -129,6 +129,16 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint
 		memset(ptr + bytes, 0, size - bytes);
 	*slice = (vrx_gring_slice_t){ptr, {plan->buffers[arena], dst, bytes}};
 	return true;
+}
+
+bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
+{
+	return ring && ring->uploads && ring->uploads->state < VRX_SEALED && reserve(ring, usage, bytes, alignment, slice);
+}
+
+bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, vrx_gring_slice_t *slice)
+{
+	return ring->uploads->state == VRX_SEALED && reserve(ring, VRX_BUFFER_STORAGE, bytes, 16, slice);
 }
 
 void vrx_gring_get_usage(const vrx_gring_allocator_t *ring, uint32_t *requests, uint64_t *useful_bytes)

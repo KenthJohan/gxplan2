@@ -8,14 +8,14 @@ static int            token;
 static unsigned       draws, vertex_binds, index_binds, storage_binds, uniforms, passes, pipeline_binds;
 static SDL_GPUBuffer *vertex_buffer, *index_buffer, *transform_buffer;
 static SDL_GPUBuffer *ring_buffers[3];
-static unsigned uploads;
-static unsigned submissions;
+static unsigned       uploads;
+static unsigned       submissions;
 typedef struct {
 	uint32_t buffer, source, destination, size;
 } expected_upload_t;
 static expected_upload_t expected[8];
-static unsigned expected_count;
-static bool no_swapchain, fail_copy, fail_submit;
+static unsigned          expected_count;
+static bool              no_swapchain, fail_copy, fail_submit;
 enum { CAPACITY = 768 };
 
 SDL_GPUCommandBuffer *SDLCALL SDL_AcquireGPUCommandBuffer(SDL_GPUDevice *device)
@@ -75,6 +75,9 @@ const SDL_GPUColorTargetInfo *target, Uint32 count, const SDL_GPUDepthStencilTar
 	assert(commands && target && count == 1 && !depth);
 	assert(uploads == expected_count);
 	assert(target->load_op == (passes == 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD));
+	if (!submissions && !passes)
+		assert(target->clear_color.r == 0.25f && target->clear_color.g == 0.5f && target->clear_color.b == 0.75f && target->clear_color.a == 1);
+	assert(target->store_op == (passes ? SDL_GPU_STOREOP_DONT_CARE : SDL_GPU_STOREOP_STORE));
 	++passes;
 	return (SDL_GPURenderPass *)&token;
 }
@@ -159,7 +162,7 @@ SDL_GPUFence *SDLCALL SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBu
 static void reject_upload(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list, unsigned i,
 vrx_t2cmd_upload_buffer_t invalid)
 {
-	uint8_t *data = list->buffer + sizeof(vrx_t2cmd_op_t) + i * sizeof(invalid);
+	uint8_t                  *data = (uint8_t *)list->buffer + sizeof(vrx_t2cmd_op_t) + i * sizeof(invalid);
 	vrx_t2cmd_upload_buffer_t saved;
 	memcpy(&saved, data, sizeof(saved));
 	memcpy(data, &invalid, sizeof(invalid));
@@ -169,14 +172,21 @@ vrx_t2cmd_upload_buffer_t invalid)
 
 int main(void)
 {
-	vrx_stream_t stream;
-	assert(vrx_stream_init(&stream, 1, 4, 1024));
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
 	vrx_t2cmd_list_t list;
 	vrx_t2cmd_list_init(&list);
-	vrx_t2_sdlgpu_t backend;
+	vrx_t2_sdlgpu_t    backend;
 	vrx_frame_limits_t limits = {CAPACITY, 256, 512, CAPACITY, 16};
 	test_backend_init_limits(&backend, &limits);
-	test_begin(&backend, &stream);
+	const vrx_phase_desc_t phases[2]     = {{0}, {0}};
+	vrx_pass_desc_t        passes_desc[] = {
+    {.id = 22, .phases = phases, .phase_count = 2, .color.clear = {0.25f, 0.5f, 0.75f, 1}},
+    {.id = 1, .phases = phases, .phase_count = 1, .color = {.load = VRX_LOAD, .store = VRX_STORE_DISCARD}},
+    };
+	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes_desc, 2}));
+	passes_desc[0].color.clear[0] = 1; /* caller declarations no longer borrowed */
 	assert(backend.ring.frame_index == 0);
 	vrx_gring_slice_t slice;
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 3, 1, &slice));
@@ -201,40 +211,42 @@ int main(void)
 	/* One index allocation can be viewed using two element widths. */
 	static int external[2];
 	vertex_buffer = (SDL_GPUBuffer *)&external[0];
-	index_buffer = (SDL_GPUBuffer *)&external[1];
+	index_buffer  = (SDL_GPUBuffer *)&external[1];
 	vrx_buffer_handle_t vertices, indices;
-	vrx_buffer_desc_t desc = {128, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "vertices"};
+	vrx_buffer_desc_t   desc = {128, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "vertices"};
 	assert(vrx_t2_sdlgpu_import_buffer(&backend, vertex_buffer, &desc, &vertices));
 	desc = (vrx_buffer_desc_t){128, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, "indices"};
 	assert(vrx_t2_sdlgpu_import_buffer(&backend, index_buffer, &desc, &indices));
 	vrx_gcmd_indexed_t indexed = {
-		.geometry = {
-			.vertices = {vertices, 8, 120}, .indices = {indices, 2, 6}, .vertex_stride = 4,
-			.index_format = VRX_INDEX_U16, .count = 3,
-		},
-		.instance_count = 2,
-		.transforms = transform_a.destination,
+	.geometry = {
+	.vertices      = {vertices, 8, 120},
+	.indices       = {indices, 2, 6},
+	.vertex_stride = 4,
+	.index_format  = VRX_INDEX_U16,
+	.count         = 3,
+	},
+	.instance_count = 2,
+	.transforms     = transform_a.destination,
 	};
 	vrx_gcmd_array_t array = {
-		.model_matrix = {2},
-		.geometry = {.vertices = {vertices, 12, 116}, .vertex_stride = 4, .count = 7},
-		.instance_count = 3,
+	.model_matrix   = {2},
+	.geometry       = {.vertices = {vertices, 12, 116}, .vertex_stride = 4, .count = 7},
+	.instance_count = 3,
 	};
-	assert(vrx_stream_submit_array(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &array));
-	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 0), &indexed));
-	indexed.transforms = transform_b.destination;
-	indexed.geometry.indices = (vrx_buffer_slice_t){indices, 4, 20};
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 22, .phase = 1}, &array));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 22}, &indexed));
+	indexed.transforms            = transform_b.destination;
+	indexed.geometry.indices      = (vrx_buffer_slice_t){indices, 4, 20};
 	indexed.geometry.index_format = VRX_INDEX_U32;
-	indexed.geometry.count = 5;
-	indexed.instance_count = 4;
-	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(1, 0, 0, 0), &indexed));
+	indexed.geometry.count        = 5;
+	indexed.instance_count        = 4;
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 1, .sequence = 0}, &indexed));
 	assert(vrx_buffer_release(backend.resources, indices));
-	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &indexed));
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &indexed));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	expected_count = 2;
-	expected[0] = (expected_upload_t){0, 0, 0, 4};
-	expected[1] = (expected_upload_t){2, 64, 0, 480};
+	expected[0]    = (expected_upload_t){0, 0, 0, 4};
+	expected[1]    = (expected_upload_t){2, 64, 0, 480};
 	assert(list.staging_size == 544);
 	/* A static registration is never a legal frame upload destination. */
 	vrx_t2cmd_upload_buffer_t invalid;
@@ -243,36 +255,42 @@ int main(void)
 	reject_upload(&backend, &list, 0, invalid);
 	const vrx_compile_stats_t *stats = &list.stats;
 	assert(stats->input_draws == 3 && stats->emitted_draws == 3 && !stats->batches);
-	assert(stats->instances == 9 && stats->pipeline_changes == 2 && stats->material_changes == 2);
+	assert(stats->instances == 9 && stats->pipeline_changes == 3 && stats->material_changes == 3);
 	assert(stats->buffer_changes == 9 && stats->requested_copies == 5 && stats->emitted_copies == 2);
 	assert(stats->useful_bytes == 3 + 6 * (64 + 16) && stats->transferred_bytes == 484);
 	assert(vrx_buffer_release(backend.resources, vertices));
-	vrx_stream_clear(&stream);
-	memset(stream.buckets[0].arena.buffer, 0, stream.buckets[0].arena.capacity);
-	size_t list_size = list.head;
-	uint8_t *list_buffer = list.buffer;
+	assert(!vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 22}, &array));
+	size_t         list_size   = list.head;
+	const uint8_t *list_buffer = list.buffer;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(list.head == list_size && list.buffer == list_buffer);
 	assert(draws == 3 && vertex_binds == 3 && index_binds == 2 && storage_binds == 4 && uniforms == 3);
-	assert(passes == 2 && pipeline_binds == 2 && uploads == 2);
+	assert(passes == 2 && pipeline_binds == 3 && uploads == 2);
 
 	/* Exercise empty, stale, malformed, and nonzero-slot frame lists. */
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 1);
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	vrx_t2cmd_op_t first;
 	memcpy(&first, list.buffer, sizeof(first));
 	assert(first.op == VRX_T2OP_BEGIN_RENDER_PASS && list.staging_size == 0);
+	vrx_t2cmd_render_pass_t bad_pass;
+	memcpy(&bad_pass, list.buffer, sizeof(bad_pass));
+	bad_pass.color.load = VRX_LOAD;
+	memcpy((uint8_t *)list.buffer, &bad_pass, sizeof(bad_pass));
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	bad_pass.color.load  = VRX_CLEAR;
+	bad_pass.color.store = (vrx_store_op_t)42;
+	memcpy((uint8_t *)list.buffer, &bad_pass, sizeof(bad_pass));
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 5, 1, &slice));
 	assert(vrx_t2_sdlgpu_cancel(&backend));
-	test_begin(&backend, &stream);
-	vrx_stream_rsort(&stream);
+	test_begin(&backend, &frame);
 	memset(backend.ring.mapped_base, 0xff, CAPACITY);
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 5, 1, &slice));
 	memset(slice.cpu_ptr, 1, 5);
 	assert(slice.destination.byte_offset == CAPACITY && slice.destination.byte_size == 5);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(stats->requested_copies == 1 && stats->useful_bytes == 5);
 	assert(stats->emitted_copies == 1 && stats->transferred_bytes == 8);
 	vrx_t2cmd_upload_buffer_t upload;
@@ -283,21 +301,21 @@ int main(void)
 	invalid = upload;
 	invalid.destination.byte_offset += 4;
 	reject_upload(&backend, &list, 0, invalid);
-	invalid = upload;
+	invalid               = upload;
 	invalid.source_offset = 4;
 	reject_upload(&backend, &list, 0, invalid);
 	invalid.source_offset = UINT32_MAX - 3;
 	reject_upload(&backend, &list, 0, invalid);
-	invalid = upload;
+	invalid                         = upload;
 	invalid.destination.byte_offset = UINT32_MAX - 3;
 	reject_upload(&backend, &list, 0, invalid);
-	invalid = upload;
+	invalid                       = upload;
 	invalid.destination.buffer.id = UINT64_MAX;
 	reject_upload(&backend, &list, 0, invalid);
 	invalid = upload;
 	++invalid.source_generation;
 	reject_upload(&backend, &list, 0, invalid);
-	invalid = upload;
+	invalid                       = upload;
 	invalid.destination.byte_size = 4;
 	reject_upload(&backend, &list, 0, invalid);
 	invalid.destination.byte_size = 0;
@@ -306,40 +324,38 @@ int main(void)
 	reject_upload(&backend, &list, 0, invalid);
 	invalid.destination.byte_size = 5;
 	reject_upload(&backend, &list, 0, invalid);
-	invalid = upload;
+	invalid    = upload;
 	invalid.op = VRX_T2OP_END_COPY_PASS;
 	reject_upload(&backend, &list, 0, invalid);
 	vrx_t2cmd_op_t invalid_begin = {VRX_T2OP_BEGIN_RENDER_PASS};
-	memcpy(list.buffer, &invalid_begin, sizeof(invalid_begin));
+	memcpy((uint8_t *)list.buffer, &invalid_begin, sizeof(invalid_begin));
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 	first.op = VRX_T2OP_BEGIN_COPY_PASS;
-	memcpy(list.buffer, &first, sizeof(first));
+	memcpy((uint8_t *)list.buffer, &first, sizeof(first));
 	assert(vrx_t2_sdlgpu_cancel(&backend));
-	test_begin(&backend, &stream);
-	vrx_stream_rsort(&stream);
+	test_begin(&backend, &frame);
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 5, 1, &slice));
 	memset(slice.cpu_ptr, 2, 5);
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(strstr(SDL_GetError(), "Stale") && gpu.mapped);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	reject_upload(&backend, &list, 0, upload);
 	uploads = passes = 0;
-	expected[0] = (expected_upload_t){2, 0, CAPACITY, 8};
-	expected_count = 1;
+	expected[0]      = (expected_upload_t){2, 0, CAPACITY, 8};
+	expected_count   = 1;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(uploads == 1 && passes == 1);
 
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 2);
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	uploads = passes = 0;
-	expected_count = 0;
+	expected_count   = 0;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(uploads == 0 && passes == 1);
 	assert(!stats->requested_copies && !stats->emitted_copies && !stats->transferred_bytes && !stats->useful_bytes);
 
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 0);
 	assert(gpu.waits == 1);
 	/* Separate stores with a source gap and a second destination, followed
@@ -349,65 +365,61 @@ int main(void)
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, 4, 4, &i));
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 4, &slice));
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 16, &slice));
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(stats->emitted_copies == 4 && stats->transferred_bytes == 16);
 	memcpy(&upload, list.buffer + sizeof(first), sizeof(upload));
 	reject_upload(&backend, &list, 1, upload);
 	reject_upload(&backend, &list, 2, upload);
-	invalid = upload;
+	invalid                       = upload;
 	invalid.destination.byte_size = 8;
 	reject_upload(&backend, &list, 0, invalid);
-	invalid = upload;
+	invalid               = upload;
 	invalid.source_offset = 8;
 	reject_upload(&backend, &list, 2, invalid);
 	invalid.destination.byte_offset = 4;
-	invalid.destination.byte_size = 12;
+	invalid.destination.byte_size   = 12;
 	reject_upload(&backend, &list, 2, invalid);
 	uploads = passes = 0;
-	expected[0] = (expected_upload_t){0, 0, 0, 4};
-	expected[1] = (expected_upload_t){1, 4, 0, 4};
-	expected[2] = (expected_upload_t){0, 8, 4, 4};
-	expected[3] = (expected_upload_t){0, 16, 16, 4};
-	expected_count = 4;
+	expected[0]      = (expected_upload_t){0, 0, 0, 4};
+	expected[1]      = (expected_upload_t){1, 4, 0, 4};
+	expected[2]      = (expected_upload_t){0, 8, 4, 4};
+	expected[3]      = (expected_upload_t){0, 16, 16, 4};
+	expected_count   = 4;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(uploads == 4 && passes == 1);
 
-	test_begin(&backend, &stream);
-	vrx_stream_rsort(&stream);
+	test_begin(&backend, &frame);
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 4, 1, &slice));
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	uploads = passes = 0;
-	no_swapchain = true;
-	unsigned before = submissions;
+	no_swapchain     = true;
+	unsigned before  = submissions;
 	assert(vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(submissions == before + 1 && uploads == 0 && passes == 0);
 	no_swapchain = false;
 
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 2);
 	array.geometry.vertices.buffer = test_buffer(&backend, VRX_BUFFER_VERTEX, 128);
-	test_buffer_t *partial = &gpu.buffers[gpu.created - 1];
-	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
+	test_buffer_t *partial         = &gpu.buffers[gpu.created - 1];
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
 	assert(vrx_buffer_release(backend.resources, array.geometry.vertices.buffer));
-	vrx_stream_rsort(&stream);
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 4, 1, &slice));
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	fail_copy = true;
-	before = submissions;
+	before    = submissions;
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(submissions == before + 1 && !partial->released);
 	fail_copy = false;
 
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 0);
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	expected_count = 0;
-	fail_submit = true;
+	fail_submit    = true;
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(!vrx_t2_sdlgpu_begin(&backend));
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 	assert(partial->released && gpu.idle == 1 && gpu.fences == 6 && gpu.created == gpu.released && !gpu.transfers);

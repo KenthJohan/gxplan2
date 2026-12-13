@@ -23,6 +23,46 @@ List commands, outcomes and evidence that the completion criteria were met.
 Where applicable, record workload, hardware, backend, baseline and measured results with units.
 -->
 
+## 4. Separate recording, scheduling and phase ordering
+
+Completed 2026-12-13
+
+- [x] Before splitting the stream, capture separate recording, worker synchronization and gathering timings plus T1 bytes per input draw. Preserve the existing end-to-end series. Add phase partitioning and local sort timings as those stages land.
+- [x] Run fixed workloads with 1, 2, 4 and 8 persistent workers. Measure recording speedup separately from serial compilation and report thread startup outside the steady-state interval.
+- [x] Compare phase-local sorting with the Milestone 3 global radix path on equivalent legal orderings. Keep a separate correctness check for depth and painter order.
+- [x] Retain individual timing samples and report median, P95 and P99 for extended runs using the [sampling guidance](docs/benchmarks.md#future-comparisons).
+- [x] Split `vrx_stream.c` between `recording/` for packet production and `compiler/` for scheduling, gathering and sorting. Move sort keys into private compiler headers.
+- [x] Introduce frame, worker encoder, logical pass and phase descriptors. Start with an explicit pass sequence independent of pass IDs. Declare render attachments, load/store operations and phase order separately from physical pass boundaries.
+- [x] Keep thread-local arenas and compact packet references. Record phase, pipeline, material, geometry, instance data, depth and logical sequence as appropriate. Define side effects and explicit ordering boundaries. Default to strict ordering unless reordering is permitted.
+- [x] Move gathering, partitioning and key generation inside frame compilation. Seal recording before compilation and reject mutation of the compiled snapshot. Expose begin, record, compile and submit as the normal lifecycle.
+- [x] Implement strict painter order, front-to-back, back-to-front, opaque state grouping and explicitly unordered phases. Use depth before state for conventional alpha blending. Resolve ties with deterministic logical IDs independent of worker assignment.
+- [x] Keep radix sorting as an internal phase algorithm. Skip unnecessary sorts. Choose key widths from measured limits and validate compact IDs. Remove caller-built VRX_KEY_MAKE keys, public sort prerequisites and redundant sort paths after migrating callers.
+- [x] Allow multiple phases in one physical render pass. Reset binding state at actual pass boundaries and incompatible layout changes.
+
+**Done when** shuffled worker submissions produce the same required ordering, transparent draws sort across materials, UI painter order survives batching, and empty frames compile without a manual sort.
+
+### Decisions and deviations
+
+- The old packed key coupled pass identity and binding choices to draw order. A caller could mutate the stream after sorting or sort transparent work by material. The [frame API](vendor/vrx/README.md#frame-lifecycle) copies explicit declarations, hands out generation-bound encoders and seals all producer inputs at compilation. Recompilation uses the same inputs. A failed compile rolls back generated reservations and leaves recording closed. Public key construction, sorting, stream clearing and writable sorted entries are gone.
+- [Recording](vendor/vrx/src/recording/encoder.c) owns cache-line-aligned workers and typed packets. A 16-byte header precedes each copied payload. [Scheduling](vendor/vrx/src/compiler/schedule.c) gathers 16-byte references and partitions them in declared order. Pass IDs retain the prior 8-bit domain. Up to 65,536 phases per frame and 16-bit pipeline and material indices fit the header with room for full 32-bit depth and sequence. The measured workloads use up to 100,000 logical IDs, four phases and 256 materials. Tests also exercise the compact limits and high sequence and depth bits.
+- [Local ordering](vendor/vrx/src/compiler/sort.c) first establishes unique sequence within each phase, then splits at boundaries and isolates side effects. Stable radix uses 32-bit sequence, depth or binding state and up to 64 bits for opaque state plus depth. It skips ordered ranges and constant digits. Both modes use that order. Independent CPU expectations check the results.
+- The [current rendering path](docs/architecture.md#current-recording-and-ordering) supports one frame color attachment. Logical passes explicitly clear, load or discard, then store or discard. Each declaration produces one physical pass including empty passes. Phases retain compatible bindings but stop batch formation. Pipeline and indexed/array layout changes invalidate bindings. The demo places its mesh and particles in two phases sharing one pass. Batching, allocation planning, T2 emission and SDL dispatch remain in their existing modules.
+
+### Verification
+
+- `bash tests/vrx_baseline.sh`, `bash tests/vrx_baseline.sh --extended` and `bash tests/vrx_baseline.sh --gpu` passed the seven CPU suites with warnings as errors. All 24 standard rows matched Milestone 3 and the instrumented before run for logical inputs, draws, batches, instances, bindings, requests, copies and transfer totals. The GPU runner's CPU repeat reproduced command, footprint and transfer counts. The 22 matching Milestone 1 rows preserved the logical inputs and draw counts.
+- [Compiler tests](tests/vrx_compiler.c) exercise all five policies under 16 shuffled assignments across 1, 2, 4 and 8 encoders in both modes. Near red over far blue yields 0.5 red across materials, with equal and different pipelines. Expanded instance indices preserve painter order through batching and isolate side effects and explicit boundaries. Tests cover reversed pass IDs, ties, duplicate sequences, clear-only and empty frames, invalid declarations and incompatible layouts. [Recording tests](tests/vrx_stream.c) check stale encoders, capacity, by-value draws, sealed writes and range validation. [Dispatch tests](tests/vrx_backend_dispatch.c) check attachment operations and validation before unmapping.
+- `bake rebuild`, `bake rebuild -r` and `bake run apps/demo1 -- --frames 4` passed. The two 800 × 600 targets matched all 480,000 pixels, with 34 instances in three reference or two optimized draws and 226 useful / 228 transferred bytes. Twelve swapchain frames returned paired CPU and GPU samples.
+- Clang 19 syntax, warnings and static analysis passed. Each installed public header matched its source and compiled independently. The demo, compiler tests and README frame example compiled with installed headers only. GCC AddressSanitizer, UndefinedBehaviorSanitizer and leak checks passed across all seven suites and the extended run. Bash syntax, strict mypy on the summary script, clang-format, Doxygen and `git diff --check` passed. All seven Mermaid diagrams rendered with Mermaid 12.3.0 in headless Chrome. All 113 local Markdown links resolved. The repository has no separate lint or typecheck target. Shared Bake outputs, video, debugging, leak inspection and diagram rendering used host access.
+
+### Performance
+
+Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. The [standard comparison](docs/benchmarks.md#milestone-4-comparison) includes [Milestone 1](docs/vrx-baseline.csv), [Milestone 3](docs/vrx-milestone-3.csv), the [instrumented before build](docs/vrx-milestone-4-before.csv) at `6ac46f7` and [Milestone 4](docs/vrx-milestone-4.csv). Five timed trials followed one warm-up, including thread startup for parallel rows. Optimized four-worker identical 100k fell from 4.55 to 3.06 ms versus M3. Indexed T1 remained 88 bytes per draw. Empty and one-draw medians increased by 10 and 71 ns over the instrumented before run.
+
+The [persistent-worker comparison](docs/benchmarks.md#persistent-worker-comparison) retains 3,232 observations across two workloads, four worker counts, two builds and two runs. Each group has 101 samples after one warm-up, with startup measured separately. See the [median, P95 and P99 results](docs/vrx-milestone-4-percentiles.csv). At eight workers the two identical recording speedups were 5.43× and 4.66×. Four-phase recording reached 4.44× and 5.22×. Gathering and local ordering cost more than the old global path. [Milestone 6](TODO.md#6-measure-cpu-optimizations-independently) tracks these costs and remaining regressions.
+
+On the GeForce RTX 5080 with driver 620.73.04, [Vulkan samples](docs/vrx-milestone-4-gpu.csv) gave an 8,208 ns median command buffer versus 10,832 ns in M3 and 10,048 ns in M1. CPU time including waits was 16.03 ms versus 14.85 and 15.19 ms respectively. The normal demo retained two draws, 33 instances and 148 transferred bytes. T1 used 224 bytes, T2 used 376 bytes and peak working bytes were 1,020.
+
 ## 3. Replace replicated uploads with destination-aware copies
 
 Completed 2026-12-13

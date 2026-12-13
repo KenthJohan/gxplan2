@@ -1,7 +1,7 @@
 #pragma once
 
 /** @file
- *  @brief Tier-2 command encoding and sorted-stream compilation.
+ *  @brief Tier-2 command encoding.
  *
  *  Command lists are a compact backend-neutral replay format. Their binary
  *  layout is consumed by VRX backends and is not intended as a serialization or
@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "vrx/vrx_transforms.h"
-#include "vrx/vrx_stream.h"
+#include "vrx/vrx_pass.h"
 
 /** @brief Tier-2 command opcodes. */
 typedef enum {
@@ -37,6 +37,12 @@ typedef enum {
 typedef struct {
 	uint32_t op; /**< @ref vrx_t2op_t value. */
 } vrx_t2cmd_op_t;
+
+/** @brief Begin one physical render pass with explicit attachment operations. */
+typedef struct {
+	uint32_t               op;    /**< VRX_T2OP_BEGIN_RENDER_PASS. */
+	vrx_color_attachment_t color; /**< Operations on the selected frame target. */
+} vrx_t2cmd_render_pass_t;
 
 /** @brief Upload from the active frame's transfer buffer to a dynamic buffer. */
 typedef struct {
@@ -117,9 +123,12 @@ typedef struct {
 	uint64_t useful_bytes;      /**< Requested staging bytes. */
 	uint64_t transferred_bytes; /**< Physical upload bytes. */
 	uint64_t peak_bytes;        /**< Frame working set as defined in the README. */
-	uint64_t sort_ns;           /**< Input gathering and sorting. */
+	uint64_t t1_bytes;          /**< Occupied worker packet bytes. */
+	uint64_t gather_ns;         /**< Gather joined worker packets. */
+	uint64_t partition_ns;      /**< Schedule and partition by phase. */
+	uint64_t sort_ns;           /**< Phase-local key generation and ordering. */
 	uint64_t batch_ns;          /**< Batch formation within compilation. */
-	uint64_t compile_ns;        /**< Full compilation excluding sorting. */
+	uint64_t compile_ns;        /**< Full compilation including ordering. */
 } vrx_compile_stats_t;
 
 /** @brief Internal reusable batch storage. */
@@ -131,7 +140,7 @@ typedef struct vrx_t2_batch vrx_t2_batch_t;
  *  implementing a VRX backend in lockstep with @ref vrx_t2op_t.
  */
 typedef struct {
-	uint8_t                     *buffer;         /**< Owned encoded command storage. */
+	const uint8_t               *buffer;         /**< Read-only view of the list-owned commands. */
 	size_t                       head;           /**< Number of valid bytes. */
 	size_t                       capacity;       /**< Allocation capacity in bytes. */
 	const vrx_gring_allocator_t *ring;           /**< Frame whose staging data is referenced. */
@@ -139,6 +148,7 @@ typedef struct {
 	uint32_t                     staging_size;   /**< Staging high water including padding and gaps. */
 	uint64_t                     plan_revision;  /**< Frozen upload plan within this frame. */
 	vrx_compile_stats_t          stats;          /**< Cleared on reset or failure. */
+	struct vrx_schedule         *schedule;       /**< Private reusable compiler workspace. */
 	vrx_t2_batch_t              *batches;        /**< Owned batch workspace. */
 	size_t                       batch_capacity; /**< Number of allocated batch records. */
 } vrx_t2cmd_list_t;
@@ -158,33 +168,6 @@ void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list);
 /** @brief Discard encoded commands while retaining peak capacity.
  *  @param[in,out] list List to clear.
  *  @note Frame-boundary hot path. Constant-time and allocation-free; prefer it
- *  through @ref vrx_t2cmd_compile instead of freeing and reinitializing per frame.
+ *  through @ref vrx_frame_compile instead of freeing and reinitializing per frame.
  */
 void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
-
-/** @brief Compile and validate a freshly sorted stream into a reusable list.
- *
- *  Compilation replaces the list contents, emits state changes and draws in
- *  sort order, coalesces only explicitly compatible batchable indexed draws, and
- *  appends generated instance-index tables to the active frame ring. Uploads
- *  covering exactly the frozen requests precede the render operations. On
- *  failure compiler reservations roll back and the list is cleared. The
- *  stream must stay sorted until compilation completes.
- *  For frame submission, no allocations or staging writes may occur after
- *  compilation. Recompilation replaces the frozen plan and invalidates old
- *  lists. Keep the ring and generation valid until submit. Discard lists
- *  before reinitializing the ring.
- *
- *  @param[in,out] list Initialized reusable destination list.
- *  @param[in] stream Stream whose sorted snapshot represents the frame.
- *  @param[in,out] ring Active staging ring for the stream recording generation.
- *  @param[in,out] transforms Active transform registry for @p ring, required
- *  for indexed commands.
- *  @param[in] mode Optimized emission or individual reference draws.
- *  @return true on success, false for invalid commands, references, or storage
- *  capacity, or for command-list allocation failure.
- *  @warning Frame-boundary hot path. Complexity is proportional to commands,
- *  instances, and validation work. The list may reallocate on a new peak size,
- *  so reuse and warm it; do not call from individual producer threads.
- */
-bool vrx_t2cmd_compile(vrx_t2cmd_list_t *list, const vrx_stream_t *stream, vrx_gring_allocator_t *ring, vrx_transforms_t *transforms, vrx_compile_mode_t mode);

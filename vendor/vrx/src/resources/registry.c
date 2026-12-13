@@ -237,11 +237,6 @@ void vrx_registry_complete(vrx_resources_t *r, uint32_t slot)
 		drop(r, frame->buffers[--frame->count]);
 }
 
-uint64_t vrx_registry_generation(const vrx_resources_t *r)
-{
-	return r->generation;
-}
-
 bool vrx_registry_active(const vrx_resources_t *r, const vrx_gring_allocator_t *ring, uint64_t generation)
 {
 	return r && r->ring == ring && generation && generation == r->generation && generation == ring->generation;

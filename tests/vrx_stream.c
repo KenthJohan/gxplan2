@@ -6,29 +6,26 @@
 #include <string.h>
 #include <pthread.h>
 
-static bool compile_stream(vrx_t2_sdlgpu_t *backend, vrx_t2cmd_list_t *list, const vrx_stream_t *stream)
-{
-	return vrx_t2cmd_compile(list, stream, &backend->ring, &backend->transforms, VRX_COMPILE_OPTIMIZED);
-}
-
 static vrx_gcmd_array_t array_draw(vrx_t2_sdlgpu_t *backend)
 {
 	return (vrx_gcmd_array_t){
-		.geometry = {.vertices = {test_buffer(backend, VRX_BUFFER_VERTEX, 64), 0, 64}, .vertex_stride = 4, .count = 3},
-		.instance_count = 1,
+	.geometry       = {.vertices = {test_buffer(backend, VRX_BUFFER_VERTEX, 64), 0, 64}, .vertex_stride = 4, .count = 3},
+	.instance_count = 1,
 	};
 }
 
 static vrx_gcmd_indexed_t indexed_draw(vrx_t2_sdlgpu_t *backend, vrx_gring_slice_t matrices)
 {
 	return (vrx_gcmd_indexed_t){
-		.geometry = {
-			.vertices = {test_buffer(backend, VRX_BUFFER_VERTEX, 64), 0, 64},
-			.indices = {test_buffer(backend, VRX_BUFFER_INDEX, 64), 0, 64},
-			.vertex_stride = 4, .index_format = VRX_INDEX_U16, .count = 3,
-		},
-		.transforms = matrices.destination,
-		.instance_count = 1,
+	.geometry = {
+	.vertices      = {test_buffer(backend, VRX_BUFFER_VERTEX, 64), 0, 64},
+	.indices       = {test_buffer(backend, VRX_BUFFER_INDEX, 64), 0, 64},
+	.vertex_stride = 4,
+	.index_format  = VRX_INDEX_U16,
+	.count         = 3,
+	},
+	.transforms     = matrices.destination,
+	.instance_count = 1,
 	};
 }
 
@@ -57,7 +54,7 @@ static void test_ring_threads(void)
 {
 	vrx_gring_allocator_t ring;
 	unsigned char        *mapped = aligned_alloc(256, WORKERS * ALLOCS * 16);
-	vrx_frame_limits_t limits = test_limits(WORKERS * ALLOCS * 16);
+	vrx_frame_limits_t    limits = test_limits(WORKERS * ALLOCS * 16);
 	assert(mapped && vrx_gring_allocator_init(&ring, &limits));
 	assert(vrx_gring_begin(&ring, 0, mapped));
 	pthread_t threads[WORKERS];
@@ -88,65 +85,68 @@ static void test_ring_threads(void)
 	free(mapped);
 }
 
-static void test_stream(void)
+_Static_assert(_Generic(((vrx_t2cmd_list_t *)0)->buffer, const uint8_t *: 1, default: 0), "T2 must be read-only to consumers");
+
+static void test_recording(void)
 {
-	assert(sizeof(vrx_sortentry_t) == 16);
-	assert(alignof(vrx_sortentry_t) == 16);
-	vrx_stream_t stream;
-	assert(!vrx_stream_init(&stream, 0, 8, 1024));
-	assert(vrx_stream_init(&stream, 2, 4, 1024));
-	assert((uintptr_t)stream.sorted % 64 == 0 && (uintptr_t)stream.scratch % 64 == 0);
-	assert((uintptr_t)stream.buckets[0].indices % 64 == 0);
-	vrx_t2_sdlgpu_t backend;
+	vrx_frame_t      frame;
+	vrx_t2_sdlgpu_t  backend;
+	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
-	test_begin(&backend, &stream);
+	assert(!vrx_frame_init(&frame, &(vrx_encoder_desc_t){0, 1, 1}));
+	assert(!vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, UINT32_MAX, 128}));
+	assert(!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 1, SIZE_MAX}));
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 2, 2 * sizeof(vrx_gcmd_indexed_t)}));
+	vrx_gcmd_array_t draw = array_draw(&backend);
+	vrx_draw_t       meta = {.pipeline = UINT16_MAX, .material = UINT16_MAX, .sequence = UINT32_MAX};
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_encoder_array(vrx_frame_encoder(&frame, 0), meta, &draw));
+	test_begin(&backend, &frame);
+	vrx_encoder_t worker = vrx_frame_encoder(&frame, 0);
+	assert(!vrx_encoder_array(vrx_frame_encoder(&frame, 2), meta, &draw));
+	assert(!vrx_encoder_array(worker, meta, NULL));
+	assert(!vrx_encoder_indexed(worker, meta, NULL));
+	assert(!vrx_encoder_array(worker, (vrx_draw_t){.pass = 256}, &draw));
+	assert(!vrx_encoder_array(worker, (vrx_draw_t){.pass = 1}, &draw));
+	assert(!vrx_encoder_array(worker, (vrx_draw_t){.phase = 1}, &draw));
+	assert(!vrx_encoder_array(worker, (vrx_draw_t){.pipeline = 65536}, &draw));
+	assert(!vrx_encoder_array(worker, (vrx_draw_t){.material = 65536}, &draw));
+	assert(!vrx_encoder_array(worker, (vrx_draw_t){.flags = 4}, &draw));
+	assert(vrx_encoder_array(worker, meta, &draw));
+	assert(!vrx_encoder_array(worker, meta, &draw)); /* payload limit */
 	vrx_gring_slice_t matrices;
 	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
-	vrx_gcmd_indexed_t draw = indexed_draw(&backend, matrices);
-	vrx_gcmd_array_t array = array_draw(&backend);
-	array.geometry.count = 7;
-	array.instance_count = 4;
-	uint64_t           keys[] = {
-    VRX_KEY_MAKE(255, 65535, 65535, 0),
-    VRX_KEY_MAKE(0, 0, 0, 5),
-    VRX_KEY_MAKE(1, 0, 0, 0),
-    VRX_KEY_MAKE(0, 0, 0, 5),
-    };
-	assert(vrx_stream_submit_indexed(&stream, 0, keys[0], &draw));
-	assert(vrx_stream_submit_array(&stream, 0, keys[1], &array));
-	assert(vrx_stream_submit_indexed(&stream, 1, keys[2], &draw));
-	assert(vrx_stream_submit_array(&stream, 1, keys[3], &array));
-	assert(!vrx_stream_submit_indexed(&stream, 2, 0, &draw));
-	assert(!vrx_stream_submit_indexed(&stream, 0, 0, NULL));
-	assert(!vrx_stream_submit_array(&stream, 2, 0, &array));
-	assert(!vrx_stream_submit_array(&stream, 0, 0, NULL));
-	vrx_stream_rsort(&stream);
-	assert(stream.sorted_count == 4);
-	assert(stream.sorted[0].key == keys[1] && stream.sorted[0].thread_id == 0);
-	assert(stream.sorted[1].key == keys[3] && stream.sorted[1].thread_id == 1);
-	assert(stream.sorted[2].key == keys[2]);
-	assert(stream.sorted[3].key == keys[0]);
-	assert(stream.sorted[0].tag == VRX_GCMD_TAG_ARRAY);
-	assert(stream.sorted[1].tag == VRX_GCMD_TAG_ARRAY);
-	assert(stream.sorted[2].tag == VRX_GCMD_TAG_INDEXED);
-	assert(stream.sorted[3].tag == VRX_GCMD_TAG_INDEXED);
-	assert(((vrx_gcmd_array_t *)vrx_stream_payload(&stream, stream.sorted[0]))->geometry.count == 7);
-	assert(((vrx_gcmd_array_t *)vrx_stream_payload(&stream, stream.sorted[1]))->instance_count == 4);
-	assert(((vrx_gcmd_indexed_t *)vrx_stream_payload(&stream, stream.sorted[2]))->geometry.count == 3);
-	vrx_stream_clear(&stream);
-	assert(stream.sorted_count == 0);
-	for (int i = 0; i < 4; ++i)
-		assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	vrx_stream_fini(&stream);
-	assert(vrx_stream_init(&stream, 1, 1, sizeof(draw) - 1));
-	assert(vrx_stream_begin(&stream, backend.resources));
-	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	vrx_stream_fini(&stream);
-	assert(vrx_stream_init(&stream, 1, 1, sizeof(array) - 1));
-	assert(vrx_stream_begin(&stream, backend.resources));
-	assert(!vrx_stream_submit_array(&stream, 0, 0, &array));
-	vrx_stream_fini(&stream);
+	vrx_gcmd_indexed_t indexed = indexed_draw(&backend, matrices);
+	vrx_encoder_t      other   = vrx_frame_encoder(&frame, 1);
+	for (unsigned i = 0; i < 2; ++i)
+		assert(vrx_encoder_indexed(other, (vrx_draw_t){.sequence = i}, &indexed));
+	assert(!vrx_encoder_indexed(other, meta, &indexed));
+	draw.geometry.count    = 0;
+	indexed.instance_count = 0;
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(list.stats.input_draws == 3);
+	assert(list.stats.t1_bytes == 3 * 16 + sizeof(draw) + 2 * sizeof(indexed));
+	assert(!vrx_encoder_array(worker, meta, &draw));
+	assert(!vrx_frame_begin(&frame, backend.resources, &backend.transforms, &test_desc));
+	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped); /* compact but unbound */
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	test_begin(&backend, &frame);
+	draw.geometry.count = 3;
+	assert(!vrx_encoder_array(worker, meta, &draw)); /* stale encoder */
+	worker = vrx_frame_encoder(&frame, 0);
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!list.stats.input_draws && !list.stats.t1_bytes);
+	assert(!vrx_encoder_array(worker, meta, &draw)); /* unused capacity after sealing */
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	test_begin(&backend, &frame);
+	worker = vrx_frame_encoder(&frame, 0);
+	assert(vrx_encoder_array(worker, meta, &draw));
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 1), meta, &draw));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE) && !list.head);
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.stats.input_draws);
+	assert(!vrx_transforms_alloc(&backend.transforms, 1, &matrices));
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
@@ -157,9 +157,9 @@ static void test_ring(void)
 	void                 *mapped = aligned_alloc(256, 512);
 	assert(mapped);
 	vrx_frame_limits_t limits = test_limits(512);
-	limits.index_bytes = 255;
+	limits.index_bytes        = 255;
 	assert(!vrx_gring_allocator_init(&ring, &limits));
-	limits.index_bytes = 256;
+	limits.index_bytes   = 256;
 	limits.storage_bytes = UINT32_MAX & ~255u;
 	assert(!vrx_gring_allocator_init(&ring, &limits));
 	limits.storage_bytes = 768;
@@ -196,7 +196,7 @@ static void test_ring(void)
 
 typedef struct {
 	vrx_transforms_t *transforms;
-	uint32_t indices[ALLOCS];
+	uint32_t          indices[ALLOCS];
 } transform_worker_t;
 
 static void *allocate_transform_worker(void *arg)
@@ -214,10 +214,10 @@ static void *allocate_transform_worker(void *arg)
 static void test_transforms(void)
 {
 	enum { CAPACITY = WORKERS * ALLOCS * VRX_TRANSFORM_BYTES };
-	void *mapped = aligned_alloc(256, CAPACITY);
+	void                 *mapped = aligned_alloc(256, CAPACITY);
 	vrx_gring_allocator_t ring;
-	vrx_transforms_t transforms = {0};
-	vrx_frame_limits_t limits = test_limits(CAPACITY);
+	vrx_transforms_t      transforms = {0};
+	vrx_frame_limits_t    limits     = test_limits(CAPACITY);
 	assert(mapped && vrx_gring_allocator_init(&ring, &limits));
 	assert(vrx_transforms_init(&transforms, &ring));
 	assert(!vrx_transforms_alloc(&transforms, 1, NULL));
@@ -240,7 +240,7 @@ static void test_transforms(void)
 	assert(vrx_transforms_begin(&transforms, 0, mapped));
 	assert(!vrx_transforms_valid(&transforms, base, 1));
 	assert(!vrx_transforms_valid(&transforms, 2, 1));
-	pthread_t threads[WORKERS];
+	pthread_t          threads[WORKERS];
 	transform_worker_t workers[WORKERS] = {0};
 	for (int i = 0; i < WORKERS; ++i) {
 		workers[i].transforms = &transforms;
@@ -268,128 +268,48 @@ static void test_transforms(void)
 	free(mapped);
 }
 
-static void test_t2_compile(void)
+static void begin_gapped(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame, vrx_gring_slice_t *a, vrx_gring_slice_t *gap, vrx_gring_slice_t *b)
 {
-	vrx_stream_t stream;
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
-	assert(vrx_stream_init(&stream, 2, 2, 1024));
-	vrx_t2_sdlgpu_t backend;
-	test_backend_init(&backend, 256);
-	test_begin(&backend, &stream);
-	vrx_gcmd_array_t draw = array_draw(&backend);
-	draw.model_matrix[0] = 7;
-	draw.instance_count = 2;
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	assert(vrx_stream_submit_array(&stream, 0, 0, &draw));
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_rsort(&stream);
-	assert(compile_stream(&backend, &list, &stream));
-	assert(list.head > 2 * sizeof(vrx_t2cmd_op_t));
-	assert(vrx_stream_submit_array(&stream, 1, 1, &draw));
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_qsort(&stream);
-	assert(compile_stream(&backend, &list, &stream));
-	assert(!vrx_stream_submit_array(&stream, 2, 0, &draw));
-	assert(compile_stream(&backend, &list, &stream));
-	vrx_sortentry_t first = stream.sorted[0];
-	stream.sorted[0] = stream.sorted[1];
-	stream.sorted[1] = first;
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_rsort(&stream);
-	assert(compile_stream(&backend, &list, &stream));
-	size_t compiled_size = list.head;
-	uint8_t *compiled = malloc(compiled_size);
-	assert(compiled);
-	memcpy(compiled, list.buffer, compiled_size);
-	memset(stream.buckets[0].arena.buffer, 0, stream.buckets[0].arena.head);
-	assert(memcmp(compiled, list.buffer, compiled_size) == 0);
-	stream.buckets[0].indices[0].tag = 99;
-	vrx_stream_rsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_clear(&stream);
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_rsort(&stream);
-	size_t capacity = list.capacity;
-	uint8_t *buffer = list.buffer;
-	assert(compile_stream(&backend, &list, &stream));
-	assert(list.buffer == buffer && list.capacity == capacity);
-	assert(list.head == 2 * sizeof(vrx_t2cmd_op_t));
-	assert(vrx_stream_submit_array(&stream, 0, 0, &draw));
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_rsort(&stream);
-	stream.sorted[0].payload_offset = 1;
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_rsort(&stream);
-	stream.sorted[0].payload_offset = 1024;
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_rsort(&stream);
-	stream.sorted[0].thread_id = 2;
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_clear(&stream);
-	draw.geometry.count = 0;
-	assert(vrx_stream_submit_array(&stream, 0, 0, &draw));
-	vrx_stream_rsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_clear(&stream);
-	vrx_gring_slice_t matrices;
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
-	vrx_gcmd_indexed_t indexed = indexed_draw(&backend, matrices);
-	indexed.instance_count = 0;
-	assert(vrx_stream_submit_indexed(&stream, 1, 0, &indexed));
-	vrx_stream_qsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	vrx_stream_clear(&stream);
-	indexed.geometry.count = 0;
-	indexed.instance_count = 1;
-	assert(vrx_stream_submit_indexed(&stream, 0, 0, &indexed));
-	vrx_stream_rsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream) && list.head == 0);
-	assert(!compile_stream(&backend, &list, NULL) && list.head == 0);
-	free(compiled);
-	assert(vrx_t2_sdlgpu_fini(&backend));
-	vrx_t2cmd_list_free(&list);
-	vrx_stream_fini(&stream);
+	test_begin(backend, frame);
+	assert(vrx_transforms_alloc(&backend->transforms, 1, a));
+	assert(vrx_gring_alloc(&backend->ring, VRX_BUFFER_STORAGE, 64, 64, gap));
+	assert(vrx_transforms_alloc(&backend->transforms, 1, b));
 }
 
 static void test_indexed_batch_compile(void)
 {
-	vrx_stream_t stream;
-	assert(vrx_stream_init(&stream, 1, 4, 1024));
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
 	vrx_t2_sdlgpu_t backend;
 	test_backend_init(&backend, 256);
-	test_begin(&backend, &stream);
-	unsigned char *staging = backend.ring.mapped_base;
 	vrx_gring_slice_t transform_a, gap, transform_b;
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &transform_a));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, sizeof(float[16]), 64, &gap));
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &transform_b));
+	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	assert(!vrx_transforms_valid(&backend.transforms, 1, 1));
 	assert(!vrx_transforms_valid(&backend.transforms, 0, 3));
 	vrx_gcmd_indexed_t draw = indexed_draw(&backend, transform_a);
-	draw.flags = VRX_GCMD_INDEXED_BATCHABLE;
-	draw.geometry.count = 6;
+	draw.flags              = VRX_GCMD_INDEXED_BATCHABLE;
+	draw.geometry.count     = 6;
 	vrx_t2cmd_list_t list;
 	vrx_t2cmd_list_init(&list);
 	draw.transforms = gap.destination;
-	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	vrx_stream_rsort(&stream);
-	assert(!vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
-	vrx_stream_clear(&stream);
-	draw.transforms = transform_a.destination;
-	draw.instance_count = 3;
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
+	draw.transforms           = transform_a.destination;
+	draw.instance_count       = 3;
 	draw.transforms.byte_size = 3 * VRX_TRANSFORM_BYTES;
-	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	vrx_stream_rsort(&stream);
-	assert(!vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
-	vrx_stream_clear(&stream);
-	draw.instance_count = 1;
-	draw.transforms.byte_size = VRX_TRANSFORM_BYTES;
-	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &draw));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
+	draw.instance_count    = 1;
+	draw.transforms        = transform_a.destination;
+	unsigned char *staging = backend.ring.mapped_base;
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 1}, &draw));
 	draw.transforms = transform_b.destination;
-	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 2), &draw));
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 2}, &draw));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	unsigned draw_count = 0, storage_bind_count = 0;
 	uint32_t instance_count = 0, index_list_base = UINT32_MAX;
 	for (size_t cursor = 0; cursor < list.head;) {
@@ -417,18 +337,18 @@ static void test_indexed_batch_compile(void)
 	}
 	assert(draw_count == 1 && instance_count == 2 && index_list_base == 12 && storage_bind_count == 2);
 	const vrx_t2_instance_index_t *indices =
-	    (const vrx_t2_instance_index_t *)(staging + index_list_base * sizeof(vrx_t2_instance_index_t));
+	(const vrx_t2_instance_index_t *)(staging + index_list_base * sizeof(vrx_t2_instance_index_t));
 	assert(indices[0].index == transform_a.destination.byte_offset / sizeof(float[16]));
 	assert(indices[1].index == transform_b.destination.byte_offset / sizeof(float[16]));
 
-	vrx_stream_clear(&stream);
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.transforms = transform_a.destination;
-	draw.flags = 0;
-	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &draw));
+	draw.flags      = 0;
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 1}, &draw));
 	draw.transforms = transform_b.destination;
-	assert(vrx_stream_submit_indexed(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 2), &draw));
-	vrx_stream_rsort(&stream);
-	assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 2}, &draw));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	draw_count = 0;
 	for (size_t cursor = 0; cursor < list.head;) {
 		vrx_t2cmd_op_t op;
@@ -442,55 +362,52 @@ static void test_indexed_batch_compile(void)
 
 	/* Full binding ranges, strides and index formats affect compatibility. */
 	assert(vrx_t2_sdlgpu_cancel(&backend));
-	test_begin(&backend, &stream);
+	test_begin(&backend, &frame);
 	assert(vrx_transforms_alloc(&backend.transforms, 1, &transform_a));
 	draw.transforms = transform_a.destination;
-	draw.flags = VRX_GCMD_INDEXED_BATCHABLE;
-	assert(vrx_stream_submit_indexed(&stream, 0, 0, &draw));
+	draw.flags      = VRX_GCMD_INDEXED_BATCHABLE;
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	draw.geometry.vertices.byte_size = 32;
-	assert(vrx_stream_submit_indexed(&stream, 0, 1, &draw));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &draw));
 	draw.geometry.vertex_stride = 8;
-	assert(vrx_stream_submit_indexed(&stream, 0, 2, &draw));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 2}, &draw));
 	draw.geometry.index_format = VRX_INDEX_U32;
-	assert(vrx_stream_submit_indexed(&stream, 0, 3, &draw));
-	vrx_stream_rsort(&stream);
-	assert(compile_stream(&backend, &list, &stream));
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 3}, &draw));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(list.stats.emitted_draws == 4 && !list.stats.batches);
 	vrx_t2cmd_list_free(&list);
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
-static bool compile_indexed(vrx_t2_sdlgpu_t *backend, vrx_t2cmd_list_t *list, vrx_stream_t *stream,
-    const vrx_gcmd_indexed_t *draw)
+static void begin_validation(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame, vrx_gcmd_indexed_t *valid,
+vrx_gring_slice_t *transform, vrx_gring_slice_t *gap)
 {
-	vrx_stream_clear(stream);
-	assert(vrx_stream_submit_indexed(stream, 0, 0, draw));
-	vrx_stream_rsort(stream);
-	return compile_stream(backend, list, stream);
+	vrx_gring_slice_t later;
+	begin_gapped(backend, frame, transform, gap, &later);
+	valid->transforms = transform->destination;
 }
 
 static void test_validation(void)
 {
-	vrx_stream_t stream;
-	assert(vrx_stream_init(&stream, 1, 8, 1024));
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
 	vrx_t2cmd_list_t list;
 	vrx_t2cmd_list_init(&list);
 	vrx_t2_sdlgpu_t backend;
 	test_backend_init(&backend, 512);
-	test_begin(&backend, &stream);
-	vrx_gring_slice_t transform, gap, later_transform;
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &transform));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES, &gap));
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &later_transform));
-	vrx_gcmd_indexed_t valid = indexed_draw(&backend, transform);
-	vrx_gcmd_indexed_t draw = valid;
-
-#define REJECT(field, value) do { \
-	draw = valid; \
-	draw.field = (value); \
-	assert(!compile_indexed(&backend, &list, &stream, &draw) && !list.head); \
-} while (0)
+	vrx_gring_slice_t  transform = {0}, gap;
+	vrx_gcmd_indexed_t valid     = indexed_draw(&backend, transform);
+	vrx_gcmd_indexed_t draw;
+#define REJECT(field, value)                                                               \
+	do {                                                                                   \
+		begin_validation(&backend, &frame, &valid, &transform, &gap);                      \
+		draw       = valid;                                                                \
+		draw.field = (value);                                                              \
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw)); \
+		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);    \
+		assert(vrx_t2_sdlgpu_cancel(&backend));                                            \
+	} while (0)
 	REJECT(geometry.index_format, 3);
 	REJECT(geometry.index_format, VRX_INDEX_NONE);
 	REJECT(geometry.indices.byte_size, 5);
@@ -516,51 +433,55 @@ static void test_validation(void)
 	REJECT(transforms, gap.destination);
 	REJECT(geometry.vertices, transform.destination);
 #undef REJECT
+	begin_validation(&backend, &frame, &valid, &transform, &gap);
 
-	draw = valid;
+	draw                            = valid;
 	draw.geometry.indices.buffer.id = UINT64_MAX;
-	assert(!vrx_stream_submit_indexed(&stream, 0, 0, &draw));
-	vrx_gcmd_array_t array = array_draw(&backend);
+	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
+	vrx_gcmd_array_t   array    = array_draw(&backend);
 	vrx_buffer_slice_t vertices = array.geometry.vertices;
-	vrx_stream_clear(&stream);
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	vrx_gring_slice_t v;
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 16, 4, &v));
-	array.geometry.vertices = v.destination;
+	array.geometry.vertices             = v.destination;
 	array.geometry.vertices.byte_offset = 132; /* Past the used partition, within physical capacity. */
-	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
-	vrx_stream_rsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream));
-	vrx_stream_clear(&stream);
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.vertices = vertices;
-	array.geometry.count = UINT32_MAX;
-	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
-	vrx_stream_rsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream));
-	vrx_stream_clear(&stream);
-	array.geometry.count = 3;
+	array.geometry.count    = UINT32_MAX;
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_validation(&backend, &frame, &valid, &transform, &gap);
+	array.geometry.count   = 3;
 	array.geometry.indices = valid.geometry.indices;
-	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
-	vrx_stream_rsort(&stream);
-	assert(!compile_stream(&backend, &list, &stream));
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 
 	/* Replay validates the snapshot independently of T1, before unmapping. */
-	vrx_stream_clear(&stream);
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.indices = (vrx_buffer_slice_t){0};
-	assert(vrx_stream_submit_array(&stream, 0, 0, &array));
-	vrx_stream_rsort(&stream);
-	assert(compile_stream(&backend, &list, &stream));
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	--list.head;
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 	++list.head;
 	vrx_t2cmd_op_t invalid = {UINT32_MAX};
-	memcpy(list.buffer, &invalid, sizeof(invalid));
+	memcpy((uint8_t *)list.buffer, &invalid, sizeof(invalid));
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 
-	assert(compile_indexed(&backend, &list, &stream, &valid));
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	begin_validation(&backend, &frame, &valid, &transform, &gap);
+	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &valid));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	vrx_t2_instance_index_t *indices = NULL;
 	for (size_t cursor = 0; cursor < list.head;) {
-		uint8_t *data = list.buffer + cursor;
+		uint8_t       *data = (uint8_t *)list.buffer + cursor;
 		vrx_t2cmd_op_t op;
 		memcpy(&op, data, sizeof(op));
 		size_t width = vrx_t2_op_size(op.op);
@@ -572,11 +493,11 @@ static void test_validation(void)
 			bad.slice.buffer.id ^= UINT64_C(1) << 32;
 			memcpy(data, &bad, sizeof(bad));
 			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
-			bad = saved;
+			bad                 = saved;
 			bad.slice.byte_size = 1;
 			memcpy(data, &bad, sizeof(bad));
 			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
-			bad = saved;
+			bad              = saved;
 			bad.element_size = 3;
 			memcpy(data, &bad, sizeof(bad));
 			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
@@ -585,7 +506,7 @@ static void test_validation(void)
 			vrx_t2cmd_bind_storage_t saved;
 			memcpy(&saved, data, sizeof(saved));
 			vrx_t2cmd_bind_storage_t bad = saved;
-			bad.buffer = v.destination.buffer;
+			bad.buffer                   = v.destination.buffer;
 			memcpy(data, &bad, sizeof(bad));
 			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 			bad = saved;
@@ -596,8 +517,11 @@ static void test_validation(void)
 		} else if (op.op == VRX_T2OP_UPLOAD_BUFFER) {
 			vrx_t2cmd_upload_buffer_t upload;
 			memcpy(&upload, data, sizeof(upload));
-			if (upload.destination.buffer.id == transform.destination.buffer.id)
-				indices = (vrx_t2_instance_index_t *)(backend.ring.mapped_base + upload.source_offset);
+			/* Locate the table even when its copy includes the preceding matrices. */
+			uint32_t table = 3 * VRX_TRANSFORM_BYTES;
+			if (upload.destination.buffer.id == transform.destination.buffer.id &&
+			    table >= upload.destination.byte_offset && table - upload.destination.byte_offset < upload.destination.byte_size)
+				indices = (vrx_t2_instance_index_t *)(backend.ring.mapped_base + upload.source_offset + (table - upload.destination.byte_offset));
 		} else if (op.op == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET) {
 			vrx_t2cmd_instance_index_offset_t offset;
 			memcpy(&offset, data, sizeof(offset));
@@ -610,7 +534,7 @@ static void test_validation(void)
 			vrx_t2cmd_draw_t saved;
 			memcpy(&saved, data, sizeof(saved));
 			vrx_t2cmd_draw_t bad = saved;
-			bad.count = UINT32_MAX;
+			bad.count            = UINT32_MAX;
 			memcpy(data, &bad, sizeof(bad));
 			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
 			memcpy(data, &saved, sizeof(saved));
@@ -622,60 +546,17 @@ static void test_validation(void)
 	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
 	assert(gpu.mapped && strstr(SDL_GetError(), "transform index in instance list"));
 	vrx_t2cmd_list_free(&list);
-	vrx_stream_fini(&stream);
-	assert(vrx_t2_sdlgpu_fini(&backend));
-}
-
-/* A near red layer over a far blue layer (both half opaque).
- * The reverse order changes the red channel from 0.5 to 0.25. */
-static float composite_red(const vrx_stream_t *stream)
-{
-	float red = 0;
-	for (size_t i = 0; i < stream->sorted_count; ++i)
-		red = 0.5f * (red + (VRX_KEY_GET_MATERIAL(stream->sorted[i].key) == 0));
-	return red;
-}
-
-static void test_transparent_order(void)
-{
-	vrx_stream_t stream;
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
-	assert(vrx_stream_init(&stream, 2, 4, 1024));
-	vrx_t2_sdlgpu_t backend;
-	test_backend_init(&backend, 256);
-	test_begin(&backend, &stream);
-	vrx_gcmd_array_t draw = array_draw(&backend);
-	for (unsigned pipe = 0; pipe < 2; ++pipe) {
-		vrx_stream_clear(&stream);
-		assert(vrx_stream_submit_array(&stream, 0, VRX_KEY_MAKE(0, 0, 0, 1), &draw));
-		assert(vrx_stream_submit_array(&stream, 1, VRX_KEY_MAKE(0, pipe, 1, 0), &draw));
-		vrx_stream_rsort(&stream);
-		assert(composite_red(&stream) == 0.25f); /* Known state-first inversion. */
-		vrx_stream_sort_ranked(&stream);
-		assert(composite_red(&stream) == 0.5f);
-		assert(vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_REFERENCE));
-		assert(list.stats.emitted_draws == 2 && list.stats.batch_ns == 0);
-		assert(compile_stream(&backend, &list, &stream));
-		assert(list.stats.input_draws == 2 && list.stats.instances == 2);
-		assert(vrx_stream_submit_array(&stream, 1, VRX_KEY_MAKE(0, 1, 0, 1), &draw));
-		vrx_stream_sort_ranked(&stream);
-		assert(!compile_stream(&backend, &list, &stream));
-		assert(list.head == 0 && !list.stats.input_draws && !list.stats.emitted_draws);
-	}
-	vrx_t2cmd_list_free(&list);
-	vrx_stream_fini(&stream);
+	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
 int main(void)
 {
-	test_stream();
+	test_recording();
 	test_ring();
 	test_ring_threads();
 	test_transforms();
-	test_transparent_order();
-	test_t2_compile();
+
 	test_indexed_batch_compile();
 	test_validation();
 	return 0;

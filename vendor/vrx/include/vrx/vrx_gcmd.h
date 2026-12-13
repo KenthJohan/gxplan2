@@ -1,20 +1,12 @@
 #pragma once
 
 /** @file
- *  @brief Typed draw commands and producer-side stream submission.
+ *  @brief Typed draw commands.
  */
 
 #include <stdint.h>
 #include <stddef.h>
-#include <stdalign.h>
-#include "vrx/vrx_stream.h"
 #include "vrx/vrx_geometry.h"
-
-/** @brief Payload tags used by sorted stream entries. */
-typedef enum {
-	VRX_GCMD_TAG_INDEXED = 0, /**< @ref vrx_gcmd_indexed_t payload. */
-	VRX_GCMD_TAG_ARRAY,       /**< @ref vrx_gcmd_array_t payload. */
-} vrx_gcmd_tag_t;
 
 /** @brief Indexed-draw behavioral flags. */
 typedef enum {
@@ -40,36 +32,3 @@ typedef struct {
 	vrx_geometry_t geometry;         /**< Non-indexed geometry. */
 	uint32_t       instance_count;   /**< Number of instances; must be nonzero. */
 } vrx_gcmd_array_t;
-
-/** @brief Copy an indexed draw into one thread-owned stream bucket.
- *
- *  The command object is copied, so the caller may immediately reuse it. On
- *  success it remains valid in the stream until the bucket is cleared. A thread
- *  id must have exactly one producer; different thread ids may submit in
- *  parallel.
- *
- *  @param[in,out] s Stream attached to an active recording frame.
- *  @param[in] tid Exclusive bucket id for this producer.
- *  @param[in] key Sort key, normally constructed with @ref VRX_KEY_MAKE.
- *  @param[in] cmd Command to copy; must not be NULL.
- *  @return true on success, false for invalid state, invalid ids, stale handles, or exhausted
- *  entry or payload capacity.
- *  @warning Producer hot path. Pins buffer identities without allocation. Full
- *  geometry and transform validation happens at compilation.
- */
-bool vrx_stream_submit_indexed(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_indexed_t *cmd);
-
-/** @brief Copy a non-indexed draw into one thread-owned stream bucket.
- *
- *  Ownership, threading, capacity, and key rules are the same as
- *  @ref vrx_stream_submit_indexed.
- *
- *  @param[in,out] s Stream attached to an active recording frame.
- *  @param[in] tid Exclusive bucket id for this producer.
- *  @param[in] key Sort key, normally constructed with @ref VRX_KEY_MAKE.
- *  @param[in] cmd Command to copy; must not be NULL.
- *  @return true on success, false for invalid state, stale handles or exhausted capacity.
- *  @warning Producer hot path. The payload is copied by value; do not retain or
- *  perform additional per-draw setup here.
- */
-bool vrx_stream_submit_array(vrx_stream_t *s, uint16_t tid, uint64_t key, const vrx_gcmd_array_t *cmd);

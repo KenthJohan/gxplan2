@@ -9,7 +9,7 @@ optional offscreen target. Keep those tables immutable and their contents alive 
 
 The six distinct handle types in `vrx_resource.h` carry a slot and generation
 in an opaque ID. Only buffers have a registry today. Pipeline and material
-**sort keys** still contain compact indices into caller-owned tables.
+bindings use compact indices into caller-owned tables.
 A zero ID is invalid. The low eight bits select a slot. The remaining 56 bits
 are a nonzero process-wide generation, shared by frame begins and buffer
 registrations. Exhaustion fails new requests permanently before wraparound.
@@ -40,7 +40,7 @@ vrx_geometry_t mesh = {
 Serialize creation, import and `vrx_buffer_release` with producer work and
 frame operations. Release invalidates a handle for new recordings immediately.
 Successful recording pins referenced storage for the frame, including across
-stream clears and recompilation. An already recorded draw can still compile
+compilation and recompilation. An already recorded draw can still compile
 and submit. A released, pinned slot becomes available at submission or
 cancellation. Each submitted frame retains its own allocation references until
 its fence completes, independently of slot reuse. Release an import through
@@ -48,13 +48,10 @@ the same API to unregister it. External GPU work is outside this accounting.
 
 ## Frame representations
 
-- **T0** declares passes, their dependencies and the resources they read or
-  write. Today the contract is implicit. Uploads precede their consumers,
-  pass IDs increase, the first pass clears and later passes load the same
-  color attachment. There is no graph or T0 object yet.
-- **T1** records logical indexed and array draws in worker buckets. Keys name
-  state and ordering, payloads refer to geometry and frame data. Worker
-  completion order has no rendering meaning.
+- **T0** supplies an explicit logical pass sequence with attachment operations
+  and ordered phases. All uploads precede rendering. Dependency graphs are future work.
+- **T1** contains typed packets in worker-local arenas. Each carries logical
+  ordering information and binding indices alongside a copied draw payload.
 - **T2** contains ordered executable copies, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
   acquisition, command submission, fences and slot reuse.
@@ -82,21 +79,6 @@ vrx_frame_limits_t limits = {
 };
 if (!vrx_t2_sdlgpu_init(&backend, device, window, &limits))
     return false;
-/* After backend and stream begin */
-vrx_gring_slice_t v, i, m;
-if (!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizeof(vertices), 4, &v) ||
-    !vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizeof(indices), 2, &i) ||
-    !vrx_transforms_alloc(&backend.transforms, 1, &m))
-    return false;
-memcpy(v.cpu_ptr, vertices, sizeof(vertices));
-memcpy(i.cpu_ptr, indices, sizeof(indices));
-memcpy(m.cpu_ptr, matrix, VRX_TRANSFORM_BYTES);
-vrx_gcmd_indexed_t draw = {
-    .geometry = {.vertices = v.destination, .indices = i.destination,
-                 .vertex_stride = sizeof(vertices[0]), .index_format = VRX_INDEX_U16,
-                 .count = sizeof(indices) / sizeof(indices[0])},
-    .transforms = m.destination, .instance_count = 1
-};
 ```
 
 Choose exactly one GPU usage. Supply a positive byte count and power-of-two
@@ -112,39 +94,72 @@ be used to locate bytes in staging.
 
 ## Frame lifecycle
 
-1. Call `vrx_t2_sdlgpu_begin`. It waits for the selected frame slot's
-   fence, retires completed references and maps that slot's upload buffer.
-   Call `vrx_stream_begin(&stream, backend.resources)` to reset and attach
-   each stream to this recording generation.
-2. Allocate and initialize geometry, storage and transforms as above.
-   Producers may allocate concurrently. Matrix reservations also mark the
-   corresponding storage slots for validation.
-3. Submit draws with `vrx_stream_submit_indexed` or `vrx_stream_submit_array`.
-   Give each worker its own stream bucket. Join all producers before sorting
-   or consuming payloads. Reserving bytes does not publish later writes.
-4. For state-first work sort with `vrx_stream_rsort`. For a known legal
-   sequence use `vrx_stream_sort_ranked` (see ordering below). Then call
-   `vrx_t2cmd_compile(&list, &stream, &backend.ring, &backend.transforms, VRX_COMPILE_OPTIMIZED)`
-   while staging is mapped. The compiler validates producer ranges, gathers
-   instance indices in storage, freezes all requests, then emits a copy pass
-   before rendering if any uploads exist. It may batch adjacent compatible
-   indexed commands explicitly marked `VRX_GCMD_INDEXED_BATCHABLE`.
-   Initialize a `vrx_t2cmd_list_t` once and reuse it across frames. Compilation
-   validates the sorted snapshot and replaces the list contents. Sort again
-   after submitting more draws. Even an empty stream must be sorted.
-   Successful compilation closes allocation. Do not write through retained
-   pointers. Recompilation discards the old compiler allocations and invalidates
-   prior lists, even at identical sizes. A failed compile rolls back compiler
-   reservations. Free the list when finished.
-5. Call `vrx_t2_sdlgpu_submit` with the compiled list, then begin a fresh stream
-   in the next frame. Submission validates the list before unmapping staging
-   memory. It checks the frame generation, frozen plan revision, exact ordered
-   coverage of each source and destination, and draw ranges. It replays copies and draws
-   and fences the submission. The caller retains the list. Do not retain
-   slice pointers after execution, or reference a dynamic slice in a later
-   frame or in external GPU submissions.
+At setup, initialize a reusable frame and command list. Each worker has
+exclusive use of one encoder. The arena budget covers copied draw payloads.
+VRX reserves packet headers separately. The following example assumes the
+backend above has valid tables at pipeline and material index zero. It uses
+a vertex array, 16-bit indices and a 4 × 4 matrix supplied by the caller.
+The caller handles cleanup on failure.
 
-Validation failure leaves staging mapped for correction. After joining
+```c
+vrx_frame_t frame;
+vrx_t2cmd_list_t list;
+vrx_t2cmd_list_init(&list);
+if (!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 64, 8192}))
+    return false;
+const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
+const vrx_pass_desc_t pass = {
+    .id = 7, .color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0,0,0,1}},
+    .phases = phases, .phase_count = 2
+};
+const vrx_frame_desc_t desc = {&pass, 1};
+if (!vrx_t2_sdlgpu_begin(&backend) ||
+    !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
+    return false;
+vrx_gring_slice_t v, i, m;
+if (!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizeof(vertices), 4, &v) ||
+    !vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizeof(indices), 2, &i) ||
+    !vrx_transforms_alloc(&backend.transforms, 1, &m))
+    return false;
+memcpy(v.cpu_ptr, vertices, sizeof(vertices));
+memcpy(i.cpu_ptr, indices, sizeof(indices));
+memcpy(m.cpu_ptr, matrix, VRX_TRANSFORM_BYTES);
+vrx_gcmd_indexed_t draw = {
+    .geometry = {.vertices = v.destination, .indices = i.destination,
+                 .vertex_stride = sizeof(vertices[0]), .index_format = VRX_INDEX_U16,
+                 .count = sizeof(indices) / sizeof(indices[0])},
+    .transforms = m.destination, .instance_count = 1
+};
+vrx_encoder_t worker = vrx_frame_encoder(&frame, 0);
+if (!vrx_encoder_indexed(worker, (vrx_draw_t){.pass = 7, .sequence = 42}, &draw))
+    return false;
+/* Join all producers before compiling. */
+if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
+    !vrx_t2_sdlgpu_submit(&backend, &list))
+    return false;
+```
+
+1. Backend begin waits for the selected slot, retires completed references
+   and maps staging. Frame begin copies the declarations and claims this
+   generation once. Keep the backend at a stable address until you have
+   finished recording, compiling and submitting. Each frame owns its workers.
+   An encoder expires on sealing, cancellation or frame teardown.
+2. Get each worker's encoder for this generation. Allocate and initialize
+   slices and record with `vrx_encoder_indexed` or `vrx_encoder_array`.
+   Join all workers before compilation. Reservations alone do not publish writes.
+3. Compilation seals the packets and producer reservations, gathers and orders
+   work, validates ranges, gathers instance indices, freezes all requests and
+   emits T2. Even a draw-free frame runs declared attachment operations.
+   Recording and allocation stay closed after failure. Compiler reservations
+   roll back on failure. Retry with the same sealed inputs or cancel and begin
+   again to change them. Recompilation replaces generated data and invalidates
+   prior plans even at identical sizes. Treat mapped spans and T2 as read-only.
+4. Submission validates generation, revision, exact upload coverage, attachments
+   and bindings before unmapping. It replays and fences the work. Never retain
+   mapped pointers or use dynamic slices in other generations. Release the list
+   with `vrx_t2cmd_list_free` and the frame with `vrx_frame_fini` at teardown.
+
+Submission validation failure leaves staging mapped for retry or cancellation. After joining
 producers, `vrx_t2_sdlgpu_cancel` unmaps, drops recording pins and keeps the
 same slot for a new generation. Acquisition failure also drops recording pins.
 A missing swapchain texture skips replay and releases the pins immediately.
@@ -171,14 +186,15 @@ For indexed draws set `transforms` to `transform.destination` from a
 `vrx_transforms_alloc` reservation. Subranges must contain enough consecutive
 64-byte matrix slots for all instances. The compiler checks frame identity,
 alignment, range and allocation coverage, then gathers absolute matrix indices.
-Initialize every referenced matrix. Mark only order-independent draws with
-`VRX_GCMD_INDEXED_BATCHABLE`. Adjacent marked draws can batch when pass,
-pipeline, material and complete geometry match. Array draws retain one
+Initialize every referenced matrix. When instancing preserves observable
+order and shader behavior, set `VRX_GCMD_INDEXED_BATCHABLE`. Adjacent marked
+draws can batch within a phase and ordering interval when pipeline,
+material and complete geometry match. Array draws retain one
 inline model matrix.
 
 Indexed vertex shaders read the transform table from vertex storage slot 0 and
 the gathered, 16-byte-stride instance-index list from slot 1. Vertex uniform
-slot 0 contains the base index into that list; `gl_InstanceIndex` selects each
+slot 0 contains the base index into that list. `gl_InstanceIndex` selects each
 transform index, which then selects the matrix. Array vertex shaders continue
 to receive one model matrix through vertex uniform slot 0.
 Compiler-generated instance lists use generic storage and are not matrices.
@@ -186,12 +202,13 @@ Compiler-generated instance lists use generic storage and are not matrices.
 ## Performance boundaries
 
 Public API Doxygen comments label three execution phases. **Hot path** functions
-run while individual producers record a frame and must remain allocation-free;
-recording checks handle identity and marks a shared bit on first use of a
+run while individual producers record a frame and must remain allocation-free.
+Recording checks handle identity and marks a shared bit on first use of a
 static slot. Full range checks, sorting and GPU work stay at frame boundaries.
 **Frame-boundary hot path** functions run once per frame after producers join or
 when the backend rotates slots. **Setup and teardown paths** allocate or release
-reusable resources and are never part of steady-state recording.
+reusable resources and are never part of steady-state recording. Frame begin and compilation grow
+reusable declaration, scheduling and command storage on new peaks.
 
 For standalone use, initialize a `vrx_transforms_t` with an initialized ring,
 begin each frame with `vrx_transforms_begin`, and release it with
@@ -203,24 +220,43 @@ so the compiler can check identities and bounds.
 The registry records one byte per possible 64-byte matrix slot. Begin/reset,
 validation, and finalization must not race with allocations or writes.
 
-Sort keys select pass, pipeline, material, and depth. Pass changes begin a new
-render pass preserving the swapchain contents. Each indexed pipeline must
-declare two vertex storage buffers and a 4-byte vertex uniform; each array
-pipeline must accept a model matrix at vertex uniform slot 0. Each material's
-fragment samplers start at slot 0 and must match its pipeline. State-first keys cannot
-encode transparency or painter order across pipelines or materials.
+Each indexed pipeline declares two vertex storage buffers and a 4-byte
+vertex uniform. Array pipelines accept a model matrix at vertex uniform slot 0.
+Material samplers start at fragment slot 0 and must match the pipeline.
+A pass, pipeline or indexed/array layout change invalidates binding state.
 
 ## Ordering and reference execution
 
-Use `vrx_stream_sort_ranked` for an already specified legal order across
-state changes. Supply a unique ascending rank per pass in the low 24 bits
-(e.g. far to near for transparency, logical sequence for painter order).
-Duplicate ranks fail compilation. This is a whole-stream input contract.
-The caller still determines the order. The default radix and comparison
-sorts use the full key and are only suitable when that ordering is legal.
+Declare 1–256 passes in execution order with distinct IDs 0–255. Each
+declares one frame color target (swapchain or borrowed offscreen), load
+(clear, preserve or discard), store (store or discard) and RGBA clear value.
+Preservation requires a preceding stored result. Each logical pass currently
+opens one physical pass, even with no draws. Phases share that pass.
+Phase numbers are zero-based within a pass, with up to 65,536 phases per
+frame. Pipeline and material indices must fit 16 bits and name valid table
+entries at submission. Invalid IDs fail instead of truncating.
+
+Supply a unique unsigned 32-bit logical sequence per phase, independent of
+thread selection and completion. Depth is unsigned 32-bit, increasing away
+from the camera. The compiler rejects duplicate sequences and breaks all
+ties by sequence. Reordering requires a declared policy.
+
+| Phase | Order within each interval |
+|---|---|
+| `VRX_PHASE_STRICT` (zero) | Logical sequence, including UI painter order |
+| `VRX_PHASE_FRONT_TO_BACK` | Increasing depth |
+| `VRX_PHASE_BACK_TO_FRONT` | Decreasing depth across all pipelines and materials for conventional alpha |
+| `VRX_PHASE_OPAQUE` | Pipeline then material then increasing depth |
+| `VRX_PHASE_UNORDERED` | Any order permitted, currently groups pipeline and material |
+
+Set `VRX_BOUNDARY_BEFORE` to begin an independent interval at that logical
+sequence. Mark observable draw effects with `VRX_SIDE_EFFECT`. Such draws
+stay at their logical positions and execute individually. Sorting and
+batching cannot cross these boundaries. These declarations constrain CPU
+ordering only and introduce no GPU memory barrier.
 
 Pass `VRX_COMPILE_OPTIMIZED` or `VRX_COMPILE_REFERENCE` to
-`vrx_t2cmd_compile`. Both respect the chosen order. Reference emits one
+`vrx_frame_compile`. Both use the same phase scheduler. Reference emits one
 draw per input and one copy per reservation. Optimized emission scans
 adjacent requests in order within the single pre-render upload interval.
 It joins only forward-contiguous, four-byte-aligned source and destination
@@ -239,12 +275,13 @@ draws. Changes count emitted bindings, including rebinds and storage slots.
 Every successful ring reservation requests one logical copy, including
 generated instance tables. Useful bytes exclude padding and gaps. Transferred
 bytes sum physical uploads including initialized tails. Peak bytes
-cover occupied recording payloads, bucket and sort entries (including
-scratch), staging high water, upload records, indexed useful ranges,
-transform coverage, batch records and T2 bytes. This excludes unused capacity, allocator overhead, stack and driver
-memory. Sort time includes gathering. Compile time includes validation,
-batch formation and encoding, excludes sorting. Batch time is a subset.
-All durations are elapsed nanoseconds.
+cover occupied T1 packets, compiler references and scratch, phase ranges,
+staging high water, upload records, useful ranges, transform coverage, batch
+records and T2 bytes. They exclude unused capacity, setup descriptors, stack,
+allocator overhead and driver memory. `t1_bytes` includes each packet header
+and its payload. Compile time includes gathering, phase partitioning, local
+ordering (including key generation), validation, batching and encoding.
+Stage times are subsets in elapsed nanoseconds.
 
 CPU frame time covers begin through submit including waits (through compile
 in CPU tests). GPU time is measured independently with device timestamps
@@ -261,22 +298,18 @@ doxygen vendor/vrx/Doxyfile
 
 The entry point is `docs/vrx-doxygen/html/index.html`.
 
-The typed submission API constructs the tag and copies the full payload.
-Sort entries remain 16 bytes with 16-byte alignment, and their arrays start on
-64-byte boundaries. Stream initialization and submission report failure; the
-caller must handle capacity exhaustion. Do not mutate stream internals or
-backend storage. Keep a backend at a stable address and finish using attached
-streams before finalizing it.
+Encoder calls copy the typed payload and fail on exhaustion, invalid
+metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
 
 From the repository root, with SDL3 development files and pkg-config installed,
-run the stream, backend dispatch, resource lifetime, upload, coalescing
+run the recording, compiler, backend dispatch, resource lifetime, upload, coalescing
 and baseline suites together. The integration tests use public VRX headers
 and `tests/vrx_test_gpu.c` for SDL allocation and fence operations. The
 private coalescing unit test also supplies overlapping write sequences
 that linear reservations cannot produce. The runner links
-`vendor/vrx/src/*.c`, `vendor/vrx/src/resources/*.c` and
+`vendor/vrx/src/*.c`, `vendor/vrx/src/recording/*.c`, `vendor/vrx/src/resources/*.c` and
 `vendor/vrx/src/compiler/*.c`.
 The script builds them with GNU C11, `-O2 -Wall -Wextra -Werror` and pthreads.
 
@@ -289,16 +322,38 @@ diff -u /tmp/vrx-before.csv /tmp/vrx-after.csv
 
 Compare rows by scene, worker count and mode. Each row reports the trial
 with median CPU time among five measured frames after one warm-up. CPU
-time includes backend and stream begin, recording and worker creation/join.
+time includes backend and frame begin, recording and worker creation/join.
 Independent replay checks and cancellation are outside the timed interval.
 Single-worker cases run inline. The runner compares expanded
 instances, geometry, state, ordering and uploaded bytes against explicit
 expected results. Random materials use fixed inputs. Raw timings vary
 between runs. A correctness mismatch fails the run. Compare the
 original CPU snapshot in `docs/vrx-baseline.csv` with the registry results
-in `docs/vrx-milestone-2.csv` and the upload results in `docs/vrx-milestone-3.csv`.
+in `docs/vrx-milestone-2.csv`, the upload results in `docs/vrx-milestone-3.csv`
+and phase ordering in `docs/vrx-milestone-4.csv`.
 The mixed workload checks 8 MiB of vertices, 2 MiB of indices and 6 MiB
 of storage against three independent destination ranges.
+
+For persistent-worker comparisons run twice and keep both CSVs. The
+summary script uses Python 3.10 or later.
+
+```sh
+bash tests/vrx_baseline.sh --extended > /tmp/vrx-run-1.csv
+bash tests/vrx_baseline.sh --extended > /tmp/vrx-run-2.csv
+python3 tests/vrx_percentiles.py /tmp/vrx-run-{1,2}.csv
+```
+
+Extended mode runs 1, 2, 4 and 8 persistent threads, even in the one-worker
+case. It retains 101 timed observations per group after one warm-up.
+`startup_ns` repeats the group's single creation-to-ready duration outside
+the frame interval. `record_ns` measures the longest worker draw loop including
+matrix writes. For draw-free cases it covers the inline producer.
+`sync_ns` is dispatch through completion minus that longest loop, including
+wake-up skew and timer overhead. In the default series it also includes
+thread creation and joins for multi-worker scenes. `serial_ns` measures the
+whole ordering and compile call. Frame setup and the bulk transform
+reservation remain in `cpu_ns`. See the benchmark history in `docs/benchmarks.md`
+for workload definitions, historical boundaries and tail measurements.
 
 For full integration run both Bake rebuilds after header changes. The
 GPU option runs the CPU suites again, compares two independent 800 × 600

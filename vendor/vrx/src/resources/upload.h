@@ -32,6 +32,15 @@ typedef struct {
 	uint32_t useful;
 } vrx_frame_usage_t;
 
+/* Only the mapped and recording states accept producer reservations.
+ * A failed compile returns to sealed, never to recording. */
+typedef enum {
+	VRX_MAPPED,
+	VRX_RECORDING,
+	VRX_SEALED,
+	VRX_FROZEN
+} vrx_frame_state_t;
+
 struct vrx_upload_plan {
 	vrx_frame_limits_t    limits;
 	vrx_buffer_handle_t   buffers[VRX_FRAME_ARENAS];
@@ -41,7 +50,7 @@ struct vrx_upload_plan {
 	vrx_useful_range_t   *ranges;
 	uint32_t              range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
 	uint64_t              revision;
-	bool                  frozen;
+	vrx_frame_state_t     state;
 };
 
 static inline uint32_t vrx_transfer_bytes(uint32_t bytes)
@@ -53,6 +62,7 @@ uint32_t            vrx_frame_capacity(const vrx_frame_limits_t *limits, vrx_fra
 vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t arena);
 
 /* Joined producer snapshot, followed by a replaceable compiler suffix. */
+bool     vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, vrx_gring_slice_t *slice);
 void     vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges);
 void     vrx_uploads_rollback(vrx_upload_plan_t *plan);
 bool     vrx_uploads_freeze(vrx_upload_plan_t *plan);

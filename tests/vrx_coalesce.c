@@ -48,7 +48,7 @@ int main(void)
 	{VRX_FRAME_VERTEX, 8, 4, 4},
 	{VRX_FRAME_VERTEX, 12, 8, 4},
 	};
-	vrx_upload_plan_t     plan     = {.used.count = 3, .requests = writes, .buffers = {{3}}, .frozen = true};
+	vrx_upload_plan_t     plan     = {.used.count = 3, .requests = writes, .buffers = {{3}}, .state = VRX_FROZEN};
 	vrx_gring_allocator_t ring     = {.generation = 2, .uploads = &plan};
 	const uint32_t        source[] = {1, 2, 3, 4};
 	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
