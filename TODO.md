@@ -93,6 +93,9 @@ On the RTX 5080, [direct placement](docs/benchmarks.md#destination-and-mixed-res
 ### 6G. Real GPU performance and integration
 
 - [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Reuse the [6B timing breakdown and controls](docs/benchmarks.md#6b-controls-for-6g) and rerun its small-write and mixed workloads with direct partitions, bulk reservations, shared staging and conditional repacking after 6C–6F. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
+- [ ] Report active staging placement, per-destination capacity and peak utilization. Hold writes and destination budgets fixed while testing the nearest valid staging sizes below, at and above the [direct placement threshold](vendor/vrx/README.md#frame-allocation). Record copy count, bytes and CPU/GPU tails.
+- [ ] Keep separate regression cases for contiguous, interleaved, mixed and genuinely sparse writes. Verify untouched bytes by readback. Sweep payload size and fragmentation to find when conditional repacking pays for its CPU and scratch costs. Repeat on other GPU architectures when available.
+- [ ] Compare adaptive partition budgets with fixed budgets at equal total capacity under changing vertex, index and storage demand. Track allocation failures, unused space and frame-time spikes separately from repacking.
 - [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
@@ -105,6 +108,8 @@ On the RTX 5080, [direct placement](docs/benchmarks.md#destination-and-mixed-res
 
 - [ ] Introduce `graph/` for dependency analysis and live pass selection. Feed its constraints into the existing compiler scheduler and retain the explicit pass sequence for graph-free frames.
 - [ ] Add logical copy and compute work alongside render passes. Declare buffer ranges and texture mip, layer and aspect ranges with stage and access intent. Cover vertex, index, uniform, storage, indirect, sampled, attachment and transfer access.
+- [ ] Model partial buffer updates with explicit writable ranges. Allow copies to span padding only when initialized and exclusively owned by the update. Test that untouched gaps retain prior contents and producer dependencies.
+- [ ] Track GPU-generated buffer writes through later copies, shader reads and indirect draws. Test shuffled producers and consumers with overlapping and disjoint ranges.
 - [ ] Derive common accesses from geometry, materials and phase attachments. Require additional shader side effects to be declared. Track dependencies per pass or work group, splitting at necessary boundaries.
 - [ ] Introduce logical resource versions and explicit edges. Allow a producer version to be declared before workers record its consumers. Reject missing producers, ambiguous writes, undeclared reads and cycles with named diagnostics.
 - [ ] Build dependencies for overlapping read-after-write, write-after-read and write-after-write hazards on shared storage. Allow independent compatible reads and disjoint ranges. Account for physical reuse when assigning versions to storage.
@@ -127,6 +132,7 @@ On the RTX 5080, [direct placement](docs/benchmarks.md#destination-and-mixed-res
 
 - [ ] Expose indirect execution capabilities through the backend contract. Keep draw strategy selection in `compiler/` and persistent GPU table allocation in `resources/`.
 - [ ] Build persistent geometry, material, object and transform tables. Upload changed ranges only. Allocate per-frame visibility, instance-index, draw-parameter and indirect argument buffers.
+- [ ] Benchmark dense persistent tables and dirty-page uploads against individual range copies, CPU repacking and compute scatter where supported. Vary the fraction and clustering of changed records. Verify unchanged records and compare CPU time, GPU time, transfer bytes, copy count and scratch memory.
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
 - [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Test empty visibility, capacity limits and visibility changes.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
