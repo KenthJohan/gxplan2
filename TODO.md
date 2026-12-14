@@ -79,9 +79,13 @@ Extended runs, upload workers, both Bake rebuilds, installed headers, four demo 
 - [ ] Capture a fresh [6C sequential validation control](docs/benchmarks.md#fixed-packet-traversal) before changing traversal. Preserve worker-arena validation locality and compare validation time per draw against repeat-run variability.
 - [ ] Vary state diversity and sequence density independently. Compare constant and randomized state with dense and sparse logical IDs, including already ordered and shuffled worker spans.
 - [ ] Profile [gathering and ordering](docs/benchmarks.md#ordering-costs) in `compiler/`. Separate packet traversal, partitioning and sequence validation. Compare fused gathering and partitioning, early key generation and compact ordering data.
+- [ ] Benchmark detecting constant state and already ordered sequences during traversal. Measure whether skipping redundant key construction offsets the detection cost on mixed inputs.
+- [ ] Compare direct placement by dense logical ID and merging preordered worker spans against radix sorting. Include scratch initialization and duplicate detection across workers.
 - [ ] Compare direct phase placement using per-worker counts and prefix sums against separate gathering and partitioning. Include counting, offset calculation, scratch space and writes in the measurements.
 - [ ] Measure how execution order affects packet access during batching and instance gathering. Compare total compiler time for each sorting and binning strategy, including metadata construction and maintenance.
 - [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation for moving or deleted objects.
+- [ ] Evaluate dense frame-local state IDs for opaque binning. Include the cost of constructing, updating and invalidating the mapping.
+- [ ] Benchmark combining classification and batch preparation where ordering and compatibility rules permit it. Verify that batches respect phase boundaries, side effects and deterministic ties.
 - [ ] Compare T2 bytes against the unchanged control where identical encoding is required. For legal changes to ordering or batching, use the independent replay oracle to verify observable results.
 - [ ] Compare state-first ordering with coarse front-to-back depth buckets. Measure CPU cost and GPU overdraw together on workloads where both orders are legal.
 
