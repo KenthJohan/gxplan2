@@ -24,6 +24,7 @@ typedef struct vrx_schedule {
 	uint32_t          phase_capacity;
 } vrx_schedule_t;
 
-bool vrx_schedule_build(vrx_schedule_t *s, const vrx_recording_t *recording, vrx_compile_stats_t *stats);
+bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *recording, vrx_compile_stats_t *stats);
+void vrx_schedule_partition(vrx_schedule_t *s);
 void vrx_schedule_free(vrx_schedule_t *schedule);
 bool vrx_order_phase(vrx_entry_t *entries, vrx_entry_t *scratch, size_t count, vrx_phase_order_t policy);

@@ -41,8 +41,9 @@ static bool reserve(vrx_schedule_t *s, size_t count, uint32_t phases)
 
 /* Offsets are in declared pass/phase order. Keep contiguous input in place.
  * Otherwise turn exclusive ends into starts with a stable backward scatter. */
-static void partition(vrx_schedule_t *s, uint32_t phases)
+void vrx_schedule_partition(vrx_schedule_t *s)
 {
+	uint32_t  phases  = s->phase_count;
 	uint32_t *offsets = s->offsets;
 	offsets[0]        = 0;
 	if (phases == 1) {
@@ -76,7 +77,7 @@ static void partition(vrx_schedule_t *s, uint32_t phases)
 	s->scratch       = tmp;
 }
 
-bool vrx_schedule_build(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
+bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 {
 	uint64_t start = vrx_now_ns();
 	s->passes      = r->passes;
@@ -92,13 +93,6 @@ bool vrx_schedule_build(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile
 	stats->input_draws = count;
 	stats->peak_bytes  = stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->phase_count + 1) * sizeof(uint32_t);
 
-	/* Empty declarations can still clear or discard attachments. Their
-	 * phase spans are empty and require neither reference storage nor ordering. */
-	if (!count) {
-		memset(s->offsets, 0, (r->phase_count + 1) * sizeof(*s->offsets));
-		stats->gather_ns = vrx_now_ns() - start;
-		return true;
-	}
 	vrx_entry_t *out = s->entries;
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		const vrx_worker_t *w      = r->workers + i;
@@ -109,9 +103,6 @@ bool vrx_schedule_build(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile
 			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
 		}
 	}
-	uint64_t gathered = vrx_now_ns();
-	partition(s, r->phase_count);
-	stats->gather_ns    = gathered - start;
-	stats->partition_ns = vrx_now_ns() - gathered;
+	stats->gather_ns = vrx_now_ns() - start;
 	return true;
 }

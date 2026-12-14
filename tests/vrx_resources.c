@@ -153,6 +153,35 @@ static void test_descriptors(void)
 	finish();
 }
 
+static void test_indexed_pins(void)
+{
+	setup();
+	vrx_buffer_handle_t v     = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	vrx_buffer_handle_t i     = test_buffer(&backend, VRX_BUFFER_INDEX, 6);
+	test_buffer_t      *index = &gpu.buffers[gpu.created - 1];
+	test_begin(&backend, &frame);
+	vrx_gring_slice_t matrices;
+	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
+	vrx_encoder_t      worker = vrx_frame_encoder(&frame, 0);
+	vrx_gcmd_indexed_t draw   = {
+	  .geometry       = {.vertices = {v, 0, 12}, .indices = {i, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3, .vertex_stride = 4},
+	  .transforms     = matrices.destination,
+	  .instance_count = 1};
+	assert(vrx_encoder_indexed(worker, (vrx_draw_t){0}, &draw));
+	assert(vrx_buffer_release(backend.resources, i) && !index->released);
+	assert(!vrx_encoder_indexed(worker, (vrx_draw_t){.sequence = 1}, &draw));
+	/* Failing on a released index must not pin the new vertex. */
+	vrx_buffer_handle_t other     = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
+	test_buffer_t      *unused    = &gpu.buffers[gpu.created - 1];
+	draw.geometry.vertices.buffer = other;
+	assert(!vrx_encoder_indexed(worker, (vrx_draw_t){.sequence = 1}, &draw));
+	assert(vrx_buffer_release(backend.resources, other) && unused->released);
+	assert(compile() && list.stats.input_draws == 1 && !index->released);
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE) && !index->released);
+	assert(vrx_t2_sdlgpu_cancel(&backend) && index->released);
+	finish();
+}
+
 static void test_retirement(void)
 {
 	setup();
@@ -342,6 +371,7 @@ static void test_materials(void)
 int main(void)
 {
 	test_descriptors();
+	test_indexed_pins();
 	test_retirement();
 	test_abandoned_frames();
 	test_frame_identity();

@@ -164,8 +164,10 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
 2. Get each worker's encoder for this generation. Allocate and initialize
    slices and record with `vrx_encoder_indexed` or `vrx_encoder_array`.
    Join all workers before compilation. Reservations alone do not publish writes.
-3. Compilation seals the packets and producer reservations, gathers and orders
-   work and validates ranges against a snapshot of pinned resources. Phase plans
+3. Compilation seals the packets and producer reservations, gathers packet
+   references in worker arena order and validates each draw against the sealed
+   snapshot before partitioning and ordering. Sequence, boundary and effect
+   checks use phase order. Binding state is checked against emitted T2. Phase plans
    have independent scratch and results. The compiler reserves tables in declared
    pass and phase order, gathers records into those ranges, freezes the requests,
    plans physical copies and finally emits T2. Even a draw-free frame runs declared attachment operations.
@@ -204,9 +206,17 @@ index and instance are zero. Counts and instance counts must be positive.
 
 For indexed draws set `transforms` to `transform.destination` from a
 `vrx_transforms_alloc` reservation. Subranges must contain enough consecutive
-64-byte matrix slots for all instances. The compiler checks frame identity,
-alignment, range and allocation coverage, then gathers absolute matrix indices.
-Initialize every referenced matrix. Array draws retain one inline model matrix
+64-byte matrix slots for all instances. The encoder authenticates the
+storage handle. The compiler checks alignment, range and allocation coverage
+before gathering absolute matrix indices.
+Within one sealed snapshot the compiler can reuse a validated geometry
+only when both complete slices, stride, format, count and draw type match.
+Instance limits, permissions and matrix spans are always per draw. A single
+useful storage interval consisting entirely of allocated matrix slots can
+prove coverage in bulk. Mixed storage and disjoint uploads require exact
+per-slice checks. Initialize every referenced matrix.
+
+Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
 slot 0. Indexed shaders bind frame storage in vertex slots 0 (matrices) and 1
 (instance records). Vertex uniform 0 supplies the uint32 base record. Fetch
@@ -244,8 +254,12 @@ the resulting state, ranges and coverage independently before unmapping.
 
 Public API Doxygen comments label three execution phases. **Hot path** functions
 run while individual producers record a frame and must remain allocation-free.
-Recording checks handle identity and marks a shared bit on first use of a
-static slot. Full range checks, sorting and GPU work stay at frame boundaries.
+Recording checks each full identity against a dense table of live handles
+and marks a shared bit on first use of a static slot. Release clears the live
+identity immediately. A pinned allocation keeps its original identity until
+submission or cancellation. The encoder writes the typed payload directly
+into the worker arena after successful checks. Full range checks, sorting
+and GPU work stay at frame boundaries.
 **Frame-boundary hot path** functions run once per frame after producers join or
 when the backend rotates slots. **Setup and teardown paths** allocate or release
 reusable resources and are never part of steady-state recording. Frame begin and compilation grow
@@ -334,7 +348,7 @@ medians taken independently need not sum to the median trial.
 | Counter | Timed work |
 |---|---|
 | `gather_ns`, `partition_ns`, `sort_ns` | Gather references, assign phase spans and order locally |
-| `resolve_ns`, `validate_ns` | Snapshot pinned buffer descriptors and device capabilities, then check draw ranges, layouts and counts |
+| `resolve_ns`, `validate_ns` | Snapshot pinned buffer descriptors and device capabilities, then check draw ranges, layouts and counts in worker order before phase partitioning |
 | `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign generated storage, then fill records |
 | `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes |
 
@@ -522,3 +536,27 @@ are single-compile benchmark policies only. The worker tests use SDL doubles,
 persistent threads, compiler clocks disabled and thread-local spin counters.
 See the [6B comparison](../../docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation)
 for the budgets, sampling rules and decisions.
+
+### Validation and recording experiments
+
+On a joined frame, compare three permutations of the same packet pointers.
+Only the order of visiting packets changes. Use separate runs for shared and
+distinct slices of the same two registrations. Measure recording on persistent
+workers with compiler clocks disabled. Separate packet traffic, identity
+checks and shared pin publication from matrix filling and compilation.
+Timing never changes which draws the production encoder accepts.
+
+```sh
+bash tests/vrx_baseline.sh --efficiency /tmp/vrx-efficiency
+python3 -B tests/vrx_efficiency.py /tmp/vrx-efficiency/{traversal,record}-{1,2}.csv
+```
+
+The runner saves two runs and `percentiles.csv`. Each group discards one
+warm-up and keeps 101 samples. Traversal rotates sequential, shuffled and
+material-sorted views of one immutable stream. Recording rotates raw writes
+to test storage, frame identity checks, static checks with pinning and the
+full indexed encoder on 1, 2, 4 and 8 persistent workers. Each kernel reports
+the longest worker loop and dispatch through completion. These separate
+measurements do not add up to encoder time. Use `--controls` for end-to-end
+comparisons including matrix writes, compilation and the independent replay
+check outside timing. See the [6C results](../../docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency).

@@ -98,23 +98,24 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 		list->workspace = calloc(1, sizeof(*list->workspace));
 	vrx_workspace_t     *w     = list->workspace;
 	vrx_compile_stats_t *stats = &list->stats;
-	if (!w || !vrx_schedule_build(&w->schedule, r, stats))
+	if (!w || !vrx_schedule_gather(&w->schedule, r, stats))
 		goto fail;
-	uint64_t stage = vrx_now_ns();
+	uint64_t       stage = vrx_now_ns();
+	vrx_snapshot_t snapshot;
+	vrx_registry_resolve(r->resources, &snapshot);
+	stats->resolve_ns = elapsed(&stage);
+	if (!vrx_validate_packets(w->schedule.entries, w->schedule.count, &snapshot, r->transforms))
+		goto fail;
+	stats->validate_ns = elapsed(&stage);
+	vrx_schedule_partition(&w->schedule);
 	if (!prepare_phases(w, r))
 		goto fail;
 	stats->peak_bytes += r->phase_count * sizeof(vrx_phase_plan_t);
-	stats->partition_ns += elapsed(&stage);
-	vrx_snapshot_t snapshot;
-	vrx_registry_resolve(r->resources, &snapshot);
-	stats->resolve_ns   = elapsed(&stage);
-	vrx_inputs_t inputs = {&snapshot, r->transforms, mode};
+	stats->partition_ns = elapsed(&stage);
+	vrx_inputs_t inputs = {&snapshot, mode};
 	if (!dispatch(w->phases, w->schedule.phase_count, order_phase, &inputs))
 		goto fail;
 	stats->sort_ns = elapsed(&stage);
-	if (!dispatch(w->phases, w->schedule.phase_count, vrx_validate_phase, &inputs))
-		goto fail;
-	stats->validate_ns = elapsed(&stage);
 	if (!dispatch(w->phases, w->schedule.phase_count, vrx_batch_phase, &inputs))
 		goto fail;
 	stats->batch_ns = elapsed(&stage);

@@ -15,7 +15,7 @@ include/
     vrx_pipeline.h
 src/
   recording/    encoder.c   stream.c     arena.c
-  compiler/     compile.c   schedule.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
+  compiler/     compile.c   schedule.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
   resources/    registry.c  upload.c     frame_allocator.c      retirement.c   transient.c
   graph/        graph.c     dependencies.c   lifetime.c
   backend/      device.h
@@ -70,7 +70,8 @@ Join producers before gathering packets. Resolve legal pass order before sorting
 
 ```mermaid
 flowchart TD
-    Gather[Gather sealed packets] --> Schedule[Schedule live passes]
+    Gather[Gather sealed packets] --> Validate[Validate draw inputs against pinned snapshot]
+    Validate --> Schedule[Schedule live passes]
     Schedule --> Partition[Partition by phase and ordering boundary]
     Partition --> Policy{Phase policy}
     Policy -->|Strict| Keep[Preserve logical sequence]
@@ -91,24 +92,25 @@ The [frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequence of l
 
 ```mermaid
 flowchart TD
-    Begin[Claim generation and copy passes and phases] --> Workers[Exclusive worker arenas]
+    Begin[Claim generation and copy passes and phases] --> Pin[Check live identities and pin static buffers]
+    Pin --> Workers[Write typed packets into exclusive arenas]
     Workers --> Join[Application joins producers]
     Join --> Seal[Compiler seals packets and producer reservations]
     Seal --> Gather[Gather references in worker order]
-    Gather --> Spans[Partition by declared pass and phase]
-    Spans --> Resolve[Snapshot pinned resources and device limits]
-    Resolve --> Seq[Order by unique logical sequence within phase]
+    Gather --> Resolve[Snapshot pinned resources and device limits]
+    Resolve --> Validate[Check geometry and matrix spans in arena order]
+    Validate --> Spans[Partition by declared pass and phase]
+    Spans --> Seq[Order by unique logical sequence within phase]
     Seq --> Split[Split before boundaries and around side effects]
     Split --> Policy{Interval policy}
     Policy -->|Strict or isolated| Keep[Keep sequence]
     Policy -->|Front or back| Depth[Stable depth order]
     Policy -->|Opaque| State[Stable pipeline then material then depth]
     Policy -->|Unordered| Group[Stable pipeline then material]
-    Keep --> Validate[Validate geometry and matrix coverage]
-    Depth --> Validate
-    State --> Validate
-    Group --> Validate
-    Validate --> Batch[Plan adjacent draws and table needs per phase]
+    Keep --> Batch[Plan adjacent draws and table needs per phase]
+    Depth --> Batch
+    State --> Batch
+    Group --> Batch
     Batch --> JoinPlans[Consume results in declared order]
     JoinPlans --> Allocate[Assign request and offsets per indexed batch]
     Allocate --> Instances[Gather instance records]
@@ -123,7 +125,8 @@ flowchart TD
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous ranges following the explicit sequence |
 | `compiler/sort.c` | Reject duplicate logical IDs and order each interval using stable radix passes over varying digits only |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, dispatch phase jobs serially, join before assembly and roll back failed compilations |
-| `compiler/batch.c` | Check ranges against the pinned snapshot, compare complete binding and shader requirements and cut runs at the device limit |
+| `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
+| `compiler/batch.c` | Compare complete binding and shader requirements and cut runs at the device limit |
 | `compiler/instances.c` | Assign each table its request in schedule order, then fill disjoint source spans in logical instance order |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize the copy plan, then encode T2 with one binding cache per physical pass |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
@@ -144,7 +147,9 @@ Phase plan on x86-64
 
 Each plan references an ordered half-open packet range. Its first packet supplies immutable bindings. The skip and count select a subrange of the expanded instances. This lets a split start partway through a packet. [Shader permissions](../vendor/vrx/README.md#draw-contract) govern both splitting and combining. Only ordered assembly writes shared allocation heads or emits commands. A phase job writes exclusively to its own span and result vector. The [planning tests](../tests/vrx_planning.c) permute execution without starting worker threads. Parallel execution remains a target.
 
-The registry snapshots frame buffers and pinned allocations at compilation and again at submission. Static IDs retain their full generation. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1. Validation checks byte coverage and typed matrix ownership. The backend checks each generated table using its source offset while staging is mapped.
+The registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1.
+
+The compiler validates the gathered references once in worker arena order. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently checks each generated table using its source offset while staging is mapped.
 
 The compiler establishes sequence before sorting each interval so that a boundary stays in effect even if its first draw moves. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one declaration share its attachment operations. A later load requires a stored result.
 
@@ -160,9 +165,10 @@ flowchart TD
     Mirror --> Reserve[Reserve one slice or a strided block atomically]
     Shared --> Reserve
     Reserve --> Log[Log each element and initialize tails before caller writes]
-    Log --> Join[Join producers then seal and order phases in the compiler]
-    Join --> Validate[Check draw ranges and form batches]
-    Validate --> Tables[Reserve generated tables in declared order]
+    Log --> Join[Join producers and seal reservations]
+    Join --> Validate[Validate draws against useful ranges and matrix ownership]
+    Validate --> Batch[Order phases and form batches]
+    Batch --> Tables[Reserve generated tables in declared order]
     Tables --> Fill[Write records using assigned source spans]
     Fill --> Mode{Upload policy}
     Mode -->|Reference or shared source| Original[Keep reservation order]
@@ -238,8 +244,8 @@ This diagram tracks a persistent or imported buffer registration and the allocat
 stateDiagram-v2
     [*] --> Registered : Create or import
     Registered --> Registered : Record and pin for the frame
-    Registered --> Pinned : Release with recording pins
-    Registered --> Detached : Release without recording pins
+    Registered --> Pinned : Clear live identity and keep pinned allocation
+    Registered --> Detached : Clear live identity without recording pins
     Pinned --> Detached : Submit or drop recording pins
     Detached --> Retained : Outstanding submission references
     Detached --> Retired : No outstanding references

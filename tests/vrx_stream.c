@@ -383,6 +383,51 @@ static void test_indexed_batch_compile(void)
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
+/* The first and last matrices come from adjacent allocations. A matching
+ * geometry in another arena cannot certify the second packet's range. */
+static void test_dense_ranges(void)
+{
+	vrx_frame_t      frame;
+	vrx_t2_sdlgpu_t  backend;
+	vrx_t2cmd_list_t list = {0};
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 1, 128}));
+	test_backend_init(&backend, 512);
+	vrx_gcmd_indexed_t draw = indexed_draw(&backend, (vrx_gring_slice_t){0});
+	const struct {
+		uint32_t offset, bytes, count;
+		bool     valid;
+	} cases[] = {
+	{0, 128, 2, true}, {64, 64, 1, true}, {0, 192, 1, false}, {128, 64, 1, false},
+	{64, 64, 2, false}, {64, 0, 1, false}, {1, 64, 1, false}, {0, 65, 1, false},
+	{UINT32_MAX - 63, 128, 1, false}, {64, UINT32_MAX - 63, 1, false}};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+		test_begin(&backend, &frame);
+		vrx_gring_slice_t first, second;
+		assert(vrx_transforms_alloc(&backend.transforms, 1, &first));
+		assert(vrx_transforms_alloc(&backend.transforms, 1, &second));
+		memset(first.cpu_ptr, 0, 64);
+		memset(second.cpu_ptr, 0, 64);
+		draw.transforms     = first.destination;
+		draw.instance_count = 1;
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &draw));
+		draw.transforms.byte_offset = cases[i].offset;
+		draw.transforms.byte_size   = cases[i].bytes;
+		draw.instance_count         = cases[i].count;
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 1), (vrx_draw_t){0}, &draw));
+		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+			assert(vrx_frame_compile(&frame, &list, mode) == cases[i].valid);
+			if (cases[i].valid)
+				assert(list.stats.instances == 1 + cases[i].count);
+			else
+				assert(!list.head && !list.stats.input_draws && gpu.mapped);
+		}
+		assert(vrx_t2_sdlgpu_cancel(&backend));
+	}
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
 static void begin_validation(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame, vrx_gcmd_indexed_t *valid,
 vrx_gring_slice_t *transform, vrx_gring_slice_t *gap)
 {
@@ -402,14 +447,18 @@ static void test_validation(void)
 	vrx_gring_slice_t  transform = {0}, gap;
 	vrx_gcmd_indexed_t valid     = indexed_draw(&backend, transform);
 	vrx_gcmd_indexed_t draw;
-#define REJECT(field, value)                                                               \
-	do {                                                                                   \
-		begin_validation(&backend, &frame, &valid, &transform, &gap);                      \
-		draw       = valid;                                                                \
-		draw.field = (value);                                                              \
-		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw)); \
-		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);    \
-		assert(vrx_t2_sdlgpu_cancel(&backend));                                            \
+/* A valid neighbor in recording order must never certify a different
+ * slice or hide a bad per-draw field. Execution reverses this pair. */
+#define REJECT(field, value)                                                                            \
+	do {                                                                                                \
+		begin_validation(&backend, &frame, &valid, &transform, &gap);                                   \
+		draw       = valid;                                                                             \
+		draw.field = (value);                                                                           \
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &valid)); \
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));              \
+		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)                                       \
+			assert(!vrx_frame_compile(&frame, &list, mode) && !list.head);                              \
+		assert(vrx_t2_sdlgpu_cancel(&backend));                                                         \
 	} while (0)
 	REJECT(geometry.index_format, 3);
 	REJECT(geometry.index_format, VRX_INDEX_NONE);
@@ -434,6 +483,12 @@ static void test_validation(void)
 	REJECT(transforms.byte_size, VRX_TRANSFORM_BYTES - 1);
 	REJECT(transforms.byte_size, UINT32_MAX);
 	REJECT(transforms, gap.destination);
+	REJECT(transforms.byte_size, 3 * VRX_TRANSFORM_BYTES);
+	REJECT(transforms.byte_offset, UINT32_MAX - 63);
+	REJECT(transforms.byte_size, UINT32_MAX - 63);
+	REJECT(geometry.indices.byte_size, 4);
+	REJECT(geometry.vertices.byte_size, 65);
+	REJECT(geometry.vertices.byte_offset, 4);
 	REJECT(geometry.vertices, transform.destination);
 #undef REJECT
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
@@ -561,6 +616,7 @@ int main(void)
 	test_transforms();
 
 	test_indexed_batch_compile();
+	test_dense_ranges();
 	test_validation();
 	return 0;
 }

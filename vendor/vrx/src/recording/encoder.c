@@ -115,38 +115,46 @@ vrx_encoder_t vrx_frame_encoder(const vrx_frame_t *frame, size_t worker)
 	return (vrx_encoder_t){frame->recording->workers + worker, frame->recording->generation};
 }
 
-static inline bool record(vrx_encoder_t encoder, vrx_draw_t draw, vrx_packet_type_t tag, const void *payload, size_t size,
+static inline void *reserve_packet(vrx_encoder_t encoder, vrx_draw_t draw, vrx_packet_type_t tag, size_t size,
 const vrx_geometry_t *geometry, const vrx_buffer_slice_t *transforms)
 {
 	vrx_worker_t *w = encoder.worker;
 	if (!w || !encoder.generation)
-		return false;
+		return NULL;
 	vrx_recording_t *r = w->owner;
 	if (encoder.generation != r->generation || r->transforms->ring->uploads->state != VRX_RECORDING ||
 	    draw.pass > UINT8_MAX || !r->lookup[draw.pass] || draw.pipeline > UINT16_MAX || draw.material > UINT16_MAX ||
 	    (draw.flags & ~(VRX_BOUNDARY_BEFORE | VRX_SIDE_EFFECT)) ||
 	    w->count == r->limits.draws || size > r->limits.payload_bytes - (w->bytes - w->count * sizeof(vrx_packet_t)))
-		return false;
+		return NULL;
 	const vrx_pass_t *pass = r->passes + r->lookup[draw.pass] - 1;
 	if (draw.phase >= pass->phase_count || !vrx_registry_pin(r->resources, encoder.generation, geometry, transforms))
-		return false;
+		return NULL;
 	vrx_packet_t *packet = (vrx_packet_t *)(w->arena + w->bytes);
 	*packet              = (vrx_packet_t){draw.sequence, draw.depth, pass->first_phase + draw.phase, draw.pipeline, draw.material, tag, draw.flags};
-	memcpy(packet + 1, payload, size);
 	w->bytes += sizeof(*packet) + size;
 	++w->count;
-	return true;
+	return packet + 1;
 }
 
 bool vrx_encoder_indexed(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_indexed_t *cmd)
 {
 	if (!cmd)
 		return false;
-	const vrx_indexed_packet_t payload = {cmd->geometry, cmd->transforms.byte_offset, cmd->transforms.byte_size, cmd->instance_count, cmd->flags};
-	return record(encoder, draw, VRX_INDEXED, &payload, sizeof(payload), &cmd->geometry, &cmd->transforms);
+	vrx_indexed_packet_t *out = reserve_packet(encoder, draw, VRX_INDEXED, sizeof(*out), &cmd->geometry, &cmd->transforms);
+	if (!out)
+		return false;
+	*out = (vrx_indexed_packet_t){cmd->geometry, cmd->transforms.byte_offset, cmd->transforms.byte_size, cmd->instance_count, cmd->flags};
+	return true;
 }
 
 bool vrx_encoder_array(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_array_t *cmd)
 {
-	return cmd && record(encoder, draw, VRX_ARRAY, cmd, sizeof(*cmd), &cmd->geometry, NULL);
+	if (!cmd)
+		return false;
+	vrx_gcmd_array_t *out = reserve_packet(encoder, draw, VRX_ARRAY, sizeof(*out), &cmd->geometry, NULL);
+	if (!out)
+		return false;
+	*out = *cmd;
+	return true;
 }

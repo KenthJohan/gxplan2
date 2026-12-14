@@ -24,7 +24,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-Work through **6A–6G** in order. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. Preserve the shared and gapped controls for 6G.
+Work through **6A–6G** in order. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. [6C](docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency) moved draw validation before phase partitioning and reduced recording costs. Preserve the shared and gapped controls for 6G.
 
 Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
 
@@ -60,13 +60,19 @@ On the RTX 5080, [direct placement](docs/benchmarks.md#destination-and-mixed-res
 
 ### 6C. Validation and recording efficiency
 
-- [ ] Compare sequential, randomized and material-sorted traversal of the same packets. Hold geometry, resource identity and material assignments fixed, then vary reuse separately. Report validation time per draw for each order against a fresh post-6B control.
-- [ ] Compare validation in recording order before sorting with the current sorted-order path. Move only order-independent checks in the experiment. Keep sequence, boundary and binding checks where their inputs are known. Compare accepted and rejected inputs and final replay.
+- [x] Compare sequential, randomized and material-sorted traversal of the same packets. Hold geometry, resource identity and material assignments fixed, then vary reuse separately. Report validation time per draw for each order against a fresh post-6B control.
+- [x] Compare validation in recording order before sorting with the current sorted-order path. Move only order-independent checks in the experiment. Keep sequence, boundary and binding checks where their inputs are known. Compare accepted and rejected inputs and final replay.
 
-- [ ] Separate immutable descriptor checks from frame-dependent checks. Compare shared geometry validation, bulk instance-range checks and compact validation metadata on identical, unique and four-phase 100k inputs.
-- [ ] Isolate the [single-worker recording regression](docs/benchmarks.md#milestone-5-comparison) from compiler and timer costs. Compare packet writes, handle checks and pinning with 1, 2, 4 and 8 persistent workers.
+- [x] Separate immutable descriptor checks from frame-dependent checks. Compare shared geometry validation, bulk instance-range checks and compact validation metadata on identical, unique and four-phase 100k inputs.
+- [x] Isolate the [single-worker recording regression](docs/benchmarks.md#milestone-5-comparison) from compiler and timer costs. Compare packet writes, handle checks and pinning with 1, 2, 4 and 8 persistent workers.
 
 **Done when** recording and validation costs per draw are measured separately and stale handles, invalid ranges, incompatible usage, missing matrix coverage and premature retirement remain covered at the relevant trust boundaries.
+
+Verified 2026-12-14 on `6afbe15` plus 6C. The [fixed-packet comparison](docs/benchmarks.md#fixed-packet-traversal) reproduced the locality penalty with unchanged materials and identities. Keep pre-sort validation, exact geometry reuse, bulk typed coverage, direct packet writes and live identities. Reject the [extra compact range stream](docs/benchmarks.md#validation-experiments). The [recording probes](docs/benchmarks.md#recording-in-isolation) cover all four persistent worker counts without compiler clocks.
+
+Across [15,352 matched persistent observations](docs/benchmarks.md#matched-6c-results), all counts and peaks agreed. First-run one-worker random-material validation fell from 18.24 to 3.33 ns per draw. With compiler clocks off, total fell from 6.61 to 4.71 ms. All eight CPU suites passed on both builds with the expanded rejection and retirement tests. The [32 standard streams](docs/vrx-6c/replay.sha256) agreed byte for byte. Both [GPU sweeps](docs/benchmarks.md#correctness-and-6b-upload-checks) preserved the 6B copy counts and verified contents. Contiguous CPU time varied within the measured spread.
+
+Extended runs, upload workers, both Bake rebuilds, installed headers, four demo frames, 480,000 pixels, sanitizer and leak checks, Clang analysis, formatting, Bash syntax, strict mypy, Doxygen and seven Mermaid renders passed. Keep 6C here with the rest of Milestone 6.
 
 ### 6D. Gathering, sorting and opaque binning
 
@@ -165,9 +171,9 @@ For each milestone, update the library README and types first, then implementati
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
-| Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
+| Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py), [backend probes](tests/vrx_upload_times.c) and [timing fields](tests/vrx_upload_times.h), [upload workers](tests/vrx_upload_workers.c), [allocation summaries](tests/vrx_upload_samples.py) |
+| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py), [backend probes](tests/vrx_upload_times.c) and [timing fields](tests/vrx_upload_times.h), [upload workers](tests/vrx_upload_workers.c), [allocation summaries](tests/vrx_upload_samples.py), [validation traversal](tests/vrx_traversal.c), [recording costs](tests/vrx_recording.c) and [probe summaries](tests/vrx_efficiency.py) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.

@@ -1,39 +1,6 @@
 #include "plan.h"
 #include <stdlib.h>
 
-static bool divisible(const vrx_packet_t *packet, const vrx_indexed_packet_t *draw)
-{
-	return (draw->flags & VRX_GCMD_INDEXED_BATCHABLE) && !(packet->flags & VRX_SIDE_EFFECT);
-}
-
-bool vrx_validate_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
-{
-	const vrx_snapshot_t *snapshot = inputs->snapshot;
-	uint32_t              limit    = snapshot->device.max_instances;
-	for (uint32_t i = 0; i < phase->count; ++i) {
-		const vrx_packet_t *packet = phase->entries[i].packet;
-		if (packet->tag == VRX_ARRAY) {
-			const vrx_gcmd_array_t *draw = vrx_payload(packet);
-			if (!draw->instance_count || draw->instance_count > limit || !vrx_registry_geometry(snapshot, &draw->geometry, false))
-				return false;
-		} else {
-			const vrx_indexed_packet_t *draw = vrx_payload(packet);
-			/* Validate useful producer coverage and the stronger typed-slot rule.
-			 * The storage identity was authenticated by the generation-bound encoder. */
-			vrx_buffer_slice_t matrices = {snapshot->uploads->buffers[VRX_FRAME_STORAGE], draw->matrix_offset, draw->matrix_bytes};
-			if (!draw->instance_count || (draw->instance_count > limit && !divisible(packet, draw)) ||
-			    (draw->flags & ~(VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS)) ||
-			    !vrx_registry_geometry(snapshot, &draw->geometry, true) ||
-			    draw->matrix_offset % VRX_TRANSFORM_BYTES || draw->matrix_bytes % VRX_TRANSFORM_BYTES ||
-			    draw->instance_count > draw->matrix_bytes / VRX_TRANSFORM_BYTES ||
-			    !vrx_uploads_cover(snapshot->uploads, VRX_FRAME_STORAGE, matrices) ||
-			    !vrx_transforms_valid(inputs->transforms, draw->matrix_offset / VRX_TRANSFORM_BYTES, draw->matrix_bytes / VRX_TRANSFORM_BYTES))
-				return false;
-		}
-	}
-	return true;
-}
-
 /* Within one ordered phase only. Bindings come from immutable packets;
  * different matrix ranges are the payload being gathered. */
 static bool compatible(const vrx_entry_t *first, const vrx_entry_t *next)
@@ -43,10 +10,7 @@ static bool compatible(const vrx_entry_t *first, const vrx_entry_t *next)
 	    a->pipeline != b->pipeline || a->material != b->material)
 		return false;
 	const vrx_indexed_packet_t *x = vrx_payload(a), *y = vrx_payload(b);
-	const vrx_geometry_t       *g = &x->geometry, *h = &y->geometry;
-	return x->flags == y->flags && divisible(b, y) &&
-	       vrx_same_slice(g->vertices, h->vertices) && vrx_same_slice(g->indices, h->indices) &&
-	       g->vertex_stride == h->vertex_stride && g->index_format == h->index_format && g->count == h->count;
+	return x->flags == y->flags && vrx_divisible(b, y) && vrx_same_geometry(&x->geometry, &y->geometry);
 }
 
 static bool append(vrx_phase_plan_t *phase, vrx_batch_t batch)
@@ -79,7 +43,7 @@ bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 			batch.end                     = ++i;
 		} else {
 			const vrx_indexed_packet_t *draw    = vrx_payload(first->packet);
-			bool                        combine = inputs->mode == VRX_COMPILE_OPTIMIZED && divisible(first->packet, draw);
+			bool                        combine = inputs->mode == VRX_COMPILE_OPTIMIZED && vrx_divisible(first->packet, draw);
 			do {
 				const vrx_indexed_packet_t *input     = vrx_payload(phase->entries[i].packet);
 				uint32_t                    remaining = input->instance_count - skip;

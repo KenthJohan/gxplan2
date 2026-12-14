@@ -53,8 +53,5 @@ bool vrx_transforms_valid(const vrx_transforms_t *transforms, uint32_t first_ind
 	uint32_t first = first_index - frame_start;
 	if (first >= transforms->capacity || count > transforms->capacity - first)
 		return false;
-	for (uint32_t i = 0; i < count; ++i)
-		if (!transforms->allocated[first + i])
-			return false;
-	return true;
+	return memchr(transforms->allocated + first, 0, count) == NULL;
 }

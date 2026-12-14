@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1) ;;
-    --controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
+    --efficiency:2|--controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended|--upload-workers|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -18,6 +18,16 @@ compile_test() {
     cc "${flags[@]}" -pthread -Ivendor/vrx/include "$@" "${sources[@]}" "${sdl[@]}"
 }
 
+if [[ ${1:-} == --efficiency ]]; then
+    compile_test tests/vrx_traversal.c tests/vrx_test_gpu.c -o "$build/traversal"
+    compile_test -DVRX_BENCH_NO_COMPILER_TIMERS tests/vrx_recording.c tests/vrx_test_gpu.c -o "$build/record"
+    for repeat in 1 2; do
+        "$build/traversal" > "$2/traversal-$repeat.csv"
+        "$build/record" > "$2/record-$repeat.csv"
+    done
+    python3 -B tests/vrx_efficiency.py "$2"/{traversal,record}-{1,2}.csv > "$2/percentiles.csv"
+    exit 0
+fi
 if [[ ${1:-} == --upload-workers ]]; then
     compile_test -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS \
         tests/vrx_upload_workers.c tests/vrx_test_gpu.c -o "$build/workers"

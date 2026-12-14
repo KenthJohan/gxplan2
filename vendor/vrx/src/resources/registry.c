@@ -14,7 +14,6 @@ typedef struct {
 	vrx_resource_lifetime_t lifetime;
 	void                   *native;
 	unsigned                references;
-	bool                    released;
 	char                    name[];
 } allocation_t;
 
@@ -27,10 +26,13 @@ struct vrx_resources {
 	vrx_buffer_ops_t             ops;
 	vrx_device_t                 device;
 	const vrx_gring_allocator_t *ring;
-	allocation_t                *slots[SLOT_COUNT];
-	submission_t                 submissions[VRX_FRAMES_IN_FLIGHT];
-	uint64_t                     generation;
-	_Atomic uint32_t             recording;
+	/* Encoder-visible identities. A cleared entry with an occupied slot is
+	 * released but pinned. Compilation still resolves the allocation itself. */
+	vrx_buffer_handle_t live[SLOT_COUNT];
+	allocation_t       *slots[SLOT_COUNT];
+	submission_t        submissions[VRX_FRAMES_IN_FLIGHT];
+	uint64_t            generation;
+	_Atomic uint32_t    recording;
 };
 
 uint64_t vrx_next_generation(void)
@@ -162,6 +164,7 @@ void *native, vrx_buffer_handle_t *out)
 		return false;
 	a->handle      = identity(generation, slot);
 	r->slots[slot] = a;
+	r->live[slot]  = a->handle;
 	*out           = a->handle;
 	return true;
 }
@@ -177,24 +180,13 @@ bool vrx_buffer_create(vrx_resources_t *r, const vrx_buffer_desc_t *desc, vrx_bu
 	return register_buffer(r, desc, VRX_LIFETIME_PERSISTENT, NULL, out);
 }
 
-static allocation_t *lookup(const vrx_resources_t *r, vrx_buffer_handle_t handle)
-{
-	uint32_t slot = slot_of(handle);
-	if (slot >= SLOT_COUNT)
-		return NULL;
-	allocation_t *a = r->slots[slot];
-	return a && a->handle.id == handle.id ? a : NULL;
-}
-
 bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)
 {
-	if (!r || slot_of(buffer) < VRX_FRAME_ARENAS)
-		return false;
-	allocation_t *a = lookup(r, buffer);
-	if (!a || a->released)
-		return false;
-	a->released   = true;
 	uint32_t slot = slot_of(buffer);
+	if (!r || slot < VRX_FRAME_ARENAS || slot >= SLOT_COUNT || r->live[slot].id != buffer.id)
+		return false;
+	r->live[slot].id = 0;
+	allocation_t *a  = r->slots[slot];
 	if (!(atomic_load_explicit(&r->recording, memory_order_relaxed) & (1u << slot))) {
 		r->slots[slot] = NULL;
 		drop(r, a);
@@ -207,7 +199,7 @@ void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 	r->device     = device;
 	r->generation = r->ring->generation;
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
-		r->slots[i]->handle = r->ring->uploads->buffers[i];
+		r->live[i] = r->slots[i]->handle = r->ring->uploads->buffers[i];
 }
 
 void vrx_registry_end(vrx_resources_t *r, bool submitted)
@@ -224,7 +216,7 @@ void vrx_registry_end(vrx_resources_t *r, bool submitted)
 			++a->references;
 			frame->buffers[frame->count++] = a;
 		}
-		if (a->released) {
+		if (!r->live[i].id) {
 			r->slots[i] = NULL;
 			drop(r, a);
 		}
@@ -246,11 +238,11 @@ bool vrx_registry_active(const vrx_resources_t *r, const vrx_gring_allocator_t *
 
 static bool mark(const vrx_resources_t *r, vrx_buffer_handle_t buffer, uint32_t *mask)
 {
-	allocation_t *a = lookup(r, buffer);
-	if (!a || a->released)
+	uint32_t slot = slot_of(buffer);
+	if (slot >= SLOT_COUNT || r->live[slot].id != buffer.id)
 		return false;
-	if (a->lifetime != VRX_LIFETIME_FRAME)
-		*mask |= 1u << slot_of(buffer);
+	if (slot >= VRX_FRAME_ARENAS)
+		*mask |= 1u << slot;
 	return true;
 }
 
@@ -260,7 +252,7 @@ const vrx_buffer_slice_t *transforms)
 	uint32_t mask = 0;
 	if (!generation || r->generation != generation || !mark(r, g->vertices.buffer, &mask))
 		return false;
-	if (transforms && (transforms->buffer.id != r->slots[VRX_FRAME_STORAGE]->handle.id ||
+	if (transforms && (transforms->buffer.id != r->live[VRX_FRAME_STORAGE].id ||
 	                   !mark(r, g->indices.buffer, &mask)))
 		return false;
 	/* Registry mutation is serialized with workers. Only first-use marks
@@ -284,27 +276,29 @@ void vrx_registry_resolve(const vrx_resources_t *r, vrx_snapshot_t *out)
 	}
 }
 
-static bool valid_slice(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buffer_usage_t usage)
+/* Size and usage are immutable for this full identity. Dynamic bindings
+ * additionally need producer coverage from the current sealed frame. */
+static bool descriptor_fits(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buffer_usage_t usage)
 {
 	uint32_t slot = slot_of(slice.buffer);
 	if (slot >= SLOT_COUNT)
 		return false;
 	const vrx_resolved_buffer_t *a = &r->buffers[slot];
-	if (a->handle.id != slice.buffer.id || a->usage != usage || !slice.byte_size ||
-	    slice.byte_offset > a->bytes || slice.byte_size > a->bytes - slice.byte_offset)
-		return false;
-	return slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(r->uploads, slot, slice);
+	return a->handle.id == slice.buffer.id && a->usage == usage && slice.byte_size &&
+	       (uint64_t)slice.byte_offset + slice.byte_size <= a->bytes;
 }
 
 bool vrx_registry_binding(const vrx_snapshot_t *r, vrx_buffer_slice_t slice,
 uint32_t element_size, vrx_buffer_usage_t usage)
 {
-	if (!valid_slice(r, slice, usage) || slice.byte_size < element_size)
+	uint32_t slot = slot_of(slice.buffer);
+	if (!descriptor_fits(r, slice, usage) || slice.byte_size < element_size ||
+	    (slot < VRX_FRAME_ARENAS && !vrx_uploads_cover(r->uploads, slot, slice)))
 		return false;
 	if (usage == VRX_BUFFER_VERTEX)
 		return element_size && element_size % 4 == 0 && slice.byte_offset % 4 == 0;
 	return (element_size == VRX_INDEX_U16 || element_size == VRX_INDEX_U32) &&
-	       slice.byte_offset % element_size == 0;
+	       (slice.byte_offset & (element_size - 1)) == 0;
 }
 
 bool vrx_registry_geometry(const vrx_snapshot_t *r, const vrx_geometry_t *g, bool indexed)
@@ -313,9 +307,9 @@ bool vrx_registry_geometry(const vrx_snapshot_t *r, const vrx_geometry_t *g, boo
 		return false;
 	if (!indexed)
 		return g->index_format == VRX_INDEX_NONE && !g->indices.buffer.id && !g->indices.byte_size &&
-		       !g->indices.byte_offset && g->count <= g->vertices.byte_size / g->vertex_stride;
+		       !g->indices.byte_offset && (uint64_t)g->count * g->vertex_stride <= g->vertices.byte_size;
 	return vrx_registry_binding(r, g->indices, g->index_format, VRX_BUFFER_INDEX) &&
-	       g->count <= g->indices.byte_size / g->index_format;
+	       (uint64_t)g->count * g->index_format <= g->indices.byte_size;
 }
 
 void *vrx_registry_native(const vrx_resources_t *r, vrx_buffer_handle_t buffer)
