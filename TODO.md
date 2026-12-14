@@ -76,14 +76,21 @@ Extended runs, upload workers, both Bake rebuilds, installed headers, four demo 
 
 ### 6D. Gathering, sorting and opaque binning
 
+- [ ] Capture a fresh [6C sequential validation control](docs/benchmarks.md#fixed-packet-traversal) before changing traversal. Preserve worker-arena validation locality and compare validation time per draw against repeat-run variability.
+- [ ] Vary state diversity and sequence density independently. Compare constant and randomized state with dense and sparse logical IDs, including already ordered and shuffled worker spans.
 - [ ] Profile [gathering and ordering](docs/benchmarks.md#ordering-costs) in `compiler/`. Separate packet traversal, partitioning and sequence validation. Compare fused gathering and partitioning, early key generation and compact ordering data.
+- [ ] Compare direct phase placement using per-worker counts and prefix sums against separate gathering and partitioning. Include counting, offset calculation, scratch space and writes in the measurements.
+- [ ] Measure how execution order affects packet access during batching and instance gathering. Compare total compiler time for each sorting and binning strategy, including metadata construction and maintenance.
 - [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation for moving or deleted objects.
+- [ ] Compare T2 bytes against the unchanged control where identical encoding is required. For legal changes to ordering or batching, use the independent replay oracle to verify observable results.
 - [ ] Compare state-first ordering with coarse front-to-back depth buckets. Measure CPU cost and GPU overdraw together on workloads where both orders are legal.
 
 **Done when** comparisons cover sorted and shuffled inputs, single and multiple phases, and preserve duplicate detection, deterministic ties, depth and painter order, side effects and explicit boundaries.
 
 ### 6E. Parallel phase compilation
 
+- [ ] Compare parallel validation over independent worker arenas before sorting with phase-based validation and the sequential 6C control. Measure traversal locality and synchronization separately.
+- [ ] Share one immutable resource snapshot and consistent bulk transform coverage across compiler workers. Test invalid spans and missing coverage across worker boundaries, including rejection and rollback under shuffled completion.
 - [ ] Compare serial and parallel ordering, validation and batch planning using 1, 2, 4 and 8 persistent workers. Include balanced and skewed phases and a single large opaque phase to expose scaling limits.
 - [ ] Measure dispatch, synchronization, ordered assembly, peak scratch bytes and total CPU median, P95 and P99. Vary completion order and exercise failed planning and rollback.
 
@@ -104,6 +111,7 @@ Extended runs, upload workers, both Bake rebuilds, installed headers, four demo 
 - [ ] Compare adaptive partition budgets with fixed budgets at equal total capacity under changing vertex, index and storage demand. Track allocation failures, unused space and frame-time spikes separately from repacking.
 - [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
+- [ ] Retain the [6C validation and recording probes](vendor/vrx/README.md#validation-and-recording-experiments) as regression tests. After integration, compare sequential validation and direct encoder writes with [6C results](docs/benchmarks.md#matched-6c-results) across 1, 2, 4 and 8 persistent workers. Report per-draw costs separately from total time.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
 
 **Done when** real GPU results and reference comparisons establish the combined impact of retained changes, including submission overhead, memory cost and tail latency.
