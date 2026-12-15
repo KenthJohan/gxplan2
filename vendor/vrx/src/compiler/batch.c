@@ -42,22 +42,33 @@ bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 			batch.instances               = array->instance_count;
 			batch.end                     = ++i;
 		} else {
-			const vrx_indexed_packet_t *draw    = vrx_payload(first->packet);
-			bool                        combine = inputs->mode == VRX_COMPILE_OPTIMIZED && vrx_divisible(first->packet, draw);
-			do {
-				const vrx_indexed_packet_t *input     = vrx_payload(phase->entries[i].packet);
-				uint32_t                    remaining = input->instance_count - skip;
-				uint32_t                    available = limit - batch.instances;
-				batch.end                             = i + 1;
-				if (remaining > available) {
-					skip += available;
-					batch.instances = limit;
-					break;
-				}
-				batch.instances += remaining;
-				++i;
-				skip = 0;
-			} while (combine && batch.instances < limit && i < phase->count && compatible(first, &phase->entries[i]));
+			if (inputs->state_batches) {
+				/* One instance per packet, one geometry and layout, no
+				 * effects or interval cuts. Only adjacent runs may merge. */
+				uint32_t state = first->key >> 32;
+				do {
+					++i;
+				} while (i < phase->count && i - batch.first < limit && phase->entries[i].key >> 32 == state);
+				batch.end       = i;
+				batch.instances = i - batch.first;
+			} else {
+				const vrx_indexed_packet_t *draw    = vrx_payload(first->packet);
+				bool                        combine = inputs->mode == VRX_COMPILE_OPTIMIZED && vrx_divisible(first->packet, draw);
+				do {
+					const vrx_indexed_packet_t *input     = vrx_payload(phase->entries[i].packet);
+					uint32_t                    remaining = input->instance_count - skip;
+					uint32_t                    available = limit - batch.instances;
+					batch.end                             = i + 1;
+					if (remaining > available) {
+						skip += available;
+						batch.instances = limit;
+						break;
+					}
+					batch.instances += remaining;
+					++i;
+					skip = 0;
+				} while (combine && batch.instances < limit && i < phase->count && compatible(first, &phase->entries[i]));
+			}
 			phase->combined += batch.end - batch.first > 1;
 			phase->table_bytes += (uint64_t)batch.instances * sizeof(vrx_instance_record_t);
 			if (phase->table_bytes > inputs->snapshot->uploads->limits.storage_bytes)

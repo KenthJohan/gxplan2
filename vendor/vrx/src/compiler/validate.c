@@ -38,11 +38,12 @@ vrx_useful_range_t span, const vrx_indexed_packet_t *draw)
 	       vrx_transforms_valid(transforms, offset / VRX_TRANSFORM_BYTES, bytes / VRX_TRANSFORM_BYTES);
 }
 
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms)
+bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms, bool *shared_indexed)
 {
 	const vrx_geometry_t *indexed = NULL, *array = NULL;
-	uint32_t              limit = snapshot->device.max_instances;
-	vrx_useful_range_t    span  = matrix_span(snapshot->uploads, transforms);
+
+	uint32_t           limit = snapshot->device.max_instances;
+	vrx_useful_range_t span  = matrix_span(snapshot->uploads, transforms);
 	for (size_t i = 0; i < count; ++i) {
 		const vrx_packet_t *packet = entries[i].packet;
 		if (packet->tag == VRX_ARRAY) {
@@ -51,6 +52,7 @@ bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_sn
 				return false;
 		} else {
 			const vrx_indexed_packet_t *draw = vrx_payload(packet);
+
 			if (!draw->instance_count || (draw->instance_count > limit && !vrx_divisible(packet, draw)) ||
 			    (draw->flags & ~(VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS)) ||
 			    !geometry(snapshot, &indexed, &draw->geometry, true) ||
@@ -58,5 +60,8 @@ bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_sn
 				return false;
 		}
 	}
+	/* The cache advances on every mismatch, including a return to
+	 * the first geometry. A pointer still at packet zero proves all match. */
+	*shared_indexed = indexed && !array && indexed == &((const vrx_indexed_packet_t *)vrx_payload(entries[0].packet))->geometry;
 	return true;
 }

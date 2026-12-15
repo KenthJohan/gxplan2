@@ -65,7 +65,7 @@ static void measure(bool unique)
 		assert(list.stats.emitted_draws == (mode == VRX_COMPILE_REFERENCE || unique ? N : 256));
 		const vrx_instance_record_t *records = (const void *)(backend.ring.mapped_base + N * 64);
 		for (uint32_t i = 0; i < N; i++) {
-			vrx_entry_t entry = list.workspace->schedule.entries[i];
+			vrx_entry_t entry = list.workspace->phases[0].entries[i];
 			uint32_t    id    = entry.packet->sequence;
 			assert(id < N && records[i].index == id);
 			if (i) {
@@ -89,10 +89,12 @@ static void measure(bool unique)
 	vrx_registry_resolve(backend.resources, &snapshot);
 	for (int trial = -1; trial < 101; trial++) {
 		for (int j = 0; j < ORDERS; j++) {
-			int      k     = (trial + ORDERS + j) % ORDERS;
+			int      k = (trial + ORDERS + j) % ORDERS;
+			bool     shared_indexed;
 			uint64_t start = SDL_GetTicksNS();
-			assert(vrx_validate_packets(views[k], N, &snapshot, &backend.transforms));
+			assert(vrx_validate_packets(views[k], N, &snapshot, &backend.transforms, &shared_indexed));
 			uint64_t ns = SDL_GetTicksNS() - start;
+			assert(shared_indexed == !unique);
 			if (trial >= 0)
 				printf("%s,%s,%d,%u,%" PRIu64 ",%" PRIu64 "\n", unique ? "unique" : "shared", names[k], trial, N, ns, list.stats.peak_bytes);
 		}

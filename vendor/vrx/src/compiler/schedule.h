@@ -2,8 +2,9 @@
 
 #include "../recording/packet.h"
 
-/* Keys exist only during local ordering. Once ordered, each entry stores
- * its logical interval so batching cannot cross a moved boundary. */
+/* Gather stores state in the upper half and sequence in the lower half.
+ * State-only batching retains this key. Otherwise ordering may reuse
+ * it for depth and then records the logical interval for compatibility. */
 typedef struct {
 	const vrx_packet_t *packet;
 	union {
@@ -18,13 +19,15 @@ typedef struct vrx_schedule {
 	 * owns a contiguous interval of dense phase indices, including empty ones. */
 	const vrx_pass_t *passes;
 	uint32_t          pass_count, phase_count;
-	vrx_entry_t      *entries, *scratch;
-	size_t            capacity, count;
-	uint32_t         *offsets;
-	uint32_t          phase_capacity;
+	/* Two allocations owned by the schedule. Each ordered phase can
+	 * finish in either of its disjoint spans. */
+	vrx_entry_t *entries, *scratch;
+	size_t       capacity, count;
+	uint32_t    *offsets;
+	uint32_t     phase_capacity;
+	bool         grouped, has_boundaries, has_depth, batchable_layout;
 } vrx_schedule_t;
 
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *recording, vrx_compile_stats_t *stats);
 void vrx_schedule_partition(vrx_schedule_t *s);
 void vrx_schedule_free(vrx_schedule_t *schedule);
-bool vrx_order_phase(vrx_entry_t *entries, vrx_entry_t *scratch, size_t count, vrx_phase_order_t policy);

@@ -234,6 +234,11 @@ shader uses the hardware instance ID solely to address records and combining
 or splitting preserves all observable behavior. Shaders that observe the raw
 ID must leave it clear. Side effects always keep their original draw.
 
+When all packets use one validated indexed geometry, one instance, identical
+batchable flags, zero depth and no cuts or effects, the gathered state keys
+suffice for adjacent comparisons. The proof expires at recompilation. All
+other inputs use full packet checks. Both paths follow the same limits.
+
 The optimized compiler combines two or more adjacent permitted inputs within
 one interval when pipeline, material, geometry (including both full ranges),
 layout and shader semantics agree. It preserves packet and local instance
@@ -303,6 +308,14 @@ ties by sequence. Reordering requires a declared policy.
 | `VRX_PHASE_OPAQUE` | Pipeline then material then increasing depth |
 | `VRX_PHASE_UNORDERED` | Any order permitted, currently groups pipeline and material |
 
+The compiler gathers sequence and binding keys in worker order. It counts
+phases during that walk and validates the original references before any
+scatter. Strictly increasing IDs already prove uniqueness. For a dense
+range (including a common power-of-two stride), each ID must claim a
+distinct slot. Other inputs use stable radix and adjacent duplicate checks.
+An interval always starts in logical order, even if its first packet moves
+during state or depth sorting. These choices do not change the required order.
+
 Set `VRX_BOUNDARY_BEFORE` to begin an independent interval at that logical
 sequence. Mark observable draw effects with `VRX_SIDE_EFFECT`. Such draws
 stay at their logical positions and execute individually. Sorting and
@@ -347,7 +360,7 @@ medians taken independently need not sum to the median trial.
 
 | Counter | Timed work |
 |---|---|
-| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, assign phase spans and order locally |
+| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Sorting includes uniqueness checks |
 | `resolve_ns`, `validate_ns` | Snapshot pinned buffer descriptors and device capabilities, then check draw ranges, layouts and counts in worker order before phase partitioning |
 | `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign generated storage, then fill records |
 | `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes |
@@ -560,3 +573,37 @@ the longest worker loop and dispatch through completion. These separate
 measurements do not add up to encoder time. Use `--controls` for end-to-end
 comparisons including matrix writes, compilation and the independent replay
 check outside timing. See the [6C results](../../docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency).
+
+### Ordering experiments
+
+The ordering harness varies logical ID spacing, worker order, phase count
+and opaque state independently. Every strategy must validate sequentially,
+check uniqueness across the whole phase and preserve logical ties within
+every interval. Geometry may refine batch compatibility only after the
+declared ordering constraints have been satisfied. Frame-local sequence
+numbers carry no persistent object identity. Measure any extra identity or
+bin maintenance in the experiment that needs it.
+
+Compare complete compile calls on identical inputs. Include scratch
+initialization, metadata, batching, table writes and command emission.
+Check expanded instance records against an independently sorted sequence
+outside timing. Compare standard T2 streams byte for byte between builds.
+
+```sh
+bash tests/vrx_baseline.sh --ordering > /tmp/ordering.csv
+python3 -B tests/vrx_ordering.py /tmp/ordering.csv
+bash tests/vrx_baseline.sh --overdraw /tmp/vrx-depth
+```
+
+The CPU matrix uses four arenas, 100,000 indexed inputs and one or four
+opaque phases. Each group checks reference replay, warms one optimized
+frame and saves 101 optimized calls. Pass multiple files to the summary
+to check matching commands and footprints. For the standard byte comparison,
+capture `list.buffer[0..head)` at trial zero before cancellation, using the
+same process and scene order for both builds.
+
+The depth probe requires SDL 3.4 or newer with Vulkan options, precise
+occlusion queries and GNU linker wrapping. It attaches a depth target only
+to the test pass and demo pipelines. Each run compares state-first ordering
+with eight declared depth bands, verifies identical offscreen images and
+divides actual passing samples by covered pixels. See the [6D measurements](../../docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning).

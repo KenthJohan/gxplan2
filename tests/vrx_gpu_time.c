@@ -19,11 +19,14 @@ static PFN_vkGetDeviceProcAddr   next_device;
 static VkInstance                instance;
 static VkDevice                  device;
 static VkQueryPool               pool;
-static VkCommandBuffer           active;
-static double                    ns_per_tick;
-static uint64_t                  mask;
-static uint32_t                  recordings;
-static bool                      rendered[MAX_RECORDINGS];
+#ifdef VRX_BENCH_OVERDRAW
+static VkQueryPool occlusion;
+#endif
+static VkCommandBuffer active;
+static double          ns_per_tick;
+static uint64_t        mask;
+static uint32_t        recordings;
+static bool            rendered[MAX_RECORDINGS];
 
 static uint32_t regions[MAX_RECORDINGS];
 static uint64_t transferred[MAX_RECORDINGS];
@@ -78,6 +81,11 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	.queryCount = MAX_RECORDINGS * 2,
 	};
 	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &pool) == VK_SUCCESS);
+#ifdef VRX_BENCH_OVERDRAW
+	desc.queryType  = VK_QUERY_TYPE_OCCLUSION;
+	desc.queryCount = MAX_RECORDINGS;
+	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &occlusion) == VK_SUCCESS);
+#endif
 	printf("timestamp_device=%s\n", props.deviceName);
 	return VK_SUCCESS;
 }
@@ -88,6 +96,10 @@ static VkResult VKAPI_CALL begin(VkCommandBuffer cmd, const VkCommandBufferBegin
 	VkResult result = DEVICE_FN(BeginCommandBuffer)(cmd, info);
 	if (result == VK_SUCCESS) {
 		active = cmd;
+#ifdef VRX_BENCH_OVERDRAW
+		DEVICE_FN(CmdResetQueryPool)
+		(cmd, occlusion, recordings, 1);
+#endif
 		DEVICE_FN(CmdResetQueryPool)
 		(cmd, pool, recordings * 2, 2);
 		DEVICE_FN(CmdWriteTimestamp)
@@ -102,7 +114,20 @@ static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *
 	rendered[recordings] = true;
 	DEVICE_FN(CmdBeginRenderPass)
 	(cmd, info, contents);
+#ifdef VRX_BENCH_OVERDRAW
+	DEVICE_FN(CmdBeginQuery)
+	(cmd, occlusion, recordings, VK_QUERY_CONTROL_PRECISE_BIT);
+#endif
 }
+#ifdef VRX_BENCH_OVERDRAW
+static void VKAPI_CALL end_render(VkCommandBuffer cmd)
+{
+	DEVICE_FN(CmdEndQuery)
+	(cmd, occlusion, recordings);
+	DEVICE_FN(CmdEndRenderPass)
+	(cmd);
+}
+#endif
 
 static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copies)
 {
@@ -134,8 +159,18 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		uint64_t ticks[2];
 		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * 2, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
-		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64 "\n", ++frame, ns, regions[i], transferred[i]);
+		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64, ++frame, ns, regions[i], transferred[i]);
+#ifdef VRX_BENCH_OVERDRAW
+		uint64_t passed;
+		assert(DEVICE_FN(GetQueryPoolResults)(device, occlusion, i, 1, sizeof(passed), &passed, sizeof(passed), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+		printf(" passed=%" PRIu64, passed);
+#endif
+		putchar('\n');
 	}
+#ifdef VRX_BENCH_OVERDRAW
+	DEVICE_FN(DestroyQueryPool)
+	(device, occlusion, NULL);
+#endif
 	DEVICE_FN(DestroyQueryPool)
 	(device, pool, NULL);
 	DEVICE_FN(DestroyDevice)
@@ -151,6 +186,9 @@ static PFN_vkVoidFunction intercept(const char *name)
 	HOOK(BeginCommandBuffer, begin);
 	HOOK(CmdCopyBuffer, copy_buffer);
 	HOOK(CmdBeginRenderPass, render);
+#ifdef VRX_BENCH_OVERDRAW
+	HOOK(CmdEndRenderPass, end_render);
+#endif
 	HOOK(EndCommandBuffer, end);
 	HOOK(DestroyDevice, destroy);
 #undef HOOK

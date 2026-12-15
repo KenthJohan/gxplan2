@@ -29,6 +29,9 @@ typedef struct vrx_workspace {
 typedef struct {
 	const vrx_snapshot_t *snapshot;
 	vrx_compile_mode_t    mode;
+	bool                  has_boundaries, has_depth;
+	/* Only pipeline and material remain to compare within each phase. */
+	bool state_batches;
 } vrx_inputs_t;
 
 /* A dispatch joins all phase jobs before returning, including on failure. */
@@ -36,7 +39,9 @@ typedef bool (*vrx_phase_job_t)(vrx_phase_plan_t *phase, const vrx_inputs_t *inp
 typedef bool (*vrx_dispatch_t)(vrx_phase_plan_t *phases, uint32_t count, vrx_phase_job_t job, const vrx_inputs_t *inputs);
 bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, vrx_dispatch_t dispatch);
 /* Order-independent checks on the gathered references before any permutation. */
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms);
+bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms, bool *shared_indexed);
+/* A job may exchange its two spans. Downstream jobs use the plan, never the gather buffer. */
+bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_allocate_tables(vrx_workspace_t *workspace, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats);
 void vrx_gather_instances(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *ring);

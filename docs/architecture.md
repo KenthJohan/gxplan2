@@ -70,7 +70,7 @@ Join producers before gathering packets. Resolve legal pass order before sorting
 
 ```mermaid
 flowchart TD
-    Gather[Gather sealed packets] --> Validate[Validate draw inputs against pinned snapshot]
+    Gather[Gather keys and phase counts in worker order] --> Validate[Validate draw inputs against pinned snapshot]
     Validate --> Schedule[Schedule live passes]
     Schedule --> Partition[Partition by phase and ordering boundary]
     Partition --> Policy{Phase policy}
@@ -96,22 +96,32 @@ flowchart TD
     Pin --> Workers[Write typed packets into exclusive arenas]
     Workers --> Join[Application joins producers]
     Join --> Seal[Compiler seals packets and producer reservations]
-    Seal --> Gather[Gather references in worker order]
+    Seal --> Gather[Gather references, state keys, phase counts and layout facts in worker order]
     Gather --> Resolve[Snapshot pinned resources and device limits]
     Resolve --> Validate[Check geometry and matrix spans in arena order]
-    Validate --> Spans[Partition by declared pass and phase]
-    Spans --> Seq[Order by unique logical sequence within phase]
-    Seq --> Split[Split before boundaries and around side effects]
+    Validate --> Spans[Prefix phase counts and scatter only if interleaved]
+    Spans --> Seq{Sequence per phase}
+    Seq -->|Strictly increasing| Unique[Unique logical order]
+    Seq -->|Dense ranks| Place[Claim one scratch slot per ID]
+    Seq -->|Sparse| Radix[Stable radix on sequence and check adjacent IDs]
+    Place -->|Collision| Fail[Reject and roll back]
+    Radix -->|Duplicate| Fail
+    Place -->|Distinct| Unique
+    Radix -->|Distinct| Unique
+    Unique --> Split[Split before boundaries and around side effects]
     Split --> Policy{Interval policy}
     Policy -->|Strict or isolated| Keep[Keep sequence]
     Policy -->|Front or back| Depth[Stable depth order]
     Policy -->|Opaque| State[Stable pipeline then material then depth]
     Policy -->|Unordered| Group[Stable pipeline then material]
-    Keep --> Batch[Plan adjacent draws and table needs per phase]
+    Keep --> Batch{Shared indexed geometry and eligible layout without depth or cuts?}
     Depth --> Batch
     State --> Batch
     Group --> Batch
-    Batch --> JoinPlans[Consume results in declared order]
+    Batch -->|Optimized and eligible| Runs[Cut adjacent state runs at the instance limit]
+    Batch -->|Otherwise| Full[Check compatibility and plan individual or split draws]
+    Runs --> JoinPlans[Consume phase plans in declared order]
+    Full --> JoinPlans
     JoinPlans --> Allocate[Assign request and offsets per indexed batch]
     Allocate --> Instances[Gather instance records]
     Instances --> Copies[Freeze transfer order and plan physical copies]
@@ -123,10 +133,10 @@ flowchart TD
 |---|---|
 | `recording/encoder.c`, `recording/packet.h` | Copy pass and phase declarations, translate logical IDs to dense phase indices, pin buffers and copy typed packets |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous ranges following the explicit sequence |
-| `compiler/sort.c` | Reject duplicate logical IDs and order each interval using stable radix passes over varying digits only |
+| `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, dispatch phase jobs serially, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
-| `compiler/batch.c` | Compare complete binding and shader requirements and cut runs at the device limit |
+| `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
 | `compiler/instances.c` | Assign each table its request in schedule order, then fill disjoint source spans in logical instance order |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize the copy plan, then encode T2 with one binding cache per physical pass |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
@@ -138,7 +148,8 @@ Worker arena, repeated per draw
   payload       indexed:64 B or array:120 B
   indexed       geometry:48 B | matrix offset, matrix bytes, instances, flags:u32
 Compiler reference on x86-64
-  16 B          packet pointer | temporary radix key, then interval start
+  16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
+                reuse key for state/depth, then interval start on the general path
 Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
@@ -151,7 +162,11 @@ The registry keeps 32 live identities for recording. A released handle disappear
 
 The compiler validates the gathered references once in worker arena order. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently checks each generated table using its source offset while staging is mapped.
 
-The compiler establishes sequence before sorting each interval so that a boundary stays in effect even if its first draw moves. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one declaration share its attachment operations. A later load requires a stored result.
+Gathering also counts phases when there are several. It records whether the original order already follows the schedule. Validation always sees the unpermuted references. Interleaved inputs need one stable backward scatter using the prefix ends. Each phase owns two equal, disjoint slices of the reference arrays. The phase plan selects the live slice after placement and radix passes. A sorted subinterval must stay in the phase’s live slice.
+
+The low 32 bits of the gathered key establish unique sequence across all workers in a phase. A strict increase proves uniqueness immediately. Otherwise the compiler removes common low bits to compute an exact rank relative to the minimum ID. When the span fits exactly, a cleared slot per rank detects collisions. Sparse ranges use stable radix and adjacent comparisons. The upper 32 bits hold pipeline and material. With zero depth the compiler can use them directly. A boundary stays in effect even if its first draw moves.
+
+Optimized state runs require one validated indexed geometry throughout the frame, one instance per packet, identical batchable flags, zero depth and no boundaries or effects. Gather reduces flags and counts. Validation’s last matching geometry remains the first packet’s geometry only when every comparison succeeded. This proof permits adjacent state comparisons without rereading each payload. All other frames store interval IDs and check packet compatibility during batching. Both paths operate within each phase, respect the device limit and gather the original instance data. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one declaration share its attachment operations. A later load requires a stored result.
 
 ## Current upload path
 

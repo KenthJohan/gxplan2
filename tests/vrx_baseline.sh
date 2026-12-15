@@ -2,10 +2,10 @@
 # Run from the repository root. CPU output is CSV, diagnostics go to stderr.
 set -euo pipefail
 case "${1:-}:$#" in
-    :0|--gpu:1|--extended:1|--upload-workers:1) ;;
-    --efficiency:2|--controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
+    :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
+    --overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -18,6 +18,11 @@ compile_test() {
     cc "${flags[@]}" -pthread -Ivendor/vrx/include "$@" "${sources[@]}" "${sdl[@]}"
 }
 
+if [[ ${1:-} == --ordering ]]; then
+    compile_test tests/vrx_ordering.c tests/vrx_test_gpu.c -o "$build/ordering"
+    "$build/ordering"
+    exit 0
+fi
 if [[ ${1:-} == --efficiency ]]; then
     compile_test tests/vrx_traversal.c tests/vrx_test_gpu.c -o "$build/traversal"
     compile_test -DVRX_BENCH_NO_COMPILER_TIMERS tests/vrx_recording.c tests/vrx_test_gpu.c -o "$build/record"
@@ -49,7 +54,7 @@ if [[ ${1:-} == --controls ]]; then
     exit 0
 fi
 
-if [[ ${1:-} != --gpu-controls && ${1:-} != --uploads ]]; then
+if [[ ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --uploads ]]; then
     for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
         compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
         if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
@@ -64,7 +69,13 @@ if [[ ${1:-} != --gpu-controls && ${1:-} != --uploads ]]; then
         exit 0
     fi
 fi
-cc "${flags[@]}" -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
+layer_flags=()
+summary_flags=()
+if [[ $1 == --overdraw ]]; then
+    layer_flags+=(-DVRX_BENCH_OVERDRAW)
+    summary_flags+=(--overdraw)
+fi
+cc "${flags[@]}" "${layer_flags[@]}" -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
 cat > "$build/time.json" <<'JSON'
 {
   "file_format_version": "1.1.2",
@@ -95,13 +106,17 @@ if [[ $1 == --uploads ]]; then
     python3 -B tests/vrx_gpu_samples.py "$2" "${files[@]}"
     exit 0
 fi
-if [[ $1 == --gpu-controls ]]; then
-    compile_test tests/vrx_gpu_controls.c -o "$build/controls"
+if [[ $1 == --gpu-controls || $1 == --overdraw ]]; then
+    if [[ $1 == --overdraw ]]; then
+        compile_test tests/vrx_overdraw.c -Wl,--wrap=SDL_CreateGPUGraphicsPipeline,--wrap=SDL_BeginGPURenderPass -o "$build/controls"
+    else
+        compile_test tests/vrx_gpu_controls.c -o "$build/controls"
+    fi
     for repeat in 1 2; do
         VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
             "$build/controls" > "$build/$repeat.log"
     done
-    python3 -B tests/vrx_gpu_samples.py "$2" "$build/1.log" "$build/2.log"
+    python3 -B tests/vrx_gpu_samples.py "${summary_flags[@]}" "$2" "$build/1.log" "$build/2.log"
     exit 0
 fi
 bake run apps/demo1 -- --verify

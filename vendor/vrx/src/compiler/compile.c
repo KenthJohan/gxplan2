@@ -55,12 +55,6 @@ static bool prepare_phases(vrx_workspace_t *w, const vrx_recording_t *r)
 	return true;
 }
 
-static bool order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
-{
-	(void)inputs;
-	return !phase->count || vrx_order_phase(phase->entries, phase->scratch, phase->count, phase->order);
-}
-
 static bool serial(vrx_phase_plan_t *phases, uint32_t count, vrx_phase_job_t job, const vrx_inputs_t *inputs)
 {
 	for (uint32_t i = 0; i < count; ++i)
@@ -104,16 +98,24 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(r->resources, &snapshot);
 	stats->resolve_ns = elapsed(&stage);
-	if (!vrx_validate_packets(w->schedule.entries, w->schedule.count, &snapshot, r->transforms))
+	bool shared_indexed;
+	if (!vrx_validate_packets(w->schedule.entries, w->schedule.count, &snapshot, r->transforms, &shared_indexed))
 		goto fail;
 	stats->validate_ns = elapsed(&stage);
 	vrx_schedule_partition(&w->schedule);
 	if (!prepare_phases(w, r))
 		goto fail;
 	stats->peak_bytes += r->phase_count * sizeof(vrx_phase_plan_t);
-	stats->partition_ns = elapsed(&stage);
-	vrx_inputs_t inputs = {&snapshot, mode};
-	if (!dispatch(w->phases, w->schedule.phase_count, order_phase, &inputs))
+	stats->partition_ns          = elapsed(&stage);
+	const vrx_schedule_t *s      = &w->schedule;
+	vrx_inputs_t          inputs = {
+	         .snapshot       = &snapshot,
+	         .mode           = mode,
+	         .has_boundaries = s->has_boundaries,
+	         .has_depth      = s->has_depth,
+	         .state_batches  = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_boundaries && !s->has_depth,
+    };
+	if (!dispatch(w->phases, w->schedule.phase_count, vrx_order_phase, &inputs))
 		goto fail;
 	stats->sort_ns = elapsed(&stage);
 	if (!dispatch(w->phases, w->schedule.phase_count, vrx_batch_phase, &inputs))

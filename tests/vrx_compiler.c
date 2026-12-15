@@ -267,11 +267,140 @@ static void intervals(void)
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
+/* Each worker is locally sorted. Duplicates may straddle a boundary,
+ * have different state and occupy a dense range with a hole. */
+static void duplicates(void)
+{
+	const uint32_t ids[][4] = {
+	{0, 1, 1, 3}, {3, 7, 7, 15}, {0, 1, 1, UINT32_MAX}, {42, 42, 42, 42},
+	{UINT32_MAX - 3, UINT32_MAX - 2, UINT32_MAX - 2, UINT32_MAX}};
+	vrx_t2_sdlgpu_t  backend;
+	vrx_frame_t      frame;
+	vrx_t2cmd_list_t list = {0};
+	test_backend_init(&backend, 256);
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 2, 256}));
+	vrx_gcmd_array_t       draw  = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
+	const vrx_phase_desc_t phase = {VRX_PHASE_OPAQUE};
+	const vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
+	for (size_t test = 0; test < SDL_arraysize(ids); test++) {
+		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		for (unsigned j = 0; j < 4; j++) {
+			vrx_draw_t meta = {.sequence = ids[test][j], .material = j, .flags = j == 2 ? VRX_BOUNDARY_BEFORE : 0};
+			assert(vrx_encoder_array(vrx_frame_encoder(&frame, j / 2), meta, &draw));
+		}
+		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
+			assert(!vrx_frame_compile(&frame, &list, mode));
+			assert(!list.head && !list.stats.input_draws);
+		}
+		assert(vrx_t2_sdlgpu_cancel(&backend));
+	}
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
+/* Reuse the same workspace across fast and general paths. The middle
+ * draw can invalidate a compatibility proof even when the last draw
+ * returns to the first geometry, layout or permission. */
+static void state_runs(void)
+{
+	enum { SHARED,
+		GEOMETRY,
+		LAYOUT,
+		DIRECT,
+		EFFECT,
+		CUT,
+		MANY,
+		AGAIN };
+	vrx_t2_sdlgpu_t  backend;
+	vrx_frame_t      frame;
+	vrx_t2cmd_list_t list = {0};
+	test_backend_init(&backend, 1024);
+	backend.max_instances_per_draw = 2;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 4, 512}));
+	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
+	const vrx_pass_desc_t  pass     = {.phases = phases, .phase_count = 2};
+	vrx_gcmd_indexed_t     draw     = {
+	        .geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 24), 0, 12},
+	        .indices               = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6},
+	        .vertex_stride         = 4,
+	        .index_format          = VRX_INDEX_U16,
+	        .count                 = 3}};
+	for (unsigned test = SHARED; test <= AGAIN; test++) {
+		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		vrx_gring_slice_t matrices;
+		assert(vrx_transforms_alloc(&backend.transforms, 7, &matrices));
+		memset(matrices.cpu_ptr, 0, 448);
+		for (unsigned j = 0; j < 6; j++) {
+			unsigned   id     = (5 - j) % 3;
+			bool       middle = j == 1;
+			vrx_draw_t meta   = {.phase = j / 3, .sequence = UINT32_MAX - 8 + 4 * id, .material = UINT16_MAX};
+			if (middle && test == EFFECT)
+				meta.flags = VRX_SIDE_EFFECT;
+			if (middle && test == CUT)
+				meta.flags = VRX_BOUNDARY_BEFORE;
+			draw.geometry.vertices.byte_offset = middle && test == GEOMETRY ? 12 : 0;
+			draw.instance_count                = middle && test == MANY ? 2 : 1;
+			draw.flags                         = middle && test == DIRECT ? 0 : VRX_GCMD_INDEXED_BATCHABLE;
+			if (!middle || test != LAYOUT)
+				draw.flags |= VRX_GCMD_INDEXED_LOGICAL_IDS;
+			draw.transforms = (vrx_buffer_slice_t){matrices.destination.buffer, (id + 3 * meta.phase) * 64, draw.instance_count * 64};
+			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, j % 2), meta, &draw));
+		}
+		for (int mode = VRX_COMPILE_REFERENCE; mode >= 0; --mode) {
+			assert(vrx_frame_compile(&frame, &list, mode));
+			bool     separate       = test == GEOMETRY || test == LAYOUT || test == DIRECT || test == EFFECT;
+			unsigned expected_draws = separate ? 5 : 4;
+			assert(list.stats.emitted_draws == (mode == VRX_COMPILE_REFERENCE ? 6 : expected_draws));
+			unsigned emitted = 0;
+			for (size_t pos = 0; pos < list.head;) {
+				uint32_t op;
+				memcpy(&op, list.buffer + pos, sizeof(op));
+				if (op == VRX_T2OP_DRAW_INDEXED) {
+					vrx_t2cmd_draw_t cmd;
+					memcpy(&cmd, list.buffer + pos, sizeof(cmd));
+					unsigned n = 1;
+					if (mode == VRX_COMPILE_REFERENCE)
+						n += test == MANY && emitted == 1;
+					else if (emitted == expected_draws - 2)
+						n = 2;
+					else if (!separate && emitted < 2)
+						n += test == MANY || emitted == (test == CUT);
+					assert(cmd.instance_count == n);
+					emitted++;
+				}
+				assert(vrx_t2_op_size(op));
+				pos += vrx_t2_op_size(op);
+			}
+			assert(emitted == list.stats.emitted_draws);
+			assert(list.stats.instances == 6u + (test == MANY));
+			const vrx_instance_record_t *records = (const void *)(backend.ring.mapped_base + 448);
+			unsigned                     seen    = 0;
+			for (unsigned j = 0; j < 6; j++) {
+				unsigned instances = 1 + (test == MANY && j == 1);
+				for (unsigned k = 0; k < instances; k++) {
+					vrx_instance_record_t rec = records[seen++];
+					assert(rec.index == j + k && rec.local_id == k);
+					assert(rec.sequence == (test == LAYOUT && j == 1 ? 0 : UINT32_MAX - 8 + 4 * (j % 3)));
+				}
+			}
+		}
+		assert(vrx_t2_sdlgpu_cancel(&backend));
+	}
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
 int main(void)
 {
 	declarations();
 	shuffled();
 	alpha();
 	intervals();
+	duplicates();
+	state_runs();
 	return 0;
 }

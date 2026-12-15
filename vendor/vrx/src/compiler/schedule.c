@@ -45,28 +45,19 @@ void vrx_schedule_partition(vrx_schedule_t *s)
 {
 	uint32_t  phases  = s->phase_count;
 	uint32_t *offsets = s->offsets;
-	offsets[0]        = 0;
-	if (phases == 1) {
-		offsets[1] = s->count;
+	if (phases <= 1) {
+		offsets[0]      = 0;
+		offsets[phases] = s->count;
 		return;
-	}
-	memset(offsets, 0, phases * sizeof(*offsets));
-	bool     grouped  = true;
-	uint32_t previous = 0;
-	for (size_t i = 0; i < s->count; ++i) {
-		uint32_t phase = s->entries[i].packet->phase;
-		grouped &= phase >= previous;
-		++offsets[phase];
-		previous = phase;
 	}
 	uint32_t next = 0;
 	for (uint32_t p = 0; p < phases; ++p) {
 		uint32_t n = offsets[p];
-		offsets[p] = grouped ? next : next + n;
+		offsets[p] = s->grouped ? next : next + n;
 		next += n;
 	}
 	offsets[phases] = next;
-	if (grouped)
+	if (s->grouped)
 		return;
 	for (size_t i = s->count; i > 0; --i) {
 		vrx_entry_t e                          = s->entries[i - 1];
@@ -93,16 +84,41 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 	stats->input_draws = count;
 	stats->peak_bytes  = stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->phase_count + 1) * sizeof(uint32_t);
 
-	vrx_entry_t *out = s->entries;
+	vrx_entry_t *out       = s->entries;
+	bool         partition = r->phase_count > 1;
+	if (partition)
+		memset(s->offsets, 0, r->phase_count * sizeof(*s->offsets));
+	uint32_t common_flags = UINT32_MAX, layout_flags = 0, instance_counts = 0;
+	uint32_t previous = 0, flags = 0, depth = 0;
+	bool     grouped = true;
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		const vrx_worker_t *w      = r->workers + i;
 		const uint8_t      *cursor = w->arena;
 		for (uint32_t j = 0; j < w->count; ++j) {
 			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
-			*out++                     = (vrx_entry_t){.packet = packet, .key = packet->sequence};
+			uint32_t            state  = ((uint32_t)packet->pipeline << 16) | packet->material;
+			*out++                     = (vrx_entry_t){.packet = packet, .key = ((uint64_t)state << 32) | packet->sequence};
+			flags |= packet->flags;
+			if (packet->tag == VRX_INDEXED) {
+				const vrx_indexed_packet_t *draw = vrx_payload(packet);
+				common_flags &= draw->flags;
+				layout_flags |= draw->flags;
+				instance_counts |= draw->instance_count;
+			}
+			depth |= packet->depth;
+			if (partition) {
+				grouped &= packet->phase >= previous;
+				previous = packet->phase;
+				++s->offsets[packet->phase];
+			}
 			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
 		}
 	}
-	stats->gather_ns = vrx_now_ns() - start;
+	/* Validation checks counts and flags and identifies all-indexed frames. Equal AND/OR proves every indexed layout agrees. */
+	s->batchable_layout = instance_counts == 1 && common_flags == layout_flags && (common_flags & VRX_GCMD_INDEXED_BATCHABLE);
+	s->grouped          = grouped;
+	s->has_boundaries   = flags != 0;
+	s->has_depth        = depth != 0;
+	stats->gather_ns    = vrx_now_ns() - start;
 	return true;
 }

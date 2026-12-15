@@ -24,7 +24,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-Work through **6A–6G** in order. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. [6C](docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency) moved draw validation before phase partitioning and reduced recording costs. Preserve the shared and gapped controls for 6G.
+Work through **6A–6G** in order. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. [6C](docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency) moved draw validation before phase partitioning and reduced recording costs. [6D](docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning) reduced serial ordering and batch planning costs. Preserve the shared and gapped controls for 6G.
 
 Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
 
@@ -76,20 +76,24 @@ Extended runs, upload workers, both Bake rebuilds, installed headers, four demo 
 
 ### 6D. Gathering, sorting and opaque binning
 
-- [ ] Capture a fresh [6C sequential validation control](docs/benchmarks.md#fixed-packet-traversal) before changing traversal. Preserve worker-arena validation locality and compare validation time per draw against repeat-run variability.
-- [ ] Vary state diversity and sequence density independently. Compare constant and randomized state with dense and sparse logical IDs, including already ordered and shuffled worker spans.
-- [ ] Profile [gathering and ordering](docs/benchmarks.md#ordering-costs) in `compiler/`. Separate packet traversal, partitioning and sequence validation. Compare fused gathering and partitioning, early key generation and compact ordering data.
-- [ ] Benchmark detecting constant state and already ordered sequences during traversal. Measure whether skipping redundant key construction offsets the detection cost on mixed inputs.
-- [ ] Compare direct placement by dense logical ID and merging preordered worker spans against radix sorting. Include scratch initialization and duplicate detection across workers.
-- [ ] Compare direct phase placement using per-worker counts and prefix sums against separate gathering and partitioning. Include counting, offset calculation, scratch space and writes in the measurements.
-- [ ] Measure how execution order affects packet access during batching and instance gathering. Compare total compiler time for each sorting and binning strategy, including metadata construction and maintenance.
-- [ ] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation for moving or deleted objects.
-- [ ] Evaluate dense frame-local state IDs for opaque binning. Include the cost of constructing, updating and invalidating the mapping.
-- [ ] Benchmark combining classification and batch preparation where ordering and compatibility rules permit it. Verify that batches respect phase boundaries, side effects and deterministic ties.
-- [ ] Compare T2 bytes against the unchanged control where identical encoding is required. For legal changes to ordering or batching, use the independent replay oracle to verify observable results.
-- [ ] Compare state-first ordering with coarse front-to-back depth buckets. Measure CPU cost and GPU overdraw together on workloads where both orders are legal.
+- [x] Capture a fresh [6C sequential validation control](docs/benchmarks.md#fixed-packet-traversal) before changing traversal. Preserve worker-arena validation locality and compare validation time per draw against repeat-run variability.
+- [x] Vary state diversity and sequence density independently. Compare constant and randomized state with dense and sparse logical IDs, including already ordered and shuffled worker spans.
+- [x] Profile [gathering and ordering](docs/benchmarks.md#ordering-costs) in `compiler/`. Separate packet traversal, partitioning and sequence validation. Compare fused gathering and partitioning, early key generation and compact ordering data.
+- [x] Benchmark detecting constant state and already ordered sequences during traversal. Measure whether skipping redundant key construction offsets the detection cost on mixed inputs.
+- [x] Compare direct placement by dense logical ID and merging preordered worker spans against radix sorting. Include scratch initialization and duplicate detection across workers.
+- [x] Compare direct phase placement using per-worker counts and prefix sums against separate gathering and partitioning. Include counting, offset calculation, scratch space and writes in the measurements.
+- [x] Measure how execution order affects packet access during batching and instance gathering. Compare total compiler time for each sorting and binning strategy, including metadata construction and maintenance.
+- [x] Compare radix sorting with counting, hashing and persistent opaque bins keyed by pipeline, material and geometry. Include maintenance and invalidation for moving or deleted objects.
+- [x] Evaluate dense frame-local state IDs for opaque binning. Include the cost of constructing, updating and invalidating the mapping.
+- [x] Benchmark combining classification and batch preparation where ordering and compatibility rules permit it. Verify that batches respect phase boundaries, side effects and deterministic ties.
+- [x] Compare T2 bytes against the unchanged control where identical encoding is required. For legal changes to ordering or batching, use the independent replay oracle to verify observable results.
+- [x] Compare state-first ordering with coarse front-to-back depth buckets. Measure CPU cost and GPU overdraw together on workloads where both orders are legal.
 
 **Done when** comparisons cover sorted and shuffled inputs, single and multiple phases, and preserve duplicate detection, deterministic ties, depth and painter order, side effects and explicit boundaries.
+
+Verified 2026-12-15 on `ce8cfe6` plus 6D. The [fresh controls and matched results](docs/benchmarks.md#matched-6d-results) preserve sequential validation, all 32 standard T2 streams and counts and peaks across 15,352 persistent trials. One-worker random-material serial time fell from 2.96 to 1.37 ms. Eight-worker four-phase serial time fell from 2.62 to 1.30 ms. Keep phase counting during gather, dense placement, stable sparse radix and adjacent state runs for proven shared inputs. The [ordering experiments](docs/benchmarks.md#independent-ordering-experiments) and [bin comparison](docs/benchmarks.md#opaque-bins-and-batch-preparation) include rejected alternatives. [Depth buckets](docs/benchmarks.md#depth-buckets-and-gpu-checks) reduced passing samples in one scene but increased CPU and GPU medians in both.
+
+All eight CPU suites, extended and paired runs, ordering matrix, upload workers and GPU sweep, both Bake rebuilds, installed headers, four demo frames, 480,000 pixels, sanitizer and leak checks, Clang analysis, formatting, Bash syntax, strict mypy, Doxygen and seven Mermaid renders passed. Keep 6D here with the rest of Milestone 6.
 
 ### 6E. Parallel phase compilation
 
@@ -185,7 +189,7 @@ For each milestone, update the library README and types first, then implementati
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
-| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py), [backend probes](tests/vrx_upload_times.c) and [timing fields](tests/vrx_upload_times.h), [upload workers](tests/vrx_upload_workers.c), [allocation summaries](tests/vrx_upload_samples.py), [validation traversal](tests/vrx_traversal.c), [recording costs](tests/vrx_recording.c) and [probe summaries](tests/vrx_efficiency.py) |
+| Integration | [demo1](apps/demo1/src/main.c), [recording tests](tests/vrx_stream.c), [compiler tests](tests/vrx_compiler.c), [phase planning tests](tests/vrx_planning.c), [backend tests](tests/vrx_backend_dispatch.c), [resource tests](tests/vrx_resources.c), [upload tests](tests/vrx_uploads.c), [coalescing tests](tests/vrx_coalesce.c), [SDL test doubles](tests/vrx_test_gpu.c) and [fixture](tests/vrx_test_gpu.h), [baseline runner](tests/vrx_baseline.sh), [CPU comparisons](tests/vrx_baseline.c), [extended summaries](tests/vrx_percentiles.py), [GPU timestamps](tests/vrx_gpu_time.c), [shared demo pipelines](apps/demo1/src/pipelines.h), [GPU controls](tests/vrx_gpu_controls.c), [GPU summaries](tests/vrx_gpu_samples.py), [backend probes](tests/vrx_upload_times.c) and [timing fields](tests/vrx_upload_times.h), [upload workers](tests/vrx_upload_workers.c), [allocation summaries](tests/vrx_upload_samples.py), [validation traversal](tests/vrx_traversal.c), [recording costs](tests/vrx_recording.c) and [probe summaries](tests/vrx_efficiency.py), [ordering matrix](tests/vrx_ordering.c), [ordering summaries](tests/vrx_ordering.py) and [depth comparison](tests/vrx_overdraw.c) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
