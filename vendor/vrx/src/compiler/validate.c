@@ -38,12 +38,19 @@ vrx_useful_range_t span, const vrx_indexed_packet_t *draw)
 	       vrx_transforms_valid(transforms, offset / VRX_TRANSFORM_BYTES, bytes / VRX_TRANSFORM_BYTES);
 }
 
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms, bool *shared_indexed)
+vrx_validation_t vrx_validation(const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms)
+{
+	return (vrx_validation_t){snapshot, transforms, matrix_span(snapshot->uploads, transforms)};
+}
+
+bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_validation_t *validation, bool *shared_indexed)
 {
 	const vrx_geometry_t *indexed = NULL, *array = NULL;
 
-	uint32_t           limit = snapshot->device.max_instances;
-	vrx_useful_range_t span  = matrix_span(snapshot->uploads, transforms);
+	const vrx_snapshot_t   *snapshot   = validation->snapshot;
+	const vrx_transforms_t *transforms = validation->transforms;
+	uint32_t                limit      = snapshot->device.max_instances;
+	vrx_useful_range_t      span       = validation->span;
 	for (size_t i = 0; i < count; ++i) {
 		const vrx_packet_t *packet = entries[i].packet;
 		if (packet->tag == VRX_ARRAY) {

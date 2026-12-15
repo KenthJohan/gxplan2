@@ -1,19 +1,8 @@
-#include "vrx_test_gpu.h"
+#include "vrx_pool.h"
 #include "../vendor/vrx/src/compiler/plan.h"
 #include "../vendor/vrx/src/backend/sdlgpu/internal.h"
 #include <string.h>
-
-/* Exercise the same phase jobs in different completion orders. Assembly
- * must consume the declared order, including empty phases. */
-static bool shuffled(vrx_phase_plan_t *phases, uint32_t count, vrx_phase_job_t job, const vrx_inputs_t *inputs)
-{
-	const unsigned order[] = {3, 1, 4, 0, 2};
-	assert(count == 5);
-	for (unsigned i = 0; i < count; ++i)
-		if (!job(phases + order[i], inputs))
-			return false;
-	return true;
-}
+#include <stdlib.h>
 
 enum failure { SUCCESS,
 	ALLOCATION,
@@ -21,6 +10,8 @@ enum failure { SUCCESS,
 
 static void planned(enum failure failure)
 {
+	test_pool_t pool = {.delay = true};
+	pool_init(&pool, 5);
 	vrx_t2_sdlgpu_t    backend;
 	vrx_frame_limits_t limits = {2560, 256, 256, 2048, failure == ALLOCATION ? 7 : 32};
 	test_backend_init_limits(&backend, &limits);
@@ -73,7 +64,9 @@ static void planned(enum failure failure)
 			assert(!a.head && backend.ring.uploads->used.count == 2);
 		uint8_t bytes[2048];
 		memcpy(bytes, backend.ring.mapped_base, a.staging_size);
-		assert(vrx_compile(&frame, &b, mode, shuffled) == (failure == SUCCESS));
+		if (failure == SUCCESS)
+			memset(backend.ring.mapped_base + 832, 0xcd, a.staging_size - 832);
+		assert(vrx_compile(&frame, &b, mode, &pool.executor, (vrx_thresholds_t){0}) == (failure == SUCCESS));
 		if (failure != SUCCESS) {
 			assert(backend.ring.uploads->state == VRX_SEALED && !backend.ring.uploads->ordered);
 			assert(backend.ring.uploads->revision == (failure == EMISSION ? 2u * ((unsigned)mode + 1) : 0u));
@@ -126,6 +119,7 @@ static void planned(enum failure failure)
 		}
 		assert(seen == 15 && arrays == 2 && pushes == 1);
 	}
+	pool_fini(&pool);
 	vrx_t2cmd_list_free(&a);
 	vrx_t2cmd_list_free(&b);
 	vrx_frame_fini(&frame);
@@ -205,8 +199,163 @@ static void reject_missing_pairs(void)
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
+enum input_case { DIFFERENT_MESH,
+	UNTYPED,
+	OVERRUN,
+	DUPLICATE,
+	TABLE_LIMIT };
+
+/* Each arena is locally uniform. Adjacent logical IDs alternate geometry
+ * across arenas, so a reduction must compare the actual descriptors. */
+static void worker_boundaries(enum input_case which)
+{
+	enum { WORKERS = 4,
+		PER        = 40 };
+	test_pool_t pool = {.delay = true};
+	pool_init(&pool, WORKERS);
+	vrx_t2_sdlgpu_t backend;
+	uint32_t        capacity = which == TABLE_LIMIT ? 1024 : 4096;
+	test_backend_init_limits(&backend, &(vrx_frame_limits_t){capacity, 256, 256, capacity, 256});
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){WORKERS, PER, PER * sizeof(vrx_gcmd_indexed_t)}));
+	vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
+	vrx_pass_desc_t  pass     = {.phases = phases, .phase_count = 2};
+	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+	vrx_gring_slice_t matrices, hole, tail;
+	assert(vrx_transforms_alloc(&backend.transforms, 2, &matrices));
+	if (which == UNTYPED)
+		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 64, 64, &hole));
+	else
+		assert(vrx_transforms_alloc(&backend.transforms, 1, &hole));
+	assert(vrx_transforms_alloc(&backend.transforms, 2, &tail));
+	memset(matrices.cpu_ptr, 1, 128);
+	memset(hole.cpu_ptr, 2, 64);
+	memset(tail.cpu_ptr, 3, 128);
+	vrx_buffer_handle_t vertices = test_buffer(&backend, VRX_BUFFER_VERTEX, 120);
+	vrx_buffer_handle_t indices  = test_buffer(&backend, VRX_BUFFER_INDEX, 6);
+	for (unsigned w = 0; w < WORKERS; w++) {
+		vrx_encoder_t e = vrx_frame_encoder(&frame, w);
+		for (unsigned j = 0; j < PER; j++) {
+			vrx_gcmd_indexed_t draw = {
+			.geometry       = {.vertices = {vertices, (w % 2) * 60, 60}, .indices = {indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3},
+			.transforms     = w < 2 ? matrices.destination : tail.destination,
+			.instance_count = 1,
+			.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
+			vrx_draw_t meta = {.phase = j % 2, .sequence = j * WORKERS + w};
+			/* Invalid trailing slots on either side of the job boundary.
+			 * The first matrix remains valid and sufficient for one instance. */
+			if (which == UNTYPED && w == 1 && j == PER - 1)
+				draw.transforms.byte_offset += 64;
+			if (which == OVERRUN && w == 2 && !j)
+				draw.transforms.byte_offset += 64;
+			if (which == DUPLICATE && w == 2 && !j)
+				meta.sequence = 0;
+			assert(vrx_encoder_indexed(e, meta, &draw));
+		}
+	}
+	assert(vrx_buffer_release(backend.resources, vertices));
+	vrx_t2cmd_list_t   serial = {0}, parallel = {0};
+	vrx_upload_plan_t *plan = backend.ring.uploads;
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+		bool valid = which == DIFFERENT_MESH;
+		assert(vrx_frame_compile(&frame, &serial, mode) == valid);
+		uint8_t bytes[4096];
+		memcpy(bytes, backend.ring.mapped_base, serial.staging_size);
+		for (unsigned trial = 0; trial < 4; trial++) {
+			pool.calls = 0;
+			if (valid) {
+				/* Abort after each joined stage, including completed writes. */
+				pool.fail_call = trial + 1;
+				assert(!vrx_compile(&frame, &parallel, mode, &pool.executor, (vrx_thresholds_t){0}));
+				assert(pool.calls == pool.fail_call);
+				pool.fail_call = 0;
+			} else {
+				assert(!vrx_compile(&frame, &parallel, mode, &pool.executor, (vrx_thresholds_t){0}));
+				assert(pool.calls == (which == TABLE_LIMIT ? 3u : which == DUPLICATE ? 2u :
+				                                                                       1u));
+			}
+			assert(!parallel.head && !parallel.stats.input_draws && !parallel.ring);
+			assert(plan->state == VRX_SEALED && !plan->ordered && plan->used.count == 3);
+			assert(plan->used.staging == 320 && plan->used.destination[VRX_FRAME_STORAGE] == 320);
+			assert(!vrx_transforms_alloc(&backend.transforms, 1, &tail));
+			if (valid) {
+				memset(backend.ring.mapped_base + 320, 0xcd, serial.staging_size - 320);
+				assert(vrx_compile(&frame, &parallel, mode, &pool.executor, (vrx_thresholds_t){0}));
+				assert(parallel.stats.emitted_draws == WORKERS * PER && parallel.head == serial.head);
+				assert(!memcmp(serial.buffer, parallel.buffer, serial.head));
+				assert(parallel.staging_size == serial.staging_size && !memcmp(bytes, backend.ring.mapped_base, serial.staging_size));
+			}
+		}
+	}
+	pool_fini(&pool);
+	vrx_t2cmd_list_free(&serial);
+	vrx_t2cmd_list_free(&parallel);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
+/* One encoder, one phase and a run larger than a job. Keep an effect
+ * and a boundary inside a frame that otherwise has a global proof. */
+static void single_phase(void)
+{
+	enum { N = 16384 };
+	vrx_t2_sdlgpu_t backend;
+	test_backend_init_limits(&backend, &(vrx_frame_limits_t){N * 80, 256, 256, N * 80, N + 1});
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, N, N * sizeof(vrx_gcmd_indexed_t)}));
+	vrx_gcmd_indexed_t draw = {
+	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 60), 0, 60},
+	      .indices               = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6},
+	      .vertex_stride         = 20,
+	      .index_format          = VRX_INDEX_U16,
+	      .count                 = 3},
+	.instance_count = 1,
+	.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
+	test_pool_t pool = {.delay = true};
+	pool_init(&pool, 4);
+	vrx_t2cmd_list_t a = {0}, b = {0};
+	for (unsigned n = N - 1; n <= N; n++) {
+		test_begin(&backend, &frame);
+		vrx_gring_slice_t matrices;
+		assert(vrx_transforms_alloc(&backend.transforms, n, &matrices));
+		memset(matrices.cpu_ptr, 0, n * 64);
+		vrx_encoder_t encoder = vrx_frame_encoder(&frame, 0);
+		for (unsigned j = n; j--;) {
+			draw.transforms = (vrx_buffer_slice_t){matrices.destination.buffer, j * 64, 64};
+			vrx_draw_t meta = {.sequence = j, .flags = j == 11 ? VRX_SIDE_EFFECT : j == 34 ? VRX_BOUNDARY_BEFORE :
+			                                                                                 0};
+			assert(vrx_encoder_indexed(encoder, meta, &draw));
+		}
+		assert(!vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_OPTIMIZED, &(vrx_executor_t){0}));
+		assert(vrx_frame_compile(&frame, &a, VRX_COMPILE_OPTIMIZED));
+		assert(a.stats.emitted_draws == 4 && a.staging_size == n * 80);
+		uint8_t *copy = malloc(a.staging_size);
+		assert(copy);
+		memcpy(copy, backend.ring.mapped_base, a.staging_size);
+		for (unsigned trial = 0; trial < 4; trial++) {
+			pool.calls = 0;
+			memset(backend.ring.mapped_base + n * 64, 0xcd, n * 16);
+			assert(vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_OPTIMIZED, &pool.executor));
+			assert(pool.calls == (n == N ? 2u : 0u));
+			assert(a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
+			assert(a.staging_size == b.staging_size && !memcmp(copy, backend.ring.mapped_base, b.staging_size));
+		}
+		free(copy);
+		assert(vrx_t2_sdlgpu_cancel(&backend));
+	}
+	pool_fini(&pool);
+	vrx_t2cmd_list_free(&a);
+	vrx_t2cmd_list_free(&b);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
 int main(void)
 {
+	for (int i = DIFFERENT_MESH; i <= TABLE_LIMIT; i++)
+		worker_boundaries(i);
+	single_phase();
 	planned(SUCCESS);
 	planned(ALLOCATION);
 	planned(EMISSION);

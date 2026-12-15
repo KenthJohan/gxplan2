@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
+    --parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -39,14 +39,22 @@ if [[ ${1:-} == --upload-workers ]]; then
     "$build/workers"
     exit 0
 fi
-if [[ ${1:-} == --controls ]]; then
+if [[ ${1:-} == --parallel ]]; then
+    compile_test tests/vrx_parallel.c tests/vrx_test_gpu.c -o "$build/parallel"
+    for series in mix spread scale sweep; do
+        "$build/parallel" "$series" > "$2/$series.csv"
+    done
+    python3 -B tests/vrx_parallel.py "$2"/{mix,spread,scale,sweep}.csv > "$2/percentiles.csv"
+    exit 0
+fi
+if [[ ${1:-} == --controls || ${1:-} == --parallel-controls ]]; then
     compile_test tests/vrx_baseline.c tests/vrx_test_gpu.c -o "$build/on"
     compile_test -DVRX_BENCH_NO_COMPILER_TIMERS tests/vrx_baseline.c tests/vrx_test_gpu.c -o "$build/off"
     files=()
     for repeat in 1 2; do
         for timers in on off; do
             file="$2/$timers-$repeat.csv"
-            "$build/$timers" --controls > "$file"
+            "$build/$timers" "$1" > "$file"
             files+=("$file")
         done
     done

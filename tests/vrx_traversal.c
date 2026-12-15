@@ -89,10 +89,11 @@ static void measure(bool unique)
 	vrx_registry_resolve(backend.resources, &snapshot);
 	for (int trial = -1; trial < 101; trial++) {
 		for (int j = 0; j < ORDERS; j++) {
-			int      k = (trial + ORDERS + j) % ORDERS;
-			bool     shared_indexed;
-			uint64_t start = SDL_GetTicksNS();
-			assert(vrx_validate_packets(views[k], N, &snapshot, &backend.transforms, &shared_indexed));
+			int              k = (trial + ORDERS + j) % ORDERS;
+			bool             shared_indexed;
+			uint64_t         start      = SDL_GetTicksNS();
+			vrx_validation_t validation = vrx_validation(&snapshot, &backend.transforms);
+			assert(vrx_validate_packets(views[k], N, &validation, &shared_indexed));
 			uint64_t ns = SDL_GetTicksNS() - start;
 			assert(shared_indexed == !unique);
 			if (trial >= 0)

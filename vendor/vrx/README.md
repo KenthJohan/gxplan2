@@ -191,6 +191,34 @@ and requires device idle at finalization. Finalization cancels active recording
 and waits for outstanding work before releasing owned storage. If waiting
 fails, finalization returns false and retains resources for a retry.
 
+### Parallel compilation
+
+After producer join, applications with a persistent pool can call
+`vrx_frame_compile_parallel(frame, list, mode, &executor)`. The original
+`vrx_frame_compile` always runs inline. Worker count is independent of encoder
+count. The caller owns the pool and keeps the executor immutable for the
+call. Its synchronous dispatch runs each numbered job exactly once, in any
+order, and joins **every** job before returning the combined success result.
+A dispatcher unable to launch work must join everything started and report
+failure. Publish inputs before launch and results before return. Never retain
+a job or its context, reenter the frame, or race producer or registry changes.
+
+VRX decides per stage whether to dispatch. Contiguous slices of gathered
+references share a single pinned snapshot and matrix coverage proof.
+Each phase exclusively owns both ordering spans and its batch vector.
+Only the calling thread assigns requests in declared order. Instance jobs
+write disjoint ranges of the assigned tables. All writers finish before
+freezing, emitting or rolling back. Failure leaves the same sealed producer
+state as serial compilation. Both modes preserve serial command and table bytes.
+
+The current policy caps each dispatch at eight jobs. One worker runs inline.
+Validation and instance generation need 16,384 packets. Ordering and batching
+need 8,192 and 49,152 packets respectively **outside** the largest stripe
+of phases assigned by declaration index modulo job count. A single phase
+can still split validation and table writes. These are tuning choices for
+the [measured host](../../docs/benchmarks.md#dispatch-thresholds). Use the
+serial call if pool latency or contention makes those choices unsuitable.
+
 ## Draw contract
 
 Both draw payloads carry a `vrx_geometry_t` by value. Each buffer slice
@@ -234,10 +262,12 @@ shader uses the hardware instance ID solely to address records and combining
 or splitting preserves all observable behavior. Shaders that observe the raw
 ID must leave it clear. Side effects always keep their original draw.
 
-When all packets use one validated indexed geometry, one instance, identical
-batchable flags, zero depth and no cuts or effects, the gathered state keys
-suffice for adjacent comparisons. The proof expires at recompilation. All
-other inputs use full packet checks. Both paths follow the same limits.
+Within an interval of validated indexed packets with one geometry, one
+instance each, identical batchable flags and zero depth, adjacent state keys
+suffice for batching. VRX tries a frame-wide proof first. Mixed frames can
+prove eligibility per phase or per logical interval when cuts are present.
+A failed proof uses full packet comparisons. Effects stay isolated and no
+batch crosses an interval end. All proofs expire at recompilation.
 
 The optimized compiler combines two or more adjacent permitted inputs within
 one interval when pipeline, material, geometry (including both full ranges),
@@ -353,6 +383,8 @@ allocator overhead and driver memory. `t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
 ordering (including key generation), validation, batching and encoding.
 The ten stage counters are exclusive elapsed nanoseconds within `compile_ns`.
+Parallel stage times include dispatch and join. They measure wall time.
+Ordering includes local compatibility proofs. Allocation stays serial.
 The harness checks the sum against compilation and the outer `serial_ns` on
 every trial. `other_ns` is the remainder of that serial interval, including
 sealing, indexing useful ranges, bookkeeping and timer overhead. Stage
@@ -450,7 +482,7 @@ matrix writes. For draw-free cases it covers the inline producer.
 `sync_ns` is dispatch through completion minus that longest loop, including
 wake-up skew and timer overhead. In the default series it also includes
 thread creation and joins for multi-worker scenes. `serial_ns` measures the
-whole ordering and compile call. Frame setup and the bulk transform
+whole ordering and compile call, including dispatched jobs in parallel runs. Frame setup and the bulk transform
 reservation remain in `cpu_ns`. See the benchmark history in `docs/benchmarks.md`
 for workload definitions, historical boundaries and tail measurements.
 
@@ -607,3 +639,23 @@ occlusion queries and GNU linker wrapping. It attaches a depth target only
 to the test pass and demo pipelines. Each run compares state-first ordering
 with eight declared depth bands, verifies identical offscreen images and
 divides actual passing samples by covered pixels. See the [6D measurements](../../docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning).
+
+### Parallel experiments
+
+```sh
+bash tests/vrx_baseline.sh --controls /tmp/vrx-serial
+bash tests/vrx_baseline.sh --parallel-controls /tmp/vrx-workers
+python3 -B tests/vrx_percentiles.py --paired /tmp/vrx-{serial,workers}/{on-1,off-1,on-2,off-2}.csv
+bash tests/vrx_baseline.sh --parallel /tmp/vrx-jobs
+python3 -B tests/vrx_parallel.py /tmp/vrx-jobs/{mix,spread,scale,sweep}.csv
+```
+
+The paired CPU controls reuse the persistent recording pool for compilation
+when requested. The historical `serial_ns` column still covers the outer call.
+The separate jobs runner rotates strategies on one sealed recording and
+reports compile-only `cpu_ns` including selection. It poisons generated bytes
+before each call and checks the full staging and T2 images against serial
+output after timing. Its serial and reference warm-ups check independent
+logical order, records and bindings. The ordinary planning suite additionally
+delays workers and forces failures. See the [6E results](../../docs/benchmarks.md#milestone-6e-parallel-phase-compilation)
+for the workload definitions, overhead accounting and tails.

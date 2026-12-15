@@ -6,7 +6,7 @@
 static bool compatible(const vrx_entry_t *first, const vrx_entry_t *next)
 {
 	const vrx_packet_t *a = first->packet, *b = next->packet;
-	if (first->interval != next->interval || b->tag != VRX_INDEXED ||
+	if (b->tag != VRX_INDEXED ||
 	    a->pipeline != b->pipeline || a->material != b->material)
 		return false;
 	const vrx_indexed_packet_t *x = vrx_payload(a), *y = vrx_payload(b);
@@ -29,12 +29,15 @@ static bool append(vrx_phase_plan_t *phase, vrx_batch_t batch)
 	return true;
 }
 
-bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
+static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 {
 	const uint32_t limit = inputs->snapshot->device.max_instances;
 	uint32_t       i = 0, skip = 0;
+	vrx_interval_t interval = {0};
 	phase->used = phase->combined = phase->table_bytes = 0;
 	while (i < phase->count) {
+		if (i == interval.end)
+			interval = phase->scratch[i].interval;
 		const vrx_entry_t *first = &phase->entries[i];
 		vrx_batch_t        batch = {.first = i, .skip = skip};
 		if (first->packet->tag == VRX_ARRAY) {
@@ -42,13 +45,13 @@ bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 			batch.instances               = array->instance_count;
 			batch.end                     = ++i;
 		} else {
-			if (inputs->state_batches) {
+			if (interval.state_batches) {
 				/* One instance per packet, one geometry and layout, no
-				 * effects or interval cuts. Only adjacent runs may merge. */
+				 * internal effects or cuts. Only adjacent runs may merge. */
 				uint32_t state = first->key >> 32;
 				do {
 					++i;
-				} while (i < phase->count && i - batch.first < limit && phase->entries[i].key >> 32 == state);
+				} while (i < interval.end && i - batch.first < limit && phase->entries[i].key >> 32 == state);
 				batch.end       = i;
 				batch.instances = i - batch.first;
 			} else {
@@ -67,7 +70,7 @@ bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 					batch.instances += remaining;
 					++i;
 					skip = 0;
-				} while (combine && batch.instances < limit && i < phase->count && compatible(first, &phase->entries[i]));
+				} while (combine && batch.instances < limit && i < interval.end && compatible(first, &phase->entries[i]));
 			}
 			phase->combined += batch.end - batch.first > 1;
 			phase->table_bytes += (uint64_t)batch.instances * sizeof(vrx_instance_record_t);
@@ -78,4 +81,14 @@ bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 			return false;
 	}
 	return true;
+}
+
+/* Avoid concurrent updates to adjacent plan headers on the same cache
+ * line. Publish even on failure because realloc can change ownership. */
+bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
+{
+	vrx_phase_plan_t result = *phase;
+	bool             ok     = build(&result, inputs);
+	*phase                  = result;
+	return ok;
 }

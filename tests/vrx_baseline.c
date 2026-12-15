@@ -1,6 +1,6 @@
 /* Deterministic CPU workloads. Keep the oracle independent of frame order,
  * compiler batch boundaries and the staging allocator. */
-#include "vrx_test_gpu.h"
+#include "vrx_pool.h"
 #include "../vendor/vrx/src/vrx_t2.h"
 #include <SDL3/SDL_timer.h>
 #include <assert.h>
@@ -15,7 +15,7 @@ enum { LARGE    = 100000,
 	MIB         = 1024 * 1024,
 	SAMPLES     = 5,
 	EXTENDED    = 101,
-	MAX_WORKERS = 8 };
+	MAX_WORKERS = POOL_LIMIT };
 typedef enum { EMPTY,
 	TINY,
 	DIRECT,
@@ -102,9 +102,8 @@ typedef struct {
 	vrx_buffer_slice_t transforms;
 	vrx_encoder_t      encoder;
 	float (*matrices)[16];
-	uint16_t     worker;
-	uint64_t     elapsed;
-	struct pool *pool;
+	uint16_t worker;
+	uint64_t elapsed;
 } job_t;
 
 static void *record(void *arg)
@@ -145,52 +144,17 @@ typedef struct {
 	vrx_buffer_handle_t vertices, indices, storage;
 } targets_t;
 
-typedef struct pool {
-	pthread_barrier_t barrier;
-	pthread_t         threads[MAX_WORKERS];
-	job_t             jobs[MAX_WORKERS];
-	bool              stop;
-	uint64_t          startup, record, sync;
+typedef struct {
+	test_pool_t pool;
+	job_t       jobs[MAX_WORKERS];
+	uint64_t    record, sync;
 } pool_t;
 
-static void rendezvous(pool_t *p)
+static bool record_worker(void *arg, uint32_t worker)
 {
-	int result = pthread_barrier_wait(&p->barrier);
-	assert(result == 0 || result == PTHREAD_BARRIER_SERIAL_THREAD);
-}
-
-static void *worker(void *arg)
-{
-	pool_t *p = ((job_t *)arg)->pool;
-	rendezvous(p);
-	for (;;) {
-		rendezvous(p);
-		if (p->stop)
-			return NULL;
-		record(arg);
-		rendezvous(p);
-	}
-}
-
-static void start_workers(pool_t *p, uint32_t count)
-{
-	uint64_t start = SDL_GetTicksNS();
-	assert(!pthread_barrier_init(&p->barrier, NULL, count + 1));
-	for (unsigned w = 0; w < count; ++w) {
-		p->jobs[w].pool = p;
-		assert(!pthread_create(&p->threads[w], NULL, worker, &p->jobs[w]));
-	}
-	rendezvous(p);
-	p->startup = SDL_GetTicksNS() - start;
-}
-
-static void stop_workers(pool_t *p, uint32_t count)
-{
-	p->stop = true;
-	rendezvous(p);
-	for (unsigned w = 0; w < count; ++w)
-		assert(!pthread_join(p->threads[w], NULL));
-	assert(!pthread_barrier_destroy(&p->barrier));
+	job_t *jobs = arg;
+	record(jobs + worker);
+	return true;
 }
 
 static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_transforms_t *transforms, mesh_buffers_t buffers, pool_t *p, bool persistent)
@@ -226,20 +190,19 @@ static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_transforms_t 
 	}
 	assert(vrx_transforms_alloc(transforms, s->n, &slice));
 	for (uint16_t w = 0; w < s->workers; ++w)
-		p->jobs[w] = (job_t){.scene = s, .buffers = buffers, .transforms = slice.destination, .encoder = vrx_frame_encoder(frame, w), .matrices = slice.cpu_ptr, .worker = w, .pool = p};
-	uint64_t dispatch = SDL_GetTicksNS();
+		p->jobs[w] = (job_t){.scene = s, .buffers = buffers, .transforms = slice.destination, .encoder = vrx_frame_encoder(frame, w), .matrices = slice.cpu_ptr, .worker = w};
+	uint64_t launched = SDL_GetTicksNS();
 	if (persistent) {
-		rendezvous(p);
-		rendezvous(p);
+		assert(dispatch(&p->pool, s->workers, record_worker, p->jobs));
 	} else if (s->workers == 1) {
 		record(&p->jobs[0]);
 	} else {
 		for (uint16_t w = 0; w < s->workers; ++w)
-			assert(!pthread_create(&p->threads[w], NULL, record, &p->jobs[w]));
+			assert(!pthread_create(&p->pool.threads[w], NULL, record, &p->jobs[w]));
 		for (uint16_t w = 0; w < s->workers; ++w)
-			assert(!pthread_join(p->threads[w], NULL));
+			assert(!pthread_join(p->pool.threads[w], NULL));
 	}
-	uint64_t duration = SDL_GetTicksNS() - dispatch;
+	uint64_t duration = SDL_GetTicksNS() - launched;
 	p->record         = 0;
 	for (uint16_t w = 0; w < s->workers; ++w)
 		if (p->jobs[w].elapsed > p->record)
@@ -461,6 +424,8 @@ typedef enum { STANDARD,
 	EXTENDED_RUN,
 	CONTROL } series_t;
 
+static bool parallel;
+
 static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 {
 	uint32_t capacity = s->kind == MIXED ? 16 * MIB : s->kind == FRAGMENTED ? 16 * UPLOADS :
@@ -504,7 +469,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 	pool_t                 pool       = {0};
 	bool                   persistent = series != STANDARD;
 	if (persistent)
-		start_workers(&pool, s->workers);
+		pool_init(&pool.pool, s->workers);
 	int  count     = (persistent || s->n == 2) ? EXTENDED : SAMPLES;
 	bool reference = mode == VRX_COMPILE_REFERENCE;
 	for (int trial = -1; trial < count; ++trial) {
@@ -513,7 +478,10 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
 		targets_t targets = produce(s, &frame, &backend.transforms, buffers, &pool, persistent);
 		uint64_t  serial  = SDL_GetTicksNS();
-		assert(vrx_frame_compile(&frame, &list, mode));
+		if (parallel)
+			assert(vrx_frame_compile_parallel(&frame, &list, mode, &pool.pool.executor));
+		else
+			assert(vrx_frame_compile(&frame, &list, mode));
 		uint64_t end = SDL_GetTicksNS();
 		assert(stage_time(&list.stats) <= list.stats.compile_ns && list.stats.compile_ns <= end - serial);
 		assert(timers || !list.stats.compile_ns);
@@ -524,7 +492,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 			samples[trial] = (sample_t){end - start, pool.record, pool.sync, end - serial, list.head, trial, list.stats};
 	}
 	if (persistent)
-		stop_workers(&pool, s->workers);
+		pool_fini(&pool.pool);
 	else
 		qsort(samples, count, sizeof(*samples), by_cpu_time);
 	for (int i = persistent ? 0 : count / 2; i < (persistent ? count : count / 2 + 1); i++) {
@@ -539,7 +507,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 		print_duration(t->sort_ns);
 		print_duration(t->batch_ns);
 		print_duration(t->compile_ns);
-		printf("%" PRIu64 ",NA,%d,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",", sample->cpu_ns, sample->trial, pool.startup, sample->record, sample->sync);
+		printf("%" PRIu64 ",NA,%d,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",", sample->cpu_ns, sample->trial, pool.pool.startup, sample->record, sample->sync);
 		print_duration(t->gather_ns);
 		print_duration(t->partition_ns);
 		printf("%" PRIu64 ",%" PRIu64 ",", sample->serial, t->t1_bytes);
@@ -569,7 +537,8 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 
 int main(int argc, char **argv)
 {
-	bool controls = argc == 2 && !strcmp(argv[1], "--controls");
+	parallel      = argc == 2 && !strcmp(argv[1], "--parallel-controls");
+	bool controls = parallel || (argc == 2 && !strcmp(argv[1], "--controls"));
 	if (controls)
 		printf("timers,");
 	puts("scene,workers,mode,result,input,draws,batches,instances,pipelines,materials,buffers,requests,copies,useful_B,transfer_B,peak_B,t2_B,sort_ns,batch_ns,compile_ns,cpu_ns,gpu_ns,sample,startup_ns,record_ns,sync_ns,gather_ns,partition_ns,serial_ns,t1_B,resolve_ns,validate_ns,instance_ns,allocate_ns,copy_ns,emit_ns,other_ns,t1_B_per_draw,t2_B_per_input,t1_B_per_emitted,t2_B_per_emitted,t1_B_per_batch,t2_B_per_batch");

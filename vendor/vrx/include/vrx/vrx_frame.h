@@ -48,6 +48,29 @@ vrx_encoder_t vrx_frame_encoder(const vrx_frame_t *frame, size_t worker);
  */
 bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode);
 
+/** @brief One independent compiler job, indexed from zero. */
+typedef bool (*vrx_compile_job_t)(void *context, uint32_t index);
+
+/** @brief Caller-owned synchronous executor for joined frames. */
+typedef struct {
+	uint32_t workers; /**< Positive concurrency budget, independent of encoder count. */
+	void    *user;    /**< Caller-owned pool or scheduler. */
+	/** Run job(context, i) once for each i in [0,count), in any order.
+	 * Publish inputs and join all started jobs before returning, even on failure.
+	 * Return true only if all jobs ran and succeeded. Never retain context.
+	 */
+	bool (*dispatch)(void *user, uint32_t count, vrx_compile_job_t job, void *context);
+} vrx_executor_t;
+
+/** @brief Frame boundary. Compile with optional parallel stages on an existing pool.
+ * @param frame Active frame after all producers join.
+ * @param list Reusable destination, replaced as in @ref vrx_frame_compile.
+ * @param mode Reference or optimized emission.
+ * @param executor Valid synchronous executor, immutable until return.
+ * @return False on invalid input, dispatch failure or exhaustion. Generated reservations roll back.
+ */
+bool vrx_frame_compile_parallel(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor);
+
 /** @brief Teardown after all producers and compilers finish.
  * @param frame Frame storage to release.
  */

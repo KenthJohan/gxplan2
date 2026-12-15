@@ -84,12 +84,12 @@ static bool sequence(vrx_phase_plan_t *phase, uint64_t *varying)
 
 /* Without depth or cuts the high word is already the complete state
  * key. Stop checking monotonicity on the first inversion. */
-static uint64_t interval_digits(vrx_entry_t *a, size_t n, vrx_phase_order_t policy, uint64_t changes, const vrx_inputs_t *inputs)
+static uint64_t interval_digits(vrx_entry_t *a, size_t n, vrx_phase_order_t policy, uint64_t changes, bool has_depth)
 {
 	if (n < 2 || policy == VRX_PHASE_STRICT)
 		return 0;
 	bool state = policy == VRX_PHASE_OPAQUE || policy == VRX_PHASE_UNORDERED;
-	if (!inputs->has_depth || policy == VRX_PHASE_UNORDERED) {
+	if (!has_depth || policy == VRX_PHASE_UNORDERED) {
 		uint64_t digits = changes & (UINT64_MAX << 32);
 		if (!state || !digits)
 			return 0;
@@ -113,21 +113,40 @@ static uint64_t interval_digits(vrx_entry_t *a, size_t n, vrx_phase_order_t poli
 	return ordered ? 0 : digits;
 }
 
-static void order_interval(vrx_phase_plan_t *phase, size_t start, size_t end, uint64_t changes, const vrx_inputs_t *inputs)
+/* Local reproof on mixed input. The first draw may itself carry a
+ * boundary, but an effect is always indivisible. */
+static bool state_run(const vrx_entry_t *a, size_t n)
 {
-	vrx_entry_t *a      = phase->entries + start;
-	size_t       n      = end - start;
-	uint64_t     digits = interval_digits(a, n, phase->order, changes, inputs);
-	if (digits && radix(a, phase->scratch, n, digits) != a) {
-		if (n == phase->count) {
-			exchange(phase);
-			a = phase->entries;
-		} else
-			memcpy(a, phase->scratch, n * sizeof(*a));
+	if (n < 2 || a->packet->tag != VRX_INDEXED || (a->packet->flags & VRX_SIDE_EFFECT))
+		return false;
+	const vrx_indexed_packet_t *first = vrx_payload(a->packet);
+	if (!(first->flags & VRX_GCMD_INDEXED_BATCHABLE))
+		return false;
+	for (size_t i = 0; i < n; ++i) {
+		const vrx_packet_t *p = a[i].packet;
+		if (p->tag != VRX_INDEXED || p->depth || (p->flags & VRX_SIDE_EFFECT))
+			return false;
+		const vrx_indexed_packet_t *d = vrx_payload(p);
+		if (d->instance_count != 1 || d->flags != first->flags || !vrx_same_geometry(&first->geometry, &d->geometry))
+			return false;
 	}
-	if (!inputs->state_batches)
-		for (size_t i = 0; i < n; i++)
-			a[i].interval = start;
+	return true;
+}
+
+static void order_interval(vrx_phase_plan_t *phase, size_t start, size_t end, bool shared, uint64_t changes, bool has_depth)
+{
+	vrx_entry_t *a       = phase->entries + start;
+	size_t       n       = end - start;
+	uint64_t     digits  = interval_digits(a, n, phase->order, changes, !shared && has_depth);
+	vrx_entry_t *scratch = phase->scratch + start;
+	if (digits && radix(a, scratch, n, digits) != a) {
+		if (n == phase->count)
+			exchange(phase);
+		else
+			memcpy(a, scratch, n * sizeof(*a));
+	}
+	/* Store only after any exchange. Later intervals use disjoint scratch. */
+	phase->scratch[start].interval = (vrx_interval_t){end, shared};
 }
 
 bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
@@ -135,6 +154,9 @@ bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 	size_t n = phase->count;
 	if (!n)
 		return true;
+	bool local  = !inputs->state_batches && inputs->mode == VRX_COMPILE_OPTIMIZED;
+	bool shared = inputs->state_batches ||
+	              (local && inputs->multiple_phases && !inputs->has_boundaries && state_run(phase->entries, n));
 	uint64_t changes;
 	if (!sequence(phase, &changes))
 		return false;
@@ -147,7 +169,9 @@ bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 				while (end < n && !phase->entries[end].packet->flags)
 					++end;
 		}
-		order_interval(phase, start, end, changes, inputs);
+		if (local && inputs->has_boundaries)
+			shared = state_run(phase->entries + start, end - start);
+		order_interval(phase, start, end, shared, changes, inputs->has_depth);
 		start = end;
 	}
 	return true;

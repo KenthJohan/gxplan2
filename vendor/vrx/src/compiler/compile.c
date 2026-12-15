@@ -55,12 +55,103 @@ static bool prepare_phases(vrx_workspace_t *w, const vrx_recording_t *r)
 	return true;
 }
 
-static bool serial(vrx_phase_plan_t *phases, uint32_t count, vrx_phase_job_t job, const vrx_inputs_t *inputs)
+/* Keep the reduction bounded and independent of encoder count. Each
+ * invocation owns its result slot. No compiler atomics or per-packet jobs. */
+enum { MAX_JOBS = 8 };
+typedef struct {
+	vrx_workspace_t *workspace;
+	vrx_validation_t validation;
+	vrx_inputs_t     inputs;
+	uint32_t         count;
+	bool             shared[MAX_JOBS];
+} jobs_t;
+
+static uint32_t cut(uint32_t n, uint32_t i, uint32_t count)
 {
-	for (uint32_t i = 0; i < count; ++i)
-		if (!job(phases + i, inputs))
+	return (uint64_t)n * i / count;
+}
+
+static bool run(jobs_t *jobs, const vrx_executor_t *executor, uint32_t work, uint32_t threshold, uint32_t units, vrx_compile_job_t job)
+{
+	if (!executor || work < threshold || units < 2) {
+		jobs->count = 1;
+		return job(jobs, 0);
+	}
+	jobs->count = executor->workers < MAX_JOBS ? executor->workers : MAX_JOBS;
+	if (jobs->count > units)
+		jobs->count = units;
+	return executor->dispatch(executor->user, jobs->count, job, jobs);
+}
+
+static bool validate(void *context, uint32_t i)
+{
+	jobs_t               *jobs = context;
+	const vrx_schedule_t *s    = &jobs->workspace->schedule;
+	if (jobs->count == 1)
+		return vrx_validate_packets(s->entries, s->count, &jobs->validation, &jobs->shared[0]);
+	uint32_t start = cut(s->count, i, jobs->count);
+	uint32_t end   = cut(s->count, i + 1, jobs->count);
+	return vrx_validate_packets(s->entries + start, end - start, &jobs->validation, &jobs->shared[i]);
+}
+
+static bool validate_all(jobs_t *jobs, const vrx_executor_t *executor, uint32_t threshold, bool *shared)
+{
+	const vrx_schedule_t *s = &jobs->workspace->schedule;
+	if (!run(jobs, executor, s->count, threshold, s->count, validate))
+		return false;
+	/* A constant geometry within each slice need not be the same across slices. */
+	*shared = jobs->shared[0];
+	for (uint32_t i = 1; *shared && i < jobs->count; ++i) {
+		const vrx_indexed_packet_t *first = vrx_payload(s->entries[0].packet);
+		const vrx_indexed_packet_t *other = vrx_payload(s->entries[cut(s->count, i, jobs->count)].packet);
+		*shared                           = jobs->shared[i] && vrx_same_geometry(&first->geometry, &other->geometry);
+	}
+	return true;
+}
+
+static bool order(void *context, uint32_t i)
+{
+	jobs_t          *jobs = context;
+	vrx_workspace_t *w    = jobs->workspace;
+	for (; i < w->schedule.phase_count; i += jobs->count)
+		if (!vrx_order_phase(&w->phases[i], &jobs->inputs))
 			return false;
 	return true;
+}
+
+static bool batch(void *context, uint32_t i)
+{
+	jobs_t          *jobs = context;
+	vrx_workspace_t *w    = jobs->workspace;
+	for (; i < w->schedule.phase_count; i += jobs->count)
+		if (!vrx_batch_phase(&w->phases[i], &jobs->inputs))
+			return false;
+	return true;
+}
+
+static bool instances(void *context, uint32_t i)
+{
+	jobs_t  *jobs = context;
+	uint32_t n    = jobs->workspace->schedule.count;
+	vrx_gather_instances(jobs->workspace, jobs->validation.transforms->ring, cut(n, i, jobs->count), cut(n, i + 1, jobs->count), jobs->inputs.state_batches);
+	return true;
+}
+
+/* Phases are indivisible and striped across jobs. Only the work off
+ * the longest stripe can pay for dispatch and completion. */
+static uint32_t phase_work(const vrx_workspace_t *w, const vrx_executor_t *executor)
+{
+	const vrx_schedule_t *s = &w->schedule;
+	if (!executor || s->phase_count < 2)
+		return 0;
+	uint32_t loads[MAX_JOBS] = {0}, largest = 0;
+	uint32_t jobs = executor->workers < MAX_JOBS ? executor->workers : MAX_JOBS;
+	for (uint32_t i = 0; i < s->phase_count; ++i) {
+		uint32_t load = loads[i % jobs] += w->phases[i].count;
+		if (load > largest)
+			largest = load;
+	}
+	return s->count - largest;
 }
 
 static uint64_t elapsed(uint64_t *start)
@@ -70,7 +161,7 @@ static uint64_t elapsed(uint64_t *start)
 	return duration;
 }
 
-bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, vrx_dispatch_t dispatch)
+bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor, vrx_thresholds_t thresholds)
 {
 	if (!list)
 		return false;
@@ -98,34 +189,39 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(r->resources, &snapshot);
 	stats->resolve_ns = elapsed(&stage);
-	bool shared_indexed;
-	if (!vrx_validate_packets(w->schedule.entries, w->schedule.count, &snapshot, r->transforms, &shared_indexed))
+	jobs_t jobs       = {.workspace = w, .validation = vrx_validation(&snapshot, r->transforms)};
+	bool   shared_indexed;
+	if (!validate_all(&jobs, executor, thresholds.validate, &shared_indexed))
 		goto fail;
 	stats->validate_ns = elapsed(&stage);
 	vrx_schedule_partition(&w->schedule);
 	if (!prepare_phases(w, r))
 		goto fail;
 	stats->peak_bytes += r->phase_count * sizeof(vrx_phase_plan_t);
-	stats->partition_ns          = elapsed(&stage);
-	const vrx_schedule_t *s      = &w->schedule;
-	vrx_inputs_t          inputs = {
-	         .snapshot       = &snapshot,
-	         .mode           = mode,
-	         .has_boundaries = s->has_boundaries,
-	         .has_depth      = s->has_depth,
-	         .state_batches  = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_boundaries && !s->has_depth,
+	stats->partition_ns     = elapsed(&stage);
+	const vrx_schedule_t *s = &w->schedule;
+	jobs.inputs             = (vrx_inputs_t){
+	            .snapshot        = &snapshot,
+	            .mode            = mode,
+	            .has_boundaries  = s->has_boundaries,
+	            .has_depth       = s->has_depth,
+	            .state_batches   = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_depth,
+	            .multiple_phases = s->phase_count > 1,
     };
-	if (!dispatch(w->phases, w->schedule.phase_count, vrx_order_phase, &inputs))
+	uint32_t work = 0;
+	if (s->count >= thresholds.order || s->count >= thresholds.batch)
+		work = phase_work(w, executor);
+	if (!run(&jobs, executor, work, thresholds.order, s->phase_count, order))
 		goto fail;
 	stats->sort_ns = elapsed(&stage);
-	if (!dispatch(w->phases, w->schedule.phase_count, vrx_batch_phase, &inputs))
+	if (!run(&jobs, executor, work, thresholds.batch, s->phase_count, batch))
 		goto fail;
 	stats->batch_ns = elapsed(&stage);
 	if (!vrx_allocate_tables(w, ring, stats))
 		goto fail;
 	stats->allocate_ns = elapsed(&stage);
-	for (uint32_t i = 0; i < r->phase_count; ++i)
-		vrx_gather_instances(w->phases + i, ring);
+	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
+		goto fail;
 	stats->instance_ns = elapsed(&stage);
 	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
@@ -149,5 +245,23 @@ fail:
 
 bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode)
 {
-	return vrx_compile(frame, list, mode, serial);
+	return vrx_compile(frame, list, mode, NULL, (vrx_thresholds_t){0});
+}
+
+bool vrx_frame_compile_parallel(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor)
+{
+	if (!executor || !executor->workers || !executor->dispatch) {
+		if (list)
+			vrx_t2cmd_list_clear(list);
+		return false;
+	}
+	/* See the packet and phase sweeps in docs/benchmarks.md. State-run
+	 * batching is cheaper per packet than even dense ordering. */
+	const vrx_thresholds_t thresholds = {
+	.validate  = 16384,
+	.order     = 8192,
+	.batch     = 49152,
+	.instances = 16384,
+	};
+	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, thresholds);
 }

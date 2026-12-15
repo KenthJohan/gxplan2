@@ -29,22 +29,33 @@ typedef struct vrx_workspace {
 typedef struct {
 	const vrx_snapshot_t *snapshot;
 	vrx_compile_mode_t    mode;
-	bool                  has_boundaries, has_depth;
-	/* Only pipeline and material remain to compare within each phase. */
+	bool                  has_boundaries, has_depth, multiple_phases;
+	/* Only pipeline and material remain to compare inside each interval. */
 	bool state_batches;
 } vrx_inputs_t;
 
-/* A dispatch joins all phase jobs before returning, including on failure. */
-typedef bool (*vrx_phase_job_t)(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
-typedef bool (*vrx_dispatch_t)(vrx_phase_plan_t *phases, uint32_t count, vrx_phase_job_t job, const vrx_inputs_t *inputs);
-bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, vrx_dispatch_t dispatch);
-/* Order-independent checks on the gathered references before any permutation. */
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms, bool *shared_indexed);
+/* Validation and instance jobs divide the total packet count. Phase jobs
+ * use packets outside the busiest lane. Zero forces dispatch in tests. */
+typedef struct {
+	uint32_t validate, order, batch, instances;
+} vrx_thresholds_t;
+bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode,
+const vrx_executor_t *executor, vrx_thresholds_t thresholds);
+
+/* One immutable coverage proof for all slices of the same snapshot. */
+typedef struct {
+	const vrx_snapshot_t   *snapshot;
+	const vrx_transforms_t *transforms;
+	vrx_useful_range_t      span;
+} vrx_validation_t;
+vrx_validation_t vrx_validation(const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms);
+bool             vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_validation_t *validation, bool *shared_indexed);
 /* A job may exchange its two spans. Downstream jobs use the plan, never the gather buffer. */
 bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_allocate_tables(vrx_workspace_t *workspace, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats);
-void vrx_gather_instances(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *ring);
+/* Packet range in declared phase order. State runs admit splits inside a batch. */
+void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end, bool state_batches);
 bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot);
 
 static inline bool vrx_same_slice(vrx_buffer_slice_t a, vrx_buffer_slice_t b)

@@ -24,16 +24,46 @@ bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_co
 	return true;
 }
 
-void vrx_gather_instances(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *ring)
+/* Locate the first owned batch. General batches (including multiple
+ * splits of one input) belong to the job owning their first packet.
+ * In state runs each packet contributes exactly one record, so even
+ * a single large batch can be divided at arbitrary packet offsets. */
+static size_t first_batch(const vrx_phase_plan_t *phase, uint32_t first, bool state_batches)
 {
-	for (size_t i = 0; i < phase->used; ++i) {
+	size_t lo = 0, hi = phase->used;
+	while (lo < hi) {
+		size_t             mid = lo + (hi - lo) / 2;
+		const vrx_batch_t *b   = phase->batches + mid;
+		if (state_batches ? b->end <= first : b->first < first)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+static void fill(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end, bool state_batches)
+{
+	size_t start = first ? first_batch(phase, first, state_batches) : 0;
+	for (size_t i = start; i < phase->used; ++i) {
 		const vrx_batch_t *b = phase->batches + i;
+		if (b->first >= end)
+			break;
 		if (phase->entries[b->first].packet->tag == VRX_ARRAY)
 			continue;
 		const vrx_upload_request_t *table     = &ring->uploads->requests[b->request];
 		vrx_instance_record_t      *out       = (void *)(ring->mapped_base + table->source_offset);
 		uint32_t                    remaining = b->instances;
-		for (uint32_t j = b->first; j < b->end; ++j) {
+		uint32_t                    begin = b->first, stop = b->end;
+		if (state_batches) {
+			if (first > begin) {
+				out += first - begin;
+				begin = first;
+			}
+			if (end < stop)
+				stop = end;
+		}
+		for (uint32_t j = begin; j < stop; ++j) {
 			const vrx_packet_t         *packet = phase->entries[j].packet;
 			const vrx_indexed_packet_t *draw   = vrx_payload(packet);
 			uint32_t                    local  = j == b->first ? b->skip : 0;
@@ -51,5 +81,15 @@ void vrx_gather_instances(const vrx_phase_plan_t *phase, const vrx_gring_allocat
 			}
 			remaining -= count;
 		}
+	}
+}
+
+void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end, bool state_batches)
+{
+	const vrx_schedule_t *s = &w->schedule;
+	for (uint32_t p = 0; p < s->phase_count && s->offsets[p] < end; ++p) {
+		uint32_t offset = s->offsets[p];
+		if (s->offsets[p + 1] > first)
+			fill(&w->phases[p], ring, first > offset ? first - offset : 0, end - offset, state_batches);
 	}
 }

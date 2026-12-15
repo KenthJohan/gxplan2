@@ -3,13 +3,18 @@
 #include "../recording/packet.h"
 
 /* Gather stores state in the upper half and sequence in the lower half.
- * State-only batching retains this key. Otherwise ordering may reuse
- * it for depth and then records the logical interval for compatibility. */
+ * Once an interval is ordered, the first unused scratch entry holds
+ * its exclusive end and the proof for state-only batching. */
+typedef struct {
+	uint32_t end;
+	bool     state_batches;
+} vrx_interval_t;
+/* Live references retain their keys through batch planning. */
 typedef struct {
 	const vrx_packet_t *packet;
 	union {
-		uint64_t key;
-		uint32_t interval;
+		uint64_t       key;
+		vrx_interval_t interval;
 	};
 } vrx_entry_t;
 _Static_assert(sizeof(vrx_entry_t) == 16, "compact compiler reference");
