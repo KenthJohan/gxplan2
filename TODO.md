@@ -140,13 +140,17 @@ Verified 2026-12-16 on GeForce RTX 5080, driver 620.73.04, SDL Vulkan. All nine 
 
 #### 6G.2. Upload strategies and staging budgets
 
+- [ ] Compare the [6G.1 full-frame uploads](docs/benchmarks.md#scaling-results) with prefilled static vertex and index buffers. Keep per-frame transforms, instance data and draws identical. Verify matching images and separate initial setup from steady-state CPU preparation, transfer bytes and GPU copy time.
 - [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Reuse the [6B timing breakdown and controls](docs/benchmarks.md#6b-controls-for-6g) and rerun its small-write and mixed workloads with direct partitions, bulk reservations, shared staging and conditional repacking after 6C–6F. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
 - [ ] Report active staging placement, per-destination capacity and peak utilization. Hold writes and destination budgets fixed while testing the nearest valid staging sizes below, at and above the [direct placement threshold](vendor/vrx/README.md#frame-allocation). Record copy count, bytes and CPU/GPU tails.
 - [ ] Keep separate regression cases for contiguous, interleaved, mixed and genuinely sparse writes. Verify untouched bytes by readback. Sweep payload size and fragmentation to find when conditional repacking pays for its CPU and scratch costs. Repeat on other GPU architectures when available.
 - [ ] Compare adaptive partition budgets with fixed budgets at equal total capacity under changing vertex, index and storage demand. Track allocation failures, unused space and frame-time spikes separately from repacking.
 - [ ] Test planning a contiguous physical upload for sealed compiler-generated instance tables. Preserve logical table validation, alignment, revision checks and rollback.
 
-#### 6G.3. Scheduling and application contention
+#### 6G.3. Scheduling, backend replay and application contention
+
+- [ ] Investigate the [6G.1 increase in replay cost per draw](docs/benchmarks.md#scaling-interpretation-and-limits) at 1k, 10k, 25k, 50k, 75k and 100k unique draws. Compare VRX replay with direct SDL GPU recording of the same commands. Vary geometry, material and pipeline changes independently against a fixed-state draw loop. Match native work and images within each pair. Report time per draw, tails and cache counters where available. Reuse the direct SDL control in 6I.
+- [ ] Profile backend validation separately for copies, pass commands, bindings and draws. Report counts, total time and cost per command. Check instrumentation overhead against ordinary runs and preserve all validation and rejection checks.
 
 - [ ] Recheck [6E dispatch thresholds](docs/benchmarks.md#dispatch-thresholds) with different executor latencies and worker availability, both idle and competing with representative simulation jobs. Compare inline and parallel latency, synchronization overhead and aggregate worker CPU time where supported.
 - [ ] Stress oversized indivisible batches and skewed phase sizes. Measure worker imbalance and repeat long runs near dispatch thresholds. Report sample counts, median, P95 and P99 alongside the 6E controls.
@@ -160,11 +164,13 @@ Verified 2026-12-16 on GeForce RTX 5080, driver 620.73.04, SDL Vulkan. All nine 
 
 #### 6G.5. Resource lifetime and memory stress
 
+- [ ] Repeat the 6G.3 draw sweep in ascending and descending order. Track backend command allocations and driver memory where observable. Separate peak usage from capacity retained after GPU completion and report any measurement gaps.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
 - [ ] Track occupied bytes, retained capacity and measurable worker and executor overhead. Stress creation, release, cancellation and slot reuse with submissions in flight. Compare equivalent T2 and staging bytes across inline and delayed parallel execution.
 
 #### 6G.6. Integrated regression evaluation
 
+- [ ] Rerun the full [6G.1 scaling matrix](docs/benchmarks.md#scaling-results) across five scenes and four sizes twice per mode. Verify images and native work counts. Compare stage medians, P95, P99, serialized latency and continuous throughput against the archived baseline. Explain changes in physical work separately from timing changes.
 - [ ] Rerun the [6D ordering matrix](docs/benchmarks.md#independent-ordering-experiments) after integration. Compare all 25 cases for replay correctness, compiler time, tails and peak memory.
 - [ ] Retain the [6C validation and recording probes](vendor/vrx/README.md#validation-and-recording-experiments) as regression tests. After integration, compare sequential validation and direct encoder writes with [6C results](docs/benchmarks.md#matched-6c-results) across 1, 2, 4 and 8 persistent workers. Report per-draw costs separately from total time. Check whether the [6E sequential validation increase](docs/benchmarks.md#validation-locality-and-phase-scaling) persists against both 6C and 6D across repeated runs.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
