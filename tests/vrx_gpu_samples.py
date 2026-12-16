@@ -20,7 +20,7 @@ COUNTS = ("input", "draws", "instances", "requests", "copies", "useful_B",
 Row = dict[str, str]
 
 
-def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str, dict[str, list[Row]]]:
+def paired_frames(path: Path) -> tuple[str, list[int], list[Row]]:
     devices: list[str] = []
     areas: list[int] = []
     frames: dict[int, Row] = {}
@@ -41,7 +41,6 @@ def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str,
     device, = devices
     if frames.keys() != timestamps.keys() or set(frames) != set(range(1, len(frames) + 1)):
         raise ValueError(f"{path} has unpaired timestamps")
-    groups: dict[str, list[Row]] = defaultdict(list)
     for number, row in frames.items():
         row["gpu_ns"] = timestamps[number]["gpu_ns"]
         if min(int(row[t]) for t in TIMES) <= 0 or int(row["compile_ns"]) > int(row["cpu_ns"]):
@@ -49,6 +48,14 @@ def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str,
         gpu = timestamps[number]
         if (row["copies"], row["transfer_B"]) != (gpu["regions"], gpu["bytes"]):
             raise ValueError(f"{path} Vulkan copy mismatch for {row} vs {gpu}")
+        row.update(gpu)
+    return device, areas, list(frames.values())
+
+
+def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str, dict[str, list[Row]]]:
+    device, areas, frames = paired_frames(path)
+    groups: dict[str, list[Row]] = defaultdict(list)
+    for row in frames:
         if uploads:
             stages = [int(row[t]) for t in BACKEND]
             total = sum(stages) + int(row["pack_ns"]) + int(row["producer_ns"]) + int(row["compile_ns"])
@@ -61,10 +68,10 @@ def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str,
         raise ValueError(f"{path} has unexpected scenes")
     if overdraw:
         covered, = areas
-        for number, row in frames.items():
-            passed = int(timestamps[number]["passed"])
+        for row in frames:
+            passed = int(row["passed"])
             if covered <= 0 or passed != covered * OVERDRAW[row["scene"]]:
-                raise ValueError(f"{path} invalid depth passes on frame {number}")
+                raise ValueError(f"{path} invalid depth passes on frame {row['frame']}")
             row["covered"] = str(covered)
             row["passed"] = str(passed)
             row["layers"] = str(passed // covered)

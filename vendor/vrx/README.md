@@ -560,6 +560,33 @@ command-buffer times separate from CPU begin-through-submit times.
 See [benchmark history](../../docs/benchmarks.md#milestone-6a-controls)
 for sampling, hardware access and interpretation.
 
+### GPU scaling
+
+Run the offscreen scaling series with the same Linux requirements as the
+GPU controls, plus Bake, glslc and GNU linker wrapping.
+
+```sh
+bash tests/vrx_baseline.sh --gpu-scaling /tmp/vrx-scaling
+```
+
+Use one inline encoder and compiler, one opaque pass and three fenced slots.
+Keep preparation of dynamic geometry and transforms separate from the
+packet recording loop. Time the entire compile call, backend validation,
+SDL replay, fence-returning submission and slot reuse wait separately.
+The CPU frame interval includes all of these plus setup and accounting.
+The test borrows the submitted fence for observation only. The backend
+owns all retirement and release operations.
+
+In latency mode measure begin through the current submission's fence wait,
+including that final wait. In throughput mode run continuously, measuring
+both submission intervals and time between consecutive Vulkan bottom
+timestamps after warm-up. Use the latter for completed frames per second.
+This includes idle gaps. Keep it separate from per-buffer GPU execution.
+Only Vulkan timestamps measure device time. Count native indexed draws,
+instances and copy regions independently of the compiler. Reject missing
+pairs, inconsistent counts and overlapping CPU stages. Verify centers and
+full reference images outside the timed windows. See the [scaling results](../../docs/benchmarks.md#milestone-6g1-gpu-scaling-and-measurement-boundaries).
+
 ### Upload experiments
 
 The fixed-count series requests separate, equal-sized storage writes with

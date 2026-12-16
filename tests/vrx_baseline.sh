@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--uploads:2) mkdir -- "$2" ;;
+    --emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-scaling DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -71,7 +71,7 @@ if [[ ${1:-} == --controls || ${1:-} == --parallel-controls ]]; then
     exit 0
 fi
 
-if [[ ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --uploads ]]; then
+if [[ ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --gpu-scaling && ${1:-} != --uploads ]]; then
     for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
         compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
         if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
@@ -91,6 +91,8 @@ summary_flags=()
 if [[ $1 == --overdraw ]]; then
     layer_flags+=(-DVRX_BENCH_OVERDRAW)
     summary_flags+=(--overdraw)
+elif [[ $1 == --gpu-scaling ]]; then
+    layer_flags+=(-DVRX_BENCH_SCALING)
 fi
 cc "${flags[@]}" "${layer_flags[@]}" -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
 cat > "$build/time.json" <<'JSON'
@@ -106,6 +108,39 @@ cat > "$build/time.json" <<'JSON'
   }
 }
 JSON
+if [[ $1 == --gpu-scaling ]]; then
+    # Compile the same source units as compile_test. Keep this instrumented
+    # Bake target private so GNU wrapping never affects application builds.
+    target="$build/scaling"
+    mkdir -p "$target/src"
+    cp -R vendor/vrx/include "$target"
+    cp -R --parents vendor/vrx/src tests/vrx_gpu_scaling.c tests/vrx_upload_times.{c,h} apps/demo1/src/*.h "$target/src"
+    glslc -mfmt=c tests/vrx_gpu_scaling.frag -o "$target/include/scaling_spv.h"
+    cat > "$target/project.json" <<'JSON'
+{
+    "id": "vrx_gpu_scaling",
+    "type": "application",
+    "value": {"public": false},
+    "lang.c": {
+        "c-standard": "gnu11",
+        "cflags": ["-O2", "-Wall", "-Wextra", "-Werror", "-pthread"],
+        "ldflags": ["-Wl,--wrap=SDL_WaitForGPUFences,--wrap=SDL_SubmitGPUCommandBufferAndAcquireFence",
+                    "-Wl,--wrap=vrx_validate_commands,--wrap=vrx_t2_sdlgpu_replay"],
+        "lib": ["SDL3", "pthread"]
+    }
+}
+JSON
+    bake rebuild "$target"
+    files=()
+    for mode in latency throughput throughput latency; do
+        log="$build/${#files[@]}.log"
+        VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+            bake run "$target" -- "$mode" > "$log"
+        files+=("$log")
+    done
+    python3 -B tests/vrx_gpu_scaling.py "$2" "${files[@]}"
+    exit 0
+fi
 if [[ $1 == --uploads ]]; then
     compile_test tests/vrx_gpu_controls.c -o "$build/off"
     compile_test tests/vrx_gpu_controls.c tests/vrx_upload_times.c \

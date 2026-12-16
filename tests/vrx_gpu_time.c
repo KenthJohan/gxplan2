@@ -28,6 +28,21 @@ static uint64_t        mask;
 static uint32_t        recordings;
 static bool            rendered[MAX_RECORDINGS];
 
+#ifdef VRX_BENCH_SCALING
+static PFN_vkCmdDrawIndexed next_draw;
+static uint32_t             draws[MAX_RECORDINGS];
+static uint64_t             instances[MAX_RECORDINGS];
+
+static void VKAPI_CALL draw_indexed(VkCommandBuffer cmd, uint32_t indices, uint32_t count,
+uint32_t first, int32_t base, uint32_t instance_base)
+{
+	assert(cmd == active && indices == 3 && !first && !base && !instance_base);
+	++draws[recordings];
+	instances[recordings] += count;
+	next_draw(cmd, indices, count, first, base, instance_base);
+}
+#endif
+
 static uint32_t regions[MAX_RECORDINGS];
 static uint64_t transferred[MAX_RECORDINGS];
 
@@ -62,9 +77,16 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	if (result != VK_SUCCESS)
 		return result;
 	device = *out;
+#ifdef VRX_BENCH_SCALING
+	next_draw = DEVICE_FN(CmdDrawIndexed);
+	assert(next_draw);
+#endif
 	VkPhysicalDeviceProperties props;
 	INSTANCE_FN(GetPhysicalDeviceProperties)
 	(physical, &props);
+#ifdef VRX_BENCH_SCALING
+	assert(props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU || props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+#endif
 	ns_per_tick = props.limits.timestampPeriod;
 	uint32_t n  = 0;
 	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)
@@ -153,6 +175,9 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 {
 	assert(dev == device && DEVICE_FN(DeviceWaitIdle)(device) == VK_SUCCESS);
 	unsigned frame = 0;
+#ifdef VRX_BENCH_SCALING
+	uint64_t previous_end = 0;
+#endif
 	for (uint32_t i = 0; i < recordings; ++i) {
 		if (!rendered[i])
 			continue;
@@ -160,6 +185,13 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * 2, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
 		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64, ++frame, ns, regions[i], transferred[i]);
+#ifdef VRX_BENCH_SCALING
+		/* Consecutive render completions include queue gaps. Only use
+		 * deltas within a continuous, warmed throughput series. */
+		uint64_t interval = (uint64_t)(((ticks[1] - previous_end) & mask) * ns_per_tick);
+		previous_end      = ticks[1];
+		printf(" native_draws=%u native_instances=%" PRIu64 " end_interval_ns=%" PRIu64, draws[i], instances[i], interval);
+#endif
 #ifdef VRX_BENCH_OVERDRAW
 		uint64_t passed;
 		assert(DEVICE_FN(GetQueryPoolResults)(device, occlusion, i, 1, sizeof(passed), &passed, sizeof(passed), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
@@ -186,6 +218,9 @@ static PFN_vkVoidFunction intercept(const char *name)
 	HOOK(BeginCommandBuffer, begin);
 	HOOK(CmdCopyBuffer, copy_buffer);
 	HOOK(CmdBeginRenderPass, render);
+#ifdef VRX_BENCH_SCALING
+	HOOK(CmdDrawIndexed, draw_indexed);
+#endif
 #ifdef VRX_BENCH_OVERDRAW
 	HOOK(CmdEndRenderPass, end_render);
 #endif
