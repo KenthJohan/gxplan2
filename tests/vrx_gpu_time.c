@@ -109,6 +109,10 @@ static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDevi
 }
 #endif
 
+#ifdef VRX_BENCH_MEMORY
+#include "vrx_gpu_memory.h"
+#endif
+
 static VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *allocator, VkInstance *out)
 {
 	VkLayerInstanceCreateInfo *link = (void *)info->pNext;
@@ -137,6 +141,9 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	if (result != VK_SUCCESS)
 		return result;
 	device = *out;
+#ifdef VRX_BENCH_MEMORY
+	adapter = physical;
+#endif
 #ifdef VRX_BENCH_SCALING
 	next_draw = DEVICE_FN(CmdDrawIndexed);
 	assert(next_draw);
@@ -207,6 +214,9 @@ static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *
 	assert(!rendered[recordings]);
 	if (regions[recordings])
 		copy_stamp(cmd, 3);
+#endif
+#ifdef VRX_BENCH_MEMORY
+	track_render(cmd);
 #endif
 	rendered[recordings] = true;
 	DEVICE_FN(CmdBeginRenderPass)
@@ -326,6 +336,11 @@ static PFN_vkVoidFunction intercept(const char *name)
 #define HOOK(symbol, fn)             \
 	if (!strcmp(name, "vk" #symbol)) \
 	return (PFN_vkVoidFunction)fn
+#ifdef VRX_BENCH_MEMORY
+	HOOK(AllocateCommandBuffers, allocate_commands);
+	HOOK(FreeCommandBuffers, free_commands);
+	HOOK(DestroyCommandPool, destroy_pool);
+#endif
 	HOOK(BeginCommandBuffer, begin);
 	HOOK(CmdCopyBuffer, copy_buffer);
 	HOOK(CmdBeginRenderPass, render);

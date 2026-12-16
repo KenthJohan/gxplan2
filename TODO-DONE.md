@@ -4,6 +4,12 @@
 
 Milestone 6 remains open. Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6G.5. Resource lifetime and memory stress
+
+2026-12-16 · base `7ddeaa0` plus this change · [Measurements and verification](docs/benchmarks/memory.md)
+
+Compared occupied spans, partition gaps and retained staging per slot and in aggregate. Both draw orders matched images and native work over 1,536 frames. Three slots retained 45 MiB. Vulkan command counts and heap estimates stayed flat as process RSS rose by about 1 GB. Internal command bytes remain opaque. Keep explicit slot fencing after 192 checked cycling and fencing submissions. Across 60 generations with worker and executor accounting, inline and delayed T2 and staging bytes agreed, cancellations released pins and 48 submissions retired safely.
+
 ## 6G.4. Mixed scenes and rendering policies
 
 2026-12-16 · `7a0d4c5` · [Measurements](docs/benchmarks/policies.md)

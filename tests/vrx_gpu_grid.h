@@ -17,6 +17,8 @@ enum { WIDTH  = 800,
 	WARMUP    = 3,
 #ifdef VRX_BENCH_AUDIT
 	SAMPLES = 1,
+#elif defined(VRX_BENCH_MEMORY)
+	SAMPLES = 11,
 #else
 	SAMPLES = 101,
 #endif

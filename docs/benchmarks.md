@@ -16,6 +16,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 6G.3A | [Replay](benchmarks/replay.md) | Direct SDL, unique draws, backend validation and waits |
 | 6G.3B | [Contention](benchmarks/contention.md) | Executor costs and concurrent Flecs simulation |
 | 6G.4 | [Rendering policies](benchmarks/policies.md) | Binding offsets, depth bands and mixed geometry |
+| 6G.5 | [Resource lifetime and memory](benchmarks/memory.md) | Staging gaps, post-idle capacity, cycling and delayed execution |
 
 ## Using saved samples
 

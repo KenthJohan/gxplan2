@@ -825,3 +825,25 @@ with the demo fragment shader and a dependent arithmetic workload. Compare
 images within each resolution and shader. Use precise occlusion queries to count
 depth-passing samples. These attachments and shader variants belong only
 to the benchmark.
+
+### Resource lifetime and memory stress
+
+Run `bash tests/vrx_baseline.sh --gpu-memory /tmp/vrx-memory` on Linux
+with the replay prerequisites and Vulkan EXT_memory_budget. The probe
+samples after submission and after device idle with the backend alive.
+Each slot retains its full staging allocation. Count occupied partition
+spans separately from the exclusive high offset and from capacity. Last
+writes describe demand, even when completed slots have no live payload.
+
+The SDL backend disables cycling on both transfer mapping and destination
+uploads. A slot fence protects the whole transfer object and the matching
+ranges of three shared GPU buffers. Cycling a destination could replace
+the backing store for every slot and discard earlier partial writes.
+Registry pins protect persistent allocations independently. See the
+[frame and buffer lifecycles](../../docs/architecture.md#current-frame-lifecycle).
+
+The [memory report](../../docs/benchmarks/memory.md) describes the
+`samples.csv.gz`, `teardown.csv`, `cycling.csv` and `churn.csv` outputs.
+The ordinary resource suite also checks delayed recompilation and slot
+retirement with SDL doubles. Only the measurement build inspects private
+worker sizes.

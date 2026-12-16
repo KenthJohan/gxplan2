@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--depth-policies:2|--gpu-policies:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
+    --scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--depth-policies:2|--gpu-policies:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-memory:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--depth-policies DIR|--gpu-policies DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--depth-policies DIR|--gpu-policies DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-memory DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -102,6 +102,13 @@ if [[ ${1:-} != --gpu-* && ${1:-} != --overdraw && ${1:-} != --depth-policies &&
         exit 0
     fi
 fi
+memory=0
+if [[ $1 == --gpu-memory ]]; then
+    compile_test -DVRX_BENCH_MEMORY tests/vrx_resources.c tests/vrx_test_gpu.c -o "$build/churn"
+    "$build/churn" > "$2/churn.csv"
+    memory=1
+    set -- --gpu-replay "$2"
+fi
 layer_flags=()
 summary_flags=()
 if [[ $1 == --overdraw || $1 == --depth-policies ]]; then
@@ -111,7 +118,9 @@ elif [[ $1 == --gpu-policies ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING -DVRX_BENCH_POLICIES)
 elif [[ $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING -DVRX_BENCH_STAGING)
-    if [[ $1 == --gpu-replay && ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
+    if [[ $memory == 1 ]]; then
+        layer_flags+=(-DVRX_BENCH_MEMORY)
+    elif [[ $1 == --gpu-replay && ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
         layer_flags+=(-DVRX_BENCH_AUDIT)
     fi
 elif [[ $1 == --gpu-scaling || $1 == --gpu-scheduling ]]; then
@@ -187,6 +196,18 @@ JSON
     fi
     if [[ $1 == --gpu-replay ]]; then
         sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_REPLAY"/' "$target/project.json"
+        if [[ $memory == 1 ]]; then
+            sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_MEMORY"/' "$target/project.json"
+            bake rebuild "$target"
+            unset REVERSE
+            for order in ascending descending; do
+                VRX_LAYER="$build/timing.so" VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                    bake run "$target" -- throughput > "$2/$order.log"
+                export REVERSE=1
+            done
+            python3 -B tests/vrx_gpu_memory.py "$2"
+            exit 0
+        fi
         if [[ ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
             sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_AUDIT"/' "$target/project.json"
             bake rebuild "$target"

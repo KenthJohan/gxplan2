@@ -12,6 +12,11 @@ static SDL_GPUTexture          *target;
 static SDL_GPUTransferBuffer   *download;
 static SDL_GPUGraphicsPipeline *graphics[2];
 #ifdef VRX_BENCH_REPLAY
+#ifdef VRX_BENCH_MEMORY
+#include <dlfcn.h>
+#include "vrx_gpu_rss.h"
+static void (*sample_memory)(unsigned, unsigned, size_t, int);
+#endif
 static bool   reverse_order;
 static bool   sdl_pair;
 static grid_t sweep_grid;
@@ -164,6 +169,7 @@ static void produce(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r, uns
 	bool                   block = s->policy == BULK;
 	uint64_t               start = SDL_GetTicksNS();
 	if (s->work == BUDGET) {
+		CHECK(s->policy == FIXED || s->policy == ADAPTIVE);
 		budgets(ring->uploads, r, s->policy, phase, bytes);
 		r->select = SDL_GetTicksNS() - start;
 		start += r->select;
@@ -395,6 +401,14 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 		}
 		if (!p->partitioned)
 			r->occupied = r->high;
+#ifdef VRX_BENCH_MEMORY
+		unsigned id = number + (k + CHECKS + WARMUP) + 1;
+		sample_memory(id, b->ring.frame_index, list.capacity, 0);
+		if (k == SAMPLES - 1) {
+			CHECK(SDL_WaitForGPUIdle(device));
+			sample_memory(id, b->ring.frame_index, list.capacity, 1);
+		}
+#endif
 		if (k < -WARMUP || k == SAMPLES - 1 || (s->work == BUDGET && k < 0))
 			readback(s, b, r, seed, reference);
 	}
@@ -412,6 +426,7 @@ static void initialize(vrx_t2_sdlgpu_t *b, const vrx_frame_limits_t *limits)
 	b->offscreen_target = target;
 }
 
+#ifndef VRX_BENCH_MEMORY
 static void run(series_t s)
 {
 	vrx_t2_sdlgpu_t backend;
@@ -426,6 +441,8 @@ static void run(series_t s)
 	CHECK(vrx_t2_sdlgpu_fini(&backend));
 }
 
+#endif
+
 static void geometry(void)
 {
 	vrx_t2_sdlgpu_t    b;
@@ -433,9 +450,17 @@ static void geometry(void)
 	initialize(&b, &limits);
 	prefill(&b);
 #ifdef VRX_BENCH_REPLAY
+#ifdef VRX_BENCH_MEMORY
+	void *layer = dlopen(getenv("VRX_LAYER"), RTLD_NOW | RTLD_NOLOAD);
+	CHECK(layer);
+	sample_memory = dlsym(layer, "vrx_memory_sample");
+	CHECK(sample_memory);
+	sample_memory(0, 0, list.capacity, 1);
+#else
 	for (unsigned j = 0; j <= UNIQUE; j++)
 		for (unsigned k = 0; k < 2; k++)
 			measure(&(series_t){names[j], GEOMETRY, k ^ reverse_order, 0, 1, j, limits}, &b);
+#endif
 #ifndef VRX_BENCH_VALIDATION
 	if (!latency) {
 		sweep                  = true;
@@ -464,13 +489,23 @@ static void geometry(void)
 	for (unsigned a = 0; a < 2; a++)
 		CHECK(vrx_buffer_release(b.resources, meshes[a].buffer));
 	CHECK(vrx_t2_sdlgpu_fini(&b));
+#ifdef VRX_BENCH_MEMORY
+	dlclose(layer);
+#endif
 	for (unsigned a = 0; a < 2; a++)
 		SDL_ReleaseGPUBuffer(device, native[a]);
 }
 
+#ifdef VRX_BENCH_MEMORY
+#include "vrx_gpu_cycle.h"
+#endif
+
 static void experiments(void)
 {
-#ifdef VRX_BENCH_REPLAY
+#ifdef VRX_BENCH_MEMORY
+	for (unsigned i = 0; i < 2; ++i)
+		cycle_control(i ^ reverse_order);
+#elif defined(VRX_BENCH_REPLAY)
 	run((series_t){"sparse", SPARSE, SHARED, 0, WRITES, UNIQUE, {2 * MIB, 256 * 1024, 2 * MIB, 512 * 1024, WRITES}});
 #else
 	const unsigned volumes[] = {0, 1, 4, 16, 32, 64};
@@ -525,9 +560,15 @@ int main(int argc, char **argv)
 
 	vrx_t2cmd_list_init(&list);
 	geometry();
+#ifndef VRX_BENCH_MEMORY
 	experiments();
+#endif
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
+#ifdef VRX_BENCH_MEMORY
+	printf("teardown=vrx rss_B=%lu\n", resident_bytes());
+	experiments();
+#endif
 	SDL_ReleaseGPUGraphicsPipeline(device, graphics[0]);
 #ifdef VRX_BENCH_REPLAY
 	SDL_ReleaseGPUGraphicsPipeline(device, graphics[1]);
@@ -538,7 +579,13 @@ int main(int argc, char **argv)
 	SDL_ReleaseGPUTransferBuffer(device, download);
 	SDL_ReleaseGPUTexture(device, target);
 	SDL_ReleaseWindowFromGPUDevice(device, window);
+#ifdef VRX_BENCH_MEMORY
+	printf("teardown=resources rss_B=%lu\n", resident_bytes());
+#endif
 	SDL_DestroyGPUDevice(device);
+#ifdef VRX_BENCH_MEMORY
+	printf("teardown=device rss_B=%lu\n", resident_bytes());
+#endif
 	SDL_DestroyWindow(window);
 	SDL_Quit();
 	return 0;

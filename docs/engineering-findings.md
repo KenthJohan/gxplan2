@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **6G.4**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **6G.5**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -42,6 +42,8 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 [Validation](benchmarks/replay.md#validation-cost-and-probe-overhead) scales with both command count and nested data. One draw can check 100k instances and one copy can check 100,001 requests. Budget from ordinary totals. Per-command clocks raised unique validation from 2.65 to 20.06 ms. [Sparse uploads](benchmarks/replay.md#geometry-residency-and-queue-waits) instead filled the queue, with 3.89 ms waiting for slot reuse alongside 3.31 ms replay. Residency consistently reduced fill and transfer, while the earlier T1 gap shrank with alternating order.
 
 [Competing Flecs work](benchmarks/contention.md#real-frames-with-competing-simulation) changes the best pool size. With an independent eight-thread simulation updating 100k transforms, eight compiler workers roughly halved unique compile time, yet completed frames rose only from 39.8 to 40.9 per second in the first run. Two workers led both mixed runs at 124 and 126 frames/s despite slower compilation. Check simulation tails too. With four phases and automatic compilation, simulation P99 reached 287 µs vs 105 alone. Serial rendering also raised it to 278 µs. These separate processes measure sustained competition, leaving shared queues and extraction open.
+
+[Memory after GPU completion](benchmarks/memory.md#command-buffers-and-process-memory) depends on prior demand. After 100k draws, the RTX process retained about 1 GB more RSS at 1k than a fresh ascending run. Vulkan heap estimates and 258 command buffers stayed flat. Only two handles recorded render passes. Measure residency across repeated peaks before assigning costs to driver storage. [Three staging slots](benchmarks/memory.md#staging-demand-and-capacity) retained 45 MiB for 438 kB of last writes at 1k. Keep slot fences for shared partial writes and registration retirement. [SDL cycling](benchmarks/memory.md#who-owns-reuse) preserved full replacements under a three-submission cap.
 
 ## What changes upload cost
 
