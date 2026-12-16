@@ -13,7 +13,13 @@
 #error The timestamp test requires assertions
 #endif
 
-enum { MAX_RECORDINGS = 4096 };
+#ifdef VRX_BENCH_STAGING
+enum { MAX_RECORDINGS = 16384,
+	QUERIES           = 4 };
+#else
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 2 };
+#endif
 static PFN_vkGetInstanceProcAddr next_instance;
 static PFN_vkGetDeviceProcAddr   next_device;
 static VkInstance                instance;
@@ -100,7 +106,7 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	VkQueryPoolCreateInfo desc = {
 	.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
 	.queryType  = VK_QUERY_TYPE_TIMESTAMP,
-	.queryCount = MAX_RECORDINGS * 2,
+	.queryCount = MAX_RECORDINGS * QUERIES,
 	};
 	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &pool) == VK_SUCCESS);
 #ifdef VRX_BENCH_OVERDRAW
@@ -123,16 +129,31 @@ static VkResult VKAPI_CALL begin(VkCommandBuffer cmd, const VkCommandBufferBegin
 		(cmd, occlusion, recordings, 1);
 #endif
 		DEVICE_FN(CmdResetQueryPool)
-		(cmd, pool, recordings * 2, 2);
+		(cmd, pool, recordings * QUERIES, QUERIES);
 		DEVICE_FN(CmdWriteTimestamp)
-		(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, recordings * 2);
+		(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, recordings * QUERIES);
 	}
 	return result;
 }
 
+#ifdef VRX_BENCH_STAGING
+/* All uploads precede the single render pass. Use the same device stage
+ * on both sides. Include intervening transfer barriers and queue stalls. */
+static void copy_stamp(VkCommandBuffer cmd, unsigned offset)
+{
+	DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, pool, recordings * QUERIES + offset);
+}
+#endif
+
 static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *info, VkSubpassContents contents)
 {
 	assert(cmd == active);
+#ifdef VRX_BENCH_STAGING
+	assert(!rendered[recordings]);
+	if (regions[recordings])
+		copy_stamp(cmd, 3);
+#endif
 	rendered[recordings] = true;
 	DEVICE_FN(CmdBeginRenderPass)
 	(cmd, info, contents);
@@ -154,6 +175,11 @@ static void VKAPI_CALL end_render(VkCommandBuffer cmd)
 static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copies)
 {
 	assert(cmd == active);
+#ifdef VRX_BENCH_STAGING
+	assert(!rendered[recordings]);
+	if (!regions[recordings])
+		copy_stamp(cmd, 2);
+#endif
 	regions[recordings] += count;
 	for (uint32_t i = 0; i < count; ++i)
 		transferred[recordings] += copies[i].size;
@@ -164,8 +190,12 @@ static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer d
 static VkResult VKAPI_CALL end(VkCommandBuffer cmd)
 {
 	assert(cmd == active);
+#ifdef VRX_BENCH_STAGING
+	if (!rendered[recordings] && regions[recordings])
+		copy_stamp(cmd, 3);
+#endif
 	DEVICE_FN(CmdWriteTimestamp)
-	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * 2 + 1);
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 1);
 	++recordings;
 	active = NULL;
 	return DEVICE_FN(EndCommandBuffer)(cmd);
@@ -179,12 +209,25 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 	uint64_t previous_end = 0;
 #endif
 	for (uint32_t i = 0; i < recordings; ++i) {
+#ifdef VRX_BENCH_STAGING
+		uint64_t copy_ns = 0;
+		if (regions[i]) {
+			uint64_t pair[2];
+			assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 2, 2, sizeof(pair), pair, sizeof(*pair), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+			copy_ns = (uint64_t)(((pair[1] - pair[0]) & mask) * ns_per_tick);
+			if (!rendered[i] && !frame)
+				printf("initial_regions=%u bytes=%" PRIu64 " gpu_copy_ns=%" PRIu64 "\n", regions[i], transferred[i], copy_ns);
+		}
+#endif
 		if (!rendered[i])
 			continue;
 		uint64_t ticks[2];
-		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * 2, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
 		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64, ++frame, ns, regions[i], transferred[i]);
+#ifdef VRX_BENCH_STAGING
+		printf(" gpu_copy_ns=%" PRIu64, copy_ns);
+#endif
 #ifdef VRX_BENCH_SCALING
 		/* Consecutive render completions include queue gaps. Only use
 		 * deltas within a continuous, warmed throughput series. */

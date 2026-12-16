@@ -48,7 +48,7 @@ int main(void)
 	{VRX_FRAME_VERTEX, 8, 4, 4},
 	{VRX_FRAME_VERTEX, 12, 8, 4},
 	};
-	vrx_upload_plan_t     plan     = {.used.count = 3, .requests = writes, .buffers = {{3}}, .state = VRX_FROZEN};
+	vrx_upload_plan_t     plan     = {.producers.count = 3, .used.count = 3, .requests = writes, .buffers = {{3}}, .state = VRX_FROZEN};
 	vrx_gring_allocator_t ring     = {.generation = 2, .uploads = &plan};
 	const uint32_t        source[] = {1, 2, 3, 4};
 	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
@@ -76,5 +76,29 @@ int main(void)
 	assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &b) && b.destination.byte_offset == 4 && b.destination.byte_size == 8);
 	assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a) && a.destination.buffer.id == 4);
 	assert(cursor == 4);
+	/* The generated suffix has variable table lengths. An alignment
+	 * gap on either side keeps the entire suffix separate. */
+	for (unsigned gap = 0; gap < 4; gap++) {
+		vrx_upload_request_t requests[] = {
+		{VRX_FRAME_STORAGE, gap & 1 ? 0 : 4, gap & 2 ? 0 : 4, 9},
+		{VRX_FRAME_STORAGE, 16, 16, 16},
+		{VRX_FRAME_STORAGE, 32, 32, 48},
+		{VRX_FRAME_STORAGE, 80, 80, 32}};
+		plan   = (vrx_upload_plan_t){.buffers = {{0}, {0}, {5}}, .requests = requests, .producers = {.count = 1, .useful = 9}, .used = {.count = 4, .useful = 105}, .state = VRX_FROZEN};
+		cursor = 0;
+		assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a));
+		if (gap) {
+			assert(cursor == 1 && a.destination.byte_size == 12);
+			assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a));
+			assert(a.source_offset == 16 && a.destination.byte_offset == 16 && a.destination.byte_size == 96);
+		} else
+			assert(a.destination.byte_size == 108);
+		assert(cursor == 4 && !vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a));
+		cursor = 0;
+		for (unsigned j = 0; j < 4; j++) {
+			assert(vrx_next_upload(&ring, VRX_COMPILE_REFERENCE, &cursor, &a));
+			assert(cursor == j + 1 && a.destination.byte_size == vrx_transfer_bytes(requests[j].bytes));
+		}
+	}
 	return 0;
 }

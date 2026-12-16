@@ -116,6 +116,12 @@ batch, including a split, still owns one request and an exact multiple of
 by the same lengths in declared order. Only the coordinator advances heads.
 Exhaustion rejects the entire suffix before any writer starts.
 
+Once the writers have joined, optimized copy planning consumes that
+reservation as one physical span. It may extend the last producer copy
+only if both address ranges are contiguous. The span excludes initial
+alignment gaps. Reference compilation and submission validation still
+walk all logical requests, including each table in the suffix.
+
 ## Frame lifecycle
 
 At setup, initialize a reusable frame and command list. Each worker has
@@ -624,6 +630,28 @@ are single-compile benchmark policies only. The worker tests use SDL doubles,
 persistent threads, compiler clocks disabled and thread-local spin counters.
 See the [6B comparison](../../docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation)
 for the budgets, sampling rules and decisions.
+
+### Upload strategies and staging budgets
+
+```sh
+bash tests/vrx_baseline.sh --gpu-staging /tmp/vrx-staging
+```
+
+This Bake experiment uses the scaling runner's device, image and fence
+contracts. A dedicated Vulkan timestamp pair brackets the pre-render
+buffer transfer interval. The whole-buffer pair measures a different
+interval. Do not infer copy time from a fence or subtract a clear.
+No-copy frames have no measured transfer duration or bandwidth.
+The first geometry upload is setup work. Keep imported buffers alive
+through backend finalization. Readback checks run outside timing.
+
+Budget and post-join placement experiments are private to the test.
+They use known producer counts, immutable destination budgets and a
+single compilation per generation. Compare equal-capacity source layouts
+only before reservations, after slot retirement. Count a rejected
+partition plan separately even if the frame completes with shared staging.
+The runner writes `samples.csv.gz`, `percentiles.csv` and `setup.csv`.
+See [upload measurements and limits](../../docs/benchmarks.md#milestone-6g2-upload-strategies-and-staging-budgets).
 
 ### Validation and recording experiments
 

@@ -17,7 +17,7 @@ bool vrx_coalesce_upload(vrx_t2cmd_upload_buffer_t *pending, const vrx_t2cmd_upl
 	return true;
 }
 
-static vrx_t2cmd_upload_buffer_t physical_copy(const vrx_gring_allocator_t *ring, uint32_t index)
+static inline vrx_t2cmd_upload_buffer_t physical_copy(const vrx_gring_allocator_t *ring, uint32_t index)
 {
 	const vrx_upload_plan_t    *plan = ring->uploads;
 	const vrx_upload_request_t *r    = vrx_transfer_request(plan, index);
@@ -32,17 +32,36 @@ static vrx_t2cmd_upload_buffer_t physical_copy(const vrx_gring_allocator_t *ring
 bool vrx_next_upload(const vrx_gring_allocator_t *ring, vrx_compile_mode_t mode,
 uint32_t *cursor, vrx_t2cmd_upload_buffer_t *out)
 {
-	uint32_t end = ring->uploads->used.count;
+	const vrx_upload_plan_t *plan = ring->uploads;
+	uint32_t                 end = plan->used.count, tables = plan->producers.count;
 	if (*cursor == end)
 		return false;
-	*out = physical_copy(ring, (*cursor)++);
-	/* Stop at the first incompatible request. Looking past it could
-	 * reverse the order of writes to an overlapping destination. */
-	while (mode == VRX_COMPILE_OPTIMIZED && *cursor < end) {
-		vrx_t2cmd_upload_buffer_t next = physical_copy(ring, *cursor);
-		if (!vrx_coalesce_upload(out, &next))
-			break;
-		++*cursor;
+	if (mode == VRX_COMPILE_REFERENCE) {
+		*out = physical_copy(ring, (*cursor)++);
+		return true;
+	}
+
+	bool producer = *cursor < tables;
+	if (producer) {
+		*out = physical_copy(ring, (*cursor)++);
+		/* Never skip an incompatible producer, even within one arena. */
+		while (*cursor < tables) {
+			vrx_t2cmd_upload_buffer_t next = physical_copy(ring, *cursor);
+			if (!vrx_coalesce_upload(out, &next))
+				return true;
+			++*cursor;
+		}
+	}
+	if (tables < end) {
+		/* Only the sealed reservation contributes useful bytes after
+		 * producer join. Whole 16-byte records have no internal padding. */
+		vrx_t2cmd_upload_buffer_t suffix = physical_copy(ring, tables);
+		suffix.destination.byte_size     = plan->used.useful - plan->producers.useful;
+		if (!producer)
+			*out = suffix;
+		else if (!vrx_coalesce_upload(out, &suffix))
+			return true;
+		*cursor = end;
 	}
 	return true;
 }

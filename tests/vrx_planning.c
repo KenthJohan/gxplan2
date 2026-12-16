@@ -450,6 +450,7 @@ static void suffix_capacity(bool partitioned, bool over)
 			assert(!list.head && plan->state == VRX_SEALED && plan->used.count == 2 && plan->used.staging == base + 68 && plan->used.destination[VRX_FRAME_STORAGE] == 68);
 			continue;
 		}
+		assert(list.stats.requested_copies == 13 && list.stats.emitted_copies == (mode == VRX_COMPILE_REFERENCE ? 13u : 2u));
 		assert(plan->used.count == 13 && plan->used.staging == base + 256 && plan->used.destination[VRX_FRAME_STORAGE] == 256);
 		for (unsigned i = 0; i < 11; i++) {
 			const vrx_upload_request_t *r = plan->requests + 2 + i;
@@ -458,6 +459,10 @@ static void suffix_capacity(bool partitioned, bool over)
 		for (unsigned i = 68; i < 80; i++)
 			assert(backend.ring.mapped_base[base + i] == 0xcd);
 		vrx_validated_frame_t checked;
+		assert(!vrx_validate_commands(&backend, &list, &checked));
+		plan->requests[7].source_offset += 16;
+		assert(vrx_validate_commands(&backend, &list, &checked));
+		plan->requests[7].source_offset -= 16;
 		assert(!vrx_validate_commands(&backend, &list, &checked));
 	}
 	vrx_t2cmd_list_free(&list);

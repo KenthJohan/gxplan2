@@ -217,9 +217,10 @@ flowchart TD
     Original --> Freeze[Freeze transfer order and revision]
     Group --> Freeze
     Freeze -->|Reference| Separate[One copy per request]
-    Freeze -->|Optimized| Merge[Join adjacent contiguous pairs including initialized tails]
+    Freeze -->|Optimized| Merge[Join contiguous producer ranges including initialized tails]
+    Merge --> Suffix[Use one span for the sealed table reservation and test adjacency to the last producer]
     Separate --> Plan[Complete physical copy plan]
-    Merge --> Plan
+    Suffix --> Plan
     Plan --> T2[Emit optional copy pass then rendering]
     T2 --> Check[Validate T2 while mapped]
     Freeze -->|Exact required coverage| Check
@@ -246,7 +247,7 @@ Index GPU         [0,6) indices  [6,8) zeros
 Storage GPU       [0,64) matrix  [64,80) instance record
 ```
 
-The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The producer lock assigns both heads and log indices. After sealing, only the coordinator can claim capacity. It checks the combined table count and byte extent before advancing either aligned head. The compiler records each table separately, advancing source and destination by whole 16-byte records. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix stays in declared draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
+The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The producer lock assigns both heads and log indices. After sealing, only the coordinator can claim capacity. It checks the combined table count and byte extent before advancing either aligned head. The compiler records each table separately, advancing source and destination by whole 16-byte records. The optimized planner uses the first table offsets and the increase in useful bytes since sealing to describe this one contiguous reservation. This excludes the gap before the first record. The backend still consumes the whole logical log and checks each table against its draw. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix stays in declared draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
 
 ## Current frame lifecycle
 
