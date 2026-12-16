@@ -75,6 +75,14 @@ bake run apps/example
 ```
 
 
+## VRX session templates
+
+Use the template matching the requested session. Resolve progress from the roadmap and archive each time.
+
+- [Architecture](docs/sessions/architecture.md) for design, research and roadmap review.
+- [Implementation](docs/sessions/implementation.md) for delivering a named milestone or subsection.
+- [Evaluation](docs/sessions/evaluation.md) for an independent review of completed work.
+
 ## VRX roadmap workflow
 
 When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
@@ -88,9 +96,11 @@ When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the
 ## VRX engineering findings
 
 - Read [engineering findings](docs/engineering-findings.md) when starting an architecture session, evaluating a milestone or revisiting a design decision. Check the linked evidence and current contracts before applying a conclusion to a new workload.
+- Architecture sessions maintain the guide after significant milestone reviews and before handoffs. Update it when verified evidence changes a conclusion, including when another session produced the evidence. Keep startup assessments, independent evaluations and explicitly read-only requests read-only. In those cases, report any proposed revisions.
+- Revise existing conclusions in place and remove duplication. Keep useful reasons for rejecting alternatives and identify what could justify reconsideration. Avoid session logs and routine status entries.
 - When verified results change a decision, assumption or open question, revise the relevant finding in the same change as the benchmark or contract documentation. Include significant submilestones while their parent remains active. Advance the coverage marker after reviewing the evidence.
 - State the workload, measurement boundary, tradeoff and limits. Link to the supporting section. Distinguish retained behavior, deferred experiments and target designs. If newer evidence supersedes a finding, explain why and preserve the historical measurements.
-- Keep the guide concise. Leave raw results in docs/benchmarks.md, contracts in vendor/vrx/README.md and task status in TODO.md and TODO-DONE.md. Verify changed links and anchors. An evaluation-only request can report proposed revisions without editing files.
+- Keep the guide concise. Leave raw results in docs/benchmarks.md, contracts in vendor/vrx/README.md and task status in TODO.md and TODO-DONE.md. Verify changed links and anchors.
 
 ## VRX documentation conventions
 
