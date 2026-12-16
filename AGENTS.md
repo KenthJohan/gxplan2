@@ -88,10 +88,16 @@ Use the template matching the requested session. Resolve progress from the roadm
 When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
 
 1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished milestone whose dependencies are satisfied. Preserve existing milestone numbers and give new milestones unused numbers.
-2. Update the active checklist alongside the work. Check an item only after implementing and verifying it. Leave partial or blocked items unchecked and record what remains beside them. Keep the entire milestone in the active roadmap until it is complete.
-3. Before closing a milestone, confirm every item and its **Done when** criteria, run the shared verification checklist, and update vendor/vrx/README.md for any changed contracts. Record failed or unavailable checks and keep the milestone open if required verification is missing.
-4. In the same change, move the complete milestone section from TODO.md to the top of the entries in TODO-DONE.md. Preserve its number, title, checked tasks and completion criteria. Fill in the archive template with actual results. Keep shared checks in TODO.md and design references in [docs/research.md](docs/research.md).
-5. Check that the milestone appears in exactly one file, update stale roadmap wording and links, and report completed work and remaining blockers. If a completed milestone later needs follow-up work, add a linked task to the active roadmap and preserve the historical entry.
+2. Keep unfinished work, dependencies, parent completion criteria and shared checks in TODO.md. Check a task only after implementation and verification. Record partial or blocked work beside its unchecked item.
+3. Before closing a milestone or independently verifiable subsection, confirm each acceptance criterion, run applicable shared checks and update vendor/vrx/README.md for changed contracts. Record failed or unavailable checks and leave the work open if required verification is missing.
+4. In the same change, replace the completed checklist with a concise entry in TODO-DONE.md. Preserve the number, title, verification date, acceptance criteria, outcome, limitations and evidence links. Include a revision when available. Keep unfinished parents active with a link to verified subsections. Close the parent only after its own criteria and shared checks pass.
+5. Keep each detailed task in one place. Update links and progress summaries, report blockers and add follow-ups beside their dependencies without rewriting historical results. Keep design references in [docs/research.md](docs/research.md).
+
+## VRX benchmark retention
+
+- Keep reference baselines, regression fixtures, measurement methods, summaries and reproduction tools in Git. Link each subject report from the [benchmark index](docs/benchmarks.md). Preserve original samples, controls and repeats needed for open comparisons, including later milestones. Write fresh runs to a separate directory.
+- Store CSV snapshots of 100 KiB or more as deterministic `.csv.gz` files. Keep smaller tables readable. Check consumers before conversion, verify decompressed bytes against the original and update links. Record hardware, build, timing boundaries, sample counts and limitations with the results.
+- Review superseded sweeps after integrated comparisons. Before removing unique samples from Git, verify a durable archive by restoring it and checking its SHA-256 digest. Record the archive location, digest and retrieval instructions in the subject report. Keep evidence in Git until that is possible. Discard temporary duplicates only after confirming coverage.
 
 ## VRX engineering findings
 
@@ -100,7 +106,7 @@ When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the
 - Revise existing conclusions in place and remove duplication. Keep useful reasons for rejecting alternatives and identify what could justify reconsideration. Avoid session logs and routine status entries.
 - When verified results change a decision, assumption or open question, revise the relevant finding in the same change as the benchmark or contract documentation. Include significant submilestones while their parent remains active. Advance the coverage marker after reviewing the evidence.
 - State the workload, measurement boundary, tradeoff and limits. Link to the supporting section. Distinguish retained behavior, deferred experiments and target designs. If newer evidence supersedes a finding, explain why and preserve the historical measurements.
-- Keep the guide concise. Leave raw results in docs/benchmarks.md, contracts in vendor/vrx/README.md and task status in TODO.md and TODO-DONE.md. Verify changed links and anchors.
+- Keep the guide concise. Link raw results from the subject reports under docs/benchmarks/. Keep contracts in vendor/vrx/README.md and task status in TODO.md and TODO-DONE.md. Verify changed links and anchors.
 
 ## VRX documentation conventions
 

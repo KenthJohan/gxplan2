@@ -6,7 +6,7 @@ from itertools import product
 from pathlib import Path
 import sys
 
-from vrx_percentiles import PHASES, percentiles
+from vrx_percentiles import PHASES, open_samples, percentiles, sample_name
 
 DIMENSIONS = ("phases", "state", "ids", "spans")
 MATRIX = set(product(("1", "4"), ("constant", "random"), ("dense", "sparse"),
@@ -25,7 +25,7 @@ def summarize(paths: list[Path]) -> None:
                   *(f"{stage}_{p}_ns" for stage in TIMES for p in ("median", "p95", "p99"))])
     for path in paths:
         groups: dict[Key, list[Row]] = defaultdict(list)
-        with path.open(newline="") as stream:
+        with open_samples(path) as stream:
             reader = csv.DictReader(stream)
             probe = "sequence_ns" in (reader.fieldnames or [])
             for row in reader:
@@ -45,7 +45,7 @@ def summarize(paths: list[Path]) -> None:
             if [int(r["sample"]) for r in rows] != list(range(101)):
                 raise ValueError(f"{path} incomplete trials for {key}")
             extra, = {int(r.get("extra_B", 0)) for r in rows}
-            out.writerow([path.stem, *key, len(rows), *signatures[key], extra,
+            out.writerow([sample_name(path).removesuffix(".csv"), *key, len(rows), *signatures[key], extra,
                           *(v for stage in TIMES for v in
                             (percentiles([int(r[f"{stage}_ns"]) for r in rows])
                              if f"{stage}_ns" in rows[0] else ["NA"] * 3))])

@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 import sys
 
-from vrx_percentiles import WORKERS, percentiles
+from vrx_percentiles import WORKERS, open_samples, percentiles, sample_name
 
 ORDERS = {(g, o) for g in ("shared", "unique") for o in ("sequential", "random", "material")}
 KERNELS = {(k, str(w)) for w in WORKERS for k in ("writes", "frame_handles", "static_pins", "encoder")}
@@ -13,7 +13,7 @@ KERNELS = {(k, str(w)) for w in WORKERS for k in ("writes", "frame_handles", "st
 
 def summarize(path: Path) -> list[list[str | int]]:
     groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
-    with path.open(newline="") as source:
+    with open_samples(path) as source:
         reader = csv.DictReader(source)
         traversal = "order" in (reader.fieldnames or [])
         fields = ("geometry", "order") if traversal else ("kernel", "workers")
@@ -35,7 +35,7 @@ def summarize(path: Path) -> list[list[str | int]]:
         total: list[str | int] = ["NA"] * 3
         if not traversal:
             total = list(percentiles([int(row["dispatch_ns"]) for row in rows]))
-        result.append([path.name, *key, len(rows), duration, f"{times[0] / 100000:.4f}", *times, *total])
+        result.append([sample_name(path), *key, len(rows), duration, f"{times[0] / 100000:.4f}", *times, *total])
     return result
 
 

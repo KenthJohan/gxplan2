@@ -238,7 +238,7 @@ can still split validation and table writes. Parallel emission requires at
 least four workers and 16,384 **planned draws** after batching and splitting.
 Smaller lists use one sequential pass with checked incremental growth.
 These are tuning choices for
-the [phase](../../docs/benchmarks.md#dispatch-thresholds) and [emission](../../docs/benchmarks.md#parallel-emission) workloads. Use the
+the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Use the
 serial call if pool latency or contention makes those choices unsuitable.
 
 ## Draw contract
@@ -563,7 +563,7 @@ before measuring optimized command buffers. Each run includes a clear
 with no copy, 1, 4, 16, 32 and 64 MiB uploads, the three small-write
 patterns and 4,096 unique, batched and four-phase inputs. Keep GPU
 command-buffer times separate from CPU begin-through-submit times.
-See [benchmark history](../../docs/benchmarks.md#milestone-6a-controls)
+See [benchmark history](../../docs/benchmarks/controls.md#milestone-6a-controls)
 for sampling, hardware access and interpretation.
 
 ### GPU scaling
@@ -591,7 +591,7 @@ This includes idle gaps. Keep it separate from per-buffer GPU execution.
 Only Vulkan timestamps measure device time. Count native indexed draws,
 instances and copy regions independently of the compiler. Reject missing
 pairs, inconsistent counts and overlapping CPU stages. Verify centers and
-full reference images outside the timed windows. See the [scaling results](../../docs/benchmarks.md#milestone-6g1-gpu-scaling-and-measurement-boundaries).
+full reference images outside the timed windows. See the [scaling results](../../docs/benchmarks/scaling.md#milestone-6g1-gpu-scaling-and-measurement-boundaries).
 
 ### Upload experiments
 
@@ -628,7 +628,7 @@ destination partitions. `bulk` reserves equal small writes by destination.
 unused staging space, including its CPU cost and scratch. These last two
 are single-compile benchmark policies only. The worker tests use SDL doubles,
 persistent threads, compiler clocks disabled and thread-local spin counters.
-See the [6B comparison](../../docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation)
+See the [6B comparison](../../docs/benchmarks/allocation.md#milestone-6b-upload-allocation-and-fragmentation)
 for the budgets, sampling rules and decisions.
 
 ### Upload strategies and staging budgets
@@ -651,7 +651,7 @@ single compilation per generation. Compare equal-capacity source layouts
 only before reservations, after slot retirement. Count a rejected
 partition plan separately even if the frame completes with shared staging.
 The runner writes `samples.csv.gz`, `percentiles.csv` and `setup.csv`.
-See [upload measurements and limits](../../docs/benchmarks.md#milestone-6g2-upload-strategies-and-staging-budgets).
+See [upload measurements and limits](../../docs/benchmarks/staging.md#milestone-6g2-upload-strategies-and-staging-budgets).
 
 ### Validation and recording experiments
 
@@ -675,7 +675,7 @@ full indexed encoder on 1, 2, 4 and 8 persistent workers. Each kernel reports
 the longest worker loop and dispatch through completion. These separate
 measurements do not add up to encoder time. Use `--controls` for end-to-end
 comparisons including matrix writes, compilation and the independent replay
-check outside timing. See the [6C results](../../docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency).
+check outside timing. See the [6C results](../../docs/benchmarks/validation.md#milestone-6c-validation-and-recording-efficiency).
 
 ### Ordering experiments
 
@@ -709,7 +709,7 @@ The depth probe requires SDL 3.4 or newer with Vulkan options, precise
 occlusion queries and GNU linker wrapping. It attaches a depth target only
 to the test pass and demo pipelines. Each run compares state-first ordering
 with eight declared depth bands, verifies identical offscreen images and
-divides actual passing samples by covered pixels. See the [6D measurements](../../docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning).
+divides actual passing samples by covered pixels. See the [6D measurements](../../docs/benchmarks/ordering.md#milestone-6d-gathering-sorting-and-opaque-binning).
 
 ### Allocation and emission experiments
 
@@ -719,7 +719,7 @@ Keep process clock reads outside the wall interval. Compare normal builds
 with compiler and dispatch timers disabled. Include all binding decisions,
 sizing, reservation, table metadata, writer synchronization and pass changes
 inside compilation. Compare both T2 and staging bytes after timing.
-The [benchmark history](../../docs/benchmarks.md#milestone-6f-allocation-planning-and-t2-emission) records the variants.
+The [benchmark history](../../docs/benchmarks/emission.md#milestone-6f-allocation-planning-and-t2-emission) records the variants.
 
 ```sh
 bash tests/vrx_baseline.sh --emission /tmp/vrx-emission
@@ -756,7 +756,7 @@ reports compile-only `cpu_ns` including selection. It poisons generated bytes
 before each call and checks the full staging and T2 images against serial
 output after timing. Its serial and reference warm-ups check independent
 logical order, records and bindings. The ordinary planning suite additionally
-delays workers and forces failures. See the [6E results](../../docs/benchmarks.md#milestone-6e-parallel-phase-compilation)
+delays workers and forces failures. See the [6E results](../../docs/benchmarks/parallelism.md#milestone-6e-parallel-phase-compilation)
 for the workload definitions, overhead accounting and tails.
 
 ### Backend replay measurements
@@ -793,7 +793,7 @@ and without contention. The compiler experiment includes executor delays
 and emission policy estimation in wall time. Report process CPU separately
 from elapsed time and exclude the simulation process from compiler CPU.
 The public dispatch policy remains unchanged. See the
-[scheduling results](../../docs/benchmarks.md#milestone-6g3b-parallel-scheduling-and-flecs-contention).
+[scheduling results](../../docs/benchmarks/contention.md#milestone-6g3b-parallel-scheduling-and-flecs-contention).
 
 ### Mixed scenes and rendering policies
 
@@ -818,7 +818,7 @@ For mixed frames compare ordinary VRX with full compatibility checks after
 the same ordering and proof work. Keep batching enabled in both. Verify
 expanded matrix order, interval boundaries, eligibility, native counts and
 offscreen output against individual reference draws. Keep compiler stage
-times inside the full frame interval. See the [policy measurements](../../docs/benchmarks.md#milestone-6g4-mixed-scenes-and-rendering-policies).
+times inside the full frame interval. See the [policy measurements](../../docs/benchmarks/policies.md#milestone-6g4-mixed-scenes-and-rendering-policies).
 
 The depth series repeats the eight-band comparison at three resolutions
 with the demo fragment shader and a dependent arithmetic workload. Compare

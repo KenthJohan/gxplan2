@@ -1,11 +1,10 @@
 """Check compile-only sweeps and summarize independent nearest ranks."""
 
 import csv
-import gzip
 import sys
 from collections import defaultdict
 from pathlib import Path
-from vrx_percentiles import PHASES, percentiles
+from vrx_percentiles import PHASES, open_samples, percentiles, sample_name
 
 KEY = ("scene", "input", "phases", "incompatible", "workers", "strategy")
 COUNTS = ("draws", "t2_B", "peak_B", "scratch_B")
@@ -32,7 +31,7 @@ def check_times(path: Path, key: Group, row: Row) -> None:
 
 def summarize(path: Path, signatures: dict[Group, Group]) -> list[list[str | int]]:
     groups: dict[Group, list[Row]] = defaultdict(list)
-    with (gzip.open(path, "rt") if path.suffix == ".gz" else path.open()) as source:
+    with open_samples(path) as source:
         for row in csv.DictReader(source):
             key = tuple(row[k] for k in KEY)
             counts = tuple(row[k] for k in COUNTS)
@@ -73,7 +72,7 @@ def summarize(path: Path, signatures: dict[Group, Group]) -> list[list[str | int
                 values.extend(["NA"] * 3)
             else:
                 values.extend(percentiles([int(r[k + "_ns"]) for r in rows]))
-        result.append([path.name, *key, len(rows), *signatures[key[:4]], calls, startup, *values])
+        result.append([sample_name(path), *key, len(rows), *signatures[key[:4]], calls, startup, *values])
     return result
 
 

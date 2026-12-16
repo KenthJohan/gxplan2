@@ -1,9 +1,11 @@
 """Check persistent-worker trials and summarize each run using nearest ranks."""
 
 import csv
+import gzip
 from pathlib import Path
 import sys
 from collections import defaultdict
+from typing import IO
 
 PHASES = ("gather", "partition", "sort", "resolve", "validate", "batch",
           "allocate", "instance", "copy", "emit")
@@ -18,6 +20,18 @@ COUNTS = ("input", "draws", "batches", "instances", "pipelines", "materials",
           "t1_B", "t2_B")
 Row = dict[str, str]
 Key = tuple[str, int]
+
+
+def sample_name(path: Path) -> str:
+    """Keep summary labels stable when a CSV is archived."""
+    return path.name.removesuffix(".gz")
+
+
+def open_samples(path: Path) -> IO[str]:
+    """Read both fresh CSVs and compressed snapshots without changing CSV newlines."""
+    if path.suffix == ".gz":
+        return gzip.open(path, "rt", newline="")
+    return path.open(newline="")
 
 
 def percentiles(values: list[int]) -> list[int]:
@@ -43,7 +57,7 @@ def check_times(row: Row, timers: str) -> None:
 
 def summarize(path: Path, counts: dict[Key, tuple[int, ...]], expected: str | None = None) -> list[list[str | int]]:
     groups: dict[Key, list[Row]] = defaultdict(list)
-    with path.open(newline="") as source:
+    with open_samples(path) as source:
         reader = csv.DictReader(source)
         control = "timers" in (reader.fieldnames or [])
         builds = set()
@@ -82,7 +96,7 @@ def summarize(path: Path, counts: dict[Key, tuple[int, ...]], expected: str | No
         single = percentiles([int(r["record_ns"]) for r in groups[scene, 1]])[0]
         record = int(stages["record"][0])
         speedup = f"{single / record:.3f}" if record and scene != "empty" else "NA"
-        result.append([path.name, scene, workers, len(rows), startup, speedup,
+        result.append([sample_name(path), scene, workers, len(rows), startup, speedup,
                        *(value for stage in STAGES for value in stages[stage])])
     return result
 

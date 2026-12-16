@@ -5,7 +5,7 @@ import csv
 from pathlib import Path
 import sys
 
-from vrx_percentiles import percentiles
+from vrx_percentiles import open_samples, percentiles, sample_name
 
 POLICIES = {"single": 8192, "local": 64, "bulk": 1}
 METRICS = ("retries", "reserve_ns", "producer_ns", "serial_ns", "cpu_ns")
@@ -13,7 +13,7 @@ METRICS = ("retries", "reserve_ns", "producer_ns", "serial_ns", "cpu_ns")
 
 def summarize(path: Path) -> list[list[str | int]]:
     groups: dict[tuple[str, int, int], list[dict[str, int]]] = defaultdict(list)
-    with path.open(newline="") as source:
+    with open_samples(path) as source:
         for record in csv.DictReader(source):
             policy = record.pop("policy")
             row = {key: int(value) for key, value in record.items()}
@@ -33,7 +33,7 @@ def summarize(path: Path) -> list[list[str | int]]:
     for group, rows in groups.items():
         if [r["sample"] for r in rows] != list(range(101)):
             raise ValueError(f"{path} incomplete trials for {group}")
-        result.append([path.name, *group, len(rows), *(v for metric in METRICS
+        result.append([sample_name(path), *group, len(rows), *(v for metric in METRICS
                        for v in percentiles([r[metric] for r in rows]))])
     return result
 

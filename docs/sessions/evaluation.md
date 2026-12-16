@@ -5,6 +5,7 @@ Evaluate the requested milestone or subsection. Keep repository files unchanged 
 ## Review the evidence
 
 1. Read [agent instructions](../../AGENTS.md), [engineering findings](../engineering-findings.md), [contracts](../../vendor/vrx/README.md) and [architecture](../architecture.md). Locate the exact acceptance criteria in the [roadmap](../../TODO.md) or [archive](../../TODO-DONE.md).
+   For condensed entries, use the historical checklist revision recorded in the archive to recover individual tasks.
 2. Inspect relevant commits, uncommitted changes, callers and tests. Map each criterion to evidence. Check ordering, resource lifetimes, failure handling and output equivalence where applicable.
 3. Trace claims in the [benchmark report](../benchmarks.md) to raw samples. Check workload parity, hardware, flags, warm-up, sample counts and instrumentation overhead. Recompute key statistics and rates. Compare repeated runs and investigate regressions.
 4. Separate logical inputs from physical work, CPU stages from device timestamps and serialized latency from continuous throughput. Avoid summing overlapping intervals or independent percentiles.
