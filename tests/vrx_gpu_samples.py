@@ -108,7 +108,7 @@ def summarize(directory: Path, paths: list[Path], overdraw: bool) -> None:
                 stats.writerow([run, scene, len(measured), *signatures[scene][1:],
                                 *(v for t in times for v in
                                   (percentiles([int(r[t]) for r in measured]) if probes or t not in BACKEND
-                                   else ["NA"] * 3))])
+                                   else ("NA",) * 3))])
 
 
 if __name__ == "__main__":

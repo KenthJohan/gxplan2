@@ -15,6 +15,21 @@ Row = dict[str, str]
 Group = tuple[str, ...]
 
 
+def check_times(path: Path, key: Group, row: Row) -> None:
+    times = {k: int(row[k + "_ns"]) for k in TIMES if k + "_ns" in row}
+    if "process" in times and (times["process"] <= 0 or int(row["capacity_B"]) < int(row["t2_B"])
+            or times["assembly"] != times["allocate"] + times["instance"] + times["emit"]):
+        raise ValueError(f"{path} invalid assembly accounting for {key}")
+    if times.get("sizing", 0) + times.get("writing", 0) > times["emit"]:
+        raise ValueError(f"{path} invalid emission intervals for {key}")
+    stages = sum(times[k] for k in PHASES)
+    jobs = sum(times[k] for k in ("validate", "sort", "batch", "instance", "emit"))
+    if (min(times.values()) < 0 or not stages <= times["compile"] <= times["cpu"]
+            or times["dispatch"] + times["join"] + times["longest"] > jobs
+            or times["imbalance"] > times["longest"]):
+        raise ValueError(f"{path} invalid timing for {row}")
+
+
 def summarize(path: Path, signatures: dict[Group, Group]) -> list[list[str | int]]:
     groups: dict[Group, list[Row]] = defaultdict(list)
     with (gzip.open(path, "rt") if path.suffix == ".gz" else path.open()) as source:
@@ -23,18 +38,7 @@ def summarize(path: Path, signatures: dict[Group, Group]) -> list[list[str | int
             counts = tuple(row[k] for k in COUNTS)
             if signatures.setdefault(key[:4], counts) != counts:
                 raise ValueError(f"{path} changed output or footprint for {key}")
-            times = {k: int(row[k + "_ns"]) for k in TIMES if k + "_ns" in row}
-            if "process" in times and (times["process"] <= 0 or int(row["capacity_B"]) < int(row["t2_B"])
-                    or times["assembly"] != times["allocate"] + times["instance"] + times["emit"]):
-                raise ValueError(f"{path} invalid assembly accounting for {key}")
-            if times.get("sizing", 0) + times.get("writing", 0) > times["emit"]:
-                raise ValueError(f"{path} invalid emission intervals for {key}")
-            stages = sum(times[k] for k in PHASES)
-            jobs = sum(times[k] for k in ("validate", "sort", "batch", "instance", "emit"))
-            if (min(times.values()) < 0 or not stages <= times["compile"] <= times["cpu"]
-                    or times["dispatch"] + times["join"] + times["longest"] > jobs
-                    or times["imbalance"] > times["longest"]):
-                raise ValueError(f"{path} invalid timing for {row}")
+            check_times(path, key, row)
             groups[key].append(row)
 
     expected = {"mix": 52, "spread": 24, "scale": 140, "sweep": 432}

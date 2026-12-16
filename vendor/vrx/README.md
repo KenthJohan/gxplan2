@@ -773,3 +773,24 @@ uploads. Ordinary builds omit the inner probes.
 Run `VRX_REPLAY_AUDIT=1 bash tests/vrx_baseline.sh --gpu-replay /tmp/bindings`
 separately to compare Vulkan pipeline, descriptor set, vertex and index
 bindings. Exclude these instrumented frames from timing comparisons.
+
+### Scheduling under contention
+
+Run the Linux experiments from the repository root with a Flecs checkout
+at `../flecs` or set `FLECS_DIR` to its root. Only the standalone simulation
+links Flecs. The GPU series needs the same prerequisites as GPU scaling.
+
+```sh
+bash tests/vrx_baseline.sh --scheduling /tmp/scheduling
+bash tests/vrx_baseline.sh --gpu-scheduling /tmp/gpu-scheduling
+```
+
+Compare sealed compile calls separately from continuous offscreen frames.
+Run each series alone and with an independent eight-thread Flecs process
+updating velocity, position and a matrix for 100k entities every tick.
+Keep simulation data out of rendering. Use the same reference checks with
+and without contention. The compiler experiment includes executor delays
+and emission policy estimation in wall time. Report process CPU separately
+from elapsed time and exclude the simulation process from compiler CPU.
+The public dispatch policy remains unchanged. See the
+[scheduling results](../../docs/benchmarks.md#milestone-6g3b-parallel-scheduling-and-flecs-contention).

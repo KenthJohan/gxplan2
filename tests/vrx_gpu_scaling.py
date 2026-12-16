@@ -98,7 +98,7 @@ def summarize(directory: Path, paths: list[Path]) -> None:
                          for t in CADENCE]
                 stats.writerow([run, mode, key[0], len(measured), *signatures[key],
                                 *(v for t in TIMES for v in
-                                  (["NA"] * 3 if t in missing else percentiles([int(r[t]) for r in measured]))),
+                                  (("NA",) * 3 if t in missing else percentiles([int(r[t]) for r in measured]))),
                                 *rates])
 
 

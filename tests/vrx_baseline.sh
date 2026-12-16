@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
+    --scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -18,6 +18,22 @@ compile_test() {
     cc "${flags[@]}" -pthread -Ivendor/vrx/include "$@" "${sources[@]}" "${sdl[@]}"
 }
 
+if [[ ${1:-} == --scheduling || ${1:-} == --gpu-scheduling ]]; then
+    flecs=${FLECS_DIR:-../flecs}/distr
+    cc -std=gnu11 -O2 -pthread -DFLECS_NDEBUG -c "$flecs/flecs.c" -o "$build/flecs.o"
+    cc "${flags[@]}" -pthread -DFLECS_NDEBUG -I"$flecs" tests/vrx_simulation.c "$build/flecs.o" -lm -o "$build/simulation"
+    if [[ $1 == --scheduling ]]; then
+        compile_test -DVRX_BENCH_SCHEDULING tests/vrx_parallel.c tests/vrx_test_gpu.c \
+            -Wl,--wrap=vrx_emit -o "$build/parallel"
+        python3 -B tests/vrx_schedule_runs.py "$2" "$build/simulation" "$build/parallel"
+        for label in idle-1 busy-1 busy-2 idle-2; do
+            mv "$2/$label.log" "$2/$label.csv"
+            gzip -n "$2/$label.csv"
+        done
+        python3 -B tests/vrx_scheduling.py "$2"
+        exit 0
+    fi
+fi
 if [[ ${1:-} == --ordering ]]; then
     compile_test tests/vrx_ordering.c tests/vrx_test_gpu.c -o "$build/ordering"
     "$build/ordering"
@@ -71,7 +87,7 @@ if [[ ${1:-} == --controls || ${1:-} == --parallel-controls ]]; then
     exit 0
 fi
 
-if [[ ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --gpu-replay && ${1:-} != --gpu-staging && ${1:-} != --gpu-scaling && ${1:-} != --uploads ]]; then
+if [[ ${1:-} != --gpu-scheduling && ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --gpu-replay && ${1:-} != --gpu-staging && ${1:-} != --gpu-scaling && ${1:-} != --uploads ]]; then
     for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
         compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
         if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
@@ -96,7 +112,7 @@ elif [[ $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     if [[ $1 == --gpu-replay && ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
         layer_flags+=(-DVRX_BENCH_AUDIT)
     fi
-elif [[ $1 == --gpu-scaling ]]; then
+elif [[ $1 == --gpu-scaling || $1 == --gpu-scheduling ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING)
 fi
 cc "${flags[@]}" "${layer_flags[@]}" -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
@@ -113,7 +129,7 @@ cat > "$build/time.json" <<'JSON'
   }
 }
 JSON
-if [[ $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
+if [[ $1 == --gpu-scheduling || $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     # Compile the same source units as compile_test. Keep this instrumented
     # Bake target private so GNU wrapping never affects application builds.
     target="$build/scaling"
@@ -122,7 +138,8 @@ if [[ $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     suite=vrx_${1#--}
     suite=${suite//-/_}
     if [[ $1 == --gpu-replay ]]; then suite=vrx_gpu_staging; fi
-    cp -R --parents vendor/vrx/src "tests/$suite.c" tests/vrx_gpu_*.h tests/vrx_direct_sdl.h tests/vrx_upload_times.{c,h} apps/demo1/src/*.h "$target/src"
+    if [[ $1 == --gpu-scheduling ]]; then suite=vrx_gpu_scaling; fi
+    cp -R --parents vendor/vrx/src "tests/$suite.c" tests/vrx_gpu_*.h tests/vrx_pool.h tests/vrx_direct_sdl.h tests/vrx_upload_times.{c,h} apps/demo1/src/*.h "$target/src"
     glslc -mfmt=c tests/vrx_gpu_scaling.frag -o "$target/include/scaling_spv.h"
     cat > "$target/project.json" <<'JSON'
 {
@@ -138,6 +155,14 @@ if [[ $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     }
 }
 JSON
+    if [[ $1 == --gpu-scheduling ]]; then
+        sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_SCHEDULING"/' "$target/project.json"
+        bake rebuild "$target"
+        VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+            python3 -B tests/vrx_schedule_runs.py "$2" "$build/simulation" bake run "$target" -- throughput
+        python3 -B tests/vrx_scheduling.py "$2" --gpu
+        exit 0
+    fi
     if [[ $1 == --gpu-replay ]]; then
         sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_REPLAY"/' "$target/project.json"
         if [[ ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then

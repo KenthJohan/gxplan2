@@ -1,5 +1,6 @@
 /* Compile one sealed recording under alternate execution strategies. */
 #include "vrx_pool.h"
+#include "vrx_test_gpu.h"
 #include "../vendor/vrx/src/compiler/plan.h"
 #include "../vendor/vrx/src/backend/sdlgpu/internal.h"
 #include <inttypes.h>
@@ -22,8 +23,9 @@ typedef enum { RANDOM,
 	MATERIAL,
 	DEPTH,
 	DISTINCT,
-	FRAGMENTED } shape_t;
-static const char *names[] = {"random", "constant", "skew", "mix", "separate", "cuts", "spread", "unique", "linear", "material", "depth", "distinct", "fragmented"};
+	FRAGMENTED,
+	HEAVY } shape_t;
+static const char *names[] = {"random", "constant", "skew", "mix", "separate", "cuts", "spread", "unique", "linear", "material", "depth", "distinct", "fragmented", "heavy"};
 typedef struct {
 	uint32_t phase, interval, material, seq, mesh, depth;
 } object_t;
@@ -44,7 +46,7 @@ static int compare(const void *x, const void *y)
 }
 
 /* Check physical bindings, interval cuts and every logical record. */
-static void replay(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list, unsigned n, bool reference)
+static void replay(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list, unsigned n, unsigned extra, bool reference)
 {
 	vrx_validated_frame_t checked;
 	assert(!vrx_validate_commands(backend, list, &checked));
@@ -69,20 +71,23 @@ static void replay(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list, unsig
 		} else if (op == VRX_T2OP_DRAW_INDEXED) {
 			vrx_t2cmd_draw_t draw;
 			memcpy(&draw, cmd, sizeof(draw));
-			assert(draw.count == 3 && draw.instance_count && draw.instance_count <= n - seen);
-			assert(base == 4 * n + seen && (!reference || draw.instance_count == 1));
-			const object_t *first = expected + seen;
+			assert(draw.count == 3 && draw.instance_count && draw.instance_count <= n + extra - seen);
+			assert(base == 4 * (n + extra) + seen);
+			if (reference || extra)
+				assert(draw.instance_count == (seen ? 1 : extra + 1));
+			const object_t *first = expected + (seen ? seen - extra : 0);
 			for (unsigned j = 0; j < draw.instance_count; j++) {
-				const object_t *o = expected + seen++;
+				const object_t *o = extra ? first : first + j;
+				seen++;
 				assert(first->phase == o->phase && first->interval == o->interval);
 				assert(o->material == material && vertex == o->mesh * 60);
 				vrx_instance_record_t rec;
 				memcpy(&rec, list->ring->mapped_base + (base++) * sizeof(rec), sizeof(rec));
-				assert(rec.index == o->seq && rec.sequence == o->seq && !rec.local_id && !rec.reserved);
+				assert(rec.index == (extra ? seen - 1 : o->seq) && rec.sequence == o->seq && rec.local_id == (extra ? j : 0) && !rec.reserved);
 			}
 		}
 	}
-	assert(seen == n);
+	assert(seen == n + extra);
 }
 
 enum strategy { SERIAL,
@@ -93,17 +98,27 @@ enum strategy { SERIAL,
 	ALL,
 	AUTO,
 	FRONT,
-	FORCED };
-static const char *strategies[] = {"serial", "validate", "order", "batch", "fill", "all", "auto", "front", "forced"};
-static bool        compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, const vrx_executor_t *executor, enum strategy how)
+	FORCED,
+	COMPLEXITY,
+	BYTES };
+static const char *strategies[] = {"serial", "validate", "order", "batch", "fill", "all", "auto", "front", "forced", "complexity", "bytes"};
+#ifdef VRX_BENCH_SCHEDULING
+#include "vrx_estimate.h"
+#endif
+static unsigned trials = TRIALS;
+static bool     compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, const vrx_executor_t *executor, enum strategy how)
 {
+#ifdef VRX_BENCH_SCHEDULING
+	policy = how;
+#endif
 	if (how == SERIAL)
 		return vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED);
 	if (how == AUTO)
 		return vrx_frame_compile_parallel(frame, list, VRX_COMPILE_OPTIMIZED, executor);
-	if (how == FRONT || how == FORCED) {
+	if (how >= FRONT) {
 		vrx_thresholds_t thresholds = vrx_parallel_thresholds;
-		thresholds.emit_workers     = how == FRONT ? UINT32_MAX : 0;
+		thresholds.emit_workers     = how == FRONT ? UINT32_MAX : how == FORCED ? 0 :
+		                                                                          thresholds.emit_workers;
 		thresholds.emit             = 0;
 		return vrx_compile(frame, list, VRX_COMPILE_OPTIMIZED, executor, thresholds);
 	}
@@ -158,8 +173,9 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	assert(vrx_t2_sdlgpu_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, pass_count}));
 	vrx_gring_slice_t matrices;
-	assert(vrx_transforms_alloc(&backend.transforms, n, &matrices));
-	memset(matrices.cpu_ptr, 0, n * 64);
+	unsigned          extra = shape == HEAVY ? N - n : 0;
+	assert(vrx_transforms_alloc(&backend.transforms, n + extra, &matrices));
+	memset(matrices.cpu_ptr, 0, (n + extra) * 64);
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, N * 60), 0, 60},
 	      .indices               = {test_buffer(&backend, VRX_BUFFER_INDEX, N * 6), 0, 6},
@@ -191,12 +207,19 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 		uint32_t depth = shape == DEPTH ? i * 2654435761u : 0;
 		if (shape == LINEAR || shape == DISTINCT || shape == DEPTH)
 			mat = 0;
+		if (shape == HEAVY)
+			mat = 0;
 		if (fragmented)
 			mat = rank % 2;
 		if (shape == DISTINCT)
 			draw.geometry.indices.byte_offset = i * 6;
-		expected[i]                        = (object_t){phase, fragmented ? rank : interval, mat, i, mesh, depth};
-		draw.transforms.byte_offset        = i * 64;
+		expected[i]                 = (object_t){phase, fragmented ? rank : interval, mat, i, mesh, depth};
+		draw.transforms.byte_offset = (i ? i + extra : 0) * 64;
+		if (extra) {
+			draw.flags                = VRX_GCMD_INDEXED_LOGICAL_IDS;
+			draw.instance_count       = i ? 1 : extra + 1;
+			draw.transforms.byte_size = 64 * draw.instance_count;
+		}
 		draw.geometry.vertices.byte_offset = mesh * 60;
 		vrx_draw_t meta                    = {.depth = depth, .pass = fragmented ? phase : 0, .phase = fragmented ? 0 : phase, .sequence = i, .material = mat, .flags = flags};
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, i / per), meta, &draw));
@@ -204,27 +227,33 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	qsort(expected, n, sizeof(*expected), compare);
 	vrx_t2cmd_list_t list = {0};
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
-	replay(&backend, &list, n, true);
+	replay(&backend, &list, n, extra, true);
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	replay(&backend, &list, n, false);
+	replay(&backend, &list, n, extra, false);
 	const vrx_compile_stats_t baseline = list.stats;
 	size_t                    bytes = list.head, staging = list.staging_size;
 	uint8_t                  *copy = malloc(bytes + staging);
-	assert(copy && staging == 80 * n);
+	assert(copy && staging == 80 * (n + extra));
 	memcpy(copy, list.buffer, bytes);
 	memcpy(copy + bytes, backend.ring.mapped_base, staging);
-	for (int trial = -1; trial < TRIALS; trial++) {
+	for (int trial = -1; trial < (int)trials; trial++) {
 		for (unsigned j = 0; j < nmodes; j++) {
 			unsigned      step = (trial + 1) / nmodes % 2 ? nmodes - 1 : 1;
 			enum strategy how  = modes[(trial + 1 + j * step) % nmodes];
 			pool->dispatch = pool->join = pool->imbalance = pool->longest = pool->calls = 0;
-			memset(backend.ring.mapped_base + 64 * n, 0xcd, 16 * n);
+			memset(backend.ring.mapped_base + 64 * (n + extra), 0xcd, 16 * (n + extra));
 			memset((void *)list.buffer, 0xcd, bytes);
+#ifdef VRX_BENCH_SCHEDULING
+			uint64_t workers = worker_time(pool);
+#endif
 			uint64_t cpu   = process_time();
 			uint64_t start = SDL_GetTicksNS();
 			assert(compile(&frame, &list, &pool->executor, how));
 			uint64_t elapsed = SDL_GetTicksNS() - start;
 			cpu              = process_time() - cpu;
+#ifdef VRX_BENCH_SCHEDULING
+			workers = worker_time(pool) - workers;
+#endif
 			assert(bytes == list.head && staging == list.staging_size);
 			assert(!memcmp(copy, list.buffer, bytes) && !memcmp(copy + bytes, backend.ring.mapped_base, staging));
 			const vrx_compile_stats_t *t = &list.stats;
@@ -233,7 +262,12 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 			if (trial < 0)
 				continue;
 			printf("%s,%u,%u,%u,%u,%s,%d,%u,%zu,%" PRIu64 ",%u", names[shape], n, phases, incompatible, pool->executor.workers, strategies[how], trial, t->emitted_draws, bytes, t->peak_bytes, pool->calls);
+#ifdef VRX_BENCH_SCHEDULING
+			bool parallel_emit = split_emit;
+			printf(",%u,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%d", n + extra, pool->latency_ns, workers, estimate_ns, estimate, split_emit);
+#else
 			bool parallel_emit = t->emitted_draws >= 2 && (how == FORCED || how == ALL || (how == AUTO && pool->executor.workers >= vrx_parallel_thresholds.emit_workers && t->emitted_draws >= vrx_parallel_thresholds.emit));
+#endif
 			if (parallel_emit)
 				assert(pool->calls >= 2);
 			uint64_t scratch  = 2 * n * sizeof(vrx_entry_t) + (phases + 1) * sizeof(uint32_t) + phases * sizeof(vrx_phase_plan_t) + t->emitted_draws * sizeof(vrx_batch_t) + t->emitted_copies * sizeof(vrx_t2cmd_upload_buffer_t);
@@ -249,10 +283,53 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
+static void header(void)
+{
+	puts("scene,input,phases,incompatible,workers,strategy,sample,draws,t2_B,peak_B,calls,"
+#ifdef VRX_BENCH_SCHEDULING
+	     "instances,delay_ns,workers_ns,estimate_ns,estimate,split,"
+#endif
+	     "scratch_B,startup_ns,dispatch_ns,join_ns,imbalance_ns,longest_ns,gather_ns,resolve_ns,validate_ns,partition_ns,sort_ns,batch_ns,allocate_ns,instance_ns,copy_ns,emit_ns,compile_ns,cpu_ns,process_ns,assembly_ns,capacity_B,sizing_ns,writing_ns");
+}
+#ifdef VRX_BENCH_SCHEDULING
+int main(void)
+{
+	header();
+	const enum strategy phase[]   = {SERIAL, AUTO, ALL};
+	const enum strategy emit[]    = {SERIAL, FRONT, AUTO, FORCED, COMPLEXITY, BYTES};
+	const unsigned      sizes[]   = {8192, 10922, 10923, 16383, 16384, 65535, 65536, N};
+	const unsigned      streams[] = {4096, 8192, 12288, 16383, 16384, N};
+	const unsigned      counts[]  = {2, 4, 8, 4};
+	for (unsigned c = 0; c < SDL_arraysize(counts); c++) {
+		test_pool_t pool = {.profile = true, .latency_ns = c == 3 ? 20000 : 0};
+		pool_init(&pool, counts[c]);
+		for (unsigned j = 0; j < SDL_arraysize(sizes); j++) {
+			unsigned n = sizes[j];
+			if (counts[c] != 4 && n != 16384 && n != N)
+				continue;
+			trials = n == 16383 || n == 16384 ? 501 : TRIALS;
+			measure(&pool, n, 4, RANDOM, 0, phase, SDL_arraysize(phase));
+		}
+		trials = TRIALS;
+		measure(&pool, N, 4, SKEW, 0, phase, SDL_arraysize(phase));
+		measure(&pool, 16384, 1, HEAVY, 0, phase, SDL_arraysize(phase));
+		for (unsigned j = 0; j < SDL_arraysize(streams); j++) {
+			unsigned n = streams[j];
+			if (counts[c] == 2 && n != 16384 && n != N)
+				continue;
+			unsigned modes = counts[c] == 2 ? 4 : SDL_arraysize(emit);
+			measure(&pool, n, 1, DISTINCT, 0, emit, modes);
+			measure(&pool, n, 16, FRAGMENTED, 0, emit, modes);
+		}
+		pool_fini(&pool);
+	}
+	return 0;
+}
+#else
 int main(int argc, char **argv)
 {
 	assert(argc == 2);
-	puts("scene,input,phases,incompatible,workers,strategy,sample,draws,t2_B,peak_B,calls,scratch_B,startup_ns,dispatch_ns,join_ns,imbalance_ns,longest_ns,gather_ns,resolve_ns,validate_ns,partition_ns,sort_ns,batch_ns,allocate_ns,instance_ns,copy_ns,emit_ns,compile_ns,cpu_ns,process_ns,assembly_ns,capacity_B,sizing_ns,writing_ns");
+	header();
 	for (unsigned workers = 1; workers <= 8; workers *= 2) {
 		bool emission = !strcmp(argv[1], "emission");
 		if (emission && workers == 1)
@@ -310,3 +387,4 @@ int main(int argc, char **argv)
 	}
 	return 0;
 }
+#endif

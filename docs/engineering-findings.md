@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **6G.3A**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **6G.3B**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -20,8 +20,8 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 - **[6B placement](benchmarks.md#milestone-6b-upload-allocation-and-fragmentation).** Mirror destination offsets when the staging budget fits. Reserve equal writes in bulk and keep the logical request log. Source fragmentation can prevent coalescing even when destinations are dense.
 - **[6C validation](benchmarks.md#milestone-6c-validation-and-recording-efficiency).** Validate in worker arena order before sorting. Following material-sorted pointers roughly doubled the cost of the same checks in the locality experiment. Record typed packets directly.
 - **[6D sorting](benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning).** Count phases during gathering, reuse keys, place dense IDs directly and retain stable radix for sparse IDs. Keep state-first ordering where legal. Depth buckets reduced passing samples but extra draws outweighed the benefit with the tested shaders.
-- **[6E parallel work](benchmarks.md#milestone-6e-parallel-phase-compilation).** Use the caller's synchronous executor for independent phase jobs, arena validation and disjoint table writes. Keep inline execution available. Scheduling overhead and competing jobs affect the crossover.
-- **[6F emission](benchmarks.md#milestone-6f-allocation-planning-and-t2-emission).** Reserve generated tables together. Keep the single-pass inline writer and use parallel emission for sufficiently large lists. Two-pass emission can reduce elapsed time while consuming more aggregate CPU. Recheck under simulation load.
+- **[6E parallel work](benchmarks.md#milestone-6e-parallel-phase-compilation).** Use the caller's synchronous executor for independent phase jobs, arena validation and disjoint table writes. Keep inline execution available. In the [four-worker repeat](benchmarks.md#dispatch-latency-and-imbalance), three dispatches paid at 16,384 random packets under Flecs contention. Adding 20 µs per launch usually erased the median gain.
+- **[6F emission](benchmarks.md#milestone-6f-allocation-planning-and-t2-emission).** Reserve generated tables together. Keep the single-pass inline writer and use parallel emission for sufficiently large lists. Keep the four-worker floor and 16,384 planned draws. [Earlier dispatch based on bytes or sampler changes](benchmarks.md#emission-policy-under-load) helped some idle pools but increased aggregate CPU and sometimes worsened tails under load.
 
 ## Where frame time goes
 
@@ -39,6 +39,8 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 
 [Validation](benchmarks.md#validation-cost-and-probe-overhead) scales with both command count and nested data. One draw can check 100k instances and one copy can check 100,001 requests. Budget from ordinary totals. Per-command clocks raised unique validation from 2.65 to 20.06 ms. [Sparse uploads](benchmarks.md#geometry-residency-and-queue-waits) instead filled the queue, with 3.89 ms waiting for slot reuse alongside 3.31 ms replay. Residency consistently reduced fill and transfer, while the earlier T1 gap shrank with alternating order.
 
+[Competing Flecs work](benchmarks.md#real-frames-with-competing-simulation) changes the best pool size. With an independent eight-thread simulation updating 100k transforms, eight compiler workers roughly halved unique compile time, yet completed frames rose only from 39.8 to 40.9 per second in the first run. Two workers led both mixed runs at 124 and 126 frames/s despite slower compilation. Check simulation tails too. With four phases and automatic compilation, simulation P99 reached 287 µs vs 105 alone. Serial rendering also raised it to 278 µs. These separate processes measure sustained competition, leaving shared queues and extraction open.
+
 ## What changes upload cost
 
 [6G.2](benchmarks.md#milestone-6g2-upload-strategies-and-staging-budgets) tested the RTX 5080 and an integrated Radeon. The examples below use RTX measurements unless otherwise specified.
@@ -54,7 +56,6 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 
 ## Open questions and evaluation practice
 
-- **6G.3B.** Use the [isolated controls](benchmarks.md#reproducing-the-replay-comparison) when introducing executor and Flecs contention. Keep slot waits separate from recording costs.
 - **6H and 6I.** Keep Flecs extraction in the experimental app. Measure clustered and scattered changes at equal update density. Compare external renderers first at equivalent physical work, then at equivalent output. Current data cannot establish a cross-library ranking.
 - **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture) and [research references](research.md).
 

@@ -1,6 +1,7 @@
 /* Deterministic CPU workloads. Keep the oracle independent of frame order,
  * compiler batch boundaries and the staging allocator. */
 #include "vrx_pool.h"
+#include "vrx_test_gpu.h"
 #include "../vendor/vrx/src/vrx_t2.h"
 #include <SDL3/SDL_timer.h>
 #include <assert.h>

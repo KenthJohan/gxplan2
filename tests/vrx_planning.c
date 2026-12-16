@@ -1,4 +1,5 @@
 #include "vrx_pool.h"
+#include "vrx_test_gpu.h"
 #include "../vendor/vrx/src/compiler/plan.h"
 #include "../vendor/vrx/src/backend/sdlgpu/internal.h"
 #include <string.h>
@@ -122,6 +123,47 @@ static void planned(enum failure failure)
 	pool_fini(&pool);
 	vrx_t2cmd_list_free(&a);
 	vrx_t2cmd_list_free(&b);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
+/* Keep the 6G.3B instance distribution but put the largest draw one
+ * over the device limit. Failure must join the pool and discard all tables. */
+static void reject_large_indivisible(void)
+{
+	enum { packets = 16384,
+		instances  = 100000,
+		largest    = instances - packets + 1 };
+	vrx_t2_sdlgpu_t backend;
+	test_backend_init_limits(&backend, &(vrx_frame_limits_t){instances * 80, 256, 256, instances * 80, packets + 1});
+	backend.max_instances_per_draw = largest - 1;
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, packets, packets * sizeof(vrx_gcmd_indexed_t)}));
+	test_begin(&backend, &frame);
+	vrx_gring_slice_t matrices;
+	assert(vrx_transforms_alloc(&backend.transforms, instances, &matrices));
+	memset(matrices.cpu_ptr, 0, instances * VRX_TRANSFORM_BYTES);
+	vrx_gcmd_indexed_t draw = {
+	.geometry   = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
+	.transforms = matrices.destination,
+	.flags      = VRX_GCMD_INDEXED_LOGICAL_IDS};
+	for (unsigned i = 0; i < packets; i++) {
+		draw.instance_count       = i ? 1 : largest;
+		draw.transforms.byte_size = draw.instance_count * VRX_TRANSFORM_BYTES;
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = i}, &draw));
+		draw.transforms.byte_offset += draw.transforms.byte_size;
+	}
+	test_pool_t pool = {.delay = true};
+	pool_init(&pool, 4);
+	vrx_t2cmd_list_t list = {0};
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
+		assert(!vrx_frame_compile_parallel(&frame, &list, mode, &pool.executor));
+		assert(pool.calls && !list.head && backend.ring.uploads->used.count == 1);
+		pool.calls = 0;
+	}
+	pool_fini(&pool);
+	assert(vrx_t2_sdlgpu_cancel(&backend));
+	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
@@ -486,6 +528,7 @@ int main(void)
 	planned(ALLOCATION);
 	planned(EMISSION);
 	reject_indivisible();
+	reject_large_indivisible();
 	reject_missing_pairs();
 	return 0;
 }

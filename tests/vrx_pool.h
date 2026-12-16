@@ -1,5 +1,6 @@
 #pragma once
-#include "vrx_test_gpu.h"
+#include <vrx.h>
+#include <assert.h>
 #include <SDL3/SDL_timer.h>
 #include <pthread.h>
 #include <time.h>
@@ -23,7 +24,7 @@ typedef struct test_pool {
 	unsigned          count, rotation, calls, fail_call;
 	bool              stop, delay, profile;
 	uint64_t          startup, dispatch, join, imbalance, longest;
-	uint64_t          previous_call, last_call;
+	uint64_t          previous_call, last_call, latency_ns;
 } test_pool_t;
 
 static void barrier(test_pool_t *p)
@@ -65,6 +66,12 @@ static bool dispatch(void *user, uint32_t count, vrx_compile_job_t job, void *co
 	if (p->delay || p->profile)
 		++p->rotation;
 	uint64_t before = p->profile ? SDL_GetTicksNS() : 0;
+	/* Model a fixed dispatch cost without a scheduler-dependent sleep. */
+	if (p->latency_ns) {
+		assert(p->profile);
+		while (SDL_GetTicksNS() - before < p->latency_ns) {
+		}
+	}
 	barrier(p);
 	barrier(p);
 	uint64_t after = p->profile ? SDL_GetTicksNS() : 0;

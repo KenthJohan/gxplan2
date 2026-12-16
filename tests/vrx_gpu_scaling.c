@@ -1,14 +1,45 @@
 /* Offscreen draw scaling. The backend retains ownership of every fence. */
 #include "vrx_gpu_grid.h"
 
+#ifdef VRX_BENCH_SCHEDULING
+#include "vrx_pool.h"
+#include "../vendor/vrx/src/compiler/plan.h"
+
+static test_pool_t pool;
+static const char *strategies[] = {"serial", "front", "auto", "restricted"};
+static unsigned    strategy;
+
+static uint64_t monotonic_ns(void)
+{
+	struct timespec t;
+	CHECK(!clock_gettime(CLOCK_MONOTONIC, &t));
+	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static bool compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, bool reference)
+{
+	if (reference || !strategy)
+		return vrx_frame_compile(frame, list, reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED);
+	if (strategy == 1) {
+		vrx_thresholds_t thresholds = vrx_parallel_thresholds;
+		thresholds.emit_workers     = UINT32_MAX;
+		return vrx_compile(frame, list, VRX_COMPILE_OPTIMIZED, &pool.executor, thresholds);
+	}
+	return vrx_frame_compile_parallel(frame, list, VRX_COMPILE_OPTIMIZED, &pool.executor);
+}
+#else
 static const grid_t grids[] = {{40, 25}, {125, 80}, {250, 200}, {400, 250}};
+#endif
 
 upload_times_t upload_times;
 typedef struct {
 	vrx_compile_stats_t stats;
 	size_t              t2;
-	upload_times_t      backend;
-	uint64_t            prepare, record, compile, cpu, completion_wait, latency, interval;
+#ifdef VRX_BENCH_SCHEDULING
+	uint64_t submitted_ns;
+#endif
+	upload_times_t backend;
+	uint64_t       prepare, record, compile, cpu, completion_wait, latency, interval;
 } sample_t;
 
 static void prepare(vrx_t2_sdlgpu_t *b, grid_t grid, vrx_gring_slice_t *v, vrx_gring_slice_t *i, vrx_gring_slice_t *m)
@@ -27,11 +58,20 @@ static void report(const sample_t *s, unsigned frame, scene_t scene, int n, bool
 	       " requests=%u copies=%u useful_B=%" PRIu64 " transfer_B=%" PRIu64 " peak_B=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%zu"
 	       " prepare_ns=%" PRIu64 " record_ns=%" PRIu64 " compile_ns=%" PRIu64 " cpu_ns=%" PRIu64
 	       " wait_ns=%" PRIu64 " validation_ns=%" PRIu64 " replay_ns=%" PRIu64 " submit_ns=%" PRIu64
-	       " completion_wait_ns=%" PRIu64 " latency_ns=%" PRIu64 " interval_ns=%" PRIu64 "\n",
+	       " completion_wait_ns=%" PRIu64 " latency_ns=%" PRIu64 " interval_ns=%" PRIu64
+#ifdef VRX_BENCH_SCHEDULING
+	       " strategy=%s submitted_ns=%" PRIu64
+#endif
+	       "\n",
 	frame, names[scene], latency ? "latency" : "throughput", n, t->input_draws, t->emitted_draws, t->instances,
 	t->material_changes, t->sampler_changes, t->requested_copies, t->emitted_copies, t->useful_bytes, t->transferred_bytes,
 	t->peak_bytes, t->t1_bytes, s->t2, s->prepare, s->record, s->compile, s->cpu,
-	s->backend.wait, s->backend.validate, s->backend.replay, s->backend.submit, s->completion_wait, s->latency, s->interval);
+	s->backend.wait, s->backend.validate, s->backend.replay, s->backend.submit, s->completion_wait, s->latency, s->interval
+#ifdef VRX_BENCH_SCHEDULING
+	,
+	strategies[strategy], s->submitted_ns
+#endif
+	);
 }
 
 static void measure(SDL_GPUDevice *device, vrx_t2_sdlgpu_t *b, SDL_GPUTransferBuffer *download, vrx_frame_t *frame,
@@ -57,11 +97,18 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		uint64_t ready = SDL_GetTicksNS();
 		record(vrx_frame_encoder(frame, 0), scene, inputs, v.destination, i.destination, m.destination);
 		uint64_t recorded = SDL_GetTicksNS();
+#ifdef VRX_BENCH_SCHEDULING
+		CHECK(compile(frame, list, k == 0));
+#else
 		CHECK(vrx_frame_compile(frame, list, k == 0 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+#endif
 		uint64_t compiled = SDL_GetTicksNS();
 		CHECK(vrx_t2_sdlgpu_submit(b, list));
 		uint64_t submitted = SDL_GetTicksNS();
-		s->backend         = upload_times;
+#ifdef VRX_BENCH_SCHEDULING
+		s->submitted_ns = monotonic_ns();
+#endif
+		s->backend = upload_times;
 		if (latency) {
 			CHECK(SDL_WaitForGPUFences(device, true, &b->state->fences[b->ring.frame_index], 1));
 			uint64_t done      = SDL_GetTicksNS();
@@ -121,9 +168,23 @@ int main(int argc, char **argv)
 	b.material_count   = MATERIALS;
 	b.offscreen_target = target;
 	unsigned number    = 0;
+#ifdef VRX_BENCH_SCHEDULING
+	const scene_t scenes[] = {PHASES, MIXED, UNIQUE};
+	for (unsigned i = 0; i < SDL_arraysize(strategies); i++) {
+		strategy = getenv("REVERSE") ? SDL_arraysize(strategies) - i - 1 : i;
+		pool     = (test_pool_t){0};
+		if (strategy)
+			pool_init(&pool, strategy == 3 ? 2 : 8);
+		for (unsigned j = 0; j < SDL_arraysize(scenes); j++)
+			measure(device, &b, download, &frame, &list, scenes[j], (grid_t){400, 250}, latency, &number);
+		if (strategy)
+			pool_fini(&pool);
+	}
+#else
 	for (unsigned g = 0; g < SDL_arraysize(grids); g++)
 		for (unsigned j = 0; j < SDL_arraysize(names); j++)
 			measure(device, &b, download, &frame, &list, j, grids[g], latency, &number);
+#endif
 	CHECK(vrx_t2_sdlgpu_fini(&b));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
