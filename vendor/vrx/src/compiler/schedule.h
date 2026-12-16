@@ -30,7 +30,7 @@ typedef struct vrx_schedule {
 	size_t       capacity, count;
 	uint32_t    *offsets;
 	uint32_t     phase_capacity;
-	bool         grouped, has_boundaries, has_depth, batchable_layout;
+	bool         grouped, has_boundaries, has_depth, batchable_layout, single_indexed;
 } vrx_schedule_t;
 
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *recording, vrx_compile_stats_t *stats);

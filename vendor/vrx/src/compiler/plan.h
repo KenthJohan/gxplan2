@@ -5,7 +5,7 @@
 
 /* [first,end) is phase-local. The first immutable packet supplies all
  * bindings. skip and instances select a contiguous span in expanded order.
- * Only ordered allocation fills request. Arrays need no storage. */
+ * Only ordered allocation fills request. Arrays use UINT32_MAX. */
 typedef struct {
 	uint32_t first, end, skip, instances, request;
 } vrx_batch_t;
@@ -16,7 +16,7 @@ typedef struct {
 	vrx_batch_t      *batches;
 	size_t            used, capacity;
 	uint32_t          combined;
-	uint64_t          table_bytes;
+	uint32_t          table_bytes, tables;
 } vrx_phase_plan_t;
 
 typedef struct vrx_workspace {
@@ -34,11 +34,16 @@ typedef struct {
 	bool state_batches;
 } vrx_inputs_t;
 
+enum { VRX_MAX_JOBS = 8 };
+
 /* Validation and instance jobs divide the total packet count. Phase jobs
- * use packets outside the busiest lane. Zero forces dispatch in tests. */
+ * use packets outside the busiest lane. Emission counts planned draws.
+ * Zero forces dispatch in tests. */
 typedef struct {
-	uint32_t validate, order, batch, instances;
+	uint32_t validate, order, batch, instances, emit, emit_workers;
 } vrx_thresholds_t;
+extern const vrx_thresholds_t vrx_parallel_thresholds;
+
 bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode,
 const vrx_executor_t *executor, vrx_thresholds_t thresholds);
 
@@ -54,9 +59,18 @@ bool             vrx_validate_packets(const vrx_entry_t *entries, size_t count, 
 bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_allocate_tables(vrx_workspace_t *workspace, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats);
-/* Packet range in declared phase order. State runs admit splits inside a batch. */
-void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end, bool state_batches);
-bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot);
+/* Packet range in declared phase order. A single indexed record per packet permits arbitrary cuts. */
+void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end);
+bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, const vrx_executor_t *executor);
+
+/* Prefix offsets and growable writes share the same size domain. */
+static inline bool vrx_t2_add_size(size_t *total, size_t bytes)
+{
+	if (bytes > SIZE_MAX - *total)
+		return false;
+	*total += bytes;
+	return true;
+}
 
 static inline bool vrx_same_slice(vrx_buffer_slice_t a, vrx_buffer_slice_t b)
 {

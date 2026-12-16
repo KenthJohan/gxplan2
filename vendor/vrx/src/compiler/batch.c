@@ -34,7 +34,7 @@ static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 	const uint32_t limit = inputs->snapshot->device.max_instances;
 	uint32_t       i = 0, skip = 0;
 	vrx_interval_t interval = {0};
-	phase->used = phase->combined = phase->table_bytes = 0;
+	phase->used = phase->combined = phase->tables = phase->table_bytes = 0;
 	while (i < phase->count) {
 		if (i == interval.end)
 			interval = phase->scratch[i].interval;
@@ -42,6 +42,7 @@ static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 		vrx_batch_t        batch = {.first = i, .skip = skip};
 		if (first->packet->tag == VRX_ARRAY) {
 			const vrx_gcmd_array_t *array = vrx_payload(first->packet);
+			batch.request                 = UINT32_MAX;
 			batch.instances               = array->instance_count;
 			batch.end                     = ++i;
 		} else {
@@ -73,9 +74,11 @@ static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 				} while (combine && batch.instances < limit && i < interval.end && compatible(first, &phase->entries[i]));
 			}
 			phase->combined += batch.end - batch.first > 1;
-			phase->table_bytes += (uint64_t)batch.instances * sizeof(vrx_instance_record_t);
-			if (phase->table_bytes > inputs->snapshot->uploads->limits.storage_bytes)
+			uint64_t bytes = (uint64_t)batch.instances * sizeof(vrx_instance_record_t);
+			if (bytes > inputs->snapshot->uploads->limits.storage_bytes - phase->table_bytes)
 				return false;
+			phase->table_bytes += bytes;
+			++phase->tables;
 		}
 		if (!append(phase, batch))
 			return false;

@@ -109,6 +109,13 @@ zero tail, alignment and logical request. There is no trailing stride gap.
 Assign disjoint elements to workers after reservation for deterministic
 placement. Independent block reservations are ordered by lock acquisition.
 
+After sealing, the compiler reserves a single contiguous suffix for all
+generated instance tables. Both heads align to 16 bytes once. Each indexed
+batch, including a split, still owns one request and an exact multiple of
+16 bytes. Array draws consume neither. Source and destination offsets advance
+by the same lengths in declared order. Only the coordinator advances heads.
+Exhaustion rejects the entire suffix before any writer starts.
+
 ## Frame lifecycle
 
 At setup, initialize a reusable frame and command list. Each worker has
@@ -208,15 +215,24 @@ references share a single pinned snapshot and matrix coverage proof.
 Each phase exclusively owns both ordering spans and its batch vector.
 Only the calling thread assigns requests in declared order. Instance jobs
 write disjoint ranges of the assigned tables. All writers finish before
-freezing, emitting or rolling back. Failure leaves the same sealed producer
+freezing, emitting or rolling back. Large draw streams may also dispatch
+two joined emission stages. A cut inherits the preceding draw's pipeline,
+layout, material slots, geometry and array uniform within the same pass.
+Each range first counts its exact bytes. The coordinator prefixes the sizes
+and reserves the list once. Workers encode into disjoint bounded ranges.
+The list becomes valid only after all writes agree with their sizes and join.
+Material and sampler tables must support concurrent immutable reads. Failure leaves the same sealed producer
 state as serial compilation. Both modes preserve serial command and table bytes.
 
 The current policy caps each dispatch at eight jobs. One worker runs inline.
 Validation and instance generation need 16,384 packets. Ordering and batching
 need 8,192 and 49,152 packets respectively **outside** the largest stripe
 of phases assigned by declaration index modulo job count. A single phase
-can still split validation and table writes. These are tuning choices for
-the [measured host](../../docs/benchmarks.md#dispatch-thresholds). Use the
+can still split validation and table writes. Parallel emission requires at
+least four workers and 16,384 **planned draws** after batching and splitting.
+Smaller lists use one sequential pass with checked incremental growth.
+These are tuning choices for
+the [phase](../../docs/benchmarks.md#dispatch-thresholds) and [emission](../../docs/benchmarks.md#parallel-emission) workloads. Use the
 serial call if pool latency or contention makes those choices unsuitable.
 
 ## Draw contract
@@ -395,7 +411,7 @@ medians taken independently need not sum to the median trial.
 | `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Sorting includes uniqueness checks |
 | `resolve_ns`, `validate_ns` | Snapshot pinned buffer descriptors and device capabilities, then check draw ranges, layouts and counts in worker order before phase partitioning |
 | `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign generated storage, then fill records |
-| `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes |
+| `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes, any sizing, prefix sums, reservation, dispatch and joins |
 
 The CSV divides total packet and command bytes by input draws, emitted draws
 and combined batches separately. A zero denominator yields `NA`. The latter
@@ -639,6 +655,34 @@ occlusion queries and GNU linker wrapping. It attaches a depth target only
 to the test pass and demo pipelines. Each run compares state-first ordering
 with eight declared depth bands, verifies identical offscreen images and
 divides actual passing samples by covered pixels. See the [6D measurements](../../docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning).
+
+### Allocation and emission experiments
+
+The emission series compares full compile calls on a sealed recording.
+It measures elapsed wall time and process CPU across all persistent threads.
+Keep process clock reads outside the wall interval. Compare normal builds
+with compiler and dispatch timers disabled. Include all binding decisions,
+sizing, reservation, table metadata, writer synchronization and pass changes
+inside compilation. Compare both T2 and staging bytes after timing.
+The [benchmark history](../../docs/benchmarks.md#milestone-6f-allocation-planning-and-t2-emission) records the variants.
+
+```sh
+bash tests/vrx_baseline.sh --emission /tmp/vrx-emission
+python3 -B tests/vrx_parallel.py /tmp/vrx-emission/emission-{on,off}.csv.gz
+```
+
+The runner rotates inline compilation (`serial`), automatic earlier stages
+with inline emission (`front`), the same earlier stages with forced parallel
+emission for two or more draws (`forced`), and the public policy (`auto`).
+It tests 2, 4 and 8 persistent workers. Each group discards one warm-up and
+saves 101 trials. `cpu_ns` retains the historical outer compile wall interval.
+`process_ns` uses the process CPU clock around that interval. `assembly_ns`
+sums allocation, instance generation and emission in each trial. Copy planning
+is separate. `sizing_ns` and `writing_ns` measure the two dispatch barriers
+including worker execution inside `emit_ns`. They are zero without those jobs.
+The off build disables compiler and pool timers. The summary marks disabled
+intervals unavailable. `capacity_B` includes unused list space retained from
+reference warm-up. `peak_B` counts only occupied bytes as above.
 
 ### Parallel experiments
 

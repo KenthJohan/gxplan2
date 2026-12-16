@@ -2,56 +2,81 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool emit(vrx_t2cmd_list_t *list, const void *cmd, size_t size)
+/* A writer owns its cursor and counters. Only the inline writer can
+ * grow the list. A counting writer has no bytes and a SIZE_MAX limit. */
+typedef struct {
+	vrx_t2cmd_list_t *owner;
+	uint8_t          *bytes;
+	size_t            head, limit;
+	uint32_t          pipeline_changes, material_changes;
+	uint64_t          sampler_changes, buffer_changes, instances;
+} writer_t;
+
+static bool reserve(vrx_t2cmd_list_t *list, size_t required)
 {
-	if (size > SIZE_MAX - list->head)
-		return false;
-	size_t required = list->head + size;
-	if (required > list->capacity) {
-		size_t capacity = list->capacity ? list->capacity : 256;
-		while (capacity < required) {
-			if (capacity > SIZE_MAX / 2) {
-				capacity = required;
-				break;
-			}
-			capacity *= 2;
+	if (required <= list->capacity)
+		return true;
+	size_t capacity = list->capacity ? list->capacity : 256;
+	while (capacity < required) {
+		if (capacity > SIZE_MAX / 2) {
+			capacity = required;
+			break;
 		}
-		uint8_t *buffer = realloc((void *)list->buffer, capacity);
-		if (!buffer)
-			return false;
-		list->buffer   = buffer;
-		list->capacity = capacity;
+		capacity *= 2;
 	}
-	memcpy((uint8_t *)list->buffer + list->head, cmd, size);
-	list->head = required;
+	uint8_t *buffer = realloc((void *)list->buffer, capacity);
+	if (!buffer)
+		return false;
+	list->buffer   = buffer;
+	list->capacity = capacity;
 	return true;
 }
 
-static bool emit_op(vrx_t2cmd_list_t *list, vrx_t2op_t op)
+static bool grow(writer_t *out, size_t size)
+{
+	size_t required = out->head;
+	if (!out->owner || !vrx_t2_add_size(&required, size) || !reserve(out->owner, required))
+		return false;
+	out->bytes = (uint8_t *)out->owner->buffer;
+	out->limit = out->owner->capacity;
+	return true;
+}
+
+/* T2 operands can start on a four-byte boundary. Keep each fixed size
+ * visible to the compiler without relying on aligned typed stores. */
+static inline bool emit(writer_t *out, const void *cmd, size_t size)
+{
+	if (size > out->limit - out->head && !grow(out, size))
+		return false;
+	if (out->bytes)
+		memcpy(out->bytes + out->head, cmd, size);
+	out->head += size;
+	return true;
+}
+
+static bool emit_op(writer_t *out, vrx_t2op_t op)
 {
 	vrx_t2cmd_op_t cmd = {(uint32_t)op};
-	return emit(list, &cmd, sizeof(cmd));
+	return emit(out, &cmd, sizeof(cmd));
 }
 
-static bool emit_handle(vrx_t2cmd_list_t *list, vrx_t2op_t op, uint32_t handle)
+static bool emit_handle(writer_t *out, vrx_t2op_t op, uint32_t handle)
 {
 	vrx_t2cmd_bind_handle_t cmd = {(uint32_t)op, handle};
-	return emit(list, &cmd, sizeof(cmd));
+	return emit(out, &cmd, sizeof(cmd));
 }
 
-static bool emit_buffer(vrx_t2cmd_list_t *list, vrx_t2op_t op, vrx_buffer_slice_t slice, uint32_t element_size)
+static bool emit_buffer(writer_t *out, vrx_t2op_t op, vrx_buffer_slice_t slice, uint32_t element_size)
 {
 	vrx_t2cmd_bind_buffer_t cmd = {(uint32_t)op, element_size, slice};
-	return emit(list, &cmd, sizeof(cmd));
+	return emit(out, &cmd, sizeof(cmd));
 }
 
-/* A cache belongs to one physical pass and one compatible shader layout.
- * All references point into the sealed recording. */
+/* The last packet identifies every established binding in this pass.
+ * Layout changes invalidate it before any comparison. */
 typedef struct {
-	const vrx_packet_t   *packet;
-	const vrx_geometry_t *geometry;
-	const float          *matrix;
-	uint32_t              sampler_count;
+	const vrx_packet_t *packet;
+	uint32_t            sampler_count;
 } bindings_t;
 
 static bool same_pair(const vrx_device_t *device, uint32_t a, uint32_t b, uint32_t slot)
@@ -61,14 +86,14 @@ static bool same_pair(const vrx_device_t *device, uint32_t a, uint32_t b, uint32
 	return x.texture == y.texture && x.sampler == y.sampler;
 }
 
-static bool material(vrx_t2cmd_list_t *list, bindings_t *state, const vrx_device_t *device, uint32_t id)
+static bool material(writer_t *out, bindings_t *state, const vrx_device_t *device, uint32_t id)
 {
 	if (state->packet && state->packet->material == id)
 		return true;
 	uint32_t count;
-	if (!device->material_size(device->context, id, &count) || !emit_handle(list, VRX_T2OP_BIND_MATERIAL, id))
+	if (!device->material_size(device->context, id, &count) || !emit_handle(out, VRX_T2OP_BIND_MATERIAL, id))
 		return false;
-	++list->stats.material_changes;
+	++out->material_changes;
 	uint32_t i = 0;
 	while (i < count) {
 		if (i < state->sampler_count && same_pair(device, state->packet->material, id, i)) {
@@ -79,9 +104,12 @@ static bool material(vrx_t2cmd_list_t *list, bindings_t *state, const vrx_device
 		while (i < count && (i >= state->sampler_count || !same_pair(device, state->packet->material, id, i)))
 			++i;
 		vrx_t2cmd_samplers_t cmd = {VRX_T2OP_BIND_SAMPLERS, id, start, i - start};
-		if (!emit(list, &cmd, sizeof(cmd)))
+		if (!emit(out, &cmd, sizeof(cmd)))
 			return false;
-		list->stats.sampler_changes += cmd.count;
+		out->sampler_changes += cmd.count;
+		/* A run ending before count already compared the next equal slot. */
+		if (i < count)
+			++i;
 	}
 	state->sampler_count = count;
 	return true;
@@ -93,7 +121,14 @@ static bool logical_ids(const vrx_packet_t *packet)
 	return indexed->flags & VRX_GCMD_INDEXED_LOGICAL_IDS;
 }
 
-static bool emit_draw(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, bindings_t *state,
+static const vrx_geometry_t *geometry(const vrx_packet_t *packet)
+{
+	if (packet->tag == VRX_ARRAY)
+		return &((const vrx_gcmd_array_t *)vrx_payload(packet))->geometry;
+	return &((const vrx_indexed_packet_t *)vrx_payload(packet))->geometry;
+}
+
+static bool emit_draw(writer_t *out, const vrx_snapshot_t *snapshot, bindings_t *state,
 const vrx_packet_t *packet, const vrx_batch_t *batch)
 {
 	const bool          indexed  = packet->tag == VRX_INDEXED;
@@ -101,82 +136,194 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 	if (!previous || previous->pipeline != packet->pipeline || previous->tag != packet->tag ||
 	    (indexed && logical_ids(previous) != logical_ids(packet))) {
 		*state = (bindings_t){0};
-		if (!emit_handle(list, VRX_T2OP_BIND_PIPELINE, packet->pipeline))
+		if (!emit_handle(out, VRX_T2OP_BIND_PIPELINE, packet->pipeline))
 			return false;
-		++list->stats.pipeline_changes;
+		++out->pipeline_changes;
 	}
-	if (!material(list, state, &snapshot->device, packet->material))
+	if (!material(out, state, &snapshot->device, packet->material))
 		return false;
-	const vrx_gcmd_array_t     *array = vrx_payload(packet);
-	const vrx_indexed_packet_t *mesh  = vrx_payload(packet);
-	const vrx_geometry_t       *g     = indexed ? &mesh->geometry : &array->geometry;
-	const vrx_geometry_t       *old   = state->geometry;
+	const vrx_geometry_t *g   = geometry(packet);
+	const vrx_geometry_t *old = state->packet ? geometry(state->packet) : NULL;
 	if (!old || !vrx_same_slice(g->vertices, old->vertices) || g->vertex_stride != old->vertex_stride) {
-		if (!emit_buffer(list, VRX_T2OP_BIND_VERTEX_BUFFER, g->vertices, g->vertex_stride))
+		if (!emit_buffer(out, VRX_T2OP_BIND_VERTEX_BUFFER, g->vertices, g->vertex_stride))
 			return false;
-		++list->stats.buffer_changes;
+		++out->buffer_changes;
 	}
 	if (indexed) {
 		if (!old) {
 			vrx_buffer_handle_t      storage  = snapshot->uploads->buffers[VRX_FRAME_STORAGE];
 			vrx_t2cmd_bind_storage_t tables[] = {{VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, storage}, {VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}};
-			if (!emit(list, tables, sizeof(tables)))
+			if (!emit(out, tables, sizeof(tables)))
 				return false;
-			list->stats.buffer_changes += 2;
+			out->buffer_changes += 2;
 		}
 		const vrx_upload_request_t       *table = snapshot->uploads->requests + batch->request;
 		vrx_t2cmd_instance_index_offset_t push  = {logical_ids(packet) ? VRX_T2OP_PUSH_LOGICAL_ID_OFFSET : VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, table->destination_offset / sizeof(vrx_instance_record_t)};
-		if (!emit(list, &push, sizeof(push)))
+		if (!emit(out, &push, sizeof(push)))
 			return false;
 		if (!old || !vrx_same_slice(g->indices, old->indices) || g->index_format != old->index_format) {
-			if (!emit_buffer(list, VRX_T2OP_BIND_INDEX_BUFFER, g->indices, g->index_format))
+			if (!emit_buffer(out, VRX_T2OP_BIND_INDEX_BUFFER, g->indices, g->index_format))
 				return false;
-			++list->stats.buffer_changes;
+			++out->buffer_changes;
 		}
-	} else if (!state->matrix || memcmp(state->matrix, array->model_matrix, sizeof(array->model_matrix))) {
-		vrx_t2cmd_model_matrix_t push = {.op = VRX_T2OP_PUSH_MODEL_MATRIX};
-		memcpy(push.matrix, array->model_matrix, sizeof(push.matrix));
-		if (!emit(list, &push, sizeof(push)))
-			return false;
-		state->matrix = array->model_matrix;
+	} else {
+		const vrx_gcmd_array_t *array = vrx_payload(packet);
+		const vrx_gcmd_array_t *prior = old ? vrx_payload(state->packet) : NULL;
+		if (!prior || memcmp(prior->model_matrix, array->model_matrix, sizeof(array->model_matrix))) {
+			vrx_t2cmd_model_matrix_t push = {.op = VRX_T2OP_PUSH_MODEL_MATRIX};
+			memcpy(push.matrix, array->model_matrix, sizeof(push.matrix));
+			if (!emit(out, &push, sizeof(push)))
+				return false;
+		}
 	}
-	state->geometry       = g;
 	state->packet         = packet;
 	vrx_t2cmd_draw_t draw = {indexed ? VRX_T2OP_DRAW_INDEXED : VRX_T2OP_DRAW_ARRAY, g->count, batch->instances};
-	++list->stats.emitted_draws;
-	list->stats.instances += draw.instance_count;
-	return emit(list, &draw, sizeof(draw));
+	out->instances += draw.instance_count;
+	return emit(out, &draw, sizeof(draw));
 }
 
-bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot)
+/* Interior cuts are immediately after a draw, before any following
+ * pass transitions. Only the initial cursor starts outside a pass. */
+typedef struct {
+	uint32_t   pass, phase;
+	size_t     batch;
+	bindings_t bindings;
+} cursor_t;
+
+static bool encode(writer_t *out, const vrx_workspace_t *w, const vrx_snapshot_t *snapshot, cursor_t cursor, const cursor_t *end)
+{
+	const vrx_copy_plan_t *copies = &w->copies;
+	if (!cursor.batch && copies->count) {
+		if (!emit_op(out, VRX_T2OP_BEGIN_COPY_PASS) ||
+		    !emit(out, copies->commands, copies->count * sizeof(*copies->commands)) ||
+		    !emit_op(out, VRX_T2OP_END_COPY_PASS))
+			return false;
+	}
+	for (; cursor.pass < w->schedule.pass_count; cursor.pass++) {
+		const vrx_pass_t *pass = w->schedule.passes + cursor.pass;
+		if (!cursor.batch) {
+			vrx_t2cmd_render_pass_t begin = {VRX_T2OP_BEGIN_RENDER_PASS, pass->color};
+			if (!emit(out, &begin, sizeof(begin)))
+				return false;
+			cursor.bindings = (bindings_t){0};
+		}
+		for (; cursor.phase < pass->first_phase + pass->phase_count; cursor.phase++) {
+			const vrx_phase_plan_t *phase = w->phases + cursor.phase;
+			size_t                  stop  = cursor.phase == end->phase ? end->batch : phase->used;
+			for (size_t j = cursor.batch; j < stop; ++j) {
+				const vrx_batch_t *batch = phase->batches + j;
+				if (!emit_draw(out, snapshot, &cursor.bindings, phase->entries[batch->first].packet, batch))
+					return false;
+			}
+			if (cursor.phase == end->phase)
+				return true;
+			cursor.batch = 0;
+		}
+		if (!emit_op(out, VRX_T2OP_END_RENDER_PASS))
+			return false;
+	}
+	return true;
+}
+
+static void publish(vrx_compile_stats_t *stats, const writer_t *out)
+{
+	stats->pipeline_changes += out->pipeline_changes;
+	stats->material_changes += out->material_changes;
+	stats->buffer_changes += out->buffer_changes;
+	stats->sampler_changes += out->sampler_changes;
+	stats->instances += out->instances;
+}
+
+typedef struct {
+	const vrx_workspace_t *workspace;
+	const vrx_snapshot_t  *snapshot;
+	cursor_t               cuts[VRX_MAX_JOBS + 1];
+	writer_t               writers[VRX_MAX_JOBS];
+} emission_t;
+
+/* A completed draw establishes every binding required for that layout.
+ * The previous packet therefore gives the exact state without replaying
+ * a prefix. Re-read the immutable sampler count once per interior cut. */
+static bool split(emission_t *jobs, uint32_t draws, uint32_t count)
+{
+	const vrx_workspace_t *w      = jobs->workspace;
+	const vrx_device_t    *device = &jobs->snapshot->device;
+	uint32_t               phase = 0, pass = 0;
+	size_t                 before = 0;
+	for (uint32_t i = 1; i < count; i++) {
+		size_t rank = (uint64_t)draws * i / count;
+		while (rank - before > w->phases[phase].used)
+			before += w->phases[phase++].used;
+		while (phase >= w->schedule.passes[pass].first_phase + w->schedule.passes[pass].phase_count)
+			++pass;
+		const vrx_phase_plan_t *p      = w->phases + phase;
+		size_t                  batch  = rank - before;
+		const vrx_packet_t     *packet = p->entries[p->batches[batch - 1].first].packet;
+		bindings_t              state  = {.packet = packet};
+		if (!device->material_size(device->context, packet->material, &state.sampler_count))
+			return false;
+		jobs->cuts[i] = (cursor_t){pass, phase, batch, state};
+	}
+	jobs->cuts[count].phase = w->schedule.phase_count;
+	return true;
+}
+
+static bool range_job(void *context, uint32_t i)
+{
+	emission_t *jobs  = context;
+	writer_t    local = jobs->writers[i];
+	if (!encode(&local, jobs->workspace, jobs->snapshot, jobs->cuts[i], jobs->cuts + i + 1))
+		return false;
+	jobs->writers[i] = local;
+	return !local.bytes || local.head == local.limit;
+}
+
+static bool parallel(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, const vrx_executor_t *executor, uint32_t count)
+{
+	emission_t jobs = {.workspace = list->workspace, .snapshot = snapshot};
+	if (!split(&jobs, list->stats.emitted_draws, count))
+		return false;
+	for (uint32_t i = 0; i < count; i++)
+		jobs.writers[i].limit = SIZE_MAX;
+	if (!executor->dispatch(executor->user, count, range_job, &jobs))
+		return false;
+	size_t total = 0, offsets[VRX_MAX_JOBS];
+	for (uint32_t i = 0; i < count; i++) {
+		offsets[i] = total;
+		if (!vrx_t2_add_size(&total, jobs.writers[i].head))
+			return false;
+	}
+	if (!reserve(list, total))
+		return false;
+	for (uint32_t i = 0; i < count; i++) {
+		writer_t *out = jobs.writers + i;
+		*out          = (writer_t){.bytes = (uint8_t *)list->buffer + offsets[i], .limit = out->head};
+	}
+	if (!executor->dispatch(executor->user, count, range_job, &jobs))
+		return false;
+	for (uint32_t i = 0; i < count; i++)
+		publish(&list->stats, &jobs.writers[i]);
+	list->head = total;
+	return true;
+}
+
+bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, const vrx_executor_t *executor)
 {
 	const vrx_workspace_t *w      = list->workspace;
 	const vrx_copy_plan_t *copies = &w->copies;
-	if (copies->count) {
-		if (!emit_op(list, VRX_T2OP_BEGIN_COPY_PASS) ||
-		    !emit(list, copies->commands, copies->count * sizeof(*copies->commands)) ||
-		    !emit_op(list, VRX_T2OP_END_COPY_PASS))
-			return false;
-		list->stats.emitted_copies = copies->count;
-		for (size_t i = 0; i < copies->count; ++i)
-			list->stats.transferred_bytes += copies->commands[i].destination.byte_size;
+	list->stats.emitted_copies    = copies->count;
+	for (size_t i = 0; i < copies->count; i++)
+		list->stats.transferred_bytes += copies->commands[i].destination.byte_size;
+	uint32_t draws = list->stats.emitted_draws;
+	if (executor && draws >= 2) {
+		uint32_t count = executor->workers < VRX_MAX_JOBS ? executor->workers : VRX_MAX_JOBS;
+		return parallel(list, snapshot, executor, count < draws ? count : draws);
 	}
-	for (uint32_t p = 0; p < w->schedule.pass_count; ++p) {
-		const vrx_pass_t       *pass  = w->schedule.passes + p;
-		vrx_t2cmd_render_pass_t begin = {VRX_T2OP_BEGIN_RENDER_PASS, pass->color};
-		if (!emit(list, &begin, sizeof(begin)))
-			return false;
-		bindings_t state = {0};
-		for (uint32_t i = 0; i < pass->phase_count; ++i) {
-			const vrx_phase_plan_t *phase = w->phases + pass->first_phase + i;
-			for (size_t j = 0; j < phase->used; ++j) {
-				const vrx_batch_t *batch = phase->batches + j;
-				if (!emit_draw(list, snapshot, &state, phase->entries[batch->first].packet, batch))
-					return false;
-			}
-		}
-		if (!emit_op(list, VRX_T2OP_END_RENDER_PASS))
-			return false;
-	}
+	writer_t out = {.owner = list, .bytes = (uint8_t *)list->buffer, .limit = list->capacity};
+	cursor_t end = {.phase = w->schedule.phase_count};
+	if (!encode(&out, w, snapshot, (cursor_t){0}, &end))
+		return false;
+	publish(&list->stats, &out);
+	list->head = out.head;
 	return true;
 }

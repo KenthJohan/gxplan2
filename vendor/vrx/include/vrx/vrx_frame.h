@@ -63,6 +63,9 @@ typedef struct {
 } vrx_executor_t;
 
 /** @brief Frame boundary. Compile with optional parallel stages on an existing pool.
+ * Workers may read immutable material and sampler tables concurrently.
+ * The resulting command and instance bytes match inline compilation.
+ * All dispatched work joins before publishing a list or rolling back.
  * @param frame Active frame after all producers join.
  * @param list Reusable destination, replaced as in @ref vrx_frame_compile.
  * @param mode Reference or optimized emission.

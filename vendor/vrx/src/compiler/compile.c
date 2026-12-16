@@ -57,13 +57,12 @@ static bool prepare_phases(vrx_workspace_t *w, const vrx_recording_t *r)
 
 /* Keep the reduction bounded and independent of encoder count. Each
  * invocation owns its result slot. No compiler atomics or per-packet jobs. */
-enum { MAX_JOBS = 8 };
 typedef struct {
 	vrx_workspace_t *workspace;
 	vrx_validation_t validation;
 	vrx_inputs_t     inputs;
 	uint32_t         count;
-	bool             shared[MAX_JOBS];
+	bool             shared[VRX_MAX_JOBS];
 } jobs_t;
 
 static uint32_t cut(uint32_t n, uint32_t i, uint32_t count)
@@ -77,7 +76,7 @@ static bool run(jobs_t *jobs, const vrx_executor_t *executor, uint32_t work, uin
 		jobs->count = 1;
 		return job(jobs, 0);
 	}
-	jobs->count = executor->workers < MAX_JOBS ? executor->workers : MAX_JOBS;
+	jobs->count = executor->workers < VRX_MAX_JOBS ? executor->workers : VRX_MAX_JOBS;
 	if (jobs->count > units)
 		jobs->count = units;
 	return executor->dispatch(executor->user, jobs->count, job, jobs);
@@ -133,7 +132,7 @@ static bool instances(void *context, uint32_t i)
 {
 	jobs_t  *jobs = context;
 	uint32_t n    = jobs->workspace->schedule.count;
-	vrx_gather_instances(jobs->workspace, jobs->validation.transforms->ring, cut(n, i, jobs->count), cut(n, i + 1, jobs->count), jobs->inputs.state_batches);
+	vrx_gather_instances(jobs->workspace, jobs->validation.transforms->ring, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
 	return true;
 }
 
@@ -144,8 +143,8 @@ static uint32_t phase_work(const vrx_workspace_t *w, const vrx_executor_t *execu
 	const vrx_schedule_t *s = &w->schedule;
 	if (!executor || s->phase_count < 2)
 		return 0;
-	uint32_t loads[MAX_JOBS] = {0}, largest = 0;
-	uint32_t jobs = executor->workers < MAX_JOBS ? executor->workers : MAX_JOBS;
+	uint32_t loads[VRX_MAX_JOBS] = {0}, largest = 0;
+	uint32_t jobs = executor->workers < VRX_MAX_JOBS ? executor->workers : VRX_MAX_JOBS;
 	for (uint32_t i = 0; i < s->phase_count; ++i) {
 		uint32_t load = loads[i % jobs] += w->phases[i].count;
 		if (load > largest)
@@ -225,8 +224,9 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	stats->instance_ns = elapsed(&stage);
 	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
-	stats->copy_ns = elapsed(&stage);
-	if (!vrx_emit(list, &snapshot))
+	stats->copy_ns     = elapsed(&stage);
+	bool parallel_emit = executor && executor->workers >= thresholds.emit_workers && stats->emitted_draws >= thresholds.emit;
+	if (!vrx_emit(list, &snapshot, parallel_emit ? executor : NULL))
 		goto fail;
 	stats->emit_ns      = elapsed(&stage);
 	list->ring          = ring;
@@ -255,13 +255,16 @@ bool vrx_frame_compile_parallel(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_
 			vrx_t2cmd_list_clear(list);
 		return false;
 	}
-	/* See the packet and phase sweeps in docs/benchmarks.md. State-run
-	 * batching is cheaper per packet than even dense ordering. */
-	const vrx_thresholds_t thresholds = {
-	.validate  = 16384,
-	.order     = 8192,
-	.batch     = 49152,
-	.instances = 16384,
-	};
-	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, thresholds);
+	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, vrx_parallel_thresholds);
 }
+
+/* See the packet and phase sweeps in docs/benchmarks.md. State-run
+ * batching is cheaper per packet than even dense ordering. */
+const vrx_thresholds_t vrx_parallel_thresholds = {
+.validate     = 16384,
+.order        = 8192,
+.batch        = 49152,
+.instances    = 16384,
+.emit         = 16384,
+.emit_workers = 4,
+};

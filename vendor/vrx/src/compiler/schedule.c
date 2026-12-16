@@ -104,6 +104,8 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 				common_flags &= draw->flags;
 				layout_flags |= draw->flags;
 				instance_counts |= draw->instance_count;
+			} else {
+				instance_counts = UINT32_MAX;
 			}
 			depth |= packet->depth;
 			if (partition) {
@@ -115,7 +117,8 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 		}
 	}
 	/* Validation checks counts and flags and identifies all-indexed frames. Equal AND/OR proves every indexed layout agrees. */
-	s->batchable_layout = instance_counts == 1 && common_flags == layout_flags && (common_flags & VRX_GCMD_INDEXED_BATCHABLE);
+	s->single_indexed   = instance_counts == 1;
+	s->batchable_layout = s->single_indexed && common_flags == layout_flags && (common_flags & VRX_GCMD_INDEXED_BATCHABLE);
 	s->grouped          = grouped;
 	s->has_boundaries   = flags != 0;
 	s->has_depth        = depth != 0;

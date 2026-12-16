@@ -86,6 +86,25 @@ static uint32_t align_offset(uint32_t offset, uint32_t alignment)
 	return (offset + alignment - 1) & ~(alignment - 1);
 }
 
+/* Called with exclusive ownership, either under the producer lock or
+ * after sealing. Capacity includes gaps, useful bytes exclude them. */
+static inline bool claim(vrx_upload_plan_t *plan, vrx_frame_arena_t arena, uint32_t capacity,
+uint32_t alignment, uint32_t count, uint32_t span, uint32_t useful, vrx_reservation_t *base)
+{
+	vrx_frame_usage_t *used = &plan->used;
+	uint32_t           dst  = align_offset(used->destination[arena], alignment);
+	uint32_t           src  = plan->partitioned ? plan->source_base[arena] + dst : align_offset(used->staging, alignment);
+	if (count > plan->limits.max_uploads - used->count || span > plan->limits.staging_bytes - src || span > capacity - dst)
+		return false;
+	*base = (vrx_reservation_t){used->count, src, dst};
+	used->count += count;
+	if (used->staging < src + span)
+		used->staging = src + span;
+	used->destination[arena] = dst + span;
+	used->useful += useful;
+	return true;
+}
+
 #ifdef VRX_BENCH_CONTENTION
 _Thread_local uint64_t vrx_failed_exchanges;
 #endif
@@ -129,23 +148,12 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 		++vrx_failed_exchanges;
 #endif
 	}
-	vrx_frame_usage_t *used = &plan->used;
-	uint32_t           dst  = align_offset(used->destination[arena], alignment);
-	uint32_t           src  = plan->partitioned ? plan->source_base[arena] + dst : align_offset(used->staging, alignment);
-	if (count > plan->limits.max_uploads - used->count ||
-	    span > plan->limits.staging_bytes - src || span > capacity - dst) {
-		atomic_store_explicit(&plan->busy, false, memory_order_release);
-		return false;
-	}
-	uint32_t index = used->count;
-	used->count += count;
-	if (used->staging < src + span)
-		used->staging = src + span;
-	used->destination[arena] = dst + span;
-	used->useful += count * bytes;
+	vrx_reservation_t base;
+	bool              ok = claim(plan, arena, capacity, alignment, count, span, count * bytes, &base);
 	atomic_store_explicit(&plan->busy, false, memory_order_release);
-
-	dst += ring->frame_index * capacity;
+	if (!ok)
+		return false;
+	uint32_t src = base.source, dst = base.destination + ring->frame_index * capacity, index = base.request;
 	uint8_t *ptr = ring->mapped_base + src;
 	for (uint32_t i = 0; i < count; ++i) {
 		uint32_t offset           = i * stride;
@@ -173,14 +181,15 @@ uint32_t bytes, uint32_t alignment, vrx_gring_block_t *block)
 	       reserve(ring, usage, count, bytes, alignment, &block->first, &block->stride);
 }
 
-bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t *request)
+bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t bytes, vrx_reservation_t *base)
 {
-	/* Only ordered assembly can reserve after sealing. Publish the exact
-	 * request index to both gather and emission once reservation succeeds. */
-	vrx_gring_slice_t table;
-	if (ring->uploads->state != VRX_SEALED || !reserve(ring, VRX_BUFFER_STORAGE, 1, bytes, 16, &table, NULL))
+	vrx_upload_plan_t *plan     = ring->uploads;
+	uint32_t           capacity = plan->limits.storage_bytes;
+	if (plan->state != VRX_SEALED || !count || count > bytes / 16 || bytes % 16 || ((uintptr_t)ring->mapped_base & 15))
 		return false;
-	*request = ring->uploads->used.count - 1;
+	if (!claim(plan, VRX_FRAME_STORAGE, capacity, 16, count, bytes, bytes, base))
+		return false;
+	base->destination += ring->frame_index * capacity;
 	return true;
 }
 

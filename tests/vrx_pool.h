@@ -23,6 +23,7 @@ typedef struct test_pool {
 	unsigned          count, rotation, calls, fail_call;
 	bool              stop, delay, profile;
 	uint64_t          startup, dispatch, join, imbalance, longest;
+	uint64_t          previous_call, last_call;
 } test_pool_t;
 
 static void barrier(test_pool_t *p)
@@ -87,8 +88,11 @@ static bool dispatch(void *user, uint32_t count, vrx_compile_job_t job, void *co
 	p->dispatch += first - before;
 	p->join += after - last;
 	p->longest += longest;
-	if (p->profile)
+	if (p->profile) {
 		p->imbalance += longest - shortest;
+		p->previous_call = p->last_call;
+		p->last_call     = after - before;
+	}
 	p->context = NULL;
 	return ok;
 }

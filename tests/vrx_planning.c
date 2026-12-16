@@ -262,7 +262,7 @@ static void worker_boundaries(enum input_case which)
 		assert(vrx_frame_compile(&frame, &serial, mode) == valid);
 		uint8_t bytes[4096];
 		memcpy(bytes, backend.ring.mapped_base, serial.staging_size);
-		for (unsigned trial = 0; trial < 4; trial++) {
+		for (unsigned trial = 0; trial < 6; trial++) {
 			pool.calls = 0;
 			if (valid) {
 				/* Abort after each joined stage, including completed writes. */
@@ -341,6 +341,18 @@ static void single_phase(void)
 			assert(a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
 			assert(a.staging_size == b.staging_size && !memcmp(copy, backend.ring.mapped_base, b.staging_size));
 		}
+		/* The same inputs yield n reference draws. Only these reach the
+		 * emission threshold, including a large uncoalesced copy prefix. */
+		pool.calls = 0;
+		assert(vrx_frame_compile(&frame, &a, VRX_COMPILE_REFERENCE));
+		assert(a.stats.emitted_draws == n && a.stats.emitted_copies == n + 1);
+		memset(backend.ring.mapped_base + n * 64, 0xcd, n * 16);
+		assert(vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_REFERENCE, &pool.executor));
+		assert(pool.calls == (n == N ? 4u : 0u));
+		assert(a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
+		assert(b.staging_size == n * 80 && !memcmp(copy, backend.ring.mapped_base, b.staging_size));
+		vrx_validated_frame_t checked;
+		assert(!vrx_validate_commands(&backend, &b, &checked));
 		free(copy);
 		assert(vrx_t2_sdlgpu_cancel(&backend));
 	}
@@ -351,8 +363,117 @@ static void single_phase(void)
 	assert(vrx_t2_sdlgpu_fini(&backend));
 }
 
+/* Each job starts after a draw. Exercise inherited slots, uniforms and
+ * geometry, including cuts before empty phases and an empty pass. */
+static void range_bindings(void)
+{
+	vrx_t2_sdlgpu_t backend;
+	test_backend_init(&backend, 256);
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
+	SDL_GPUTextureSamplerBinding pairs[2][4];
+	vrx_sdlgpu_material_t        materials[2];
+	for (unsigned m = 0; m < 2; m++) {
+		for (unsigned i = 0; i < 4; i++)
+			pairs[m][i] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&pairs[m && !(i % 2)][i], (SDL_GPUSampler *)&gpu};
+		materials[m] = (vrx_sdlgpu_material_t){pairs[m], 4};
+	}
+	backend.materials                    = materials;
+	backend.material_count               = 2;
+	SDL_GPUGraphicsPipeline *pipelines[] = {backend.pipelines[0], backend.pipelines[0]};
+	backend.pipelines                    = pipelines;
+	backend.pipeline_count               = 2;
+	vrx_phase_desc_t phases[3]           = {0};
+	vrx_pass_desc_t  passes[]            = {{.phases = phases, .phase_count = 3}, {.id = 1}, {.id = 2, .phases = phases, .phase_count = 1}, {.id = 3}};
+	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, 4}));
+	vrx_gcmd_array_t draw = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
+	for (unsigned i = 0; i < 8; i++) {
+		draw.model_matrix[1] = i >= 3;
+		vrx_draw_t meta      = {.pass = i >= 4 ? 2 : 0, .phase = i == 2 || i == 3 ? 2 : 0, .sequence = i, .material = i >= 2, .pipeline = i >= 6};
+		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), meta, &draw));
+	}
+	test_pool_t pool = {.delay = true};
+	pool_init(&pool, 8);
+	vrx_t2cmd_list_t a = {0}, b = {0};
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
+		assert(vrx_frame_compile(&frame, &a, mode));
+		assert(a.stats.pipeline_changes == 3 && a.stats.material_changes == 4 && a.stats.sampler_changes == 14 && a.stats.buffer_changes == 3);
+		vrx_t2cmd_list_free(&b);
+		b.capacity = a.head;
+		b.buffer   = malloc(a.head);
+		assert(b.buffer);
+		const uint8_t *exact = b.buffer;
+		for (unsigned trial = 0; trial < 8; trial++) {
+			memset((void *)b.buffer, 0xcd, a.head);
+			assert(vrx_compile(&frame, &b, mode, &pool.executor, (vrx_thresholds_t){0}));
+			assert(exact == b.buffer && b.head == b.capacity && b.head == a.head && !memcmp(a.buffer, b.buffer, a.head));
+			assert(b.stats.instances == 8 && b.stats.sampler_changes == 14 && b.stats.pipeline_changes == 3 && b.stats.material_changes == 4 && b.stats.buffer_changes == 3);
+			vrx_validated_frame_t checked;
+			assert(!vrx_validate_commands(&backend, &b, &checked));
+		}
+	}
+	pool_fini(&pool);
+	vrx_t2cmd_list_free(&a);
+	vrx_t2cmd_list_free(&b);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
+/* One producer tail leaves a twelve-byte gap to the first table.
+ * Eleven records exactly fill both the byte budget and request log. */
+static void suffix_capacity(bool partitioned, bool over)
+{
+	vrx_t2_sdlgpu_t backend;
+	uint32_t        base = partitioned ? 512 : 0;
+	test_backend_init_limits(&backend, &(vrx_frame_limits_t){base + 256, 256, 256, 256, over ? 14 : 13});
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 12, 1024}));
+	test_begin(&backend, &frame);
+	vrx_gring_slice_t matrix, tail;
+	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrix));
+	memset(matrix.cpu_ptr, 0, 64);
+	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 1, 1, &tail));
+	memset(tail.cpu_ptr, 1, 1);
+	memset(backend.ring.mapped_base + base + 68, 0xcd, 12);
+	vrx_gcmd_indexed_t draw = {
+	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
+	.transforms     = matrix.destination,
+	.instance_count = 1};
+	for (unsigned i = 0; i < (over ? 12u : 11u); i++)
+		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = i}, &draw));
+	vrx_t2cmd_list_t   list = {0};
+	vrx_upload_plan_t *plan = backend.ring.uploads;
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
+		assert(vrx_frame_compile(&frame, &list, mode) == !over);
+		if (over) {
+			assert(!list.head && plan->state == VRX_SEALED && plan->used.count == 2 && plan->used.staging == base + 68 && plan->used.destination[VRX_FRAME_STORAGE] == 68);
+			continue;
+		}
+		assert(plan->used.count == 13 && plan->used.staging == base + 256 && plan->used.destination[VRX_FRAME_STORAGE] == 256);
+		for (unsigned i = 0; i < 11; i++) {
+			const vrx_upload_request_t *r = plan->requests + 2 + i;
+			assert(r->bytes == 16 && r->source_offset == base + 80 + i * 16 && r->destination_offset == 80 + i * 16);
+		}
+		for (unsigned i = 68; i < 80; i++)
+			assert(backend.ring.mapped_base[base + i] == 0xcd);
+		vrx_validated_frame_t checked;
+		assert(!vrx_validate_commands(&backend, &list, &checked));
+	}
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_t2_sdlgpu_fini(&backend));
+}
+
 int main(void)
 {
+	size_t size = SIZE_MAX - 64;
+	assert(vrx_t2_add_size(&size, 64) && size == SIZE_MAX);
+	assert(!vrx_t2_add_size(&size, 1) && size == SIZE_MAX);
+	range_bindings();
+	for (unsigned i = 0; i < 4; i++)
+		suffix_capacity(i & 1, i & 2);
+
 	for (int i = DIFFERENT_MESH; i <= TABLE_LIMIT; i++)
 		worker_boundaries(i);
 	single_phase();

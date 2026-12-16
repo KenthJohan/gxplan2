@@ -73,7 +73,11 @@ uint32_t            vrx_frame_capacity(const vrx_frame_limits_t *limits, vrx_fra
 vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t arena);
 
 /* Joined producer snapshot, followed by a replaceable compiler suffix. */
-bool     vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t *request);
+typedef struct {
+	uint32_t request, source, destination;
+} vrx_reservation_t;
+/* The compiler fills the reserved request slots with consecutive whole tables. */
+bool     vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t bytes, vrx_reservation_t *base);
 void     vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges);
 void     vrx_uploads_rollback(vrx_upload_plan_t *plan);
 bool     vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group);
