@@ -151,8 +151,16 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 
 #### 6G.3. Scheduling, backend replay and application contention
 
+Run 6G.3A and 6G.3B in separate sessions. Record the isolated costs before introducing contention.
+
+##### 6G.3A. Backend replay and validation
+
+- [ ] Repeat the [6G.2 dynamic and resident geometry cases](docs/benchmarks.md#resident-geometry-and-dynamic-updates) for identical and unique meshes. Alternate run order. Separate T1 recording from preparation and SDL replay. Match draw and binding counts, verify images and retain GPU copy and whole-buffer timestamps. Use shared sparse uploads to distinguish replay cost from queue saturation and slot waits.
 - [ ] Investigate the [6G.1 increase in replay cost per draw](docs/benchmarks.md#scaling-interpretation-and-limits) at 1k, 10k, 25k, 50k, 75k and 100k unique draws. Compare VRX replay with direct SDL GPU recording of the same commands. Vary geometry, material and pipeline changes independently against a fixed-state draw loop. Match native work and images within each pair. Report time per draw, tails and cache counters where available. Reuse the direct SDL control in 6I.
 - [ ] Profile backend validation separately for copies, pass commands, bindings and draws. Report counts, total time and cost per command. Check instrumentation overhead against ordinary runs and preserve all validation and rejection checks.
+
+
+##### 6G.3B. Parallel scheduling and Flecs simulation contention
 
 - [ ] Recheck [6E dispatch thresholds](docs/benchmarks.md#dispatch-thresholds) with different executor latencies and worker availability, both idle and competing with representative simulation jobs. Compare inline and parallel latency, synchronization overhead and aggregate worker CPU time where supported.
 - [ ] Stress oversized indivisible batches and skewed phase sizes. Measure worker imbalance and repeat long runs near dispatch thresholds. Report sample counts, median, P95 and P99 alongside the 6E controls.
@@ -166,12 +174,14 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 
 #### 6G.5. Resource lifetime and memory stress
 
+- [ ] Compare retained staging capacity per slot and across all slots with peak occupied bytes and the highest addressed offset. Repeat after demand subsides to quantify unused capacity and partition gaps.
 - [ ] Repeat the 6G.3 draw sweep in ascending and descending order. Track backend command allocations and driver memory where observable. Separate peak usage from capacity retained after GPU completion and report any measurement gaps.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
 - [ ] Track occupied bytes, retained capacity and measurable worker and executor overhead. Stress creation, release, cancellation and slot reuse with submissions in flight. Compare equivalent T2 and staging bytes across inline and delayed parallel execution.
 
 #### 6G.6. Integrated regression evaluation
 
+- [ ] Rerun the [6G.2 upload controls](docs/benchmarks.md#milestone-6g2-upload-strategies-and-staging-budgets) and [sealed table planning cases](docs/benchmarks.md#planning-the-sealed-suffix). Compare planning and compile tails, copy counts, bytes, GPU copy time and throughput. Verify sparse gaps and reference output. Keep [repacking](docs/benchmarks.md#repacking-crossover) experimental unless repeated latency and throughput measurements support a policy across payload sizes, fragmentation levels and devices.
 - [ ] Rerun the full [6G.1 scaling matrix](docs/benchmarks.md#scaling-results) across five scenes and four sizes twice per mode. Verify images and native work counts. Compare stage medians, P95, P99, serialized latency and continuous throughput against the archived baseline. Explain changes in physical work separately from timing changes.
 - [ ] Rerun the [6D ordering matrix](docs/benchmarks.md#independent-ordering-experiments) after integration. Compare all 25 cases for replay correctness, compiler time, tails and peak memory.
 - [ ] Retain the [6C validation and recording probes](vendor/vrx/README.md#validation-and-recording-experiments) as regression tests. After integration, compare sequential validation and direct encoder writes with [6C results](docs/benchmarks.md#matched-6c-results) across 1, 2, 4 and 8 persistent workers. Report per-draw costs separately from total time. Check whether the [6E sequential validation increase](docs/benchmarks.md#validation-locality-and-phase-scaling) persists against both 6C and 6D across repeated runs.
@@ -188,6 +198,7 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 - [ ] Compare per-entity handles, relationships, shared components, external render descriptions and hybrid layouts. Measure table fragmentation, migration and maintenance costs alongside the recording work saved.
 - [ ] Compare full extraction with per-entity and spatial-group CPU frustum culling before upload. Verify visible sets across cameras and test sharing extracted data between views.
 - [ ] Prototype incremental updates against a full rebuild at 0%, 1%, 5%, 10%, 25%, 50% and 100% changed entities. Include creation, deletion and archetype migration. Use the results to scope 8B.
+- [ ] At each change rate, compare clustered and scattered Flecs updates. Record contiguous destination range lengths, ranges per frame, useful bytes and physical copies. Save repeatable update patterns for 8B.
 - [ ] Record query, transform propagation, visibility, extraction, packing, recording, compilation, submission and GPU timings. Include frame latency, throughput, aggregate CPU, worker utilization, allocation count, copied bytes, commands per visible entity, entities per batch, table count, mean table size and migration rate.
 
 | Repeatable scene | Target entities | Focus |
@@ -218,6 +229,7 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 - [ ] Introduce `graph/` for dependency analysis and live pass selection. Feed its constraints into the existing compiler scheduler and retain the explicit pass sequence for graph-free frames.
 - [ ] Add logical copy and compute work alongside render passes. Declare buffer ranges and texture mip, layer and aspect ranges with stage and access intent. Cover vertex, index, uniform, storage, indirect, sampled, attachment and transfer access.
 - [ ] Model partial buffer updates with explicit writable ranges. Allow copies to span padding only when initialized and exclusively owned by the update. Test that untouched gaps retain prior contents and producer dependencies.
+- [ ] Apply the [sealed table optimization](docs/benchmarks.md#planning-the-sealed-suffix) only within one dependency interval and one proven contiguous source and destination reservation. Test adjacent ranges separated by a consumer, distinct reservations and gaps against reference execution.
 - [ ] Track GPU-generated buffer writes through later copies, shader reads and indirect draws. Test shuffled producers and consumers with overlapping and disjoint ranges.
 - [ ] Derive common accesses from geometry, materials and phase attachments. Require additional shader side effects to be declared. Track dependencies per pass or work group, splitting at necessary boundaries.
 - [ ] Introduce logical resource versions and explicit edges. Allow a producer version to be declared before workers record its consumers. Reject missing producers, ambiguous writes, undeclared reads and cycles with named diagnostics.
@@ -232,6 +244,7 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 - [ ] Use the final compiler schedule for lifetime analysis in `graph/`. Plan physical passes in `compiler/` and assign reusable allocations in `resources/`.
 - [ ] Merge compatible logical render passes after scheduling. Check attachments, clears, loads, stores, resolves, sampling, side effects and synchronization. Preserve intermediate results where required.
 - [ ] Compute first and last use after culling and scheduling. Include all queues and in-flight references. Keep frame allocations distinct from shorter-lived graph resources.
+- [ ] Use known upload sizes after graph culling and scheduling to compare [adaptive staging quotas](docs/benchmarks.md#changing-source-budgets) with fixed partitions at equal capacity. Measure planning cost, unused bytes, partition rejections, actual allocation failures and frame-time tails separately. Preserve the existing path for unknown demand.
 - [ ] Pool compatible transient buffers and textures on SDL GPU. Add physical memory aliasing only on backends that expose it and only when execution guarantees nonoverlapping lifetimes. Emit required reuse barriers.
 - [ ] Report logical and physical pass counts, peak transient bytes, pool reuse and attachment traffic.
 
@@ -241,7 +254,7 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 
 - [ ] Use the 6H crossover measurements to compare persistent draw descriptions with frame-local recording after graph lifetime planning is available. Keep stable renderer handles independent of Flecs entity IDs.
 - [ ] Define invalidation for geometry, material, pipeline and layout changes. Separate reusable state from per-view visibility, depth, transforms and ordering. Test migration, handle reuse and deferred retirement across in-flight frames.
-- [ ] Repeat the 6H update-density sweep and measure rebuild cost, memory, upload volume and total frame time. Expose changed ranges to graph scheduling and document which data should move to GPU tables in Milestone 9.
+- [ ] Replay the clustered and scattered 6H updates. Compare full rebuilds, contiguous dirty ranges and dirty pages at several page sizes. Verify unchanged records and measure rebuild cost, memory, upload volume and total frame time. Expose changed ranges to graph scheduling and document which data should move to GPU tables in Milestone 9.
 
 **Done when** incremental and full rebuilds agree across updates and multiple views, and measurements justify which persistent paths to retain.
 
@@ -249,7 +262,7 @@ Verified 2026-12-16 on GeForce RTX 5080 and integrated Radeon. The [matched seri
 
 - [ ] Expose indirect execution capabilities through the backend contract. Keep draw strategy selection in `compiler/` and persistent GPU table allocation in `resources/`.
 - [ ] Build persistent geometry, material, object and transform tables. Upload changed ranges only. Allocate per-frame visibility, instance-index, draw-parameter and indirect argument buffers.
-- [ ] Benchmark dense persistent tables and dirty-page uploads against individual range copies, CPU repacking and compute scatter where supported. Vary the fraction and clustering of changed records. Verify unchanged records and compare CPU time, GPU time, transfer bytes, copy count and scratch memory.
+- [ ] Reuse the 8B update patterns and CPU baselines. Benchmark dense persistent tables and dirty-page uploads against individual range copies, CPU repacking and compute scatter where supported. Vary the fraction and clustering of changed records. Verify unchanged records and compare CPU time, GPU time, transfer bytes, copy count and scratch memory.
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
 - [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Test empty visibility, capacity limits and visibility changes.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
