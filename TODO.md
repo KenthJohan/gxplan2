@@ -24,9 +24,9 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-Work through **6A–6G** in order. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. [6C](docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency) moved draw validation before phase partitioning and reduced recording costs. [6D](docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning) reduced serial ordering and batch planning costs. [6E](docs/benchmarks.md#milestone-6e-parallel-phase-compilation) added optional parallel compilation. [6F](docs/benchmarks.md#milestone-6f-allocation-planning-and-t2-emission) reduced allocation and instance costs and added deterministic parallel emission. Preserve the shared and gapped controls for 6G.
+Work through **6A–6I** in order. Finish integrated VRX measurements in 6G, test Flecs extraction in 6H and compare renderers in 6I before designing the graph. The [6A GPU controls](docs/benchmarks.md#gpu-controls-for-6g) identified the cost of 8,192 small transfers. [6B](docs/benchmarks.md#milestone-6b-upload-allocation-and-fragmentation) reduced interleaved writes to two copies when staging covers the three destination budgets. [6C](docs/benchmarks.md#milestone-6c-validation-and-recording-efficiency) moved draw validation before phase partitioning and reduced recording costs. [6D](docs/benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning) reduced serial ordering and batch planning costs. [6E](docs/benchmarks.md#milestone-6e-parallel-phase-compilation) added optional parallel compilation. [6F](docs/benchmarks.md#milestone-6f-allocation-planning-and-t2-emission) reduced allocation and instance costs and added deterministic parallel emission. Preserve the shared and gapped controls for 6G.
 
-Each submilestone can occupy a separate session. Keep the whole section here until all seven pass the shared verification checklist, then archive Milestone 6 together.
+Each submilestone can occupy a separate session. Keep the whole section here until all nine pass the shared verification checklist, then archive Milestone 6 together.
 
 For each experiment, save an unchanged control before editing, compare matched inputs with the existing harness, verify reference replay and record raw results and decisions in the [benchmark history](docs/benchmarks.md). Report total time alongside stage costs, memory and tail latency. A rejected optimization is a valid result. Keep changes only when a representative workload improves and the tradeoffs are documented.
 
@@ -129,23 +129,79 @@ All 30,704 persistent observations and 58,176 final emission trials passed. All 
 
 ### 6G. Real GPU performance and integration
 
+Run 6G.1–6G.6 as separate experiments. Capture matched controls and record results before proceeding to the next stage.
+
+#### 6G.1. GPU scaling and measurement boundaries
+
+- [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
+- [ ] Sweep 1k, 10k, 50k and 100k inputs where practical for identical, unique, material-heavy, mixed and multi-phase scenes. Document practical limits. Separate recording, compilation, backend validation, SDL replay, submission, waits and GPU time. Measure latency and steady-state throughput separately.
+
+#### 6G.2. Upload strategies and staging budgets
+
 - [ ] Run 1, 4, 16, 32 and 64 MiB uploads on real hardware with a no-copy control. Reuse the [6B timing breakdown and controls](docs/benchmarks.md#6b-controls-for-6g) and rerun its small-write and mixed workloads with direct partitions, bulk reservations, shared staging and conditional repacking after 6C–6F. Separate GPU copy time and throughput from validation, replay, CPU submission and synchronization waits.
 - [ ] Report active staging placement, per-destination capacity and peak utilization. Hold writes and destination budgets fixed while testing the nearest valid staging sizes below, at and above the [direct placement threshold](vendor/vrx/README.md#frame-allocation). Record copy count, bytes and CPU/GPU tails.
 - [ ] Keep separate regression cases for contiguous, interleaved, mixed and genuinely sparse writes. Verify untouched bytes by readback. Sweep payload size and fragmentation to find when conditional repacking pays for its CPU and scratch costs. Repeat on other GPU architectures when available.
 - [ ] Compare adaptive partition budgets with fixed budgets at equal total capacity under changing vertex, index and storage demand. Track allocation failures, unused space and frame-time spikes separately from repacking.
-- [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
-- [ ] Repeat the [6D depth bucket experiment](docs/benchmarks.md#depth-buckets-and-gpu-checks) at higher resolutions and with more expensive fragment shaders. Compare passing samples, draw counts, CPU and GPU timings and verify matching images.
+- [ ] Test planning a contiguous physical upload for sealed compiler-generated instance tables. Preserve logical table validation, alignment, revision checks and rollback.
+
+#### 6G.3. Scheduling and application contention
+
 - [ ] Recheck [6E dispatch thresholds](docs/benchmarks.md#dispatch-thresholds) with different executor latencies and worker availability, both idle and competing with representative simulation jobs. Compare inline and parallel latency, synchronization overhead and aggregate worker CPU time where supported.
 - [ ] Stress oversized indivisible batches and skewed phase sizes. Measure worker imbalance and repeat long runs near dispatch thresholds. Report sample counts, median, P95 and P99 alongside the 6E controls.
+- [ ] Use a small Flecs simulation with 100k entities updating position, velocity and transforms as a contention control. Keep simulation outside VRX and reserve ECS rendering for 6H. Compare simulation alone, rendering alone and concurrent execution.
+- [ ] Compare inline compilation, parallel preparation with inline emission, automatic emission and restricted worker availability. Include fragmented sampler changes. Test whether binding complexity or estimated output bytes improve draw-count thresholds after charging estimation costs.
+
+#### 6G.4. Mixed scenes and rendering policies
+
+- [ ] Repeat the [6D depth bucket experiment](docs/benchmarks.md#depth-buckets-and-gpu-checks) at higher resolutions and with more expensive fragment shaders. Compare passing samples, draw counts, CPU and GPU timings and verify matching images.
 - [ ] Measure shared-geometry performance in representative mixed frames. Compare a homogeneous control with one or a few incompatible draws in the same interval, across a cut and in a separate phase. Add multiple meshes, depth variation, transparency, UI and debug phases to a mostly homogeneous scene. Check whether unaffected phases retain the 6D gains.
-- [ ] Rerun the [6D ordering matrix](docs/benchmarks.md#independent-ordering-experiments) after integration. Compare all 25 cases for replay correctness, compiler time, tails and peak memory.
+
+#### 6G.5. Resource lifetime and memory stress
+
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
+- [ ] Track occupied bytes, retained capacity and measurable worker and executor overhead. Stress creation, release, cancellation and slot reuse with submissions in flight. Compare equivalent T2 and staging bytes across inline and delayed parallel execution.
+
+#### 6G.6. Integrated regression evaluation
+
+- [ ] Rerun the [6D ordering matrix](docs/benchmarks.md#independent-ordering-experiments) after integration. Compare all 25 cases for replay correctness, compiler time, tails and peak memory.
 - [ ] Retain the [6C validation and recording probes](vendor/vrx/README.md#validation-and-recording-experiments) as regression tests. After integration, compare sequential validation and direct encoder writes with [6C results](docs/benchmarks.md#matched-6c-results) across 1, 2, 4 and 8 persistent workers. Report per-draw costs separately from total time. Check whether the [6E sequential validation increase](docs/benchmarks.md#validation-locality-and-phase-scaling) persists against both 6C and 6D across repeated runs.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
 
-**Done when** real GPU results and reference comparisons establish the combined impact of retained changes, including submission overhead, memory cost and tail latency.
+**Done when** real GPU results and reference comparisons establish the combined impact of retained changes, including submission overhead, memory cost and tail latency. Preserve the controls for 6H and 6I.
 
-**Milestone 6 is done when** 6A–6G are verified, each retained optimization has measured benefits and documented tradeoffs, and the shared verification checklist passes.
+### 6H. Flecs and VRX integration experiments
+
+- [ ] Use [apps/flecs_demo1](apps/flecs_demo1/project.json) as the experiment. Audit its existing gfx dependency and Vrx module before wiring in the public VRX API. Keep Flecs components, queries, scheduling and entity identity outside `vendor/vrx`. Verify the standalone library and demo still build independently of Flecs.
+- [ ] Establish a deterministic baseline that queries render state and world transforms, uploads transforms and records one draw per visible entity. Check expanded instance order, bindings and rendered images against the same scene without ECS extraction.
+- [ ] Compare allocation per entity, query batch, worker and whole extraction. Compare individual draws with instanced commands for proven compatible contiguous ranges. Preserve logical IDs, phase boundaries, depth ties and UI order across table changes.
+- [ ] Map parallel query work to exclusive encoders with 1, 2, 4 and 8 workers. Publish transforms before extraction and join before compilation. Test pool reuse, nested dispatch, oversubscription and entity deletion while previous frames are in flight.
+- [ ] Compare per-entity handles, relationships, shared components, external render descriptions and hybrid layouts. Measure table fragmentation, migration and maintenance costs alongside the recording work saved.
+- [ ] Compare full extraction with per-entity and spatial-group CPU frustum culling before upload. Verify visible sets across cameras and test sharing extracted data between views.
+- [ ] Prototype incremental updates against a full rebuild at 0%, 1%, 5%, 10%, 25%, 50% and 100% changed entities. Include creation, deletion and archetype migration. Use the results to scope 8B.
+- [ ] Record query, transform propagation, visibility, extraction, packing, recording, compilation, submission and GPU timings. Include frame latency, throughput, aggregate CPU, worker utilization, allocation count, copied bytes, commands per visible entity, entities per batch, table count, mean table size and migration rate.
+
+| Repeatable scene | Target entities | Focus |
+|---|---:|---|
+| Forest | 100k | Shared geometry and bulk instancing |
+| Asteroids | 50k | 1,000 meshes and 10 textures |
+| City | 100k | Mostly static objects and multiple views |
+| Crowd | 100k | Frequent transform updates |
+| Particles | 1M | Dynamic data volume |
+| Mixed world | 100k | Multiple phases and materials |
+| UI | 10k | Strict painter order |
+| Entity churn | 100k | Creation, deletion and migration |
+
+**Done when** equivalent strategies agree on visible instances and output, measurements identify when grouping and incremental extraction pay off, and the graph design has documented inputs for resource ownership, multi-view reuse and simulation overlap. Record capacity limits for scenes that cannot reach target size.
+
+### 6I. External renderer comparisons
+
+- [ ] Replay common scenes from 6G and 6H through VRX on SDL GPU, direct SDL GPU and bgfx. Start with repeated geometry, unique meshes, material variation, asteroids and UI. Separate ECS preparation from renderer costs.
+- [ ] Compare identical physical work first, then each implementation's best legal strategy for equivalent images. Match hardware, backend where possible, shaders, geometry, visibility, resolution, buffering, worker budget and release settings. Document unavoidable differences.
+- [ ] Separate cold start from warmed runs. Disable presentation throttling for throughput tests. Report stage times, aggregate CPU, GPU time, frame latency and tails, throughput, draw and copy counts, transfer bytes and occupied and retained memory.
+
+**Done when** reproducible results identify VRX overhead and optimization benefits by workload, with image checks and explicit comparison limits. Reuse these controls for indirect rendering in Milestone 9.
+
+**Milestone 6 is done when** 6A–6I are verified, each retained optimization has measured benefits and documented tradeoffs, and the shared verification checklist passes.
 
 ## 7. Add dependency-driven scheduling and the render graph
 
@@ -171,6 +227,14 @@ All 30,704 persistent observations and 58,176 final emission trials passed. All 
 
 **Done when** overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs.
 
+## 8B. Persistent render descriptions and incremental ECS updates
+
+- [ ] Use the 6H crossover measurements to compare persistent draw descriptions with frame-local recording after graph lifetime planning is available. Keep stable renderer handles independent of Flecs entity IDs.
+- [ ] Define invalidation for geometry, material, pipeline and layout changes. Separate reusable state from per-view visibility, depth, transforms and ordering. Test migration, handle reuse and deferred retirement across in-flight frames.
+- [ ] Repeat the 6H update-density sweep and measure rebuild cost, memory, upload volume and total frame time. Expose changed ranges to graph scheduling and document which data should move to GPU tables in Milestone 9.
+
+**Done when** incremental and full rebuilds agree across updates and multiple views, and measurements justify which persistent paths to retain.
+
 ## 9. Add GPU-driven rendering incrementally
 
 - [ ] Expose indirect execution capabilities through the backend contract. Keep draw strategy selection in `compiler/` and persistent GPU table allocation in `resources/`.
@@ -179,6 +243,7 @@ All 30,704 persistent observations and 58,176 final emission trials passed. All 
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
 - [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Test empty visibility, capacity limits and visibility changes.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
+- [ ] Repeat the 6I comparisons with direct Vulkan and multi-draw indirect where supported. Compare GPU visibility against the 6H CPU controls on the same scenes.
 
 **Done when** GPU-generated work matches the reference scene and improves measured frame time on the target workload.
 
