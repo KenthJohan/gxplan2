@@ -55,6 +55,36 @@ static uint64_t transferred[MAX_RECORDINGS];
 #define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
 #define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
 
+#ifdef VRX_BENCH_AUDIT
+/* Count native state only in the untimed audit process. */
+static uint32_t pipelines[MAX_RECORDINGS], sets[MAX_RECORDINGS], vertices[MAX_RECORDINGS], indices[MAX_RECORDINGS];
+
+static void VKAPI_CALL bind_pipeline(VkCommandBuffer cmd, VkPipelineBindPoint point, VkPipeline pipeline)
+{
+	++pipelines[recordings];
+	DEVICE_FN(CmdBindPipeline)
+	(cmd, point, pipeline);
+}
+static void VKAPI_CALL bind_sets(VkCommandBuffer cmd, VkPipelineBindPoint point, VkPipelineLayout layout, uint32_t first, uint32_t count, const VkDescriptorSet *bindings, uint32_t offsets, const uint32_t *dynamic)
+{
+	sets[recordings] += count;
+	DEVICE_FN(CmdBindDescriptorSets)
+	(cmd, point, layout, first, count, bindings, offsets, dynamic);
+}
+static void VKAPI_CALL bind_vertices(VkCommandBuffer cmd, uint32_t first, uint32_t count, const VkBuffer *buffers, const VkDeviceSize *offsets)
+{
+	vertices[recordings] += count;
+	DEVICE_FN(CmdBindVertexBuffers)
+	(cmd, first, count, buffers, offsets);
+}
+static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, VkIndexType type)
+{
+	++indices[recordings];
+	DEVICE_FN(CmdBindIndexBuffer)
+	(cmd, buffer, offset, type);
+}
+#endif
+
 static VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *allocator, VkInstance *out)
 {
 	VkLayerInstanceCreateInfo *link = (void *)info->pNext;
@@ -233,6 +263,9 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		 * deltas within a continuous, warmed throughput series. */
 		uint64_t interval = (uint64_t)(((ticks[1] - previous_end) & mask) * ns_per_tick);
 		previous_end      = ticks[1];
+#ifdef VRX_BENCH_AUDIT
+		printf(" vk_pipeline=%u vk_sets=%u vk_vertex=%u vk_index=%u", pipelines[i], sets[i], vertices[i], indices[i]);
+#endif
 		printf(" native_draws=%u native_instances=%" PRIu64 " end_interval_ns=%" PRIu64, draws[i], instances[i], interval);
 #endif
 #ifdef VRX_BENCH_OVERDRAW
@@ -263,6 +296,12 @@ static PFN_vkVoidFunction intercept(const char *name)
 	HOOK(CmdBeginRenderPass, render);
 #ifdef VRX_BENCH_SCALING
 	HOOK(CmdDrawIndexed, draw_indexed);
+#ifdef VRX_BENCH_AUDIT
+	HOOK(CmdBindPipeline, bind_pipeline);
+	HOOK(CmdBindDescriptorSets, bind_sets);
+	HOOK(CmdBindVertexBuffers, bind_vertices);
+	HOOK(CmdBindIndexBuffer, bind_indices);
+#endif
 #endif
 #ifdef VRX_BENCH_OVERDRAW
 	HOOK(CmdEndRenderPass, end_render);

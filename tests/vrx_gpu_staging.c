@@ -10,7 +10,15 @@ static SDL_GPUDevice           *device;
 static SDL_Window              *window;
 static SDL_GPUTexture          *target;
 static SDL_GPUTransferBuffer   *download;
-static SDL_GPUGraphicsPipeline *graphics;
+static SDL_GPUGraphicsPipeline *graphics[2];
+#ifdef VRX_BENCH_REPLAY
+static bool   reverse_order;
+static bool   sdl_pair;
+static grid_t sweep_grid;
+#ifdef VRX_BENCH_VALIDATION
+vrx_validation_cost_t vrx_validation_cost;
+#endif
+#endif
 static vrx_sdlgpu_material_t    materials[MATERIALS];
 static vrx_frame_t              frame;
 static vrx_t2cmd_list_t         list;
@@ -22,6 +30,14 @@ static const grid_t             large = {400, 250}, small = {64, 64};
 static SDL_GPUBuffer           *native[2];
 static vrx_buffer_slice_t       meshes[2];
 
+static grid_t dimensions(const series_t *s)
+{
+#ifdef VRX_BENCH_REPLAY
+	if (sweep)
+		return sweep_grid;
+#endif
+	return s->work == GRID ? small : large;
+}
 static void triangle(void *vertices, void *indices, unsigned j)
 {
 	float    c   = shade(j) / 255.f;
@@ -74,7 +90,7 @@ static void prefill(vrx_t2_sdlgpu_t *b)
  * contiguous destination slices independent of source placement. */
 static void draw(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r)
 {
-	grid_t            grid = s->work == GRID ? small : large;
+	grid_t            grid = dimensions(s);
 	unsigned          n = grid.cols * grid.rows, group = n / s->groups;
 	bool              persistent = s->policy == STATIC_MESH;
 	vrx_gring_slice_t v[1024], i[1024], m[1024];
@@ -204,16 +220,21 @@ static void placement(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r)
  * Instance indices follow stable phase, material, then submission order. */
 static void check_draw(const series_t *s, vrx_t2_sdlgpu_t *b, const uint8_t *data)
 {
-	grid_t          grid         = s->work == GRID ? small : large;
+	grid_t          grid         = dimensions(s);
 	unsigned        n            = grid.cols * grid.rows;
 	const uint32_t *records      = (const uint32_t *)(data + n * 130);
 	unsigned        offsets[256] = {0};
+	scene_t         order        = s->scene;
+#ifdef VRX_BENCH_REPLAY
+	if (sweep)
+		order = IDENTICAL;
+#endif
 	for (unsigned j = 0; j < n; j++) {
 		uint8_t v[60], i[6], m[64];
 		triangle(v, i, j);
 		matrix(m, grid, j);
 		CHECK(!memcmp(data + 60 * j, v, 60) && !memcmp(data + 60 * n + 6 * j, i, 6) && !memcmp(data + 66 * n + 64 * j, m, 64));
-		offsets[s->scene == PHASES ? j % 4 : material_id(s->scene, j)]++;
+		offsets[s->scene == PHASES ? j % 4 : material_id(order, j)]++;
 	}
 	unsigned total = 0;
 	for (unsigned j = 0; j < 256; j++) {
@@ -222,7 +243,7 @@ static void check_draw(const series_t *s, vrx_t2_sdlgpu_t *b, const uint8_t *dat
 		total += count;
 	}
 	for (unsigned j = 0; j < n; j++) {
-		unsigned        rank  = offsets[s->scene == PHASES ? j % 4 : material_id(s->scene, j)]++;
+		unsigned        rank  = offsets[s->scene == PHASES ? j % 4 : material_id(order, j)]++;
 		const uint32_t *entry = records + 4 * rank;
 		CHECK(entry[0] == b->ring.frame_index * b->transforms.capacity + j && !(entry[1] | entry[2] | entry[3]));
 	}
@@ -231,8 +252,14 @@ static void check_draw(const series_t *s, vrx_t2_sdlgpu_t *b, const uint8_t *dat
 static void readback(const series_t *s, vrx_t2_sdlgpu_t *b, const observation_t *r, unsigned seed, bool reference)
 {
 	bool rendering = s->work == GEOMETRY || s->work == GRID;
-	if (rendering)
-		verify(device, target, download, s->scene, s->work == GRID ? small : large, reference && s->policy != STATIC_MESH);
+	if (rendering) {
+#ifdef VRX_BENCH_REPLAY
+		bool first = sweep ? sdl_pair == reverse_order : s->policy == (reverse_order ? STATIC_MESH : FULL);
+#else
+		bool first = s->policy != STATIC_MESH;
+#endif
+		verify(device, target, download, s->scene, dimensions(s), reference && first);
+	}
 	if (!r->stats.transferred_bytes)
 		return;
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
@@ -282,14 +309,23 @@ static void report(const series_t *s, const observation_t *r, int sample)
 {
 	const vrx_compile_stats_t *t = &r->stats;
 	const vrx_frame_limits_t  *l = &s->limits;
-	printf("frame=%u scene=%s policy=%s mode=%s sample=%d groups=%u staging_B=%u vertex_B=%u index_B=%u storage_B=%u"
+	printf("frame=%u ", ++number);
+#ifdef VRX_BENCH_REPLAY
+	printf("path=%s pipelines=%u materials=%u samplers=%" PRIu64 " buffers=%" PRIu64 " ", sdl_pair ? "sdl" : "vrx", t->pipeline_changes, t->material_changes, t->sampler_changes, t->buffer_changes);
+#ifdef VRX_BENCH_VALIDATION
+	const char *labels[] = {"upload", "pass", "bind", "draw"};
+	for (unsigned i = 0; i < COST_COUNT; i++)
+		printf("%s_count=%u %s_ns=%" PRIu64 " ", labels[i], r->cost.count[i], labels[i], r->cost.ns[i]);
+#endif
+#endif
+	printf("scene=%s policy=%s mode=%s sample=%d groups=%u staging_B=%u vertex_B=%u index_B=%u storage_B=%u"
 	       " direct=%u failures=%u occupied_B=%u high_B=%u scratch_B=%u repacked_B=%u"
 	       " vertex_used=%u index_used=%u storage_used=%u vertex_budget=%u index_budget=%u storage_budget=%u"
 	       " input=%u draws=%u instances=%" PRIu64 " requests=%u copies=%u useful_B=%" PRIu64 " transfer_B=%" PRIu64 " peak_B=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%u"
 	       " reserve_ns=%" PRIu64 " fill_ns=%" PRIu64 " record_ns=%" PRIu64 " select_ns=%" PRIu64 " repack_ns=%" PRIu64 " compile_ns=%" PRIu64
 	       " allocate_ns=%" PRIu64 " instance_ns=%" PRIu64 " copy_ns=%" PRIu64 " cpu_ns=%" PRIu64 " wait_ns=%" PRIu64 " validation_ns=%" PRIu64
 	       " replay_ns=%" PRIu64 " submit_ns=%" PRIu64 " completion_wait_ns=%" PRIu64 " latency_ns=%" PRIu64 " interval_ns=%" PRIu64 "\n",
-	++number, s->name, policies[s->policy], latency ? "latency" : "throughput", sample, s->groups, l->staging_bytes, l->vertex_bytes, l->index_bytes, l->storage_bytes,
+	s->name, policies[s->policy], latency ? "latency" : "throughput", sample, s->groups, l->staging_bytes, l->vertex_bytes, l->index_bytes, l->storage_bytes,
 	r->direct, r->failures, r->occupied, r->high, r->scratch, r->repacked, r->used[0], r->used[1], r->used[2], r->budget[0], r->budget[1], r->budget[2],
 	t->input_draws, t->emitted_draws, t->instances, t->requested_copies, t->emitted_copies, t->useful_bytes, t->transferred_bytes, t->peak_bytes + r->scratch, t->t1_bytes, r->t2,
 	r->reserve, r->fill, r->record, r->select, r->repack, r->compile, t->allocate_ns, t->instance_ns, t->copy_ns, r->cpu, r->backend.wait, r->backend.validate,
@@ -298,7 +334,11 @@ static void report(const series_t *s, const observation_t *r, int sample)
 
 static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 {
-	const vrx_phase_desc_t phases[]                           = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
+	vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
+#ifdef VRX_BENCH_REPLAY
+	if (sweep)
+		phases[0].order = VRX_PHASE_STRICT;
+#endif
 	const vrx_pass_desc_t  pass                               = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = phases, .phase_count = s->scene == PHASES ? 4 : 1};
 	const vrx_frame_desc_t desc                               = {&pass, 1};
 	vrx_upload_plan_t     *p                                  = b->ring.uploads;
@@ -308,7 +348,10 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 		observation_t *r         = results + (k + CHECKS + WARMUP);
 		bool           reference = k == -CHECKS - WARMUP;
 		unsigned       seed = k + 11, phase = (unsigned)(k + 8) % 4;
-		upload_times   = (upload_times_t){0};
+		upload_times = (upload_times_t){0};
+#ifdef VRX_BENCH_REPLAY
+		direct_sdl = sdl_pair && !reference;
+#endif
 		uint64_t start = SDL_GetTicksNS();
 		CHECK(vrx_t2_sdlgpu_begin(b));
 		if (reference && s->work == SPARSE)
@@ -326,6 +369,9 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 		CHECK(vrx_t2_sdlgpu_submit(b, &list));
 		uint64_t submitted = SDL_GetTicksNS();
 		r->backend         = upload_times;
+#ifdef VRX_BENCH_VALIDATION
+		r->cost = vrx_validation_cost;
+#endif
 		if (latency) {
 			CHECK(SDL_WaitForGPUFences(device, true, &b->state->fences[b->ring.frame_index], 1));
 			r->latency = SDL_GetTicksNS() - start;
@@ -359,8 +405,8 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 static void initialize(vrx_t2_sdlgpu_t *b, const vrx_frame_limits_t *limits)
 {
 	CHECK(vrx_t2_sdlgpu_init(b, device, window, limits));
-	b->pipelines        = &graphics;
-	b->pipeline_count   = 1;
+	b->pipelines        = graphics;
+	b->pipeline_count   = graphics[1] ? 2 : 1;
 	b->materials        = materials;
 	b->material_count   = MATERIALS;
 	b->offscreen_target = target;
@@ -386,10 +432,35 @@ static void geometry(void)
 	vrx_frame_limits_t limits = {15 * MIB, 6 * MIB, MIB, 8 * MIB, MAX_INPUT + 3};
 	initialize(&b, &limits);
 	prefill(&b);
+#ifdef VRX_BENCH_REPLAY
+	for (unsigned j = 0; j <= UNIQUE; j++)
+		for (unsigned k = 0; k < 2; k++)
+			measure(&(series_t){names[j], GEOMETRY, k ^ reverse_order, 0, 1, j, limits}, &b);
+#ifndef VRX_BENCH_VALIDATION
+	if (!latency) {
+		sweep                  = true;
+		const grid_t  sizes[]  = {{100, 10}, {200, 50}, {250, 100}, {250, 200}, {300, 250}, {400, 250}};
+		const char   *states[] = {"fixed", "geometry", "material", "pipeline"};
+		const scene_t scenes[] = {IDENTICAL, UNIQUE, MATERIAL, IDENTICAL};
+		for (unsigned g = 0; g < SDL_arraysize(sizes); g++) {
+			sweep_grid = sizes[reverse_order ? SDL_arraysize(sizes) - 1 - g : g];
+			for (unsigned j = 0; j < 4; j++) {
+				replay_state = j;
+				for (unsigned k = 0; k < 2; k++) {
+					sdl_pair = k ^ reverse_order;
+					measure(&(series_t){states[j], GEOMETRY, FULL, 0, 1, scenes[j], limits}, &b);
+				}
+			}
+		}
+		sdl_pair = sweep = false;
+	}
+#endif
+#else
 	for (unsigned j = 0; j < SDL_arraysize(names); j++) {
 		for (unsigned p = FULL; p <= STATIC_MESH; p++)
 			measure(&(series_t){names[j], GEOMETRY, p, 0, 1, j, limits}, &b);
 	}
+#endif
 	for (unsigned a = 0; a < 2; a++)
 		CHECK(vrx_buffer_release(b.resources, meshes[a].buffer));
 	CHECK(vrx_t2_sdlgpu_fini(&b));
@@ -399,6 +470,9 @@ static void geometry(void)
 
 static void experiments(void)
 {
+#ifdef VRX_BENCH_REPLAY
+	run((series_t){"sparse", SPARSE, SHARED, 0, WRITES, UNIQUE, {2 * MIB, 256 * 1024, 2 * MIB, 512 * 1024, WRITES}});
+#else
 	const unsigned volumes[] = {0, 1, 4, 16, 32, 64};
 	for (unsigned j = 0; j < SDL_arraysize(volumes); j++)
 		run((series_t){"volume", SCALE, SHARED, volumes[j] * MIB, 1, 0, {64 * MIB, MIB, MIB, 64 * MIB, WRITES}});
@@ -420,6 +494,7 @@ static void experiments(void)
 				run((series_t){"fragments", FRAGMENTS, p, sizes[j], runs[k], 0, {16 * MIB, 8 * MIB, MIB, 8 * MIB, WRITES}});
 	for (unsigned p = FIXED; p <= ADAPTIVE; p++)
 		run((series_t){"budget", BUDGET, p, 0, 3 * CHUNKS, 0, {3 * MIB, 2 * MIB, 2 * MIB, 2 * MIB, 3 * CHUNKS}});
+#endif
 }
 
 int main(int argc, char **argv)
@@ -437,7 +512,11 @@ int main(int argc, char **argv)
 	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){
 	                                               .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = 64 * MIB});
 	CHECK(target && download);
-	graphics = pipeline(device, window);
+	graphics[0] = pipeline(device, window);
+#ifdef VRX_BENCH_REPLAY
+	graphics[1]   = pipeline(device, window);
+	reverse_order = getenv("REVERSE") != NULL;
+#endif
 	SDL_GPUTextureSamplerBinding pairs[MATERIALS];
 
 	create_materials(device, pairs, materials);
@@ -449,7 +528,10 @@ int main(int argc, char **argv)
 	experiments();
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	SDL_ReleaseGPUGraphicsPipeline(device, graphics);
+	SDL_ReleaseGPUGraphicsPipeline(device, graphics[0]);
+#ifdef VRX_BENCH_REPLAY
+	SDL_ReleaseGPUGraphicsPipeline(device, graphics[1]);
+#endif
 	for (unsigned j = 0; j < MATERIALS; j++)
 		SDL_ReleaseGPUTexture(device, pairs[j].texture);
 	SDL_ReleaseGPUSampler(device, pairs[0].sampler);

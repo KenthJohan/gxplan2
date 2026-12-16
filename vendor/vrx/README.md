@@ -758,3 +758,18 @@ output after timing. Its serial and reference warm-ups check independent
 logical order, records and bindings. The ordinary planning suite additionally
 delays workers and forces failures. See the [6E results](../../docs/benchmarks.md#milestone-6e-parallel-phase-compilation)
 for the workload definitions, overhead accounting and tails.
+
+### Backend replay measurements
+
+Run `bash tests/vrx_baseline.sh --gpu-replay /tmp/replay` with the staging
+benchmark prerequisites. The direct SDL comparison replaces only recording
+after full validation. Both paths use the same frame slot, uploads, submit
+and fence ownership. Strict single-instance draws keep the state sweep
+unbatched. Pipeline changes invalidate all bindings. The separate
+`VRX_BENCH_VALIDATION` build clocks successful commands including decoding,
+grouping uniform pushes with bindings and pass boundaries separately from
+uploads. Ordinary builds omit the inner probes.
+
+Run `VRX_REPLAY_AUDIT=1 bash tests/vrx_baseline.sh --gpu-replay /tmp/bindings`
+separately to compare Vulkan pipeline, descriptor set, vertex and index
+bindings. Exclude these instrumented frames from timing comparisons.

@@ -15,8 +15,12 @@ enum { WIDTH  = 800,
 	MATERIALS = 256,
 	MAX_INPUT = 100000,
 	WARMUP    = 3,
-	SAMPLES   = 101,
-	CHECKS    = 2 };
+#ifdef VRX_BENCH_AUDIT
+	SAMPLES = 1,
+#else
+	SAMPLES = 101,
+#endif
+	CHECKS = 2 };
 typedef enum { IDENTICAL,
 	UNIQUE,
 	MATERIAL,
@@ -120,6 +124,9 @@ static void fill_grid(grid_t grid, const vrx_gring_slice_t *v, const vrx_gring_s
 	}
 }
 
+#ifdef VRX_BENCH_REPLAY
+static bool sweep;
+#endif
 static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_slice_t v, vrx_buffer_slice_t i, vrx_buffer_slice_t m)
 {
 	for (unsigned j = 0; j < n; j++) {
@@ -130,6 +137,13 @@ static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_
 		.instance_count = 1,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 		vrx_draw_t meta = {.sequence = j, .phase = scene == PHASES ? j % 4 : 0, .material = material_id(scene, j)};
+#ifdef VRX_BENCH_REPLAY
+		if (sweep) {
+			draw.flags = 0;
+			if (replay_state == PIPELINE_STATE)
+				meta.pipeline = j % 2;
+		}
+#endif
 		CHECK(vrx_encoder_indexed(encoder, meta, &draw));
 	}
 }

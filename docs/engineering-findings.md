@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **6G.2**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **6G.3A**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -35,7 +35,9 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 | Mixed | 20,204 | 7.73 | 2.33 | 0.90 |
 | Unique | 100,000 | 23.11 | 14.80 | 2.19 |
 
-**The bottleneck changes with physical draw count.** Preparation and recording consumed about 71% of CPU time for identical geometry. For unique geometry, replay consumed 64% and backend validation took 2.74 ms. Replay rose from about 87 ns/draw at 1k to 148 ns/draw at 100k. These measurements cannot assign the increase to VRX, SDL or the driver. The simple shaders and tiny textures also limit predictions for production scenes.
+**The bottleneck changes with physical draw count.** Preparation and recording consumed about 71% of CPU time for identical geometry. For unique geometry, replay consumed 64% and backend validation took 2.74 ms. Replay rose from about 87 ns/draw at 1k to 148 ns/draw at 100k. The [6G.3A direct comparison](benchmarks.md#direct-sdl-recording) narrowed the cause. With unique geometry, direct SDL itself rose by 41–46 ns/draw against 47–48 ns for VRX. Fixed bindings stayed nearly flat. VRX added about 12 ns/draw at 100k in either order. Prioritize reducing physical binding work before rewriting dispatch. Cache counters were unavailable and SDL and driver costs remain combined. The simple shaders and tiny textures also limit predictions for production scenes.
+
+[Validation](benchmarks.md#validation-cost-and-probe-overhead) scales with both command count and nested data. One draw can check 100k instances and one copy can check 100,001 requests. Budget from ordinary totals. Per-command clocks raised unique validation from 2.65 to 20.06 ms. [Sparse uploads](benchmarks.md#geometry-residency-and-queue-waits) instead filled the queue, with 3.89 ms waiting for slot reuse alongside 3.31 ms replay. Residency consistently reduced fill and transfer, while the earlier T1 gap shrank with alternating order.
 
 ## What changes upload cost
 
@@ -52,7 +54,7 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 
 ## Open questions and evaluation practice
 
-- **6G.3A and 6G.3B.** Compare equivalent direct SDL recording with VRX replay and isolate validation costs before adding executor and Flecs contention. Keep dynamic and resident geometry controls. Separate queue waits from replay.
+- **6G.3B.** Use the [isolated controls](benchmarks.md#reproducing-the-replay-comparison) when introducing executor and Flecs contention. Keep slot waits separate from recording costs.
 - **6H and 6I.** Keep Flecs extraction in the experimental app. Measure clustered and scattered changes at equal update density. Compare external renderers first at equivalent physical work, then at equivalent output. Current data cannot establish a cross-library ranking.
 - **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture) and [research references](research.md).
 

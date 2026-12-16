@@ -21,7 +21,7 @@ NESTED = ("allocate_ns", "instance_ns", "copy_ns")
 TIMES = (*CPU, *NESTED, "cpu_ns", "gpu_copy_ns", "gpu_ns", *LATENCY, *CADENCE)
 
 
-def check(row: Row, mode: str) -> None:
+def check(row: Row, mode: str, strict_draws: int = 0) -> None:
     def val(key: str) -> int:
         return int(row[key])
 
@@ -45,9 +45,9 @@ def check(row: Row, mode: str) -> None:
     direct = cap >= sum(val(a + "_B") for a in ARENAS)
     failures = draws = inputs = repacked = 0
     useful = transfer = size
-    if scene in SCENES or scene == "grid":
-        inputs = 4096 if scene == "grid" else 100000
-        draws = inputs if ref or scene == "grid" else expected(scene, inputs)[0]
+    if strict_draws or scene in SCENES or scene == "grid":
+        inputs = strict_draws or (4096 if scene == "grid" else 100000)
+        draws = inputs if strict_draws or ref or scene == "grid" else expected(scene, inputs)[0]
         static = policy == "static"
         requests = draws + (1 if static else 3 * groups)
         useful = transfer = inputs * (80 if static else 146)
@@ -194,7 +194,7 @@ def summarize(directory: Path, paths: list[Path]) -> None:
                                 *(max(series(m)) for m in METRICS), sum(series("failures")),
                                 round(cap - sum(series("occupied_B")) / len(measured)),
                                 round(100 * max(series("occupied_B")) / cap, 4),
-                                *(v for t in TIMES for v in (["NA"] * 3 if t in missing else percentiles(series(t)))),
+                                *(v for t in TIMES for v in (["NA"] * 3 if t in missing else list(map(str, percentiles(series(t)))))),
                                 *(rate(t, 10**9 * len(measured)) for t in CADENCE),
                                 rate("gpu_copy_ns", total), rate("end_interval_ns", total),
                                 sum(v > limit for v in elapsed), max(elapsed)])

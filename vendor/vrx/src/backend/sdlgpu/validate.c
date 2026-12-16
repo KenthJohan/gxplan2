@@ -1,4 +1,7 @@
 #include "internal.h"
+#ifdef VRX_BENCH_VALIDATION
+#include <SDL3/SDL_timer.h>
+#endif
 #include <string.h>
 #include "../../attachment.h"
 
@@ -44,7 +47,13 @@ vrx_validated_frame_t *validated)
 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
 	uint32_t                instance_index_base = 0;
 	size_t                  cursor              = 0;
+#ifdef VRX_BENCH_VALIDATION
+	vrx_validation_cost = (vrx_validation_cost_t){0};
+#endif
 	while (cursor < list->head) {
+#ifdef VRX_BENCH_VALIDATION
+		uint64_t start = SDL_GetTicksNS();
+#endif
 		vrx_t2cmd_op_t op;
 		if (list->head - cursor < sizeof(op))
 			goto invalid;
@@ -220,6 +229,14 @@ vrx_validated_frame_t *validated)
 		default:
 			goto invalid;
 		}
+#ifdef VRX_BENCH_VALIDATION
+		uint64_t elapsed = SDL_GetTicksNS() - start;
+		unsigned group   = op.op == VRX_T2OP_UPLOAD_BUFFER ? UPLOAD_COST : op.op <= VRX_T2OP_END_RENDER_PASS ? PASS_COST :
+		                                                                   op.op >= VRX_T2OP_DRAW_INDEXED    ? DRAW_COST :
+		                                                                                                       BIND_COST;
+		vrx_validation_cost.ns[group] += elapsed;
+		vrx_validation_cost.count[group]++;
+#endif
 	}
 	if (pass || copy || !begun || (plan->used.count && !copied) || next_table != plan->used.count)
 		goto invalid;

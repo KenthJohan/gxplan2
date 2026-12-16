@@ -22,3 +22,16 @@ const char *vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cm
 vrx_validated_frame_t *validated);
 bool        vrx_t2_sdlgpu_replay(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
        SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame);
+
+#ifdef VRX_BENCH_VALIDATION
+enum { UPLOAD_COST,
+	PASS_COST,
+	BIND_COST,
+	DRAW_COST,
+	COST_COUNT };
+typedef struct {
+	uint64_t ns[COST_COUNT];
+	unsigned count[COST_COUNT];
+} vrx_validation_cost_t;
+extern vrx_validation_cost_t vrx_validation_cost;
+#endif

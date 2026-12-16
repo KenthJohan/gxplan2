@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
+    --emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -71,7 +71,7 @@ if [[ ${1:-} == --controls || ${1:-} == --parallel-controls ]]; then
     exit 0
 fi
 
-if [[ ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --gpu-staging && ${1:-} != --gpu-scaling && ${1:-} != --uploads ]]; then
+if [[ ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --gpu-replay && ${1:-} != --gpu-staging && ${1:-} != --gpu-scaling && ${1:-} != --uploads ]]; then
     for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
         compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
         if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
@@ -91,8 +91,11 @@ summary_flags=()
 if [[ $1 == --overdraw ]]; then
     layer_flags+=(-DVRX_BENCH_OVERDRAW)
     summary_flags+=(--overdraw)
-elif [[ $1 == --gpu-staging ]]; then
+elif [[ $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING -DVRX_BENCH_STAGING)
+    if [[ $1 == --gpu-replay && ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
+        layer_flags+=(-DVRX_BENCH_AUDIT)
+    fi
 elif [[ $1 == --gpu-scaling ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING)
 fi
@@ -110,7 +113,7 @@ cat > "$build/time.json" <<'JSON'
   }
 }
 JSON
-if [[ $1 == --gpu-scaling || $1 == --gpu-staging ]]; then
+if [[ $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     # Compile the same source units as compile_test. Keep this instrumented
     # Bake target private so GNU wrapping never affects application builds.
     target="$build/scaling"
@@ -118,7 +121,8 @@ if [[ $1 == --gpu-scaling || $1 == --gpu-staging ]]; then
     cp -R vendor/vrx/include "$target"
     suite=vrx_${1#--}
     suite=${suite//-/_}
-    cp -R --parents vendor/vrx/src "tests/$suite.c" tests/vrx_gpu_*.h tests/vrx_upload_times.{c,h} apps/demo1/src/*.h "$target/src"
+    if [[ $1 == --gpu-replay ]]; then suite=vrx_gpu_staging; fi
+    cp -R --parents vendor/vrx/src "tests/$suite.c" tests/vrx_gpu_*.h tests/vrx_direct_sdl.h tests/vrx_upload_times.{c,h} apps/demo1/src/*.h "$target/src"
     glslc -mfmt=c tests/vrx_gpu_scaling.frag -o "$target/include/scaling_spv.h"
     cat > "$target/project.json" <<'JSON'
 {
@@ -134,6 +138,34 @@ if [[ $1 == --gpu-scaling || $1 == --gpu-staging ]]; then
     }
 }
 JSON
+    if [[ $1 == --gpu-replay ]]; then
+        sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_REPLAY"/' "$target/project.json"
+        if [[ ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
+            sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_AUDIT"/' "$target/project.json"
+            bake rebuild "$target"
+            unset REVERSE
+            VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                bake run "$target" -- throughput > "$2/audit.log"
+            python3 -B tests/vrx_gpu_replay.py "$2" --audit
+            exit 0
+        fi
+        for variant in ordinary profile; do
+            modes=(latency throughput throughput latency)
+            if [[ $variant == profile ]]; then
+                sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_VALIDATION"/' "$target/project.json"
+                modes=(throughput throughput)
+            fi
+            bake rebuild "$target"
+            for i in "${!modes[@]}"; do
+                unset REVERSE
+                if ((i >= ${#modes[@]} / 2)); then export REVERSE=1; fi
+                VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                    bake run "$target" -- "${modes[i]}" > "$2/$variant-$i.log"
+            done
+        done
+        python3 -B tests/vrx_gpu_replay.py "$2"
+        exit 0
+    fi
     bake rebuild "$target"
     files=()
     for mode in latency throughput throughput latency; do
