@@ -115,10 +115,13 @@ All eight CPU suites, extended and paired runs, 130,896 final compile-only obser
 ### 6F. Allocation planning and T2 emission
 
 - [ ] Measure instance gathering after material and depth sorting against sequential access. Compare compact instance references with repeated packet dereferences, including reference construction, scratch space and memory traffic.
-- [ ] Profile the [unique 100k case](docs/vrx-milestone-5.csv), where M5 spent 2.17 ms emitting T2 and 0.73 ms planning allocations. Compare exact size calculation, a single output reservation and sequential writes, including the cost of sizing.
-- [ ] Evaluate deterministic output ranges for parallel emission using prefix sums over planned command sizes. Account for pass boundaries and inherited binding state. Report unique and shared geometry separately, including short frames. Measure allocation planning, instance generation and emission individually and together.
+- [ ] Capture fresh inline and parallel [6E controls](docs/benchmarks.md#matched-6e-results). In the [eight-worker unique 100k run](docs/vrx-6e/after/on-1.csv), emission and allocation planning accounted for about 68% of compile time. Isolate binding comparisons, opcode construction, output reservation and serialization with coarse timers or separate kernels. Check instrumentation overhead against unchanged builds.
+- [ ] Establish an optimized serial emitter baseline first. Compare incremental reservations with exact sizing, one reservation and bounded sequential writes. Include sizing and state tracking in elapsed time.
+- [ ] Compare per-table allocation with bulk reservation and deterministic offsets for generated instance tables. Preserve logical table boundaries, alignment, range validation and rollback.
+- [ ] Compare parallel emission against the optimized serial baseline. Use prefix sums over planned command sizes and snapshots of inherited binding state at range boundaries. Include sizing, pass transitions, boundary reconciliation, dispatch and joins in the comparison.
+- [ ] Benchmark unique, homogeneous, mixed and highly fragmented command streams plus short frames. Measure allocation planning, instance generation and emission separately and together. Report wall time and, where supported, aggregate CPU time across the coordinator and workers.
 
-**Done when** results include allocation and emission time, T2 bytes per draw and peak memory. Verify exact capacity, overflow, rollback, binding invalidation and reference replay.
+**Done when** results include total compilation time, T2 bytes per draw and peak memory. Equivalent serial and parallel emitters must produce byte-identical T2 streams under shuffled completion. Verify exact capacity, overflow, worker failure, rollback, binding invalidation and reference replay.
 
 ### 6G. Real GPU performance and integration
 
@@ -128,10 +131,12 @@ All eight CPU suites, extended and paired runs, 130,896 final compile-only obser
 - [ ] Compare adaptive partition budgets with fixed budgets at equal total capacity under changing vertex, index and storage demand. Track allocation failures, unused space and frame-time spikes separately from repacking.
 - [ ] Benchmark thousands of unique draws alongside batched and multi-phase workloads. Compare GPU output and command-buffer timings with the 6A controls.
 - [ ] Repeat the [6D depth bucket experiment](docs/benchmarks.md#depth-buckets-and-gpu-checks) at higher resolutions and with more expensive fragment shaders. Compare passing samples, draw counts, CPU and GPU timings and verify matching images.
-- [ ] Measure shared-geometry performance in representative mixed frames. Add multiple meshes, depth variation, transparency, UI and debug phases to a mostly homogeneous scene. Check whether unaffected phases retain the 6D gains.
+- [ ] Recheck [6E dispatch thresholds](docs/benchmarks.md#dispatch-thresholds) with different executor latencies and worker availability, both idle and competing with representative simulation jobs. Compare inline and parallel latency, synchronization overhead and aggregate worker CPU time where supported.
+- [ ] Stress oversized indivisible batches and skewed phase sizes. Measure worker imbalance and repeat long runs near dispatch thresholds. Report sample counts, median, P95 and P99 alongside the 6E controls.
+- [ ] Measure shared-geometry performance in representative mixed frames. Compare a homogeneous control with one or a few incompatible draws in the same interval, across a cut and in a separate phase. Add multiple meshes, depth variation, transparency, UI and debug phases to a mostly homogeneous scene. Check whether unaffected phases retain the 6D gains.
 - [ ] Rerun the [6D ordering matrix](docs/benchmarks.md#independent-ordering-experiments) after integration. Compare all 25 cases for replay correctness, compiler time, tails and peak memory.
 - [ ] Evaluate SDL resource cycling against explicit frame-slot fencing in `backend/sdlgpu/`. Document which mechanism owns reuse for each allocation and verify in-flight lifetimes.
-- [ ] Retain the [6C validation and recording probes](vendor/vrx/README.md#validation-and-recording-experiments) as regression tests. After integration, compare sequential validation and direct encoder writes with [6C results](docs/benchmarks.md#matched-6c-results) across 1, 2, 4 and 8 persistent workers. Report per-draw costs separately from total time.
+- [ ] Retain the [6C validation and recording probes](vendor/vrx/README.md#validation-and-recording-experiments) as regression tests. After integration, compare sequential validation and direct encoder writes with [6C results](docs/benchmarks.md#matched-6c-results) across 1, 2, 4 and 8 persistent workers. Report per-draw costs separately from total time. Check whether the [6E sequential validation increase](docs/benchmarks.md#validation-locality-and-phase-scaling) persists against both 6C and 6D across repeated runs.
 - [ ] Rerun the integrated CPU and GPU suites. Compare retained changes with Milestone 5 and matching Milestone 1 cases. Record hardware, driver, raw samples, regressions and follow-up work.
 
 **Done when** real GPU results and reference comparisons establish the combined impact of retained changes, including submission overhead, memory cost and tail latency.
