@@ -170,6 +170,7 @@ Verified 2026-12-16 on RTX 5080. [12,726 measured frames](docs/benchmarks.md#mil
 
 #### 6G.4. Mixed scenes and rendering policies
 
+- [ ] Use the [6G.3A direct SDL loop](docs/benchmarks.md#direct-sdl-recording) to isolate vertex and index rebinding on the same unique meshes. Compare rebinding both buffers, each alone and neither by using base vertex and first index for the fixed bindings. Keep the same draw order, uniforms, uploads and images. Audit native binds and compare replay per draw, CPU through submission and GPU time at 1k and 100k in both orders before deciding whether to change VRX geometry encoding.
 - [ ] Repeat the [6D depth bucket experiment](docs/benchmarks.md#depth-buckets-and-gpu-checks) at higher resolutions and with more expensive fragment shaders. Compare passing samples, draw counts, CPU and GPU timings and verify matching images.
 - [ ] Measure shared-geometry performance in representative mixed frames. Compare a homogeneous control with one or a few incompatible draws in the same interval, across a cut and in a separate phase. Add multiple meshes, depth variation, transparency, UI and debug phases to a mostly homogeneous scene. Check whether unaffected phases retain the 6D gains.
 
@@ -182,6 +183,7 @@ Verified 2026-12-16 on RTX 5080. [12,726 measured frames](docs/benchmarks.md#mil
 
 #### 6G.6. Integrated regression evaluation
 
+- [ ] Recheck the [6G.3A regression signals](docs/benchmarks.md#replay-regression-checks) with repeated, alternating runs at 100k. Compare single-worker unique CPU recording and compilation against the unchanged control. Repeat the ordinary VRX and direct SDL geometry and pipeline pairs with matched images and native counts. Report median, P95 and P99 by run order and whether the CPU increase, replay drift and pipeline ranking persist.
 - [ ] Rerun the [6G.2 upload controls](docs/benchmarks.md#milestone-6g2-upload-strategies-and-staging-budgets) and [sealed table planning cases](docs/benchmarks.md#planning-the-sealed-suffix). Compare planning and compile tails, copy counts, bytes, GPU copy time and throughput. Verify sparse gaps and reference output. Keep [repacking](docs/benchmarks.md#repacking-crossover) experimental unless repeated latency and throughput measurements support a policy across payload sizes, fragmentation levels and devices.
 - [ ] Rerun the full [6G.1 scaling matrix](docs/benchmarks.md#scaling-results) across five scenes and four sizes twice per mode. Verify images and native work counts. Compare stage medians, P95, P99, serialized latency and continuous throughput against the archived baseline. Explain changes in physical work separately from timing changes.
 - [ ] Rerun the [6D ordering matrix](docs/benchmarks.md#independent-ordering-experiments) after integration. Compare all 25 cases for replay correctness, compiler time, tails and peak memory.
