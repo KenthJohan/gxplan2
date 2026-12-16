@@ -1,0 +1,59 @@
+# VRX engineering findings
+
+Evidence through **6G.2**, 2026-12-16. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+
+## What the compiler can safely optimize
+
+Workers can record out of order. VRX must preserve declared outputs and side effects regardless of worker completion order. **Establish legal execution order before optimizing state changes.** A global sort cannot express all pass, phase and ordering constraints.
+
+| Milestone | Decision and reason |
+| --- | --- |
+| [1. Baselines](benchmarks.md#sources-and-measurement-boundaries) | Keep a reference path and measure logical inputs separately from emitted work. CPU tests with SDL doubles end at compilation. Real submission and GPU execution need separate measurements. |
+| [2. Resource identity](architecture.md#current-buffer-lifecycle) | Generation-checked buffer handles distinguish reuse from identity. Respect ownership and in-flight pins through retirement. Imported buffers stay caller-owned. Only buffers currently have a registry. |
+| [3. Uploads](architecture.md#current-upload-path) | A reservation identifies its destination. Merge adjacent compatible copies within one dependency interval. Preserve unwritten gaps and write order. Replicating staging data to every destination wasted bandwidth. |
+| [4. Ordering](architecture.md#current-recording-and-ordering) | Explicit pass order and phase policies determine which T1 packets may move. Preserve strict order and cuts. Multiple phases can share one physical pass. |
+| [5. Compilation](benchmarks.md#milestone-5-comparison) | Plan batches once per phase, assign storage in execution order and emit private T2 commands from those plans. Allocation and emission must agree even when workers finish out of order. |
+
+## Which optimizations earned their place
+
+- **[6A controls](benchmarks.md#milestone-6a-controls).** Match useful work, images and timing boundaries before attributing a speedup. In the [6G.1 repeat](benchmarks.md#matched-6a-draws), CPU medians through submission fell 14–34% across the three 4,096-instance cases while GPU medians moved less than 1%.
+- **[6B placement](benchmarks.md#milestone-6b-upload-allocation-and-fragmentation).** Mirror destination offsets when the staging budget fits. Reserve equal writes in bulk and keep the logical request log. Source fragmentation can prevent coalescing even when destinations are dense.
+- **[6C validation](benchmarks.md#milestone-6c-validation-and-recording-efficiency).** Validate in worker arena order before sorting. Following material-sorted pointers roughly doubled the cost of the same checks in the locality experiment. Record typed packets directly.
+- **[6D sorting](benchmarks.md#milestone-6d-gathering-sorting-and-opaque-binning).** Count phases during gathering, reuse keys, place dense IDs directly and retain stable radix for sparse IDs. Keep state-first ordering where legal. Depth buckets reduced passing samples but extra draws outweighed the benefit with the tested shaders.
+- **[6E parallel work](benchmarks.md#milestone-6e-parallel-phase-compilation).** Use the caller's synchronous executor for independent phase jobs, arena validation and disjoint table writes. Keep inline execution available. Scheduling overhead and competing jobs affect the crossover.
+- **[6F emission](benchmarks.md#milestone-6f-allocation-planning-and-t2-emission).** Reserve generated tables together. Keep the single-pass inline writer and use parallel emission for sufficiently large lists. Two-pass emission can reduce elapsed time while consuming more aggregate CPU. Recheck under simulation load.
+
+## Where frame time goes
+
+[6G.1 scaling](benchmarks.md#scaling-results) used a Ryzen 7 7800X3D and RTX 5080 with SDL Vulkan, one recording thread, inline compilation and an offscreen target. Each row has 100k inputs and 14.6 MB of uploads. Times are first-run continuous medians in ms. CPU ends at submission and includes replay. GPU covers copies and rendering and can overlap CPU work.
+
+| Scene | Native draws | CPU | SDL replay | GPU |
+| --- | ---: | ---: | ---: | ---: |
+| Identical | 1 | 3.58 | 0.006 | 0.58 |
+| 256 materials | 256 | 3.85 | 0.079 | 0.59 |
+| Four phases | 4 | 3.80 | 0.005 | 0.59 |
+| Mixed | 20,204 | 7.73 | 2.33 | 0.90 |
+| Unique | 100,000 | 23.11 | 14.80 | 2.19 |
+
+**The bottleneck changes with physical draw count.** Preparation and recording consumed about 71% of CPU time for identical geometry. For unique geometry, replay consumed 64% and backend validation took 2.74 ms. Replay rose from about 87 ns/draw at 1k to 148 ns/draw at 100k. These measurements cannot assign the increase to VRX, SDL or the driver. The simple shaders and tiny textures also limit predictions for production scenes.
+
+## What changes upload cost
+
+[6G.2](benchmarks.md#milestone-6g2-upload-strategies-and-staging-budgets) tested the RTX 5080 and an integrated Radeon. The examples below use RTX measurements unless otherwise specified.
+
+| Finding | Engineering consequence |
+| --- | --- |
+| [Resident geometry](benchmarks.md#resident-geometry-and-dynamic-updates) reduced 100k uploads from 14.6 to 8.0 MB. Identical GPU time fell from 0.588 to 0.340 ms. Unique CPU time fell only from 22.84 to 22.09 ms. | Keep reusable meshes resident when lifetime and memory allow. Account for initial setup and 6.6 MB of extra resident geometry in this test. Replay still limits unique draws. |
+| [Placement](benchmarks.md#placement-boundary-and-small-writes) crossed the direct threshold at 851,968 B. An extra 256 B reduced 8,192 interleaved copies to two and the GPU copy interval from 6,570.5 to 3.9 µs. | Size staging against destination budgets. Genuine destination gaps remained expensive. Verify untouched bytes by readback. |
+| [64 MiB uploads](benchmarks.md#isolated-upload-scaling) reached 33.15 GB/s over the device copy interval and 23.75 GB/s across completed frames. | Measure host filling, transfer and completion separately. The transfer interval includes scheduling and barriers. |
+| [Sealed tables](benchmarks.md#planning-the-sealed-suffix) cut planning for 100k unique draws from about 142 µs to under 1 µs. Total compilation fell about 5%. | Consume the generated suffix once. This relies on one contiguous reservation of complete records in one interval. Keep logical validation and revisit the proof if graph scheduling splits it. |
+
+**Two policies remain experimental.** [Repacking](benchmarks.md#repacking-crossover) at 8 MiB and 128 writes reduced RTX throughput about 17% but improved Radeon throughput in both runs. A global command-count threshold is unsupported. [Adaptive quotas](benchmarks.md#changing-source-budgets) avoided 75 fixed-partition rejections per 101 frames with exact demand known up front. The fixed path recovered through shared placement with no dropped frames. Unknown demand remains untested.
+
+## Open questions and evaluation practice
+
+- **6G.3A and 6G.3B.** Compare equivalent direct SDL recording with VRX replay and isolate validation costs before adding executor and Flecs contention. Keep dynamic and resident geometry controls. Separate queue waits from replay.
+- **6H and 6I.** Keep Flecs extraction in the experimental app. Measure clustered and scattered changes at equal update density. Compare external renderers first at equivalent physical work, then at equivalent output. Current data cannot establish a cross-library ranking.
+- **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture) and [research references](research.md).
+
+For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.

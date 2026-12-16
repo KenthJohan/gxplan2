@@ -85,6 +85,13 @@ When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the
 4. In the same change, move the complete milestone section from TODO.md to the top of the entries in TODO-DONE.md. Preserve its number, title, checked tasks and completion criteria. Fill in the archive template with actual results. Keep shared checks in TODO.md and design references in [docs/research.md](docs/research.md).
 5. Check that the milestone appears in exactly one file, update stale roadmap wording and links, and report completed work and remaining blockers. If a completed milestone later needs follow-up work, add a linked task to the active roadmap and preserve the historical entry.
 
+## VRX engineering findings
+
+- Read [engineering findings](docs/engineering-findings.md) when starting an architecture session, evaluating a milestone or revisiting a design decision. Check the linked evidence and current contracts before applying a conclusion to a new workload.
+- When verified results change a decision, assumption or open question, revise the relevant finding in the same change as the benchmark or contract documentation. Include significant submilestones while their parent remains active. Advance the coverage marker after reviewing the evidence.
+- State the workload, measurement boundary, tradeoff and limits. Link to the supporting section. Distinguish retained behavior, deferred experiments and target designs. If newer evidence supersedes a finding, explain why and preserve the historical measurements.
+- Keep the guide concise. Leave raw results in docs/benchmarks.md, contracts in vendor/vrx/README.md and task status in TODO.md and TODO-DONE.md. Verify changed links and anchors. An evaluation-only request can report proposed revisions without editing files.
+
 ## VRX documentation conventions
 
 - Read [the architecture](docs/architecture.md) before changing module boundaries or execution contracts. Label implemented behavior and target designs separately.
