@@ -2,7 +2,7 @@
 
 #include <vrx.h>
 #include "../vendor/vrx/src/backend/sdlgpu/internal.h"
-#include "../apps/demo1/src/pipelines.h"
+#include "vrx_gpu_pipeline.h"
 #include "vrx_upload_times.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -30,32 +30,12 @@ static const char *names[] = {"identical", "unique", "materials", "mixed", "phas
 typedef struct {
 	unsigned cols, rows;
 } grid_t;
-#define CHECK(expr)                                                                                \
-	do {                                                                                           \
-		if (!(expr)) {                                                                             \
-			fprintf(stderr, "%s:%d: %s failed (%s)\n", __FILE__, __LINE__, #expr, SDL_GetError()); \
-			exit(1);                                                                               \
-		}                                                                                          \
-	} while (0)
-
 static SDL_GPUGraphicsPipeline *pipeline(SDL_GPUDevice *device, SDL_Window *window)
 {
 	static const uint32_t fragment_code[] =
 #include "scaling_spv.h"
 	;
-	SDL_GPUShaderCreateInfo info = {
-	.code_size = sizeof(triangle_vert), .code = (const Uint8 *)triangle_vert, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .num_storage_buffers = 2, .num_uniform_buffers = 1};
-	SDL_GPUShader *vs = SDL_CreateGPUShader(device, &info);
-	CHECK(vs);
-	info = (SDL_GPUShaderCreateInfo){
-	.code_size = sizeof(fragment_code), .code = (const Uint8 *)fragment_code, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = 1};
-	SDL_GPUShader *fs = SDL_CreateGPUShader(device, &info);
-	CHECK(fs);
-	SDL_GPUGraphicsPipeline *p = create_triangle_pipeline(device, window, vs, fs);
-	CHECK(p);
-	SDL_ReleaseGPUShader(device, fs);
-	SDL_ReleaseGPUShader(device, vs);
-	return p;
+	return grid_pipeline(device, window, fragment_code, sizeof(fragment_code), 1);
 }
 
 /* The green channel identifies the bound texture even on BGRA targets. */
@@ -110,18 +90,32 @@ static uint32_t shade(unsigned mesh)
 	return 1 + mesh % 255;
 }
 
+static void grid_matrix(float *out, grid_t grid, unsigned cell, float depth)
+{
+	unsigned x = center(cell % grid.cols, grid.cols, WIDTH), y = center(cell / grid.cols, grid.rows, HEIGHT);
+	float    matrix[16] = {[0] = 1.f / grid.cols, [5] = 1.f / grid.rows, [10] = 1, [15] = 1, [14] = depth, [12] = (2.f * x + 1) / WIDTH - 1, [13] = 1 - (2.f * y + 1) / HEIGHT};
+	memcpy(out, matrix, sizeof(matrix));
+}
+
 static void fill_grid(grid_t grid, const vrx_gring_slice_t *v, const vrx_gring_slice_t *i, const vrx_gring_slice_t *m)
 {
 	unsigned n = grid.cols * grid.rows;
 	for (unsigned j = 0; j < n; j++) {
 		float    c          = shade(j) / 255.f;
 		vertex_t triangle[] = {{{0, -.8f}, {c, 0, c}}, {{.8f, .8f}, {c, 0, c}}, {{-.8f, .8f}, {c, 0, c}}};
-		unsigned x = center(j % grid.cols, grid.cols, WIDTH), y = center(j / grid.cols, grid.rows, HEIGHT);
-		float    matrix[16] = {[0] = 1.f / grid.cols, [5] = 1.f / grid.rows, [10] = 1, [15] = 1, [12] = (2.f * x + 1) / WIDTH - 1, [13] = 1 - (2.f * y + 1) / HEIGHT};
 		memcpy((vertex_t *)v->cpu_ptr + 3 * j, triangle, sizeof(triangle));
 		memcpy((uint16_t *)i->cpu_ptr + 3 * j, (uint16_t[]){0, 1, 2}, 6);
-		memcpy((float *)m->cpu_ptr + 16 * j, matrix, sizeof(matrix));
+		grid_matrix((float *)m->cpu_ptr + 16 * j, grid, j, 0);
 	}
+}
+
+static vrx_gcmd_indexed_t grid_draw(unsigned j, unsigned mesh, vrx_buffer_slice_t v, vrx_buffer_slice_t i, vrx_buffer_slice_t m)
+{
+	return (vrx_gcmd_indexed_t){
+	.geometry       = {.vertices = {v.buffer, v.byte_offset + mesh * 60, 60}, .indices = {i.buffer, i.byte_offset + mesh * 6, 6}, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
+	.transforms     = {m.buffer, m.byte_offset + j * 64, 64},
+	.instance_count = 1,
+	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 }
 
 #ifdef VRX_BENCH_REPLAY
@@ -131,12 +125,8 @@ static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_
 {
 	for (unsigned j = 0; j < n; j++) {
 		unsigned           mesh = mesh_id(scene, j);
-		vrx_gcmd_indexed_t draw = {
-		.geometry       = {.vertices = {v.buffer, v.byte_offset + mesh * 60, 60}, .indices = {i.buffer, i.byte_offset + mesh * 6, 6}, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
-		.transforms     = {m.buffer, m.byte_offset + j * 64, 64},
-		.instance_count = 1,
-		.flags          = VRX_GCMD_INDEXED_BATCHABLE};
-		vrx_draw_t meta = {.sequence = j, .phase = scene == PHASES ? j % 4 : 0, .material = material_id(scene, j)};
+		vrx_gcmd_indexed_t draw = grid_draw(j, mesh, v, i, m);
+		vrx_draw_t         meta = {.sequence = j, .phase = scene == PHASES ? j % 4 : 0, .material = material_id(scene, j)};
 #ifdef VRX_BENCH_REPLAY
 		if (sweep) {
 			draw.flags = 0;
@@ -148,10 +138,8 @@ static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_
 	}
 }
 
-static void verify(SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download,
-scene_t scene, grid_t grid, bool reference)
+static const uint32_t *read_pixels(SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 {
-	static uint32_t       expected[PIXELS];
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
 	CHECK(cmd);
 	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
@@ -162,6 +150,14 @@ scene_t scene, grid_t grid, bool reference)
 	CHECK(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device));
 	const uint32_t *pixels = SDL_MapGPUTransferBuffer(device, download, false);
 	CHECK(pixels);
+	return pixels;
+}
+
+static void verify(SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download,
+scene_t scene, grid_t grid, bool reference)
+{
+	static uint32_t expected[PIXELS];
+	const uint32_t *pixels = read_pixels(device, target, download);
 	for (unsigned j = 0; j < grid.cols * grid.rows; j++) {
 		unsigned x = center(j % grid.cols, grid.cols, WIDTH), y = center(j / grid.cols, grid.rows, HEIGHT);
 		uint32_t color = 0xff000000u | (material_id(scene, j) << 8) | (shade(mesh_id(scene, j)) * 0x10001u);

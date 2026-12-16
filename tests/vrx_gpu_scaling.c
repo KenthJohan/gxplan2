@@ -1,6 +1,19 @@
 /* Offscreen draw scaling. The backend retains ownership of every fence. */
 #include "vrx_gpu_grid.h"
 
+upload_times_t upload_times;
+static void    prepare(vrx_t2_sdlgpu_t *b, grid_t grid, vrx_gring_slice_t *v, vrx_gring_slice_t *i, vrx_gring_slice_t *m)
+{
+	unsigned n = grid.cols * grid.rows;
+	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, n * 3 * sizeof(vertex_t), 4, v));
+	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_INDEX, n * 6, 4, i));
+	CHECK(vrx_transforms_alloc(&b->transforms, n, m));
+	fill_grid(grid, v, i, m);
+}
+
+#ifdef VRX_BENCH_POLICIES
+#include "vrx_gpu_policies.h"
+#else
 #ifdef VRX_BENCH_SCHEDULING
 #include "vrx_pool.h"
 #include "../vendor/vrx/src/compiler/plan.h"
@@ -31,7 +44,6 @@ static bool compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, bool reference)
 static const grid_t grids[] = {{40, 25}, {125, 80}, {250, 200}, {400, 250}};
 #endif
 
-upload_times_t upload_times;
 typedef struct {
 	vrx_compile_stats_t stats;
 	size_t              t2;
@@ -41,15 +53,6 @@ typedef struct {
 	upload_times_t backend;
 	uint64_t       prepare, record, compile, cpu, completion_wait, latency, interval;
 } sample_t;
-
-static void prepare(vrx_t2_sdlgpu_t *b, grid_t grid, vrx_gring_slice_t *v, vrx_gring_slice_t *i, vrx_gring_slice_t *m)
-{
-	unsigned n = grid.cols * grid.rows;
-	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, n * 3 * sizeof(vertex_t), 4, v));
-	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_INDEX, n * 6, 4, i));
-	CHECK(vrx_transforms_alloc(&b->transforms, n, m));
-	fill_grid(grid, v, i, m);
-}
 
 static void report(const sample_t *s, unsigned frame, scene_t scene, int n, bool latency)
 {
@@ -135,6 +138,8 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		report(results + (n + CHECKS + WARMUP), ++*number, scene, n, latency);
 }
 
+#endif
+
 int main(int argc, char **argv)
 {
 	CHECK(argc == 2 && (!strcmp(argv[1], "latency") || !strcmp(argv[1], "throughput")));
@@ -150,7 +155,7 @@ int main(int argc, char **argv)
 	SDL_GPUTransferBuffer *download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){
 	                                                                      .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = PIXELS * 4});
 	CHECK(target && download);
-	SDL_GPUGraphicsPipeline     *p = pipeline(device, window);
+	SDL_GPUGraphicsPipeline     *pipelines[2] = {pipeline(device, window)};
 	SDL_GPUTextureSamplerBinding pairs[MATERIALS];
 	vrx_sdlgpu_material_t        materials[MATERIALS];
 	create_materials(device, pairs, materials);
@@ -162,13 +167,18 @@ int main(int argc, char **argv)
 	enum { MIB = 1024 * 1024 };
 	const vrx_frame_limits_t limits = {15 * MIB, 6 * MIB, MIB, 8 * MIB, MAX_INPUT + 3};
 	CHECK(vrx_t2_sdlgpu_init(&b, device, window, &limits));
-	b.pipelines        = &p;
+	b.pipelines        = pipelines;
 	b.pipeline_count   = 1;
 	b.materials        = materials;
 	b.material_count   = MATERIALS;
 	b.offscreen_target = target;
 	unsigned number    = 0;
-#ifdef VRX_BENCH_SCHEDULING
+#ifdef VRX_BENCH_POLICIES
+	CHECK(!latency);
+	pipelines[1]     = alpha_pipeline(device, window);
+	b.pipeline_count = 2;
+	policies(device, &b, download, &frame, &list, &number);
+#elif defined(VRX_BENCH_SCHEDULING)
 	const scene_t scenes[] = {PHASES, MIXED, UNIQUE};
 	for (unsigned i = 0; i < SDL_arraysize(strategies); i++) {
 		strategy = getenv("REVERSE") ? SDL_arraysize(strategies) - i - 1 : i;
@@ -185,10 +195,12 @@ int main(int argc, char **argv)
 		for (unsigned j = 0; j < SDL_arraysize(names); j++)
 			measure(device, &b, download, &frame, &list, j, grids[g], latency, &number);
 #endif
+	size_t pipeline_count = b.pipeline_count;
 	CHECK(vrx_t2_sdlgpu_fini(&b));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	SDL_ReleaseGPUGraphicsPipeline(device, p);
+	for (unsigned i = 0; i < pipeline_count; ++i)
+		SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);
 	for (unsigned j = 0; j < MATERIALS; j++)
 		SDL_ReleaseGPUTexture(device, pairs[j].texture);
 	SDL_ReleaseGPUSampler(device, pairs[0].sampler);

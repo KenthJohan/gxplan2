@@ -1,21 +1,41 @@
 /* Only this test links depth attachments into the demo pipeline and pass.
  * Draws are opaque, have distinct depths within a tile and no side effects. */
 #include <vrx.h>
-#include "../apps/demo1/src/pipelines.h"
+#include "vrx_gpu_pipeline.h"
 #include <vulkan/vulkan.h>
 #include <assert.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
-enum { WIDTH = 800,
-	HEIGHT   = 600,
+#ifndef SCALE
+#define SCALE 1
+#endif
+
+enum { WIDTH = 800 * SCALE,
+	HEIGHT   = 600 * SCALE,
 	SIDE     = 8,
 	TILES    = SIDE * SIDE,
 	LAYERS   = 64,
 	N        = TILES * LAYERS,
 	STATES   = 8 };
 static SDL_GPUTexture *depth;
+#ifdef HEAVY
+static const uint32_t fragment[] =
+#include "heavy_spv.h"
+;
+#else
+#define fragment triangle_frag
+#endif
+
+static bool visible(uint32_t pixel)
+{
+#ifdef HEAVY
+	return (pixel & 0xff00ff00u) == 0xff00ff00u;
+#else
+	return pixel == 0xff00ff00u;
+#endif
+}
 
 SDL_GPUGraphicsPipeline *__real_SDL_CreateGPUGraphicsPipeline(SDL_GPUDevice *, const SDL_GPUGraphicsPipelineCreateInfo *);
 SDL_GPUGraphicsPipeline *__wrap_SDL_CreateGPUGraphicsPipeline(SDL_GPUDevice *device, const SDL_GPUGraphicsPipelineCreateInfo *src)
@@ -80,13 +100,13 @@ static void check(SDL_GPUDevice *device, SDL_GPUTexture *color, SDL_GPUTransferB
 	assert(pixels);
 	for (unsigned i = 0; i < TILES; i++) {
 		unsigned x = (2 * (i % SIDE) + 1) * WIDTH / (2 * SIDE), y = (2 * (i / SIDE) + 1) * HEIGHT / (2 * SIDE);
-		assert(pixels[y * WIDTH + x] == 0xff00ff00u);
+		assert(visible(pixels[y * WIDTH + x]));
 	}
 	if (first) {
 		unsigned covered = 0;
 		for (unsigned i = 0; i < WIDTH * HEIGHT; i++) {
-			assert(pixels[i] == 0xff00ff00u || pixels[i] == 0xff000000u);
-			covered += pixels[i] == 0xff00ff00u;
+			assert(visible(pixels[i]) || pixels[i] == 0xff000000u);
+			covered += visible(pixels[i]);
 		}
 		printf("covered=%u\n", covered);
 		memcpy(reference, pixels, sizeof(reference));
@@ -95,8 +115,9 @@ static void check(SDL_GPUDevice *device, SDL_GPUTexture *color, SDL_GPUTransferB
 	SDL_UnmapGPUTransferBuffer(device, download);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	assert(argc == 1 || (argc == 2 && !strcmp(argv[1], "reverse")));
 	assert(SDL_Init(SDL_INIT_VIDEO));
 	SDL_Window              *window   = SDL_CreateWindow("VRX opaque depth comparison", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN);
 	VkPhysicalDeviceFeatures features = {.occlusionQueryPrecise = true};
@@ -109,8 +130,8 @@ int main(void)
 	SDL_GPUDevice *device = SDL_CreateGPUDeviceWithProperties(props);
 	SDL_DestroyProperties(props);
 	assert(device && window && SDL_ClaimWindowForGPUDevice(device, window));
-	SDL_GPUGraphicsPipeline *pipelines[2];
-	assert(create_pipelines(device, window, pipelines));
+	SDL_GPUGraphicsPipeline *pipeline = grid_pipeline(device, window, fragment, sizeof(fragment), 0);
+	assert(pipeline);
 	SDL_GPUTextureCreateInfo texture = {.type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GetGPUSwapchainTextureFormat(device, window), .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1};
 	SDL_GPUTexture          *color   = SDL_CreateGPUTexture(device, &texture);
 	texture.format                   = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -121,7 +142,7 @@ int main(void)
 	vrx_t2_sdlgpu_t backend;
 	assert(vrx_t2_sdlgpu_init(&backend, device, window, &(vrx_frame_limits_t){1048576, 1024, 256, 524288, N + 3}));
 	vrx_sdlgpu_material_t materials[STATES] = {0};
-	backend.pipelines                       = pipelines;
+	backend.pipelines                       = &pipeline;
 	backend.pipeline_count                  = 1;
 	backend.materials                       = materials;
 	backend.material_count                  = STATES;
@@ -133,7 +154,8 @@ int main(void)
 	vrx_phase_desc_t phases[8];
 	for (unsigned p = 0; p < 8; p++)
 		phases[p].order = VRX_PHASE_OPAQUE;
-	for (unsigned scene = 0; scene < 4; scene++) {
+	for (unsigned i = 0; i < 4; i++) {
+		unsigned        scene   = argc == 2 ? 3 - i : i;
 		bool            adverse = scene < 2, buckets = scene % 2;
 		vrx_pass_desc_t pass = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = phases, .phase_count = buckets ? 8 : 1};
 		for (int sample = -5; sample < 101; sample++) {
@@ -158,8 +180,7 @@ int main(void)
 	SDL_ReleaseGPUTransferBuffer(device, download);
 	SDL_ReleaseGPUTexture(device, color);
 	SDL_ReleaseGPUTexture(device, depth);
-	for (unsigned p = 0; p < 2; p++)
-		SDL_ReleaseGPUGraphicsPipeline(device, pipelines[p]);
+	SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
 	SDL_ReleaseWindowFromGPUDevice(device, window);
 	SDL_DestroyGPUDevice(device);
 	SDL_DestroyWindow(window);

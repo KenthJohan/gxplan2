@@ -20,16 +20,18 @@ static bool record_sdl(const vrx_t2_sdlgpu_t *b, SDL_GPUCommandBuffer *cmd, SDL_
 	SDL_GPURenderPass     *pass   = SDL_BeginGPURenderPass(cmd, &target, 1, NULL);
 	if (!pass)
 		return false;
-	unsigned n = p->producers.destination[2] / 64;
+	unsigned   n      = p->producers.destination[2] / 64;
+	const bool vertex = replay_state == GEOMETRY_STATE || replay_state == VERTEX_ONLY;
+	const bool index  = replay_state == GEOMETRY_STATE || replay_state == INDEX_ONLY;
+	const bool unique = vertex || index || replay_state == NEITHER;
 	for (unsigned j = 0; j < n; j++) {
-		bool     reset    = !j || replay_state == PIPELINE_STATE;
-		bool     geometry = reset || replay_state == GEOMETRY_STATE;
-		unsigned mesh     = replay_state == GEOMETRY_STATE ? j : 0;
+		bool     reset = !j || replay_state == PIPELINE_STATE;
+		unsigned mesh  = unique ? j : 0;
 		if (reset)
 			SDL_BindGPUGraphicsPipeline(pass, b->pipelines[j % 2]);
 		if (reset || replay_state == MATERIAL_STATE)
 			SDL_BindGPUFragmentSamplers(pass, 0, b->materials[replay_state == MATERIAL_STATE ? (j * 2654435761u) >> 24 : 0].fragment_samplers, 1);
-		if (geometry)
+		if (reset || vertex)
 			SDL_BindGPUVertexBuffers(pass, 0, &(SDL_GPUBufferBinding){buffers[0], p->requests[0].destination_offset + 60 * mesh}, 1);
 		if (reset) {
 			SDL_BindGPUVertexStorageBuffers(pass, 0, &buffers[2], 1);
@@ -37,9 +39,9 @@ static bool record_sdl(const vrx_t2_sdlgpu_t *b, SDL_GPUCommandBuffer *cmd, SDL_
 		}
 		uint32_t base = p->requests[3].destination_offset / 16 + j;
 		SDL_PushGPUVertexUniformData(cmd, 0, &base, sizeof(base));
-		if (geometry)
+		if (reset || index)
 			SDL_BindGPUIndexBuffer(pass, &(SDL_GPUBufferBinding){buffers[1], p->requests[1].destination_offset + 6 * mesh}, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-		SDL_DrawGPUIndexedPrimitives(pass, 3, 1, 0, 0, 0);
+		SDL_DrawGPUIndexedPrimitives(pass, 3, 1, index ? 0 : 3 * mesh, vertex ? 0 : (int32_t)(3 * mesh), 0);
 	}
 	SDL_EndGPURenderPass(pass);
 	return true;

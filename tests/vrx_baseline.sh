@@ -3,9 +3,9 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
+    --scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--depth-policies:2|--gpu-policies:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash tests/vrx_baseline.sh [--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
+        echo "Usage: bash tests/vrx_baseline.sh [--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--depth-policies DIR|--gpu-policies DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
@@ -87,7 +87,7 @@ if [[ ${1:-} == --controls || ${1:-} == --parallel-controls ]]; then
     exit 0
 fi
 
-if [[ ${1:-} != --gpu-scheduling && ${1:-} != --overdraw && ${1:-} != --gpu-controls && ${1:-} != --gpu-replay && ${1:-} != --gpu-staging && ${1:-} != --gpu-scaling && ${1:-} != --uploads ]]; then
+if [[ ${1:-} != --gpu-* && ${1:-} != --overdraw && ${1:-} != --depth-policies && ${1:-} != --uploads ]]; then
     for test in vrx_stream vrx_compiler vrx_planning vrx_backend_dispatch vrx_resources vrx_uploads vrx_coalesce vrx_baseline; do
         compile_test "tests/$test.c" tests/vrx_test_gpu.c -o "$build/$test"
         if [[ $test == vrx_baseline && ${1:-} == --extended ]]; then
@@ -104,9 +104,11 @@ if [[ ${1:-} != --gpu-scheduling && ${1:-} != --overdraw && ${1:-} != --gpu-cont
 fi
 layer_flags=()
 summary_flags=()
-if [[ $1 == --overdraw ]]; then
-    layer_flags+=(-DVRX_BENCH_OVERDRAW)
+if [[ $1 == --overdraw || $1 == --depth-policies ]]; then
+    layer_flags+=(-DVRX_BENCH_OVERDRAW -DVRX_BENCH_SCALING)
     summary_flags+=(--overdraw)
+elif [[ $1 == --gpu-policies ]]; then
+    layer_flags+=(-DVRX_BENCH_SCALING -DVRX_BENCH_POLICIES)
 elif [[ $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING -DVRX_BENCH_STAGING)
     if [[ $1 == --gpu-replay && ${VRX_REPLAY_AUDIT:-0} == 1 ]]; then
@@ -129,7 +131,7 @@ cat > "$build/time.json" <<'JSON'
   }
 }
 JSON
-if [[ $1 == --gpu-scheduling || $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
+if [[ $1 == --gpu-policies || $1 == --gpu-scheduling || $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     # Compile the same source units as compile_test. Keep this instrumented
     # Bake target private so GNU wrapping never affects application builds.
     target="$build/scaling"
@@ -138,7 +140,7 @@ if [[ $1 == --gpu-scheduling || $1 == --gpu-scaling || $1 == --gpu-replay || $1 
     suite=vrx_${1#--}
     suite=${suite//-/_}
     if [[ $1 == --gpu-replay ]]; then suite=vrx_gpu_staging; fi
-    if [[ $1 == --gpu-scheduling ]]; then suite=vrx_gpu_scaling; fi
+    if [[ $1 == --gpu-policies || $1 == --gpu-scheduling ]]; then suite=vrx_gpu_scaling; fi
     cp -R --parents vendor/vrx/src "tests/$suite.c" tests/vrx_gpu_*.h tests/vrx_pool.h tests/vrx_direct_sdl.h tests/vrx_upload_times.{c,h} apps/demo1/src/*.h "$target/src"
     glslc -mfmt=c tests/vrx_gpu_scaling.frag -o "$target/include/scaling_spv.h"
     cat > "$target/project.json" <<'JSON'
@@ -155,6 +157,26 @@ if [[ $1 == --gpu-scheduling || $1 == --gpu-scaling || $1 == --gpu-replay || $1 
     }
 }
 JSON
+    if [[ $1 == --gpu-policies ]]; then
+        glslc -DALPHA=0.5 -mfmt=c tests/vrx_gpu_scaling.frag -o "$target/include/alpha_spv.h"
+        sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_REPLAY", "-DVRX_BENCH_POLICIES"/
+                s/--wrap=vrx_validate_commands/--wrap=SDL_CreateGPUGraphicsPipeline,--wrap=vrx_order_phase,--wrap=vrx_validate_commands/' "$target/project.json"
+        for variant in ordinary audit; do
+            if [[ $variant == audit ]]; then
+                sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_AUDIT"/' "$target/project.json"
+                cc "${flags[@]}" "${layer_flags[@]}" -DVRX_BENCH_AUDIT -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
+            fi
+            bake rebuild "$target"
+            for order in forward reverse; do
+                unset REVERSE
+                if [[ $order == reverse ]]; then export REVERSE=1; fi
+                VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                    bake run "$target" -- throughput > "$build/$variant-$order.log"
+            done
+        done
+        python3 -B tests/vrx_gpu_policies.py "$2" "$build"
+        exit 0
+    fi
     if [[ $1 == --gpu-scheduling ]]; then
         sed -i 's/"-O2"/"-O2", "-DVRX_BENCH_SCHEDULING"/' "$target/project.json"
         bake rebuild "$target"
@@ -217,6 +239,27 @@ if [[ $1 == --uploads ]]; then
         done
     done
     python3 -B tests/vrx_gpu_samples.py "$2" "${files[@]}"
+    exit 0
+fi
+if [[ $1 == --depth-policies ]]; then
+    glslc -mfmt=c tests/vrx_overdraw.frag -o "$build/heavy_spv.h"
+    for scale in 1 2 4; do
+        for shader in simple heavy; do
+            options=(-DSCALE="$scale" -I"$build")
+            if [[ $shader == heavy ]]; then options+=(-DHEAVY); fi
+            compile_test "${options[@]}" tests/vrx_overdraw.c \
+                -Wl,--wrap=SDL_CreateGPUGraphicsPipeline,--wrap=SDL_BeginGPURenderPass -o "$build/controls"
+            dir="$2/${scale}x-$shader"
+            mkdir "$dir"
+            for order in forward reverse; do
+                args=()
+                if [[ $order == reverse ]]; then args=(reverse); fi
+                VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                    "$build/controls" "${args[@]}" > "$build/$order.log"
+            done
+            python3 -B tests/vrx_gpu_samples.py --overdraw "$dir" "$build"/{forward,reverse}.log
+        done
+    done
     exit 0
 fi
 if [[ $1 == --gpu-controls || $1 == --overdraw ]]; then

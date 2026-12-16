@@ -35,6 +35,10 @@ static uint32_t        recordings;
 static bool            rendered[MAX_RECORDINGS];
 
 #ifdef VRX_BENCH_SCALING
+#if defined(VRX_BENCH_POLICIES) && defined(VRX_BENCH_AUDIT)
+static VkBuffer     vertex_buffer, index_buffer;
+static VkDeviceSize first_vertex, first_index, vertex_offset, index_offset;
+#endif
 static PFN_vkCmdDrawIndexed next_draw;
 static uint32_t             draws[MAX_RECORDINGS];
 static uint64_t             instances[MAX_RECORDINGS];
@@ -42,7 +46,19 @@ static uint64_t             instances[MAX_RECORDINGS];
 static void VKAPI_CALL draw_indexed(VkCommandBuffer cmd, uint32_t indices, uint32_t count,
 uint32_t first, int32_t base, uint32_t instance_base)
 {
-	assert(cmd == active && indices == 3 && !first && !base && !instance_base);
+	assert(cmd == active && indices == 3 && !instance_base);
+#ifdef VRX_BENCH_POLICIES
+	uint32_t element = 3 * draws[recordings];
+	assert((!first || first == element) && (!base || base == (int32_t)element));
+#ifdef VRX_BENCH_AUDIT
+	/* Every mesh uses the same three local index values. Images alone
+	 * cannot detect a stale first index. Check both byte addresses. */
+	assert(count == 1 && vertex_offset + 20 * base == first_vertex + 20 * element);
+	assert(index_offset + 2 * first == first_index + 2 * element);
+#endif
+#else
+	assert(!first && !base);
+#endif
 	++draws[recordings];
 	instances[recordings] += count;
 	next_draw(cmd, indices, count, first, base, instance_base);
@@ -73,12 +89,20 @@ static void VKAPI_CALL bind_sets(VkCommandBuffer cmd, VkPipelineBindPoint point,
 }
 static void VKAPI_CALL bind_vertices(VkCommandBuffer cmd, uint32_t first, uint32_t count, const VkBuffer *buffers, const VkDeviceSize *offsets)
 {
+#ifdef VRX_BENCH_POLICIES
+	assert(first == 0 && count == 1 && buffers[0] == vertex_buffer);
+	vertex_offset = offsets[0];
+#endif
 	vertices[recordings] += count;
 	DEVICE_FN(CmdBindVertexBuffers)
 	(cmd, first, count, buffers, offsets);
 }
 static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, VkIndexType type)
 {
+#ifdef VRX_BENCH_POLICIES
+	assert(type == VK_INDEX_TYPE_UINT16 && buffer == index_buffer);
+	index_offset = offset;
+#endif
 	++indices[recordings];
 	DEVICE_FN(CmdBindIndexBuffer)
 	(cmd, buffer, offset, type);
@@ -209,6 +233,17 @@ static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer d
 	assert(!rendered[recordings]);
 	if (!regions[recordings])
 		copy_stamp(cmd, 2);
+#endif
+#if defined(VRX_BENCH_POLICIES) && defined(VRX_BENCH_AUDIT)
+	/* Both reference and direct frames upload the complete vertex
+	 * and index arrays before the matrix and instance data. */
+	if (!regions[recordings]) {
+		vertex_buffer = dst;
+		first_vertex  = copies[0].dstOffset;
+	} else if (regions[recordings] == 1) {
+		index_buffer = dst;
+		first_index  = copies[0].dstOffset;
+	}
 #endif
 	regions[recordings] += count;
 	for (uint32_t i = 0; i < count; ++i)

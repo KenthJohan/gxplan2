@@ -794,3 +794,34 @@ and emission policy estimation in wall time. Report process CPU separately
 from elapsed time and exclude the simulation process from compiler CPU.
 The public dispatch policy remains unchanged. See the
 [scheduling results](../../docs/benchmarks.md#milestone-6g3b-parallel-scheduling-and-flecs-contention).
+
+### Mixed scenes and rendering policies
+
+Run the Linux GPU experiments on the same physical device as the replay
+and depth controls. Use fresh output directories.
+
+```sh
+bash tests/vrx_baseline.sh --gpu-policies /tmp/policies
+bash tests/vrx_baseline.sh --depth-policies /tmp/depth
+```
+
+The first series reverses group order on the second run. In strict unique
+grids, change only direct SDL recording. Keep the three packed uploads,
+uniform per draw, T1, compilation, validation and fence ownership. With a
+fixed vertex or index binding at the slot's first mesh, select the mesh by
+base vertex or first index respectively. This experiment assumes packed
+equal strides and a shader that does not observe the vertex ID. VRX still
+binds the declared slices and uses zero draw offsets. Check native binding
+counts and effective addresses in separate untimed processes.
+
+For mixed frames compare ordinary VRX with full compatibility checks after
+the same ordering and proof work. Keep batching enabled in both. Verify
+expanded matrix order, interval boundaries, eligibility, native counts and
+offscreen output against individual reference draws. Keep compiler stage
+times inside the full frame interval. See the [policy measurements](../../docs/benchmarks.md#milestone-6g4-mixed-scenes-and-rendering-policies).
+
+The depth series repeats the eight-band comparison at three resolutions
+with the demo fragment shader and a dependent arithmetic workload. Compare
+images within each resolution and shader. Use precise occlusion queries to count
+depth-passing samples. These attachments and shader variants belong only
+to the benchmark.

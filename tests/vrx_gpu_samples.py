@@ -70,7 +70,8 @@ def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str,
         covered, = areas
         for row in frames:
             passed = int(row["passed"])
-            if covered <= 0 or passed != covered * OVERDRAW[row["scene"]]:
+            if (row["draws"] != row["native_draws"] or row["instances"] != row["native_instances"]
+                    or covered <= 0 or passed != covered * OVERDRAW[row["scene"]]):
                 raise ValueError(f"{path} invalid depth passes on frame {row['frame']}")
             row["covered"] = str(covered)
             row["passed"] = str(passed)
