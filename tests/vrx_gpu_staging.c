@@ -467,8 +467,14 @@ static void geometry(void)
 		const grid_t  sizes[]  = {{100, 10}, {200, 50}, {250, 100}, {250, 200}, {300, 250}, {400, 250}};
 		const char   *states[] = {"fixed", "geometry", "material", "pipeline"};
 		const scene_t scenes[] = {IDENTICAL, UNIQUE, MATERIAL, IDENTICAL};
-		for (unsigned g = 0; g < SDL_arraysize(sizes); g++) {
-			sweep_grid = sizes[reverse_order ? SDL_arraysize(sizes) - 1 - g : g];
+		bool          repeat_peak = false;
+#ifdef VRX_BENCH_MEMORY
+		repeat_peak = getenv("VRX_INTEGRATED") != NULL;
+#endif
+		unsigned blocks = repeat_peak ? 8 : SDL_arraysize(sizes);
+		for (unsigned g = 0; g < blocks; g++) {
+			sweep_grid = repeat_peak ? sizes[SDL_arraysize(sizes) - 1] :
+			                           sizes[reverse_order ? SDL_arraysize(sizes) - 1 - g : g];
 			for (unsigned j = 0; j < 4; j++) {
 				replay_state = j;
 				for (unsigned k = 0; k < 2; k++) {

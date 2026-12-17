@@ -179,8 +179,10 @@ JSON
             for order in forward reverse; do
                 unset REVERSE
                 if [[ $order == reverse ]]; then export REVERSE=1; fi
-                VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
-                    bake run "$target" -- throughput > "$build/$variant-$order.log"
+                for rotation in 0 1 2 3; do
+                    ROTATION=$rotation VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+                        bake run "$target" -- throughput > "$build/$variant-$order-$rotation.log"
+                done
             done
         done
         python3 -B tests/vrx_gpu_policies.py "$2" "$build"

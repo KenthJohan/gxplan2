@@ -199,6 +199,6 @@ Standard one-worker optimized CPU in ns, five trials except short pair controls.
 | Contiguous | 27,691 | 67,697 | 51,246 | 48,590 | 49,693 |
 | Shared interleaved | — | 104,455 | 91,391 | 88,927 | 91,271 |
 
-Identical rose 5.5% and materials 3.6% from the short unchanged run. The two longer full-frame compile comparisons above move in both directions. Keep those controls for [integrated regression checks](../../TODO.md#6g6-integrated-regression-evaluation). Single-worker small writes still exceed M1 CPU despite the reduction in bytes. Compare against the original [measurement boundaries](../benchmarks.md#sources-and-measurement-boundaries).
+Identical rose 5.5% and materials 3.6% from the short unchanged run. The two longer full-frame compile comparisons above move in both directions. Keep those controls for [integrated regression checks](../../TODO-DONE.md#6g6-integrated-regression-evaluation). Single-worker small writes still exceed M1 CPU despite the reduction in bytes. Compare against the original [measurement boundaries](../benchmarks.md#sources-and-measurement-boundaries).
 
 For [6G.3](../../TODO-DONE.md#6g3-scheduling-backend-replay-and-application-contention), retain the full and resident unique cases, equal native work and both timestamp domains. Measure direct SDL recording against VRX replay with the same geometry and bindings. Retain the shared sparse case to distinguish replay, queue saturation and slot waits. Replay code was untouched here.

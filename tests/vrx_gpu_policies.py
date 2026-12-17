@@ -20,13 +20,14 @@ NESTED = ("validate_ns", "sort_ns", "batch_ns")
 TIMES = (*STAGES, *NESTED, "cpu_ns", "gpu_ns", "end_interval_ns")
 
 
-def matrix(reverse: bool, audit: bool) -> list[tuple[str, int, str]]:
+def matrix(reverse: bool, audit: bool, rotation: int) -> list[tuple[str, int, str]]:
     step = -1 if reverse else 1
-    groups = [("unique", size, policy) for size in (1000, 100000) for policy in REBIND]
-    if audit:
-        return groups[::step]
-    mixed = [(scene, 100000, policy) for scene in FAST for policy in ("local", "full")]
-    return groups[::step] + mixed[::step]
+    groups = [("unique", size, policy) for size in (1000, 100000)[::step]
+              for policy in REBIND[rotation:] + REBIND[:rotation]]
+    if audit or rotation:
+        return groups
+    mixed = [(scene, 100000, policy) for scene in FAST for policy in ("local", "full", "frame")]
+    return groups + mixed[::step]
 
 
 @cache
@@ -49,7 +50,7 @@ def check(row: Row, audit: bool) -> None:
     ref = val("sample") == -5
     draws = n if ref or scene == "unique" else runs(scene)
     counts = dict(draws=draws, native_draws=draws, instances=n, native_instances=n,
-                  fast=FAST[scene] if policy == "local" and not ref else 0,
+                  fast=FAST[scene] if (policy == "local" or (scene == "shared" and policy == "frame")) and not ref else 0,
                   requests=draws + 3, copies=n + 3 if ref else 3,
                   useful_B=146*n, transfer_B=146*n, t1_B=80*n)
     if scene == "unique":
@@ -82,11 +83,13 @@ def summarize(directory: Path, logs: Path) -> None:
                         *(f"replay_{p}_ns_per_draw" for p in ("median", "p95", "p99")), "completed_fps"])
         for variant in ("ordinary", "audit"):
             audit = variant == "audit"
-            for order in ("forward", "reverse"):
+            for trial in range(8):
+                reverse, rotation = divmod(trial, 4)
+                order = ("reverse" if reverse else "forward") + f"-{rotation}"
                 device, _, rows = paired_frames(logs / f"{variant}-{order}.log")
                 devices.add(device)
                 groups = groupby(rows, lambda r: (r["scene"], int(r["input"]), r["policy"]))
-                for expected, (key, group) in zip(matrix(order == "reverse", audit), groups, strict=True):
+                for expected, (key, group) in zip(matrix(bool(reverse), audit, rotation), groups, strict=True):
                     frames = list(group)
                     if (len(devices) != 1 or key != expected or
                             [int(r["sample"]) for r in frames] != list(range(-5, 1 if audit else 101))):

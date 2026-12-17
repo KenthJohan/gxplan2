@@ -566,6 +566,15 @@ command-buffer times separate from CPU begin-through-submit times.
 See [benchmark history](../../docs/benchmarks/controls.md#milestone-6a-controls)
 for sampling, hardware access and interpretation.
 
+### Integrated regression evaluation
+
+Use the [6G.6 reproduction sequence](../../docs/benchmarks/integrated.md#method-and-reproduction)
+to collect the paired controls. The [unique comparison](../../tests/vrx_unique.sh)
+builds the archived pre-replay revision and the working tree separately,
+then compares persistent CPU observations in ABBA order. The
+[regression checker](../../tests/vrx_regression.py) compares stage distributions
+only after matching physical work against the archived scaling and upload runs.
+
 ### GPU scaling
 
 Run the offscreen scaling series with the same Linux requirements as the
@@ -792,6 +801,9 @@ Keep simulation data out of rendering. Use the same reference checks with
 and without contention. The compiler experiment includes executor delays
 and emission policy estimation in wall time. Report process CPU separately
 from elapsed time and exclude the simulation process from compiler CPU.
+Set VRX_INTEGRATED=1 for the alternating 16,384-packet four-worker
+crossover or the inline and 2/4/8-worker GPU comparison. Bracket busy GPU
+runs with standalone windows calibrated from idle and busy elapsed time.
 The public dispatch policy remains unchanged. See the
 [scheduling results](../../docs/benchmarks/contention.md#milestone-6g3b-parallel-scheduling-and-flecs-contention).
 
@@ -805,7 +817,7 @@ bash tests/vrx_baseline.sh --gpu-policies /tmp/policies
 bash tests/vrx_baseline.sh --depth-policies /tmp/depth
 ```
 
-The first series reverses group order on the second run. In strict unique
+Cross both size orders with all four cyclic binding rotations. In strict unique
 grids, change only direct SDL recording. Keep the three packed uploads,
 uniform per draw, T1, compilation, validation and fence ownership. With a
 fixed vertex or index binding at the slot's first mesh, select the mesh by
@@ -815,7 +827,8 @@ binds the declared slices and uses zero draw offsets. Check native binding
 counts and effective addresses in separate untimed processes.
 
 For mixed frames compare ordinary VRX with full compatibility checks after
-the same ordering and proof work. Keep batching enabled in both. Verify
+the same ordering and proof work. A third arm (frame) skips local proofs
+during ordering and retains the frame proof. Keep batching enabled throughout. Verify
 expanded matrix order, interval boundaries, eligibility, native counts and
 offscreen output against individual reference draws. Keep compiler stage
 times inside the full frame interval. See the [policy measurements](../../docs/benchmarks/policies.md#milestone-6g4-mixed-scenes-and-rendering-policies).
@@ -827,6 +840,9 @@ depth-passing samples. These attachments and shader variants belong only
 to the benchmark.
 
 ### Resource lifetime and memory stress
+
+Set VRX_INTEGRATED=1 to repeat the identical 100k peak block eight
+times in each process instead of varying size.
 
 Run `bash tests/vrx_baseline.sh --gpu-memory /tmp/vrx-memory` on Linux
 with the replay prerequisites and Vulkan EXT_memory_budget. The probe

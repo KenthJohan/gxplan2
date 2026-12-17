@@ -19,6 +19,7 @@ typedef struct {
 } object_t;
 
 static bool blend, full_comparisons;
+bool        vrx_bench_frame_only;
 
 extern __typeof__(SDL_CreateGPUGraphicsPipeline) __real_SDL_CreateGPUGraphicsPipeline;
 SDL_GPUGraphicsPipeline                         *__wrap_SDL_CreateGPUGraphicsPipeline(SDL_GPUDevice *device, const SDL_GPUGraphicsPipelineCreateInfo *src)
@@ -200,8 +201,8 @@ typedef struct {
 static void measure_policy(SDL_GPUDevice *device, vrx_t2_sdlgpu_t *b, SDL_GPUTransferBuffer *download,
 vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene, grid_t grid, const char *policy, bool first)
 {
-	const vrx_phase_desc_t opaque[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
-	const vrx_phase_desc_t strict[] = {{VRX_PHASE_STRICT}};
+	static const vrx_phase_desc_t opaque[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
+	static const vrx_phase_desc_t strict[] = {{VRX_PHASE_STRICT}};
 	unsigned               n        = grid.cols * grid.rows;
 	sweep                           = scene.work == UNIQUE_GRID;
 	orders                          = sweep ? strict : scene.work == WORLD ? world :
@@ -278,24 +279,32 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 static void policies(SDL_GPUDevice *device, vrx_t2_sdlgpu_t *b, SDL_GPUTransferBuffer *download,
 vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number)
 {
+	CHECK(getenv("ROTATION"));
+	unsigned rotation = (unsigned)atoi(getenv("ROTATION"));
+	CHECK(rotation < 4);
 	bool                 reverse    = getenv("REVERSE") != NULL;
 	const grid_t         sizes[]    = {{100, 10}, {400, 250}};
 	const replay_state_t bindings[] = {GEOMETRY_STATE, VERTEX_ONLY, INDEX_ONLY, NEITHER};
 	const char          *labels[]   = {"both", "vertex", "index", "neither"};
 	for (unsigned g = 0; g < 2; g++)
 		for (unsigned k = 0; k < 4; k++) {
-			unsigned j   = reverse ? 3 - k : k;
+			unsigned j   = (rotation + k) % 4;
 			replay_state = bindings[j];
 			measure_policy(device, b, download, frame, list, number, (scene_case_t){"unique", UNIQUE_GRID, 0}, sizes[g ^ reverse], labels[j], k == 0);
 		}
 #ifndef VRX_BENCH_AUDIT
+	if (rotation)
+		return;
+	const char        *checks[] = {"local", "full", "frame"};
 	const scene_case_t scenes[] = {
 	{"shared", SHARED, 0}, {"same1", SAME, 1}, {"cut1", CUT, 1}, {"phase1", SEPARATE, 1},
 	{"same8", SAME, 8}, {"cut8", CUT, 8}, {"phase8", SEPARATE, 8}, {"world", WORLD, 0}};
 	for (unsigned i = 0; i < SDL_arraysize(scenes); i++)
-		for (unsigned k = 0; k < 2; k++) {
-			full_comparisons = k ^ reverse;
-			measure_policy(device, b, download, frame, list, number, scenes[reverse ? SDL_arraysize(scenes) - 1 - i : i], sizes[1], full_comparisons ? "full" : "local", k == 0);
+		for (unsigned k = 0; k < 3; k++) {
+			unsigned j           = reverse ? 2 - k : k;
+			full_comparisons     = j == 1;
+			vrx_bench_frame_only = j == 2;
+			measure_policy(device, b, download, frame, list, number, scenes[reverse ? SDL_arraysize(scenes) - 1 - i : i], sizes[1], checks[j], k == 0);
 		}
 #endif
 }

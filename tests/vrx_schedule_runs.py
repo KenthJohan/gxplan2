@@ -10,7 +10,12 @@ import time
 
 
 def run(directory: Path, simulation: str, renderer: list[str]) -> None:
-    for label in ("alone-1", "idle-1", "busy-1", "busy-2", "idle-2", "alone-2"):
+    matched = "VRX_INTEGRATED" in os.environ and renderer[-1] == "throughput"
+    duration = 2.0
+    labels = ("alone-1", "idle-1", "busy-1", "busy-2", "idle-2", "alone-2")
+    if matched:
+        labels = ("idle-1", "alone-1", "busy-1", "busy-2", "alone-2", "idle-2")
+    for label in labels:
         ticks = directory / f"ticks-{label}.csv"
         task = None
         if not label.startswith("idle"):
@@ -20,7 +25,7 @@ def run(directory: Path, simulation: str, renderer: list[str]) -> None:
                 if not task.stdout or task.stdout.readline() != b"ready\n":
                     raise RuntimeError(f"Flecs failed to start during {label}")
             if label.startswith("alone"):
-                time.sleep(2)
+                time.sleep(duration)
             else:
                 env = os.environ.copy()
                 if label.endswith("2"):
@@ -28,7 +33,10 @@ def run(directory: Path, simulation: str, renderer: list[str]) -> None:
                 else:
                     env.pop("REVERSE", None)
                 with (directory / f"{label}.log").open("wb") as output:
+                    start = time.monotonic()
                     subprocess.run(renderer, stdout=output, env=env, check=True)
+                    if matched:
+                        duration = time.monotonic() - start
         finally:
             if task:
                 task.communicate()

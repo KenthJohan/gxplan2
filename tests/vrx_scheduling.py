@@ -1,6 +1,7 @@
 """Check dispatch decisions, matched work, simulation progress and GPU cadence."""
 
 import csv
+import os
 import gzip
 import sys
 from collections import defaultdict
@@ -10,6 +11,7 @@ from vrx_gpu_scaling import check, SIGNATURE, STAGES, CADENCE
 from vrx_parallel import check_times, Group, Row, TIMES, COUNTS
 from vrx_percentiles import percentiles
 
+INTEGRATED = "VRX_INTEGRATED" in os.environ
 RUNS = ("idle-1", "busy-1", "busy-2", "idle-2")
 RANKS = ("median", "p95", "p99")
 CPU_KEY = ("scene", "input", "phases", "workers", "delay_ns", "strategy")
@@ -43,7 +45,13 @@ def cpu(directory: Path) -> None:
                             or int(row["estimate_ns"]) > int(row["emit_ns"])):
                         raise ValueError(f"{path} invalid scheduling costs for {key}")
                     groups[key].append(row)
-            if len(groups) != 316 or (matrix and matrix != groups.keys()):
+            if INTEGRATED:
+                delays = ("20000", "0") if label.endswith("2") else ("0", "20000")
+                if tuple(dict.fromkeys(k[4] for k in groups)) != delays or groups.keys() != {
+                        ("random", "16384", "4", "4", d, s)
+                        for d in delays for s in ("serial", "auto", "all")}:
+                    raise ValueError(f"Unexpected crossover in {label}")
+            if len(groups) != (6 if INTEGRATED else 316) or (matrix and matrix != groups.keys()):
                 raise ValueError(f"{path} incomplete scheduling sweep")
             matrix = set(groups)
             for key, rows in groups.items():
@@ -113,8 +121,11 @@ def gpu(directory: Path) -> None:
             for row in frames:
                 check(row, "throughput")
                 groups[row["scene"], row["strategy"]].append(row)
+            policies = ("serial", "two", "four", "eight") if INTEGRATED else ("serial", "auto", "front", "restricted")
+            if tuple(dict.fromkeys(k[1] for k in groups)) != policies[::(-1 if label.endswith("2") else 1)]:
+                raise ValueError(f"Unexpected policy order in {label}")
             if len(devices) != 1 or groups.keys() != {
-                    (s, p) for s in ("phases", "mixed", "unique") for p in ("serial", "auto", "front", "restricted")}:
+                    (s, p) for s in ("phases", "mixed", "unique") for p in policies}:
                 raise ValueError(f"Unexpected GPU series in {label}")
             for (scene, strategy), group in groups.items():
                 if [int(r["sample"]) for r in group] != list(range(-5, 101)):

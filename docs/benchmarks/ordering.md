@@ -112,4 +112,4 @@ Optimized begin-through-compile ns including worker startup. [M1](../vrx-baselin
 | pair_direct 1 | — | 1,021 | 812 | 731 | 741 |
 | pair 1 | — | 1,002 | 792 | 711 | 721 |
 
-The five-trial upload and tiny-frame results varied. [101 inline samples per group on CPU 2](../vrx-6d/inline.csv.gz) in old/new/new/old order measured contiguous 53.38 / 50.00 / 51.21 / 51.03 µs and mixed 16 MiB 145.45 / 134.00 / 133.46 / 132.36 µs. The short-series upload increase did not persist. Empty and one-draw costs still exceed M1. Retain the [integrated regression controls](../../TODO.md#6g-real-gpu-performance-and-integration).
+The five-trial upload and tiny-frame results varied. [101 inline samples per group on CPU 2](../vrx-6d/inline.csv.gz) in old/new/new/old order measured contiguous 53.38 / 50.00 / 51.21 / 51.03 µs and mixed 16 MiB 145.45 / 134.00 / 133.46 / 132.36 µs. The short-series upload increase did not persist. Empty and one-draw costs still exceed M1. Retain the [integrated regression controls](../../TODO-DONE.md#6g-real-gpu-performance-and-integration).

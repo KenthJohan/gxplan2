@@ -4,6 +4,16 @@
 
 Milestone 6 remains open. Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6G. Real GPU performance and integration
+
+Verified 2026-12-17 through 6G.6. The [integrated report](docs/benchmarks/integrated.md) compares retained CPU and GPU changes, submission, tails, memory and physical work. Preserve the controls for 6H and 6I.
+
+### 6G.6. Integrated regression evaluation
+
+Verified 2026-12-17 on `b0d384c` plus the test changes here. [Report and reproduction](docs/benchmarks/integrated.md) · [Raw samples](docs/vrx-6g6/). Acceptance covered M1/M5 controls, repeated 6C probes and all 25 ordering cases, two runs per mode of scaling and upload matrices, alternating replay and contention runs, independent binding rotations, three proof policies and repeated idle peaks. Reference output and physical work checks passed, as did eight C suites with warnings as errors, recursive Bake rebuild, demo verification and timestamps, shell syntax, formatting and Python type checks.
+
+Keep local proofs and sealed planning. Repacking still depends on device. Binding rank and pool leadership varied. RSS plateaued across repeated peaks. Historical comparisons include machine variation. Persistent unique recording and grid preparation remain [follow-ups](TODO.md#6h-flecs-and-vrx-integration-experiments). No shipping policy changed.
+
 ## 6G.5. Resource lifetime and memory stress
 
 2026-12-16 · base `7ddeaa0` plus this change · [Measurements and verification](docs/benchmarks/memory.md)

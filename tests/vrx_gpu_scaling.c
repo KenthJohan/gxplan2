@@ -21,6 +21,7 @@ static void    prepare(vrx_t2_sdlgpu_t *b, grid_t grid, vrx_gring_slice_t *v, vr
 static test_pool_t pool;
 static const char *strategies[] = {"serial", "front", "auto", "restricted"};
 static unsigned    strategy;
+static bool        integrated;
 
 static uint64_t monotonic_ns(void)
 {
@@ -33,7 +34,7 @@ static bool compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, bool reference)
 {
 	if (reference || !strategy)
 		return vrx_frame_compile(frame, list, reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED);
-	if (strategy == 1) {
+	if (!integrated && strategy == 1) {
 		vrx_thresholds_t thresholds = vrx_parallel_thresholds;
 		thresholds.emit_workers     = UINT32_MAX;
 		return vrx_compile(frame, list, VRX_COMPILE_OPTIMIZED, &pool.executor, thresholds);
@@ -179,12 +180,18 @@ int main(int argc, char **argv)
 	b.pipeline_count = 2;
 	policies(device, &b, download, &frame, &list, &number);
 #elif defined(VRX_BENCH_SCHEDULING)
+	integrated = getenv("VRX_INTEGRATED") != NULL;
+	if (integrated) {
+		strategies[1] = "two";
+		strategies[2] = "four";
+		strategies[3] = "eight";
+	}
 	const scene_t scenes[] = {PHASES, MIXED, UNIQUE};
 	for (unsigned i = 0; i < SDL_arraysize(strategies); i++) {
 		strategy = getenv("REVERSE") ? SDL_arraysize(strategies) - i - 1 : i;
 		pool     = (test_pool_t){0};
 		if (strategy)
-			pool_init(&pool, strategy == 3 ? 2 : 8);
+			pool_init(&pool, integrated ? 1u << strategy : (strategy == 3 ? 2 : 8));
 		for (unsigned j = 0; j < SDL_arraysize(scenes); j++)
 			measure(device, &b, download, &frame, &list, scenes[j], (grid_t){400, 250}, latency, &number);
 		if (strategy)

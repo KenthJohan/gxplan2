@@ -110,7 +110,7 @@ The shared-budget experiments use 2 MiB staging, 256 KiB vertex, 2 MiB index and
 
 ### 6B controls for 6G
 
-Each linked sweep has 6,060 measured frames. Early control files predate the separate packing column. Runs without repacking do no extra payload copies. Each summary retains stage and total tails. Preserve these controls and rerun the direct, bulk, original shared and conditional cases on matching budgets in [6G](../../TODO.md#6g-real-gpu-performance-and-integration).
+Each linked sweep has 6,060 measured frames. Early control files predate the separate packing column. Runs without repacking do no extra payload copies. Each summary retains stage and total tails. Preserve these controls and rerun the direct, bulk, original shared and conditional cases on matching budgets in [6G](../../TODO-DONE.md#6g-real-gpu-performance-and-integration).
 
 | Experiment in execution order | Raw observations | Per-run percentiles |
 |---|---|---|

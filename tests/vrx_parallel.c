@@ -296,6 +296,17 @@ int main(void)
 {
 	header();
 	const enum strategy phase[]   = {SERIAL, AUTO, ALL};
+	if (getenv("VRX_INTEGRATED")) {
+		trials = 501;
+		for (unsigned i = 0; i < 2; ++i) {
+			bool        delayed = i ^ (getenv("REVERSE") != NULL);
+			test_pool_t pool    = {.profile = true, .latency_ns = delayed ? 20000 : 0};
+			pool_init(&pool, 4);
+			measure(&pool, 16384, 4, RANDOM, 0, phase, SDL_arraysize(phase));
+			pool_fini(&pool);
+		}
+		return 0;
+	}
 	const enum strategy emit[]    = {SERIAL, FRONT, AUTO, FORCED, COMPLEXITY, BYTES};
 	const unsigned      sizes[]   = {8192, 10922, 10923, 16383, 16384, 65535, 65536, N};
 	const unsigned      streams[] = {4096, 8192, 12288, 16383, 16384, N};

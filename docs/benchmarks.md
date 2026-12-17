@@ -17,6 +17,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 6G.3B | [Contention](benchmarks/contention.md) | Executor costs and concurrent Flecs simulation |
 | 6G.4 | [Rendering policies](benchmarks/policies.md) | Binding offsets, depth bands and mixed geometry |
 | 6G.5 | [Resource lifetime and memory](benchmarks/memory.md) | Staging gaps, post-idle capacity, cycling and delayed execution |
+| 6G.6 | [Integrated regression evaluation](benchmarks/integrated.md) | Matched CPU, GPU, contention, binding and residency repeats |
 
 ## Using saved samples
 
@@ -48,6 +49,7 @@ python3 -B tests/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.csv.gz
 | [Milestone 6G.3A](vrx-6g3a/standard.csv) | Backend replay probes | 32 |
 | [Milestone 6G.3B](vrx-6g3b/standard.csv) | Scheduling controls | 32 |
 | [Milestone 6G.4](vrx-6g4/standard.csv) | Rendering policy controls | 32 |
+| [Milestone 6G.6](vrx-6g6/base.csv) | Integrated regression suite | 32 |
 
 The [completion records](../TODO-DONE.md) summarize verification. All CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../vendor/vrx/README.md#tests) and [counter definitions](../vendor/vrx/README.md#measurements).
 
