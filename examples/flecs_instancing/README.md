@@ -4,8 +4,11 @@ With Flecs available to Bake, run `bake run examples/flecs_instancing` from the
 repository root. The example uses SDL3 GPU and Vulkan. Close the window
 to exit or pass `-- --frames 12` for a short run.
 
-[main.c](src/main.c) starts with twelve triangles. Each frame begins with
-a shared mesh upload. One `ecs_progress()` call runs Rotate in
+[main.c](src/main.c) imports the [Vrx module](src/Vrx.c), registers Rotate
+and creates twelve triangles. The module defines [the components and tag](src/Vrx.h)
+and registers Render. Each frame the application uploads the shared mesh
+and sets the RenderContext singleton with the geometry and encoder.
+One `ecs_progress()` call runs Rotate in
 `EcsOnUpdate` and Render in `EcsOnStore`. Render reads the updated angles
 and records draws before the application compiles and submits the frame.
 

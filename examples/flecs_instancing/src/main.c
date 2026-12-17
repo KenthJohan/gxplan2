@@ -1,5 +1,5 @@
 #include <SDL3/SDL.h>
-#include <vrx.h>
+#include "Vrx.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,22 +7,7 @@
 
 #include "../../../support/rendering/pipelines.h"
 
-#include <flecs.h>
-#include <math.h>
-
 enum { INITIAL_COUNT = 12 };
-
-typedef struct {
-	float angle;
-} Transform;
-
-typedef struct {
-	vrx_transforms_t *transforms;
-	vrx_encoder_t     encoder;
-	vrx_geometry_t    geometry;
-	uint32_t          sequence;
-	const char       *error;
-} RenderContext;
 
 static void Rotate(ecs_iter_t *it)
 {
@@ -31,41 +16,7 @@ static void Rotate(ecs_iter_t *it)
 		transforms[i].angle += 0.6f * it->delta_time;
 }
 
-static void Render(ecs_iter_t *it)
-{
-	RenderContext    *ctx        = it->ctx;
-	const Transform  *transforms = ecs_field(it, Transform, 0);
-	vrx_gring_slice_t slice;
-	if (!vrx_transforms_alloc(ctx->transforms, it->count, &slice)) {
-		ctx->error         = "Cannot allocate triangle transforms";
-		it->interrupted_by = it->system;
-		return;
-	}
-
-	float (*models)[16] = slice.cpu_ptr;
-	for (int i = 0; i < it->count; ++i) {
-		float       c = cosf(transforms[i].angle), s = sinf(transforms[i].angle);
-		const float model[16] = {
-		0.12f * c, 0.16f * s, 0, 0,
-		-0.12f * s, 0.16f * c, 0, 0,
-		0, 0, 1, 0,
-		0.51f * c, 0.68f * s, 0, 1};
-		memcpy(models[i], model, sizeof(model));
-	}
-
-	vrx_gcmd_indexed_t draw = {
-	.geometry       = ctx->geometry,
-	.transforms     = slice.destination,
-	.instance_count = it->count,
-	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
-	};
-	if (!vrx_encoder_indexed(ctx->encoder, (vrx_draw_t){.sequence = ctx->sequence++}, &draw)) {
-		ctx->error         = "Cannot record triangle instances";
-		it->interrupted_by = it->system;
-	}
-}
-
-static bool prepare_render(RenderContext *ctx, vrx_frame_t *frame, vrx_t2_sdlgpu_t *backend)
+static bool prepare_render(ecs_world_t *world, vrx_frame_t *frame, vrx_t2_sdlgpu_t *backend)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
@@ -81,11 +32,11 @@ static bool prepare_render(RenderContext *ctx, vrx_frame_t *frame, vrx_t2_sdlgpu
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
 	memcpy(index.cpu_ptr, indices, sizeof(indices));
 
-	*ctx = (RenderContext){
-	.transforms = &backend->transforms,
-	.encoder    = vrx_frame_encoder(frame, 0),
-	.geometry   = {.vertices = vertex.destination, .indices = index.destination, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
-	};
+	ecs_singleton_set(world, RenderContext, {
+	                                        .transforms = &backend->transforms,
+	                                        .encoder    = vrx_frame_encoder(frame, 0),
+	                                        .geometry   = {.vertices = vertex.destination, .indices = index.destination, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
+	                                        });
 	return true;
 }
 
@@ -107,26 +58,13 @@ int main(int argc, char **argv)
 	vrx_t2cmd_list_init(&commands);
 
 	ecs_world_t *world = ecs_init();
-	ECS_COMPONENT(world, Transform);
-	ECS_TAG(world, Renderable);
-	RenderContext render = {0};
-	
+	ECS_IMPORT(world, Vrx);
+
 	ecs_system_init(world,
 	&(ecs_system_desc_t){
 	.phase       = EcsOnUpdate,
 	.query.terms = {{.id = ecs_id(Transform), .inout = EcsInOut}},
 	.callback    = Rotate,
-	});
-
-	ecs_system_init(world,
-	&(ecs_system_desc_t){
-	.phase       = EcsOnStore,
-	.query.terms = {
-	{.id = ecs_id(Transform), .inout = EcsIn},
-	{.id = Renderable, .inout = EcsInOutNone},
-	},
-	.callback = Render,
-	.ctx      = &render,
 	});
 
 	for (unsigned i = 0; i < INITIAL_COUNT; ++i) {
@@ -165,8 +103,8 @@ int main(int argc, char **argv)
 	}
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}};
 	const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0.05f, 0.06f, 0.09f, 1}},
-	.phases                               = phases,
-	.phase_count                          = 1};
+	     .phases                              = phases,
+	     .phase_count                         = 1};
 	const vrx_frame_desc_t desc     = {&pass, 1};
 	bool                   running  = true;
 	while (running) {
@@ -181,14 +119,15 @@ int main(int argc, char **argv)
 		if (!vrx_t2_sdlgpu_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
 			goto cleanup;
 
-		if (!prepare_render(&render, &frame, &backend)) {
+		if (!prepare_render(world, &frame, &backend)) {
 			vrx_t2_sdlgpu_cancel(&backend);
 			goto cleanup;
 		}
 
-		running = ecs_progress(world, 0);
-		if (render.error) {
-			SDL_SetError("%s", render.error);
+		running                     = ecs_progress(world, 0);
+		const RenderContext *render = ecs_singleton_get(world, RenderContext);
+		if (render->error) {
+			SDL_SetError("%s", render->error);
 			vrx_t2_sdlgpu_cancel(&backend);
 			goto cleanup;
 		}
