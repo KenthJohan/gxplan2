@@ -20,7 +20,7 @@ bash benchmarks/run.sh --gpu-scaling /tmp/vrx-scaling
 bash benchmarks/run.sh --gpu-controls /tmp/vrx-controls
 bake rebuild
 bake rebuild -r
-bake run apps/demo1 -- --frames 4
+bake run examples/triangle -- --frames 4
 bash benchmarks/run.sh --gpu > /tmp/vrx-gpu.log
 bash benchmarks/run.sh --extended > /tmp/vrx-extended.csv
 python3 -B benchmarks/tools/vrx_percentiles.py /tmp/vrx-extended.csv

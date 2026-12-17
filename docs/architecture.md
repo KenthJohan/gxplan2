@@ -11,7 +11,7 @@ in `support/rendering/` so neither examples nor benchmarks own the other.
 
 ```mermaid
 flowchart TD
-    Examples[apps] --> API[VRX public API]
+    Examples[examples] --> API[VRX public API]
     Examples --> Rendering[Shared SDL rendering assets]
     Tests[VRX tests] --> Fixtures[VRX test support]
     Tests --> API

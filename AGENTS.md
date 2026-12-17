@@ -41,11 +41,13 @@ Before proposing any edit, state your reasoning explicitly in this order:
 bake
 ```
 
-- Rebuild recursively from the repository root with `bake rebuild -r`.
+- Rebuild recursively from the repository root with `bake rebuild -r`. Bake skips `examples/` during recursive discovery, so rebuild both example projects explicitly for integration checks.
 - Example:
 
 ```sh
 bake rebuild -r
+bake rebuild examples/triangle
+bake rebuild examples/flecs_instancing
 ```
 
 - For package/library compile checks only, use `bake rebuild` to quickly verify the library code builds.
@@ -53,7 +55,7 @@ bake rebuild -r
 - Example:
 
 ```sh
-bake rebuild apps/example
+bake rebuild examples/triangle
 ```
 
 - If public headers (for example `vendor/draw/include/draw.h`) change, run `bake rebuild` so the generated headers under `bake3/include/` are refreshed; otherwise stale headers can cause editor/type-check mismatches.
@@ -71,13 +73,13 @@ bake run
 - Example:
 
 ```sh
-bake run apps/example
+bake run examples/triangle
 ```
 
 
 ## Repository ownership
 
-- Keep `apps/` focused on examples using public APIs. Shared SDL pipelines and shaders live in `support/rendering/`.
+- Keep `examples/` focused on examples using public APIs. Shared SDL pipelines and shaders live in `support/rendering/`.
 - Keep library correctness checks in `vendor/vrx/tests/`. Run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
 - Keep performance workloads and probes in `benchmarks/`. Follow the [runner instructions](benchmarks/README.md) and [Flecs controls](benchmarks/flecs/README.md). Run `bake rebuild benchmarks/flecs` explicitly when verifying that target.
 - Keep historical reports and raw data under `docs/`. Reproduction commands run from the repository root unless specified.

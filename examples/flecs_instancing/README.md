@@ -1,6 +1,6 @@
 # A rotating ring with Flecs and VRX
 
-With Flecs available to Bake, run `bake run apps/flecs_demo1` from the
+With Flecs available to Bake, run `bake run examples/flecs_instancing` from the
 repository root. The example uses SDL3 GPU and Vulkan. Close the window
 to exit or pass `-- --frames 12` for a short run.
 

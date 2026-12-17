@@ -127,7 +127,7 @@ for sampling, hardware access and interpretation.
 and SDL APIs. It owns the ECS world and entity-to-slot mapping. A grouped
 input uses logical sequence plus local ID only for consecutive application
 slots. VRX still exposes both original fields. CPU caches do not extend
-the lifetime of a frame reservation. The library and demo1 require no Flecs.
+the lifetime of a frame reservation. The library and the triangle example require no Flecs.
 
 ### Integrated regression evaluation
 

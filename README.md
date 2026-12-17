@@ -9,19 +9,20 @@ Use Bake from the repository root with SDL3 development files and a Vulkan
 driver supporting SPIR-V. The second example also needs Flecs available to Bake.
 
 ```sh
-bake run apps/demo1
-bake run apps/flecs_demo1
+bake run examples/triangle
+bake run examples/flecs_instancing
 ```
 
-Start with [the triangle and particles](apps/demo1/) for the frame lifecycle.
-[The rotating ring](apps/flecs_demo1/) shows how to extract Flecs components
+Start with [the triangle and particles](examples/triangle/) for the frame lifecycle.
+[The rotating ring](examples/flecs_instancing/) shows how to extract Flecs components
 into an instanced draw. Both use [shared SDL assets](support/rendering/).
 
 ## Build and verify
 
 ```sh
 bake rebuild
-bake rebuild -r
+bake rebuild examples/triangle
+bake rebuild examples/flecs_instancing
 bash vendor/vrx/tests/run.sh
 bash format.sh --check
 ```

@@ -1,5 +1,5 @@
 {
-    "id": "flecs_demo1",
+    "id": "flecs_instancing",
     "type": "application",
     "value": {
         "language": "c",

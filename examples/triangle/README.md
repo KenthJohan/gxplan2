@@ -1,8 +1,8 @@
 # Triangle and particles
 
-Run `bake run apps/demo1` from the repository root with SDL3 and a Vulkan
+Run `bake run examples/triangle` from the repository root with SDL3 and a Vulkan
 driver supporting SPIR-V. Close the window to exit or use
-`bake run apps/demo1 -- --frames 12` to exercise frame slot reuse.
+`bake run examples/triangle -- --frames 12` to exercise frame slot reuse.
 
 Follow [main.c](src/main.c) from device setup to teardown.
 

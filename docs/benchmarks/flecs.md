@@ -15,7 +15,7 @@ bash benchmarks/flecs/tools/run.sh "$d/flecs"
 python3 -B benchmarks/flecs/tools/samples.py "$d/flecs"
 python3 -B benchmarks/flecs/tools/samples.py docs/vrx-6h
 bake rebuild vendor/vrx
-bake rebuild apps/demo1
+bake rebuild examples/triangle
 bake rebuild -r
 bake rebuild benchmarks/flecs
 bash vendor/vrx/tests/run.sh
