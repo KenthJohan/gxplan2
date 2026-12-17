@@ -5,7 +5,7 @@
         "language": "c",
         "use": [
             "flecs",
-            "gfx"
+            "vrx"
         ],
         "public": false
     },
