@@ -37,7 +37,7 @@ For each experiment, save an unchanged control before editing, compare matched i
 
 Use [apps/flecs_demo1](apps/flecs_demo1/README.md) for all 6H experiments. Keep Flecs components, queries, scheduling and entity identity outside `vendor/vrx`.
 
-- [ ] Remove the unused Flecs dependency from [apps/demo1](apps/demo1/project.json) and verify that the standalone demo and library build without Flecs. Verify that `flecs_demo1` builds against the public `<vrx.h>` API.
+- [ ] Wire `flecs_demo1` to the public `<vrx.h>` API. Verify that [apps/demo1](apps/demo1/project.json) and the library continue to build without Flecs.
 - [ ] Isolate the [6G.6 preparation and persistent recording regressions](docs/benchmarks/integrated.md#single-worker-unique-regression) before attributing frame changes to extraction. Compare grid generation and mapped writes on matched builds, then control worker placement and pool layout.
 - [ ] Establish a deterministic baseline that queries render state and world transforms, uploads transforms and records one draw per visible entity. Check expanded instance order, bindings and rendered images against the same scene without ECS extraction.
 - [ ] Compare allocation per entity, query batch, worker and whole extraction. Compare individual draws with instanced commands for proven compatible contiguous ranges. Preserve logical IDs, phase boundaries, depth ties and UI order across table changes.

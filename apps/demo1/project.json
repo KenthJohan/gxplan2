@@ -4,7 +4,6 @@
     "value": {
         "language": "c",
         "use": [
-            "flecs",
             "vrx"
         ],
         "public": false
@@ -15,7 +14,6 @@
 			"_FORTIFY_SOURCE=2"
 		],
 		"lib": [
-			"flecs",
 			"SDL3",
 			"stdc++",
 			"m"
