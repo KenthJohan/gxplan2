@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6I. External renderer comparisons](#6i-external-renderer-comparisons).** Finish the renderer comparisons before starting the render graph.
+**Next → [6I. External renderer comparisons](#6i-external-renderer-comparisons).** Establish the comparison baseline, then complete [6J. Renderer ownership and public API ergonomics](#6j-renderer-ownership-and-public-api-ergonomics) before starting the render graph.
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -12,7 +12,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6A–6F | CPU controls and optimizations verified | [CPU experiments](TODO-DONE.md#6a-benchmark-controls-and-hardware-profiling) |
 | 6G | Verified through 6G.6 | [Integrated evaluation](TODO-DONE.md#6g6-integrated-regression-evaluation) |
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
-| 6I, 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 6I–6J, 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
 
@@ -42,7 +42,21 @@ For each experiment, save an unchanged control before editing, compare matched i
 
 **Done when** reproducible results identify VRX overhead and optimization benefits by workload, with image checks and explicit comparison limits. Reuse these controls for indirect rendering in Milestone 9.
 
-**Milestone 6 is done when** 6A–6I are verified, each retained optimization has measured benefits and documented tradeoffs, and the shared verification checklist passes.
+### 6J. Renderer ownership and public API ergonomics
+
+Depends on [6I](#6i-external-renderer-comparisons). Keep window creation, events, ECS integration, shader code, vertex layouts, material definitions and pass ordering under application control.
+
+- [ ] Define an opaque renderer that owns frame state, T2 storage and backend resources. Use one execution path for managed frames and explicit compilation and submission. Preserve reference mode, custom executors and instrumentation.
+- [ ] Let the SDL backend create a device and claim the application window or accept a borrowed device and claimed window. Define teardown for both ownership modes, including partial initialization. Provide documented memory defaults, explicit budget overrides and diagnostics on exhaustion.
+- [ ] Support initial data for persistent buffers through the public API. Upload static geometry once, guarantee readiness before first use and retire staging and destination storage safely. Retain native imports. Compare with the [resident geometry control](docs/benchmarks/staging.md#resident-geometry-and-dynamic-updates).
+- [ ] Manage pipeline creation and material bindings through renderer handles. Replace direct writes to backend tables. Test stale handles, release during recording, in-flight reuse and borrowed resource lifetimes.
+- [ ] Manage slot acquisition, recording, compilation, submission and cancellation through a frame API. Test failure recovery, encoder expiry and teardown against the [frame lifecycle](docs/architecture.md#current-frame-lifecycle).
+- [ ] Migrate [triangle](examples/triangle/src/main.c) and [Flecs instancing](examples/flecs_instancing/src/main.c) to the managed API. Initialize static geometry once. Initialize the Flecs singleton once and refresh frame-local state before recording.
+- [ ] Compare managed and explicit execution on matched 6I scenes with identical resource residency and budgets. Separate setup from warmed runs. Alternate run order and report CPU medians and tails, aggregate CPU, GPU time, throughput, allocations and retained memory.
+
+**Done when** both examples pass the shared checks without manual backend table or T2 management, static mesh transfers disappear after setup, ownership and failure tests pass, and matched runs agree on images and native work with no steady-state regression beyond measured control variability.
+
+**Milestone 6 is done when** 6A–6J are verified, each retained optimization has measured benefits and documented tradeoffs, and the shared verification checklist passes.
 
 ## 7. Add dependency-driven scheduling and the render graph
 
