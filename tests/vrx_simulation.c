@@ -11,28 +11,14 @@
 enum { ENTITIES = 100000,
 	THREADS     = 8,
 	WARMUP      = 100 };
-typedef struct {
-	float x, y, z;
-} Position, Velocity;
-typedef struct {
-	float m[16];
-} Transform;
+#include "vrx_simulation.h"
 
 static void integrate(ecs_iter_t *it)
 {
 	Position  *p = ecs_field(it, Position, 0);
 	Velocity  *v = ecs_field(it, Velocity, 1);
 	Transform *t = ecs_field(it, Transform, 2);
-	for (int i = 0; i < it->count; i++) {
-		/* Accelerate toward the origin with an exactly periodic orbit. */
-		v[i].x += p[i].x > 0 ? -1 : 1;
-		v[i].y += p[i].y > 0 ? -2 : 2;
-		v[i].z += p[i].z > 0 ? -3 : 3;
-		p[i].x += v[i].x;
-		p[i].y += v[i].y;
-		p[i].z += v[i].z;
-		t[i] = (Transform){{[0] = 1, [5] = 1, [10] = 1, [12] = p[i].x, [13] = p[i].y, [14] = p[i].z, [15] = 1}};
-	}
+	advance_orbit(p, v, t, it->count);
 }
 
 static uint64_t now(void)

@@ -127,19 +127,7 @@ elif [[ $1 == --gpu-scaling || $1 == --gpu-scheduling ]]; then
     layer_flags+=(-DVRX_BENCH_SCALING)
 fi
 cc "${flags[@]}" "${layer_flags[@]}" -fPIC -shared tests/vrx_gpu_time.c -o "$build/timing.so"
-cat > "$build/time.json" <<'JSON'
-{
-  "file_format_version": "1.1.2",
-  "layer": {
-    "name": "VK_LAYER_VRX_timing",
-    "type": "GLOBAL",
-    "library_path": "./timing.so",
-    "api_version": "1.3.0",
-    "implementation_version": "1",
-    "description": "VRX demo timestamp probe"
-  }
-}
-JSON
+cp tests/vrx_timing.json "$build/time.json"
 if [[ $1 == --gpu-policies || $1 == --gpu-scheduling || $1 == --gpu-scaling || $1 == --gpu-replay || $1 == --gpu-staging ]]; then
     # Compile the same source units as compile_test. Keep this instrumented
     # Bake target private so GNU wrapping never affects application builds.

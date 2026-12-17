@@ -4,6 +4,14 @@
 
 Milestone 6 remains open. Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6H. Flecs and VRX integration experiments
+
+Verified 2026-12-17 on `ed40035` plus this change. [Report and graph inputs](docs/benchmarks/flecs.md) · [Raw controls and repeats](docs/vrx-6h/) · [Application](apps/flecs_demo1/README.md)
+
+All eight target sizes through 1M particles fit. The public-API app matched direct scene images and expanded instances across layouts, allocation policies, 1/2/4/8 workers, migration, deletion, two cameras and update densities. Verified 75 cases in both orders and under oversubscription. Independent builds, recursive Bake, eight CPU suites, GPU smoke and timing, formatting and Python checks passed.
+
+Grid generation and worker placement accounted for comparable historical gaps in isolation. Keep bulk reservations and joined worker counts. Group long compatible runs. A shared eight-worker pool beat the four/four split on frame rate with higher CPU and variable tick tails. Incremental CPU extraction helped through 10% changes. [Saved patterns](docs/vrx-6h/ranges.csv) cover the crossover for 8B. Matrix uploads remain frame-local. Results cover synthetic scenes on one GPU with one tick per frame for overlap.
+
 ## 6G. Real GPU performance and integration
 
 Verified 2026-12-17 through 6G.6. The [integrated report](docs/benchmarks/integrated.md) compares retained CPU and GPU changes, submission, tails, memory and physical work. Preserve the controls for 6H and 6I.
@@ -12,7 +20,7 @@ Verified 2026-12-17 through 6G.6. The [integrated report](docs/benchmarks/integr
 
 Verified 2026-12-17 on `b0d384c` plus the test changes here. [Report and reproduction](docs/benchmarks/integrated.md) · [Raw samples](docs/vrx-6g6/). Acceptance covered M1/M5 controls, repeated 6C probes and all 25 ordering cases, two runs per mode of scaling and upload matrices, alternating replay and contention runs, independent binding rotations, three proof policies and repeated idle peaks. Reference output and physical work checks passed, as did eight C suites with warnings as errors, recursive Bake rebuild, demo verification and timestamps, shell syntax, formatting and Python type checks.
 
-Keep local proofs and sealed planning. Repacking still depends on device. Binding rank and pool leadership varied. RSS plateaued across repeated peaks. Historical comparisons include machine variation. Persistent unique recording and grid preparation remain [follow-ups](TODO.md#6h-flecs-and-vrx-integration-experiments). No shipping policy changed.
+Keep local proofs and sealed planning. Repacking still depends on device. Binding rank and pool leadership varied. RSS plateaued across repeated peaks. Historical comparisons include machine variation. See the [6H follow-up](docs/benchmarks/flecs.md#isolating-the-6g6-regressions) on persistent unique recording and grid preparation. No shipping policy changed.
 
 ## 6G.5. Resource lifetime and memory stress
 

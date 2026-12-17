@@ -1,0 +1,28 @@
+--- apps/flecs_demo1/src/Vrx.c
++++ apps/flecs_demo1/src/Vrx.c
+@@ -484,3 +483,0 @@
+-	/* Publish a lane count once. Touching a shared cache line for every
+-	 * object can dominate the cost of the visibility test itself. */
+-	unsigned count = f->totals[lane];
+@@ -499,0 +497,2 @@
++		if (visible)
++			f->visible[lane] += stop - i;
+@@ -508,3 +507,3 @@
+-				Instance inst = f->reference ? expected_instance(w, id, view) : project_record(w, w->cache[id], id, view);
+-				inst.table    = table;
+-				out[count++]  = inst;
++				Instance inst          = f->reference ? expected_instance(w, id, view) : project_record(w, w->cache[id], id, view);
++				inst.table             = table;
++				out[f->totals[lane]++] = inst;
+@@ -515 +513,0 @@
+-	f->totals[lane] = count;
+@@ -522,0 +521 @@
++	memset(f->visible, 0, sizeof f->visible);
+@@ -534 +533 @@
+-		s->visible += f->totals[lane];
++		s->visible += f->visible[lane];
+--- apps/flecs_demo1/src/Vrx.h
++++ apps/flecs_demo1/src/Vrx.h
+@@ -122 +122 @@
+-	unsigned          count, view, totals[LANES], allocations[LANES];
++	unsigned          count, view, totals[LANES], visible[LANES], allocations[LANES];

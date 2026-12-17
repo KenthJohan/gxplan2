@@ -11,7 +11,7 @@
 		}                                                                                          \
 	} while (0)
 
-static SDL_GPUGraphicsPipeline *grid_pipeline(SDL_GPUDevice *device, SDL_Window *window, const uint32_t *fragment_code, size_t bytes, unsigned samplers)
+static inline SDL_GPUGraphicsPipeline *grid_pipeline(SDL_GPUDevice *device, SDL_Window *window, const uint32_t *fragment_code, size_t bytes, unsigned samplers)
 {
 	SDL_GPUShaderCreateInfo info = {
 	.code_size = sizeof(triangle_vert), .code = (const Uint8 *)triangle_vert, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .num_storage_buffers = 2, .num_uniform_buffers = 1};

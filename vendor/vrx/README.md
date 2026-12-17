@@ -566,6 +566,14 @@ command-buffer times separate from CPU begin-through-submit times.
 See [benchmark history](../../docs/benchmarks/controls.md#milestone-6a-controls)
 for sampling, hardware access and interpretation.
 
+### Flecs extraction experiments
+
+[The 6H app](../../apps/flecs_demo1/README.md) uses public frame, executor
+and SDL APIs. It owns the ECS world and entity-to-slot mapping. A grouped
+input uses logical sequence plus local ID only for consecutive application
+slots. VRX still exposes both original fields. CPU caches do not extend
+the lifetime of a frame reservation. The library and demo1 require no Flecs.
+
 ### Integrated regression evaluation
 
 Use the [6G.6 reproduction sequence](../../docs/benchmarks/integrated.md#method-and-reproduction)
