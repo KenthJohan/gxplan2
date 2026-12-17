@@ -4,12 +4,20 @@ With Flecs available to Bake, run `bake run examples/flecs_instancing` from the
 repository root. The example uses SDL3 GPU and Vulkan. Close the window
 to exit or pass `-- --frames 12` for a short run.
 
-[main.c](src/main.c) creates twelve entities. Each has a rotation angle
-and a distinct slot in the ring. The Flecs system advances the angles.
-After each tick, a query copies the resulting matrices into one allocation
-for the current VRX frame. The fixed slots keep instance order independent
-of iteration order. One indexed draw renders the shared mesh twelve times.
+[main.c](src/main.c) starts with twelve triangles. Each frame begins with
+a shared mesh upload. One `ecs_progress()` call runs Rotate in
+`EcsOnUpdate` and Render in `EcsOnStore`. Render reads the updated angles
+and records draws before the application compiles and submits the frame.
 
-The scene has a fixed population. No Flecs pointers or GPU slices survive
-extraction into the next frame. The [Flecs benchmarks](../../benchmarks/flecs/)
-cover changing populations, worker scheduling and multiple views.
+Render matches entities with a Transform and the Renderable tag. Each
+Flecs batch gets one matrix allocation and one indexed draw sized to
+the batch. VRX can combine compatible draws across tables. Instance order
+follows iteration order and may change as entities move between tables.
+
+Create or delete entities between frames without maintaining slot indices.
+An empty query leaves only the background visible. The configured storage
+fits 32 instances including their generated records. Exceeding capacity
+cancels the frame and exits with an error.
+
+The [Flecs benchmarks](../../benchmarks/flecs/) cover changing populations,
+worker scheduling and multiple views.
