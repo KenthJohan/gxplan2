@@ -1,61 +1,15 @@
-# Flecs and VRX integration experiment
+# A rotating ring with Flecs and VRX
 
-This is a finite offscreen SDL Vulkan experiment. Run `bake run apps/flecs_demo1`
-from the repository root for a reference and an extracted frame. The
-[VRX contract](../../vendor/vrx/README.md#frame-lifecycle) applies unchanged.
+With Flecs available to Bake, run `bake run apps/flecs_demo1` from the
+repository root. The example uses SDL3 GPU and Vulkan. Close the window
+to exit or pass `-- --frames 12` for a short run.
 
-## State and ownership
+[main.c](src/main.c) creates twelve entities. Each has a rotation angle
+and a distinct slot in the ring. The Flecs system advances the angles.
+After each tick, a query copies the resulting matrices into one allocation
+for the current VRX frame. The fixed slots keep instance order independent
+of iteration order. One indexed draw renders the shared mesh twelve times.
 
-| Owner | Contract |
-|---|---|
-| Flecs world | Owns entity generations, mutable transforms and render components. Finish mutations and publish world transforms before borrowing table spans. Release all spans before structural changes. |
-| Application | Assigns stable destination slots independently of Flecs IDs and row order. Replacing an occupant invalidates that slot. Only CPU descriptions may survive a frame. |
-| View | Determines visibility and projection. A sequence identifies a slot in a phase. A packet may cover consecutive slots only with equal phase, depth, mesh and material. Shader identity is sequence plus local ID. |
-| Executor | One job owns each encoder. Join before compiling. Nested work on the same pool runs inline. Overlap simulation only on disjoint storage. |
-| VRX | Owns frame allocations, generated instance tables, command validation, submission and retirement. Every frame uploads fresh matrices, even when CPU extraction is incremental. |
-
-The non-ECS control builds the same logical scene directly. The instrumented
-runner checks expanded instances, bindings, transforms, native work and image
-readbacks. Benchmark-only probes stay outside the application build.
-
-## Build, run and verify
-
-Use Bake with the sibling Flecs project available. The program opens a
-hidden SDL window and renders into an 800 × 600 offscreen target. The
-default run verifies the mixed world. `check` visits all eight scenes and
-75 configurations with a short sample. Use the instrumented runner for
-performance results.
-
-```sh
-bake rebuild apps/flecs_demo1
-bake run apps/flecs_demo1
-bake run apps/flecs_demo1 -- check
-bash apps/flecs_demo1/bench/run.sh /tmp/vrx-flecs-new
-python3 -B apps/flecs_demo1/bench/samples.py docs/vrx-6h
-python3 -B apps/flecs_demo1/bench/patterns.py 5 10 scattered
-```
-
-The runner needs Linux, the [GPU scaling prerequisites](../../vendor/vrx/README.md#gpu-scaling),
-a Flecs distribution at `../flecs/distr` or `$FLECS_DIR/distr`, a fresh
-output directory and the CPU topology in the [report](../../docs/benchmarks/flecs.md).
-The placement control reads the pool from Git revision `09abae0`.
-Use the same compiler, device and driver for repeats. The captured
-fragment shader comes from [the scaling source](../../tests/vrx_gpu_scaling.frag).
-Regenerate it from the repository root with
-
-```sh
-glslc -mfmt=c tests/vrx_gpu_scaling.frag -o - | clang-format --assume-filename=apps/flecs_demo1/src/scaling_spv.h > apps/flecs_demo1/src/scaling_spv.h
-```
-
-## Experiment code
-
-| File | Responsibility |
-|---|---|
-| [Vrx.h](src/Vrx.h) and [Vrx.c](src/Vrx.c) | Flecs layouts, slot updates, query spans, transform publication, extraction, camera projection and direct scene generation |
-| [pool.c](src/pool.c) | Persistent FIFO workers with two simultaneous batches, nested dispatch and a synchronous compiler executor |
-| [render.c](src/render.c) | Frame budgets, per-lane reservations, contiguous commands, compilation, submission, readbacks and clocks |
-| [main.c](src/main.c) | Paired workloads and reverse case order |
-| [Test-only audit](../../tests/vrx_flecs_audit.c) | Replay mapped T2 transfers, independently sort the expected slots and check actual bindings and expanded records |
-| [Grid](bench/grid.c), [placement](bench/placement.c) and [controls](bench/controls.sh) | Isolate the 6G.6 regressions before measuring extraction |
-| [Build](bench/build.sh) and [run](bench/run.sh) | Build and measure the original counter control and the retained loop |
-| [Samples](bench/samples.py) and [patterns](bench/patterns.py) | Verify Vulkan pairs and image checksums, summarize runs and replay dirty destination lengths for 8B |
+The scene has a fixed population. No Flecs pointers or GPU slices survive
+extraction into the next frame. The [Flecs benchmarks](../../benchmarks/flecs/)
+cover changing populations, worker scheduling and multiple views.

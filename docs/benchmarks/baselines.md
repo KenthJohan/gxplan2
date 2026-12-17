@@ -46,16 +46,16 @@ All 24 rows matched the fresh before run and M3 on inputs, draws, batches, insta
 
 ## Persistent worker comparison
 
-The [runner](../../vendor/vrx/README.md#tests) uses a persistent pool even at one worker. Each group has one warm-up followed by 101 optimized observations. Workers write matrices and record reverse IDs in a fixed strided distribution. Every trial replays against the independent CPU oracle outside the measured interval. The first before run preceded any recording changes. For the repeat we alternated the retained old executable with the new build.
+The [runner](../../benchmarks/README.md#cpu-baseline) uses a persistent pool even at one worker. Each group has one warm-up followed by 101 optimized observations. Workers write matrices and record reverse IDs in a fixed strided distribution. Every trial replays against the independent CPU oracle outside the measured interval. The first before run preceded any recording changes. For the repeat we alternated the retained old executable with the new build.
 
 | Raw trials | First run | Repeat |
 |---|---|---|
 | Instrumented global radix | [Before 1](../vrx-milestone-4-before-1.csv.gz) | [Before 2](../vrx-milestone-4-before-2.csv.gz) |
 | Phase compiler | [After 1](../vrx-milestone-4-after-1.csv.gz) | [After 2](../vrx-milestone-4-after-2.csv.gz) |
 
-The [per-run summary](../vrx-milestone-4-percentiles.csv) reports independent medians, nearest-rank P95 and P99 for all nine intervals. The [summary script](../../tests/vrx_percentiles.py) uses sorted observations 51, 96 and 100. Avoid adding stage medians. Startup is a single creation-to-ready duration per group outside the steady-state interval. Recording measures the longest worker loop. Synchronization measures remaining dispatch and completion time, including skew. Speedup divides that build's one-worker recording median by its N-worker median.
+The [per-run summary](../vrx-milestone-4-percentiles.csv) reports independent medians, nearest-rank P95 and P99 for all nine intervals. The [summary script](../../benchmarks/tools/vrx_percentiles.py) uses sorted observations 51, 96 and 100. Avoid adding stage medians. Startup is a single creation-to-ready duration per group outside the steady-state interval. Recording measures the longest worker loop. Synchronization measures remaining dispatch and completion time, including skew. Speedup divides that build's one-worker recording median by its N-worker median.
 
-Both workloads use 100,000 indexed draws and a single physical pass. The identical scene has one phase and one state. The phases scene has four interleaved groups, one pipeline per group and 256 deterministic materials. The old global key used pipeline, material and logical ID. M4 declares phases in pipeline order with constant depth and uses the same IDs for ties. Both produce the identical expanded sequence and 1,024 optimized draws in the four-phase workload. Alpha and painter order have separate [correctness tests](../../tests/vrx_compiler.c) and use dedicated policies in the standard series.
+Both workloads use 100,000 indexed draws and a single physical pass. The identical scene has one phase and one state. The phases scene has four interleaved groups, one pipeline per group and 256 deterministic materials. The old global key used pipeline, material and logical ID. M4 declares phases in pipeline order with constant depth and uses the same IDs for ties. Both produce the identical expanded sequence and 1,024 optimized draws in the four-phase workload. Alpha and painter order have separate [correctness tests](../../vendor/vrx/tests/compiler.c) and use dedicated policies in the standard series.
 
 ### Recording and total time
 
@@ -132,7 +132,7 @@ Before any restructuring we saved an [unchanged control](../vrx-milestone-5-cont
 
 Per-lookup timing adds 600,000 clock reads for 100k indexed draws. At eight workers the old identical serial median changed from 2.484 ms to 16.256 ms and four phases from 3.736 ms to 17.182 ms. Those instrumented lookup and validation figures include substantial clock overhead. Use the unchanged control for elapsed-time comparisons. The M5 compiler times whole stages.
 
-Each split-timing observation satisfies the following identities. The [harness](../../tests/vrx_baseline.c) checks the bounds before recording each sample and the [summary](../../tests/vrx_percentiles.py) rechecks the CSV totals. The control has only M4 counters. Its missing fields are marked NA.
+Each split-timing observation satisfies the following identities. The [harness](../../benchmarks/vrx/cpu/vrx_baseline.c) checks the bounds before recording each sample and the [summary](../../benchmarks/tools/vrx_percentiles.py) rechecks the CSV totals. The control has only M4 counters. Its missing fields are marked NA.
 
 ```text
 stages = gather + partition + sort + resolve + validate + batch + allocate + instance + copy + emit
@@ -179,7 +179,7 @@ At eight workers the repeat measured 2.455 ms serial and 2.837 ms total for iden
 
 The [pre-change pair test](../vrx-milestone-5-pairs-before.csv) used the M4 harness with two identical inputs, toggling only permission to combine. Both optimized paths transferred 160 bytes in one copy. Median CPU time over 101 trials after one warm-up went from 821 to 661 ns. On M5 the corresponding medians were 852 and 842 ns. The small M5 difference is close to clock resolution. Combining saves one draw, one request and 20 command bytes after binding deduplication. Use two compatible inputs as the threshold. This measures CPU cost and command size. It does not establish a GPU crossover.
 
-Indexed T1 shrank from 88 to 80 B. Array T1 remains 136 B. Full 64-bit vertex and index handles and both byte ranges remain in T1 and T2. Frame storage identity is implicit in the sealed indexed packet. [Lifetime tests](../../tests/vrx_resources.c) reject old slices even at identical offsets and verify retirement after slot reuse. [Range tests](../../tests/vrx_stream.c) check alignment, usage, count and coverage. Each phase uses 64 B plus 20 B per planned draw on this machine. A physical copy plan uses 32 B per copy in addition to encoded commands. Unused capacity is excluded.
+Indexed T1 shrank from 88 to 80 B. Array T1 remains 136 B. Full 64-bit vertex and index handles and both byte ranges remain in T1 and T2. Frame storage identity is implicit in the sealed indexed packet. [Lifetime tests](../../vendor/vrx/tests/resources.c) reject old slices even at identical offsets and verify retirement after slot reuse. [Range tests](../../vendor/vrx/tests/stream.c) check alignment, usage, count and coverage. Each phase uses 64 B plus 20 B per planned draw on this machine. A physical copy plan uses 32 B per copy in addition to encoded commands. Unused capacity is excluded.
 
 | Optimized 100k scene | Emitted draws | M4 T2 B | M5 T2 B | M5 T2 B per input | M5 T2 B per emitted draw | M5 T1 B per emitted draw | M5 peak B |
 |---|---:|---:|---:|---:|---:|---:|---:|

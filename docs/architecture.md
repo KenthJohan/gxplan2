@@ -2,6 +2,27 @@
 
 The [roadmap](../TODO.md) assigns each migration to a milestone. The [library README](../vendor/vrx/README.md) describes the current API.
 
+## Repository dependencies
+
+Arrows point to code used at build time. VRX and its tests can be built from
+the package alone. Examples use the public API. Only experiments that inspect
+internal state need private headers. SDL pipeline setup and shader assets live
+in `support/rendering/` so neither examples nor benchmarks own the other.
+
+```mermaid
+flowchart TD
+    Examples[apps] --> API[VRX public API]
+    Examples --> Rendering[Shared SDL rendering assets]
+    Tests[VRX tests] --> Fixtures[VRX test support]
+    Tests --> API
+    Tests --> Private[VRX private contracts]
+    Benchmarks[benchmarks] --> Fixtures
+    Benchmarks --> Rendering
+    Benchmarks --> API
+    Benchmarks --> Private
+    Benchmarks --> Probes[Benchmark support]
+```
+
 ## Target layout
 
 The following tree shows the target layout under `vendor/vrx/`. File names illustrate where responsibilities belong. Introduce files when the implementation needs them.
@@ -170,7 +191,7 @@ Phase plan on x86-64
   16 B per instance in storage   matrix index | sequence or zero | local ID or zero | zero
 ```
 
-Each plan references an ordered half-open packet range. Its first packet supplies immutable bindings. The skip and count select a subrange of the expanded instances. This lets a split start partway through a packet. [Shader permissions](../vendor/vrx/README.md#draw-contract) govern both splitting and combining. Only ordered assembly writes shared allocation heads or publishes the T2 list. A phase job writes exclusively to its own span and result vector. The [executor contract](../vendor/vrx/README.md#parallel-compilation) lets applications reuse joined producer threads. The [planning tests](../tests/vrx_planning.c) rotate assignments and delay a worker, including on failure. There is no process-global pool. The coordinator joins the entire dispatch before reading results or reclaiming reservations.
+Each plan references an ordered half-open packet range. Its first packet supplies immutable bindings. The skip and count select a subrange of the expanded instances. This lets a split start partway through a packet. [Shader permissions](../vendor/vrx/README.md#draw-contract) govern both splitting and combining. Only ordered assembly writes shared allocation heads or publishes the T2 list. A phase job writes exclusively to its own span and result vector. The [executor contract](../vendor/vrx/README.md#parallel-compilation) lets applications reuse joined producer threads. The [planning tests](../vendor/vrx/tests/planning.c) rotate assignments and delay a worker, including on failure. There is no process-global pool. The coordinator joins the entire dispatch before reading results or reclaiming reservations.
 
 Validation and instance jobs divide the packet count into up to eight contiguous slices. Validation reads the original arena order. Instance generation uses the same range arithmetic on the ordered phase spans after allocation. When all packets are indexed and have one validated instance, ordered packet rank gives the exact output rank. Jobs write from the first request of each nonempty phase and can cut through a long batch even with depth sorting or different meshes. Otherwise the job containing a batch’s first packet owns all its records, including splits. This can leave imbalance on variable-size inputs. The first owned general batch is found by binary search. No shared cursor advances during gathering.
 

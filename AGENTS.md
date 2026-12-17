@@ -75,6 +75,13 @@ bake run apps/example
 ```
 
 
+## Repository ownership
+
+- Keep `apps/` focused on examples using public APIs. Shared SDL pipelines and shaders live in `support/rendering/`.
+- Keep library correctness checks in `vendor/vrx/tests/`. Run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
+- Keep performance workloads and probes in `benchmarks/`. Follow the [runner instructions](benchmarks/README.md) and [Flecs controls](benchmarks/flecs/README.md). Run `bake rebuild benchmarks/flecs` explicitly when verifying that target.
+- Keep historical reports and raw data under `docs/`. Reproduction commands run from the repository root unless specified.
+
 ## VRX session templates
 
 Use the template matching the requested session. Resolve progress from the roadmap and archive each time.

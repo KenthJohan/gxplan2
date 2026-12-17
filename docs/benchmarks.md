@@ -1,6 +1,6 @@
 # VRX benchmark history
 
-Use the [engineering findings](engineering-findings.md) for decisions and limits. Each report links measurements to its original controls. Run commands from the repository root in fresh output directories.
+Use the [engineering findings](engineering-findings.md) for decisions and limits. Each report links measurements to its original controls. Follow the [benchmark instructions](../benchmarks/README.md). Run commands from the repository root in fresh output directories.
 
 | Milestone | Report | Comparisons |
 |---|---|---|
@@ -25,8 +25,8 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 The [retention policy](../AGENTS.md#vrx-benchmark-retention) covers archived CSVs. The percentile, efficiency, ordering, parallel and upload worker scripts accept plain and gzip inputs. For other tools, use `gzip -dc` to stream a snapshot. Historical source labels refer to filenames at measurement time. Newly generated summaries omit the gzip suffix in source labels. Compression preserves the original CSV bytes.
 
 ```sh
-python3 -B tests/vrx_percentiles.py --paired docs/vrx-6e/after/{on-1,off-1,on-2,off-2}.csv.gz
-python3 -B tests/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.csv.gz
+python3 -B benchmarks/tools/vrx_percentiles.py --paired docs/vrx-6e/after/{on-1,off-1,on-2,off-2}.csv.gz
+python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.csv.gz
 ```
 
 ## Sources and measurement boundaries
@@ -53,7 +53,7 @@ python3 -B tests/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.csv.gz
 | [Milestone 6G.6](vrx-6g6/base.csv) | Integrated regression suite | 32 |
 | [Milestone 6H](vrx-6h/after.csv) | Same inline regression suite alongside [Flecs extraction](benchmarks/flecs.md) | 32 |
 
-The [completion records](../TODO-DONE.md) summarize verification. All CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../vendor/vrx/README.md#tests) and [counter definitions](../vendor/vrx/README.md#measurements).
+The [completion records](../TODO-DONE.md) summarize verification. All CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
 
 The CPU harness uses SDL test doubles. In the standard series each row represents the median CPU trial of five after one warm-up, except for the M5 pair tests with 101 trials. Stage counters come from that same trial. Timing spans frame begin through compilation, including worker creation and join for parallel cases. Milestone 2 added backend and stream begin to the setup being timed. Replay verification, cancellation, real submission and GPU execution fall outside this interval. In the original M1–M3 CSVs, sorting includes gathering and compilation excludes sorting. In the instrumented before run, gathering ends immediately after the bucket copies and `sort_ns` excludes gathering. In M4, `compile_ns` includes gathering, partitioning and local ordering. Batching is part of compilation in every run. Compare `serial_ns` across the split-timing runs to include every stage from ordering through T2 emission.
 

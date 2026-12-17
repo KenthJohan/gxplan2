@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-IGNORE_FILES=( "bake_config.h" "stb_truetype.h" "stb_image_write.h" )
-
-IGNORE=()
-for f in "${IGNORE_FILES[@]}"; do
-    IGNORE+=( -not -name "$f" )
-done
-
-find apps        \( -name "*.c" -o -name "*.h" \) "${IGNORE[@]}" | xargs clang-format -i
+case "${1:-}" in
+    "") flags=(-i) ;;
+    --check) flags=(--dry-run -Werror) ;;
+    *) echo "Usage: bash format.sh [--check]" >&2; exit 2 ;;
+esac
+# Skip Bake outputs and generated shader headers.
+find apps benchmarks support vendor/vrx -name .bake -prune -o \
+    \( -name '*.c' -o -name '*.h' \) \
+    ! -name bake_config.h ! -name '*_spv.h' ! -name '*_vert.h' ! -name '*_frag.h' \
+    -print0 | xargs -0 clang-format "${flags[@]}"

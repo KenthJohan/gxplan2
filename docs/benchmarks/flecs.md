@@ -1,6 +1,6 @@
 # Flecs and VRX integration experiments
 
-[Benchmark index](../benchmarks.md) · [Application](../../apps/flecs_demo1/README.md) · [Raw data](../vrx-6h/)
+[Benchmark index](../benchmarks.md) · [Benchmark](../../benchmarks/flecs/README.md) · [Raw data](../vrx-6h/)
 
 **6H, 2026-12-17.** Keep stable application slots, bulk matrix reservations and per-worker counts published at the join. Group long compatible runs. Rebuilding the extracted CPU table beat individual dirty lookups at high change rates. Leave persistent GPU updates for 8B. No VRX API, compiler policy or dependency changed.
 
@@ -10,24 +10,26 @@ Base `ed40035` plus this change. Linux x86-64, Ryzen 7 7800X3D, eight cores and 
 
 ```sh
 d=$(mktemp -d)
-bash tests/vrx_baseline.sh > "$d/before.csv"
-bash apps/flecs_demo1/bench/run.sh "$d/flecs"
-python3 -B apps/flecs_demo1/bench/samples.py "$d/flecs"
-python3 -B apps/flecs_demo1/bench/samples.py docs/vrx-6h
+bash benchmarks/run.sh > "$d/before.csv"
+bash benchmarks/flecs/tools/run.sh "$d/flecs"
+python3 -B benchmarks/flecs/tools/samples.py "$d/flecs"
+python3 -B benchmarks/flecs/tools/samples.py docs/vrx-6h
 bake rebuild vendor/vrx
 bake rebuild apps/demo1
 bake rebuild -r
-bake run apps/flecs_demo1 -- check
-bash tests/vrx_baseline.sh > "$d/after.csv"
-bash tests/vrx_baseline.sh --gpu > "$d/demo.out"
-PYTHONPATH=tests python3 -B -c 'from pathlib import Path; import sys, vrx_regression; vrx_regression.demo(Path(sys.argv[1]))' "$d"
+bake rebuild benchmarks/flecs
+bash vendor/vrx/tests/run.sh
+bake run benchmarks/flecs -- check
+bash benchmarks/run.sh > "$d/after.csv"
+bash benchmarks/run.sh --gpu > "$d/demo.out"
+PYTHONPATH=benchmarks/tools python3 -B -c 'from pathlib import Path; import sys, vrx_regression; vrx_regression.demo(Path(sys.argv[1]))' "$d"
 ```
 
-[Counter control](../vrx-6h/control/samples.csv.gz) · [Control percentiles](../vrx-6h/control/percentiles.csv) · [Retained loop](../vrx-6h/published/samples.csv.gz) · [Retained percentiles](../vrx-6h/published/percentiles.csv) · [Checker](../../apps/flecs_demo1/bench/samples.py)
+[Counter control](../vrx-6h/control/samples.csv.gz) · [Control percentiles](../vrx-6h/control/percentiles.csv) · [Retained loop](../vrx-6h/published/samples.csv.gz) · [Retained percentiles](../vrx-6h/published/percentiles.csv) · [Checker](../../benchmarks/flecs/tools/samples.py)
 
 Each build ran 75 configurations forward then backward. Per configuration, verify the first frame, warm three frame slots, measure 101 continuous frames, verify again, then collect 11 isolated frames with a device idle wait and verify the last. Each verification reads the entire target and renders the same step from direct slot descriptions without ECS extraction. The direct path records individual inputs, compiles and audits reference mode, then recompiles optimized for submission, including the million-particle control. The reference compiler's million individual draws are never submitted. A separate short run pinned the process to CPUs 2 and 3, including eight-worker cases. Both builds passed. The two builds ran consecutively, so the controls cannot exclude changes in machine load.
 
-The [test-only replay](../../tests/vrx_flecs_audit.c) reconstructs mapped storage copies and checks each logical slot, matrix, mesh range, material, sampler and phase boundary against independent lexicographic ordering on the first extracted frame and the direct controls. It checks sequence plus local ID across splits. The library's SDL backend validates all submitted lists. Readbacks check for painted pixels and byte equality. Stored CRCs also matched across equivalent variants. The checker reconciled native Vulkan instances, indexed draws, copy regions and bytes on **30,300 continuous frames, 3,300 isolated frames and 150 oversubscription samples**. Counts and footprints agree between builds and orders. All eight scene targets fit.
+The [test-only replay](../../benchmarks/flecs/tools/vrx_flecs_audit.c) reconstructs mapped storage copies and checks each logical slot, matrix, mesh range, material, sampler and phase boundary against independent lexicographic ordering on the first extracted frame and the direct controls. It checks sequence plus local ID across splits. The library's SDL backend validates all submitted lists. Readbacks check for painted pixels and byte equality. Stored CRCs also matched across equivalent variants. The checker reconciled native Vulkan instances, indexed draws, copy regions and bytes on **30,300 continuous frames, 3,300 isolated frames and 150 oversubscription samples**. Counts and footprints agree between builds and orders. All eight scene targets fit.
 
 | Field | Boundary |
 |---|---|
@@ -45,9 +47,9 @@ Times in raw files are ns. Zero latency or tick fields denote an inactive measur
 
 [Grid samples](../vrx-6h/controls/grid.csv) · [Raw worker controls](../vrx-6h/controls/) · [All ranks](../vrx-6h/controls/percentiles.csv) · [Historical observation](integrated.md#single-worker-unique-regression)
 
-The [grid control](../../apps/flecs_demo1/bench/grid.c) rotates seven kernels in both directions in one binary, one warm-up and 101 samples per arm per run. It compares all generated bytes after timing. At 400 × 250, the original 6G.1 fused loop took 0.868/0.863 ms in host memory and 0.864/0.864 mapped. The current loop with the factored matrix calculation took 1.362/1.363 and 1.361/1.359 respectively. Matrix generation alone took about 0.547 ms in either destination. Copying all 13 MB of precomputed vertices, indices and matrices into staging took 0.208/0.209 ms. These are isolated kernels on one repeatedly cancelled slot, excluding reservation, compilation and GPU execution. The increase reproduced in the generation loop with either memory type. Do not assign it to ECS or infer the cause of the historical delta from compiler source order alone.
+The [grid control](../../benchmarks/flecs/tools/grid.c) rotates seven kernels in both directions in one binary, one warm-up and 101 samples per arm per run. It compares all generated bytes after timing. At 400 × 250, the original 6G.1 fused loop took 0.868/0.863 ms in host memory and 0.864/0.864 mapped. The current loop with the factored matrix calculation took 1.362/1.363 and 1.361/1.359 respectively. Matrix generation alone took about 0.547 ms in either destination. Copying all 13 MB of precomputed vertices, indices and matrices into staging took 0.208/0.209 ms. These are isolated kernels on one repeatedly cancelled slot, excluding reservation, compilation and GPU execution. The increase reproduced in the generation loop with either memory type. Do not assign it to ECS or infer the cause of the historical delta from compiler source order alone.
 
-The [placement control](../../apps/flecs_demo1/bench/controls.sh) retains the baseline replay oracle and unique 100k scene. Pin the caller to CPU 2. Compare the pool at `09abae0`, that pool padded by eight bytes, and the current pool, on the same renderer build. Reverse placement and pool order for run two. Each group uses a persistent producer and 101 trials after one warm-up.
+The [placement control](../../benchmarks/flecs/tools/controls.sh) retains the baseline replay oracle and unique 100k scene. Pin the caller to CPU 2. Compare the pool at `09abae0`, that pool padded by eight bytes, and the current pool, on the same renderer build. Reverse placement and pool order for run two. Each group uses a persistent producer and 101 trials after one warm-up.
 
 | Producer placement | Old record ms | Padded ms | Current ms |
 |---|---:|---:|---:|
@@ -59,7 +61,7 @@ Placement alone spans the earlier regression. Neither the extra pool field nor t
 
 ## Parallel extraction and allocation
 
-The first projection loop incremented adjacent lane counts inside the entity loop. The [control diff](../../apps/flecs_demo1/bench/counters.diff) reconstructs it in temporary sources. Keeping a local count and publishing it once reduced four-worker forest projection from 3.644/3.171 to 0.601/0.539 ms and particle projection from 36.524/30.918 to 5.802/5.761 ms. Forest process CPU in run one fell from 17.89 to 6.13 ms. This is consistent with false sharing. No coherence counters were collected. Frame medians improved in 83 of 84 multi-worker comparisons. The exception was eight-worker per-entity allocation in run one, where packing alone took 13.48 ms. Keep counts local.
+The first projection loop incremented adjacent lane counts inside the entity loop. The [control diff](../../benchmarks/flecs/tools/counters.diff) reconstructs it in temporary sources. Keeping a local count and publishing it once reduced four-worker forest projection from 3.644/3.171 to 0.601/0.539 ms and particle projection from 36.524/30.918 to 5.802/5.761 ms. Forest process CPU in run one fell from 17.89 to 6.13 ms. This is consistent with false sharing. No coherence counters were collected. Frame medians improved in 83 of 84 multi-worker comparisons. The exception was eight-worker per-entity allocation in run one, where packing alone took 13.48 ms. Keep counts local.
 
 Flecs enumeration supplies borrowed spans. Workers partition flattened rows, write disjoint slots and then use exclusive encoders. Reuse the pool for compiler jobs. The nested dispatch test saturates the pool with two batches and checks that every child runs once even on failure. Structural work occurs after producer joins and can delete entities while earlier GPU slots remain unretired. The GPU sees copied values only. Actual fence signal timing relative to each deletion was not observed.
 
@@ -119,9 +121,9 @@ Culling cut transfers from 16,000,068 to 9,600,068 B and draws from 14 to eight.
 
 ## Incremental extraction and replay
 
-[Range lengths](../vrx-6h/ranges.csv) · [Slot generator](../../apps/flecs_demo1/bench/patterns.py) · [Application update loop](../../apps/flecs_demo1/src/Vrx.c)
+[Range lengths](../vrx-6h/ranges.csv) · [Slot generator](../../benchmarks/flecs/tools/patterns.py) · [Application update loop](../../benchmarks/flecs/src/Vrx.c)
 
-One worker, 100k slots. At step S select exactly the requested percentage by taking slots whose `(slot * stride + 137 * S) % 100000` is below the change count. Stride is one for clustered and 7,919 for scattered. Process in increasing slot order. Replace every hundredth changed entity, starting at rank zero. Toggle the next entity's archetype and update all selected matrices and materials. The first timed step is 5. The generator independently inverts the permutation. For example, `python3 -B apps/flecs_demo1/bench/patterns.py 5 10 scattered` emits the first 10% scattered frame. The range table records length × frequency and verifies the sum, count and maximum at every step. Clustered runs can wrap at slot zero.
+One worker, 100k slots. At step S select exactly the requested percentage by taking slots whose `(slot * stride + 137 * S) % 100000` is below the change count. Stride is one for clustered and 7,919 for scattered. Process in increasing slot order. Replace every hundredth changed entity, starting at rank zero. Toggle the next entity's archetype and update all selected matrices and materials. The first timed step is 5. The generator independently inverts the permutation. For example, `python3 -B benchmarks/flecs/tools/patterns.py 5 10 scattered` emits the first 10% scattered frame. The range table records length × frequency and verifies the sum, count and maximum at every step. Clustered runs can wrap at slot zero.
 
 Both arms maintain the same change stream and run the same query. Full extraction gathers the complete 72-byte CPU records from table spans. Incremental extraction follows current entity generations for selected slots. Both record all draws and pack fresh frame-local matrices. Dirty matrix demand is 64 bytes per changed slot. **Actual useful bytes remain 8,000,066 and physical transfers remain three copies totaling 8,000,068 bytes per frame**, including geometry and instance records. These measurements do not establish a persistent GPU update threshold.
 
@@ -139,7 +141,7 @@ Incremental extraction and frame time improved through 10% in both orders. At 25
 
 ## Simulation overlap
 
-The crowd test shares the [6G.3B orbit kernel](../../tests/vrx_simulation.h) with the [independent process](../../tests/vrx_simulation.c). After 100 warm ticks, each frame publishes the prior tick's transforms and dispatches exactly one new tick over 100k positions, velocities and matrices. Extraction reads only the published render matrix and binding columns. A scalar orbit check covers all 64 initial speeds at image checkpoints. Both arms render 100k instances in seven draws. Shared uses one eight-worker FIFO and separate uses four simulation and four rendering workers. Both have a coordinating thread. Nested synchronous calls on the same pool execute inline.
+The crowd test shares the [6G.3B orbit kernel](../../benchmarks/support/simulation/vrx_simulation.h) with the [independent process](../../benchmarks/support/simulation/vrx_simulation.c). After 100 warm ticks, each frame publishes the prior tick's transforms and dispatches exactly one new tick over 100k positions, velocities and matrices. Extraction reads only the published render matrix and binding columns. A scalar orbit check covers all 64 initial speeds at image checkpoints. Both arms render 100k instances in seven draws. Shared uses one eight-worker FIFO and separate uses four simulation and four rendering workers. Both have a coordinating thread. Nested synchronous calls on the same pool execute inline.
 
 | Pools | Completed FPS | Ticks/s | Frame median / P99 ms, run 1 | Frame median / P99 ms, run 2 | Tick median / P99 µs, run 1 | Tick median / P99 µs, run 2 | Process ms | Worker occupancy |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

@@ -12,18 +12,18 @@
 
 ```sh
 # Unchanged source, before touching the probes or compiler
-bash tests/vrx_baseline.sh > /tmp/unchanged-standard.csv
-bash tests/vrx_baseline.sh --uploads /tmp/unchanged-uploads
-bash tests/vrx_baseline.sh --gpu-scaling /tmp/unchanged-scaling
+bash benchmarks/run.sh > /tmp/unchanged-standard.csv
+bash benchmarks/run.sh --uploads /tmp/unchanged-uploads
+bash benchmarks/run.sh --gpu-scaling /tmp/unchanged-scaling
 for v in bulk shared conditional; do
-    VRX_UPLOAD_EXPERIMENT="$v" bash tests/vrx_baseline.sh --uploads "/tmp/unchanged-$v"
+    VRX_UPLOAD_EXPERIMENT="$v" bash benchmarks/run.sh --uploads "/tmp/unchanged-$v"
 done
 
 # Run once with the original coalesce.c for the planner control.
 # Run on each available physical device with the final planner.
-bash tests/vrx_baseline.sh --gpu-staging /tmp/rtx
+bash benchmarks/run.sh --gpu-staging /tmp/rtx
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
-    bash tests/vrx_baseline.sh --gpu-staging /tmp/amd
+    bash benchmarks/run.sh --gpu-staging /tmp/amd
 ```
 
 | Series | Raw frames | Median, P95, P99 | Cold geometry setup |
@@ -34,15 +34,15 @@ VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
 | RTX sealed span | [42,420](../vrx-6g2/rtx/samples.csv.gz) | [RTX](../vrx-6g2/rtx/percentiles.csv.gz) | [Setup](../vrx-6g2/rtx/setup.csv) |
 | Radeon sealed span | [42,420](../vrx-6g2/amd/samples.csv.gz) | [Radeon](../vrx-6g2/amd/percentiles.csv.gz) | [Setup](../vrx-6g2/amd/setup.csv) |
 
-The pilot used the grouped producer even for a single geometry array. Full identical fill took about 1.8 ms continuous. Sharing the [original grid loop](../../tests/vrx_gpu_grid.h) restored about 1.28 ms. Only the latter control is paired with the new planner. Workload order within each process is fixed. The [runner](../../tests/vrx_gpu_staging.c) starts four processes in latency, throughput, throughput, latency order. Each covers 105 groups, one reference and one optimized check, three warm-ups and 101 measured frames. The [checker](../../tests/vrx_gpu_staging.py) requires all combinations, reconciles every render buffer including warm-ups against Vulkan regions, bytes, draws and instances, and checks CPU stage bounds. No logging or readback inside the sampled loop. Use independent nearest ranks 51, 96, 100. Tables show first-run continuous medians unless labeled otherwise. Times are µs except where marked.
+The pilot used the grouped producer even for a single geometry array. Full identical fill took about 1.8 ms continuous. Sharing the [original grid loop](../../benchmarks/vrx/gpu/vrx_gpu_grid.h) restored about 1.28 ms. Only the latter control is paired with the new planner. Workload order within each process is fixed. The [runner](../../benchmarks/vrx/gpu/vrx_gpu_staging.c) starts four processes in latency, throughput, throughput, latency order. Each covers 105 groups, one reference and one optimized check, three warm-ups and 101 measured frames. The [checker](../../benchmarks/tools/vrx_gpu_staging.py) requires all combinations, reconciles every render buffer including warm-ups against Vulkan regions, bytes, draws and instances, and checks CPU stage bounds. No logging or readback inside the sampled loop. Use independent nearest ranks 51, 96, 100. Tables show first-run continuous medians unless labeled otherwise. Times are µs except where marked.
 
 | Field | Scope |
 |---|---|
 | Reserve, fill, record | Reserve staging and destination ranges including log, zero tails and matrix ownership. Then populate mapped payloads, then encode T1. The split producer retains slice results. Legacy 6B interleaves those steps |
 | Select, repack | Preflight the source budget or decide placement, then time any additional CPU copies and request reordering. Both are in CPU total |
 | Compile | Outer compile call. Allocation of generated tables, instance filling and copy planning are nested counters. Planning includes freezing and stable producer ordering |
-| CPU and latency | [6B probes](../../tests/vrx_upload_times.c) separate validation, SDL replay, submission and earlier slot wait within begin through submit. Serialized latency extends through the current fence. Continuous mode uses ordinary three-slot reuse, with no added wait |
-| Device | A separate [Vulkan timestamp pair](../../tests/vrx_gpu_time.c) at TRANSFER before the first buffer copy and at TRANSFER before render pass begin measures the upload interval, including intervening barriers and scheduling. For setup the end is before command buffer end. TOP to BOTTOM covers the entire command buffer. No-copy intervals are unavailable. Neither interval measures pure bus traffic |
+| CPU and latency | [6B probes](../../benchmarks/vrx/gpu/vrx_upload_times.c) separate validation, SDL replay, submission and earlier slot wait within begin through submit. Serialized latency extends through the current fence. Continuous mode uses ordinary three-slot reuse, with no added wait |
+| Device | A separate [Vulkan timestamp pair](../../benchmarks/support/gpu/vrx_gpu_time.c) at TRANSFER before the first buffer copy and at TRANSFER before render pass begin measures the upload interval, including intervening barriers and scheduling. For setup the end is before command buffer end. TOP to BOTTOM covers the entire command buffer. No-copy intervals are unavailable. Neither interval measures pure bus traffic |
 | Rates | Decimal GB/s uses sum of transferred bytes divided by summed copy nanoseconds or, separately, summed intervals between consecutive device completions. Completed FPS includes idle time starting with the last warm-up. CPU submission intervals give a separate rate. Do not add CPU and GPU intervals |
 | Capacity | Staging and each destination capacity are per slot. Multiply by three for retained buffer bytes. Occupied staging sums active partition heads or uses the shared head, including any disjoint repack. High is the largest addressed end. Peak follows [VRX accounting](../../vendor/vrx/README.md#measurements) plus active reordered-log scratch. Summary counters are maxima, which can occur on different budget frames. Raw samples retain the actual values |
 | Scratch | Repacking retains the original and the new mapped ranges and uses 16 B of log scratch per producer, backed by a reusable 128 KiB array. Producer result arrays outside VRX hold up to 8,192 × 24 B or three arrays of 1,024 × 24 B for draws. CPU stacks, unused metadata, offscreen textures, test downloads and driver allocations are outside occupied VRX bytes |
@@ -87,7 +87,7 @@ RTX effective copy bandwidth rose from about 26 to 33 GB/s. Sustained completed 
 
 ### Placement boundary and small writes
 
-The unchanged [6B commands](../../vendor/vrx/README.md#upload-experiments) retained 6,060 samples each for [direct](../vrx-6g2/unchanged-uploads/samples.csv.gz), [bulk](../vrx-6g2/unchanged-bulk/samples.csv.gz), [shared](../vrx-6g2/unchanged-shared/samples.csv.gz) and [conditional](../vrx-6g2/unchanged-conditional/samples.csv.gz), including the eight fixed counts at 64 KiB. Interleaved CPU in probed run two was 77.0 / 50.7 / 6,704.6 / 113.4 µs in that order. The [6B direct result](allocation.md#destination-and-mixed-results) was 78.76 µs in its first run. Legacy GPU measurements cover whole command buffers.
+The unchanged [6B commands](../../benchmarks/README.md#upload-experiments) retained 6,060 samples each for [direct](../vrx-6g2/unchanged-uploads/samples.csv.gz), [bulk](../vrx-6g2/unchanged-bulk/samples.csv.gz), [shared](../vrx-6g2/unchanged-shared/samples.csv.gz) and [conditional](../vrx-6g2/unchanged-conditional/samples.csv.gz), including the eight fixed counts at 64 KiB. Interleaved CPU in probed run two was 77.0 / 50.7 / 6,704.6 / 113.4 µs in that order. The [6B direct result](allocation.md#destination-and-mixed-results) was 78.76 µs in its first run. Legacy GPU measurements cover whole command buffers.
 
 The new timed grid uses 4,096 unique triangles and 4, 64 or 1,024 alternating groups of vertex, index and matrix writes before 4,096 logical tables. It uses the sampled scaling shader and split producer clocks. Compare strategies within that grid. Vertex/index/storage use 245,760 / 24,576 / 327,680 B including tables. Small cases reserve 8,192 × 5 useful bytes with three owned tail bytes each. Contiguous uses 65,536 storage bytes. Interleaved uses 32,768 each of vertex and storage. Sparse occupies 131,064 B of storage because each write starts 16 bytes apart. All three transfer 65,536 B.
 
@@ -181,9 +181,9 @@ Keep the sealed-span planner. Unique compilation fell by about 5% in both runs. 
 
 ### 6G.2 verification and comparison
 
-All eight CPU suites passed with warnings as errors, including the [new source and destination gap tests](../../tests/vrx_coalesce.c), exact capacity, an invalid interior table mapping, stale revisions, overflow, worker failure, rollback and retry. The [planning suite](../../tests/vrx_planning.c) retains shuffled worker completion and byte comparisons. All 32 standard T2 streams from trial zero matched the [6F hashes](../vrx-6f/replay.sha256). The [808 extended trials](../vrx-6g2/extended.csv.gz) and [summary](../vrx-6g2/extended-summary.csv) passed.
+All eight CPU suites passed with warnings as errors, including the [new source and destination gap tests](../../vendor/vrx/tests/coalesce.c), exact capacity, an invalid interior table mapping, stale revisions, overflow, worker failure, rollback and retry. The [planning suite](../../vendor/vrx/tests/planning.c) retains shuffled worker completion and byte comparisons. All 32 standard T2 streams from trial zero matched the [6F hashes](../vrx-6f/replay.sha256). The [808 extended trials](../vrx-6g2/extended.csv.gz) and [summary](../vrx-6g2/extended-summary.csv) passed.
 
-Run the [shared commands](../../vendor/vrx/README.md#tests), `bash tests/vrx_baseline.sh --extended`, `bake run apps/demo1 -- --frames 4`, `bash tests/vrx_baseline.sh --gpu`, `--gpu-scaling` and `--uploads` with fresh directories. Both Bake rebuilds, standalone installed headers, demo and README example compilation, four demo frames and 480,000 equal demo pixels passed. The [twelve paced frames](../vrx-6g2/demo.csv) measured 8,544 ns GPU and 16.59 ms CPU medians including startup, versus 8,848 ns / 15.86 ms in 6G.1. Clang 19 warnings and static analysis on changed units, clang-format, Bash syntax, strict mypy, SPIR-V validation, ASan, UBSan, leak detection, Doxygen and seven Mermaid renders passed.
+Run the [shared commands](../../vendor/vrx/README.md#tests), `bash benchmarks/run.sh --extended`, `bake run apps/demo1 -- --frames 4`, `bash benchmarks/run.sh --gpu`, `--gpu-scaling` and `--uploads` with fresh directories. Both Bake rebuilds, standalone installed headers, demo and README example compilation, four demo frames and 480,000 equal demo pixels passed. The [twelve paced frames](../vrx-6g2/demo.csv) measured 8,544 ns GPU and 16.59 ms CPU medians including startup, versus 8,848 ns / 15.86 ms in 6G.1. Clang 19 warnings and static analysis on changed units, clang-format, Bash syntax, strict mypy, SPIR-V validation, ASan, UBSan, leak detection, Doxygen and seven Mermaid renders passed.
 
 The [final scaling series](../vrx-6g2/scaling/samples.csv.gz) and [summaries](../vrx-6g2/scaling/percentiles.csv) retained counts and footprints of all 8,080 original-harness observations. The first continuous unique 100k compile median moved from 3.192 to 3.039 ms. All 6,060 [direct 6B samples](../vrx-6g2/uploads/samples.csv.gz) retained counts and footprints. In [probed run two](../vrx-6g2/uploads/percentiles.csv) contiguous CPU moved from 64.62 to 65.40 µs with unchanged 5.312 µs GPU. For the new upload suite, readbacks compare every written byte, zero tails, sparse sentinels, absolute instance indices and all record words. All rendered groups check expected centers and 480,000 reference pixels. Static groups use the matching full-frame reference. Only selected frames are downloaded. The checker reconciles every measured and warm-up frame with native counts.
 

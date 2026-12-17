@@ -6,7 +6,7 @@ Milestone 6 remains open. Each entry below records a verified scope. To audit th
 
 ## 6H. Flecs and VRX integration experiments
 
-Verified 2026-12-17 on `ed40035` plus this change. [Report and graph inputs](docs/benchmarks/flecs.md) · [Raw controls and repeats](docs/vrx-6h/) · [Application](apps/flecs_demo1/README.md)
+Verified 2026-12-17 on `ed40035` plus this change. [Report and graph inputs](docs/benchmarks/flecs.md) · [Raw controls and repeats](docs/vrx-6h/) · [Application](benchmarks/flecs/README.md)
 
 All eight target sizes through 1M particles fit. The public-API app matched direct scene images and expanded instances across layouts, allocation policies, 1/2/4/8 workers, migration, deletion, two cameras and update densities. Verified 75 cases in both orders and under oversubscription. Independent builds, recursive Bake, eight CPU suites, GPU smoke and timing, formatting and Python checks passed.
 

@@ -8,22 +8,22 @@
 
 ### Reproducing the draw measurements
 
-2026-12-16, code at `344ea8c` plus the test changes here. `a08c9be` changed the roadmap only. Linux 7.3.0-15-generic x86-64, Ryzen 7 7800X3D (8 cores, 16 threads), GeForce RTX 5080, NVIDIA 620.73.04, SDL 3.5.0 Vulkan with debug mode off. GPU in use by the desktop, OS thread placement, no fixed clocks. GCC 15.3.0, GNU C11, `-O2 -Wall -Wextra -Werror -pthread`, normal compiler clocks. The [runner](../../tests/vrx_baseline.sh) builds a temporary Bake application from the same translation units and headers as the other tests. Its explicit `-O2` follows Bake's debug defaults, without LTO. The [fragment shader](../../tests/vrx_gpu_scaling.frag) uses glslc (shaderc 2026.3-1, SPIR-V 1.0). Run from the repository root with [Vulkan and display access](../../vendor/vrx/README.md#gpu-scaling). Use fresh directories.
+2026-12-16, code at `344ea8c` plus the test changes here. `a08c9be` changed the roadmap only. Linux 7.3.0-15-generic x86-64, Ryzen 7 7800X3D (8 cores, 16 threads), GeForce RTX 5080, NVIDIA 620.73.04, SDL 3.5.0 Vulkan with debug mode off. GPU in use by the desktop, OS thread placement, no fixed clocks. GCC 15.3.0, GNU C11, `-O2 -Wall -Wextra -Werror -pthread`, normal compiler clocks. The [runner](../../benchmarks/run.sh) builds a temporary Bake application from the same translation units and headers as the other tests. Its explicit `-O2` follows Bake's debug defaults, without LTO. The [fragment shader](../../benchmarks/support/shaders/vrx_gpu_scaling.frag) uses glslc (shaderc 2026.3-1, SPIR-V 1.0). Run from the repository root with [Vulkan and display access](../../benchmarks/README.md#gpu-scaling). Use fresh directories.
 
 ```sh
 # Before editing, on the 6F source tree
-bash tests/vrx_baseline.sh --gpu-controls /tmp/vrx-before
-bash tests/vrx_baseline.sh > /tmp/vrx-before.csv
+bash benchmarks/run.sh --gpu-controls /tmp/vrx-before
+bash benchmarks/run.sh > /tmp/vrx-before.csv
 
 # With the scaling harness
-bash tests/vrx_baseline.sh --gpu-scaling /tmp/vrx-scaling
-bash tests/vrx_baseline.sh --gpu-controls /tmp/vrx-controls
+bash benchmarks/run.sh --gpu-scaling /tmp/vrx-scaling
+bash benchmarks/run.sh --gpu-controls /tmp/vrx-controls
 bake rebuild
 bake rebuild -r
 bake run apps/demo1 -- --frames 4
-bash tests/vrx_baseline.sh --gpu > /tmp/vrx-gpu.log
-bash tests/vrx_baseline.sh --extended > /tmp/vrx-extended.csv
-python3 -B tests/vrx_percentiles.py /tmp/vrx-extended.csv
+bash benchmarks/run.sh --gpu > /tmp/vrx-gpu.log
+bash benchmarks/run.sh --extended > /tmp/vrx-extended.csv
+python3 -B benchmarks/tools/vrx_percentiles.py /tmp/vrx-extended.csv
 ```
 
 [8,080 scaling samples](../vrx-6g1/scaling/samples.csv.gz) and [80 summaries](../vrx-6g1/scaling/percentiles.csv). Launch order was latency, throughput, throughput, latency, with a fresh process for each. For every scene and size, check one reference and one optimized image, warm three optimized frames, retain 101 optimized frames, then download the last result. No logging or readback inside the measured series. Independent nearest ranks 51, 96 and 100 give the median, P95 and P99. Each row in the tables uses the first run unless marked otherwise. Do not add independent percentiles.
@@ -33,13 +33,13 @@ python3 -B tests/vrx_percentiles.py /tmp/vrx-extended.csv
 | Prepare | Reserve and populate dynamic vertices, indices and matrices |
 | Record | Obtain the encoder, select geometry, phase and material and encode all T1 packets on one thread |
 | Compile | Entire inline compile call, including validation, ordering, table generation, copy planning and T2 emission |
-| Validation, replay, submit | [6B probes](../../tests/vrx_upload_times.c) around backend T2 validation while mapped, SDL command recording and the SDL submit call returning a fence |
+| Validation, replay, submit | [6B probes](../../benchmarks/vrx/gpu/vrx_upload_times.c) around backend T2 validation while mapped, SDL command recording and the SDL submit call returning a fence |
 | Slot wait, CPU | Wait call on the earlier use of the slot. CPU spans backend begin through successful submit including that wait, all preceding stages, mapping, setup, command acquisition and accounting |
 | Completion wait, latency | In serialized runs only, explicitly wait for the **current** submitted slot's fence. Latency spans just before begin through this wait returning. The backend still releases fences and retires pins on reuse |
-| GPU | [Vulkan timestamp pair](../../tests/vrx_gpu_time.c) from top to bottom of the same command buffer, including copies, render and device scheduling. Query results are read after device completion. GPU and CPU time can overlap |
+| GPU | [Vulkan timestamp pair](../../benchmarks/support/gpu/vrx_gpu_time.c) from top to bottom of the same command buffer, including copies, render and device scheduling. Query results are read after device completion. GPU and CPU time can overlap |
 | Completion interval, FPS | In continuous runs only, use all three slots with ordinary reuse waits. Subtract consecutive Vulkan bottom timestamps starting with the last warm-up. Divide 101 by the sum of those 101 intervals in seconds. This includes queue gaps. CPU submit-to-submit intervals give a separate rate within 0.12% in all 40 groups |
 
-The [checker](../../tests/vrx_gpu_scaling.py) pairs every render buffer by frame number, including verification and warm-up. It checks copy counts and bytes against native regions, T2 draw and instance totals against intercepted `vkCmdDrawIndexed` calls and material runs against independent per-material counts. CPU stages must fit inside the CPU interval. CPU plus completion wait must fit inside latency. Unmeasured fields are `NA`. The current-fence wait includes host wake-up and queue delay. It never substitutes for GPU execution.
+The [checker](../../benchmarks/tools/vrx_gpu_scaling.py) pairs every render buffer by frame number, including verification and warm-up. It checks copy counts and bytes against native regions, T2 draw and instance totals against intercepted `vkCmdDrawIndexed` calls and material runs against independent per-material counts. CPU stages must fit inside the CPU interval. CPU plus completion wait must fit inside latency. Unmeasured fields are `NA`. The current-fence wait includes host wake-up and queue delay. It never substitutes for GPU execution.
 
 ### Matched 6A draws
 
@@ -62,13 +62,15 @@ set -euo pipefail
 tmp=$(mktemp -d)
 mkdir "$tmp/old" "$tmp/current"
 git archive 9e80722 vendor/vrx apps/demo1/src tests | tar -x -C "$tmp/old"
-cp -R --parents vendor/vrx/{include,src} apps/demo1/src tests "$tmp/current"
+cp -R --parents vendor/vrx/{include,src} benchmarks/vrx/gpu support/rendering "$tmp/current"
 for tree in old current; do
     (
         cd "$tmp/$tree"
-        sed -i '/const uint32_t \*pixels =/a\        if (s->kind <= PHASES) CHECK(fwrite(pixels, 4, PIXELS, stdout) == PIXELS);' tests/vrx_gpu_controls.c
-        sed -i 's/i < (experiment ? SDL_arraysize(experiments) : SDL_arraysize(scenes))/i < 3/;s/i < SDL_arraysize(scenes)/i < 3/; s/printf("frame=/fprintf(stderr, "frame=/' tests/vrx_gpu_controls.c
-        cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include tests/vrx_gpu_controls.c vendor/vrx/src/{*,recording/*,resources/*,compiler/*,backend/sdlgpu/*}.c $(pkg-config --cflags --libs sdl3) -o check
+        source=benchmarks/vrx/gpu/vrx_gpu_controls.c
+        if [ "$tree" = old ]; then source=tests/vrx_gpu_controls.c; fi
+        sed -i '/const uint32_t \*pixels =/a\        if (s->kind <= PHASES) CHECK(fwrite(pixels, 4, PIXELS, stdout) == PIXELS);' "$source"
+        sed -i 's/i < (experiment ? SDL_arraysize(experiments) : SDL_arraysize(scenes))/i < 3/;s/i < SDL_arraysize(scenes)/i < 3/; s/printf("frame=/fprintf(stderr, "frame=/' "$source"
+        cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include "$source" vendor/vrx/src/{*,recording/*,resources/*,compiler/*,backend/sdlgpu/*}.c $(pkg-config --cflags --libs sdl3) -o check
         ./check > images 2>frames.log
         test "$(wc -c < images)" = 17280000
         split -b 1920000 images image-
@@ -80,7 +82,7 @@ cmp "$tmp/old/images" "$tmp/current/images"
 
 ### Scaling results
 
-The [new grid](../../tests/vrx_gpu_scaling.c) uses 40 × 25, 125 × 80, 250 × 200 or 400 × 250 triangles. Every input has one distinct transform and one visible center. A single opaque clear/store pass targets the same resolution without swapchain acquisition or presentation. Each input supplies 60 vertex, 6 index and 64 matrix bytes, plus a generated 16-byte instance record. All five scenes upload equal bytes, including intentionally redundant geometry for shared meshes. All use the same sampled shader. These inputs differ from 6A in shader, geometry colors, grid, budgets and preparation loop. Use only the preceding table for historical GPU comparisons.
+The [new grid](../../benchmarks/vrx/gpu/vrx_gpu_scaling.c) uses 40 × 25, 125 × 80, 250 × 200 or 400 × 250 triangles. Every input has one distinct transform and one visible center. A single opaque clear/store pass targets the same resolution without swapchain acquisition or presentation. Each input supplies 60 vertex, 6 index and 64 matrix bytes, plus a generated 16-byte instance record. All five scenes upload equal bytes, including intentionally redundant geometry for shared meshes. All use the same sampled shader. These inputs differ from 6A in shader, geometry colors, grid, budgets and preparation loop. Use only the preceding table for historical GPU comparisons.
 
 | Scene | Geometry and state |
 |---|---|

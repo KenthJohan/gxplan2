@@ -50,5 +50,28 @@
 				"externalConsole": false,
 			}
 		},
+		{
+			"name": "Launch vrx_flecs_benchmark",
+			"type": "cppdbg",
+			"request": "launch",
+			"stopAtEntry": false,
+			"cwd": "${workspaceFolder}/benchmarks/flecs",
+			"environment": [
+				{
+					"name": "LD_LIBRARY_PATH",
+					"value": "${env:HOME}/bake3/x64-Linux/debug/lib/:/usr/local/lib/"
+				},
+			],
+			"program": "${workspaceFolder}/benchmarks/flecs/.bake/x64-Linux-debug/vrx_flecs_benchmark",
+			"args": [],
+			"osx": {
+				"MIMode": "lldb",
+				"targetArchitecture": "arm64",
+				"externalConsole": false,
+			},
+			"linux": {
+				"externalConsole": false,
+			}
+		},
 	]
 }

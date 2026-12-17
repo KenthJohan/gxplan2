@@ -22,7 +22,7 @@ Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. CPU figures are
 
 The [full CPU snapshot](../vrx-baseline.csv) includes sort, batch and compile times, T2 sizes, binding counts, copy counts and peak working bytes. Instrumentation has a measurable cost. The small-upload frame increased from 23.0 to 27.7 µs and the unique-mesh frame from 6.92 to 7.35 ms. Use repeated runs on the same host when interpreting changes.
 
-The 800 × 600 SDL Vulkan demo ran on an NVIDIA GeForce RTX 5080, driver 620.73.04. Median GPU command-buffer time across twelve frames was 10,096 ns originally and 10,048 ns after instrumentation. Median CPU frame time was 15.19 ms including waits. The final demo emitted two draws, 33 instances, two pipeline binds, two material binds and five buffer binds. Four reservations carried 146 useful bytes. Three uploads transferred 624 bytes. T2 occupied 272 bytes and the measured frame working set was 756 bytes. See the [repeatable commands](../../vendor/vrx/README.md#tests).
+The 800 × 600 SDL Vulkan demo ran on an NVIDIA GeForce RTX 5080, driver 620.73.04. Median GPU command-buffer time across twelve frames was 10,096 ns originally and 10,048 ns after instrumentation. Median CPU frame time was 15.19 ms including waits. The final demo emitted two draws, 33 instances, two pipeline binds, two material binds and five buffer binds. Four reservations carried 146 useful bytes. Three uploads transferred 624 bytes. T2 occupied 272 bytes and the measured frame working set was 756 bytes. See the [repeatable commands](../../benchmarks/README.md#gpu-verification).
 
 ## 2. Establish resource identity, ownership and lifetimes
 
@@ -48,7 +48,7 @@ The 800 × 600 SDL Vulkan demo ran on an NVIDIA GeForce RTX 5080, driver 620.73.
 
 ## 3. Replace replicated uploads with destination-aware copies
 
-Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. The [new snapshot](../vrx-milestone-3.csv) uses the [same CPU measurement interval](../../vendor/vrx/README.md#tests) as [Milestone 2](../vrx-milestone-2.csv). Compare the [original snapshot](../vrx-baseline.csv) for the pre-registry measurements. Optimized medians below use five begin-through-compile samples after one warm-up. CPU workloads use SDL test doubles. Transfer counts describe encoded T2 copies. The mixed workload was also measured against an isolated build of `4a3797c` with the same three writes and the old allocation API.
+Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0. The [new snapshot](../vrx-milestone-3.csv) uses the [same CPU measurement interval](../../benchmarks/README.md#cpu-baseline) as [Milestone 2](../vrx-milestone-2.csv). Compare the [original snapshot](../vrx-baseline.csv) for the pre-registry measurements. Optimized medians below use five begin-through-compile samples after one warm-up. CPU workloads use SDL test doubles. Transfer counts describe encoded T2 copies. The mixed workload was also measured against an isolated build of `4a3797c` with the same three writes and the old allocation API.
 
 | Workload | Useful B | Previous transfer B | New transfer B | New optimized copies |
 |---|---:|---:|---:|---:|

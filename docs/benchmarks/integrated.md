@@ -9,26 +9,26 @@
 ```sh
 d=$(mktemp -d)
 for s in gpu-scaling gpu-staging gpu-replay controls efficiency gpu-controls; do
-    bash tests/vrx_baseline.sh --$s "$d/$s"
+    bash benchmarks/run.sh --$s "$d/$s"
 done
-bash tests/vrx_baseline.sh --ordering > "$d/ordering.csv"
-bash tests/vrx_baseline.sh > "$d/base.csv"
+bash benchmarks/run.sh --ordering > "$d/ordering.csv"
+bash benchmarks/run.sh > "$d/base.csv"
 for s in scheduling gpu-memory gpu-scheduling; do
-    VRX_INTEGRATED=1 bash tests/vrx_baseline.sh --$s "$d/$s"
+    VRX_INTEGRATED=1 bash benchmarks/run.sh --$s "$d/$s"
 done
-bash tests/vrx_unique.sh "$d/unique"
-bash tests/vrx_baseline.sh --ordering > "$d/order2.csv"
-VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json bash tests/vrx_baseline.sh --gpu-staging "$d/amd"
+bash benchmarks/tools/vrx_unique.sh "$d/unique"
+bash benchmarks/run.sh --ordering > "$d/order2.csv"
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json bash benchmarks/run.sh --gpu-staging "$d/amd"
 bake rebuild -r
-bash tests/vrx_baseline.sh --gpu > "$d/demo.out"
-bash tests/vrx_unique.sh "$d/caller" --standard
-VRX_REPLAY_AUDIT=1 bash tests/vrx_baseline.sh --gpu-replay "$d/audit"
-VRX_INTEGRATED=1 bash tests/vrx_baseline.sh --gpu-policies "$d/policies"
-python3 -B tests/vrx_ordering.py docs/vrx-6d/matrix-{after,repeat-after}.csv.gz "$d"/{ordering,order2}.csv > "$d/matrix.csv"
-python3 -B tests/vrx_regression.py "$d"
+bash benchmarks/run.sh --gpu > "$d/demo.out"
+bash benchmarks/tools/vrx_unique.sh "$d/caller" --standard
+VRX_REPLAY_AUDIT=1 bash benchmarks/run.sh --gpu-replay "$d/audit"
+VRX_INTEGRATED=1 bash benchmarks/run.sh --gpu-policies "$d/policies"
+python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{after,repeat-after}.csv.gz "$d"/{ordering,order2}.csv > "$d/matrix.csv"
+python3 -B benchmarks/tools/vrx_regression.py "$d"
 ```
 
-Each suite directory contains the observations and its percentile table. Retain the runs separately. Unless specified, timing groups have 101 post-warm-up observations with nearest ranks 51, 96 and 100. A single stall can move P99. The [comparison script](../../tests/vrx_regression.py) requires equal group dimensions, counts and footprints before subtracting archived values from current values. Delta columns use the original units. Percentage changes in the discussion use the archived value as denominator. Cross-date changes include driver state, code layout and background load.
+Each suite directory contains the observations and its percentile table. Retain the runs separately. Unless specified, timing groups have 101 post-warm-up observations with nearest ranks 51, 96 and 100. A single stall can move P99. The [comparison script](../../benchmarks/tools/vrx_regression.py) requires equal group dimensions, counts and footprints before subtracting archived values from current values. Delta columns use the original units. Percentage changes in the discussion use the archived value as denominator. Cross-date changes include driver state, code layout and background load.
 
 ## Scaling
 
@@ -62,7 +62,7 @@ The short standard series uses five trials for the large cases. Single-worker op
 
 The [12-frame demo](../vrx-6g6/demo.csv) passed reference readback. Against [M5](../vrx-milestone-5-gpu.csv), both issued two draws and transferred 148 bytes. Median compile rose from 2.80 to 3.73 µs, CPU including presentation changed from 15.00 to 14.02 ms and GPU from 9.09 to 8.93 µs. This short display-paced sample cannot establish tails or sustained throughput.
 
-The [ordering checker](../../tests/vrx_ordering.py) matched draws, T2 and peak for all 25 cases against both 6D after runs. All 5,050 current trials passed replay. Across cases, median relative compile changes for median/P95/P99 were −15.6/−17.7/−18.2% and −16.9/−17.8/−17.3%. Every matched rank improved. See the [100 paired rows](../vrx-6g6/matrix.csv) and [first](../vrx-6g6/ordering.csv.gz) and [second](../vrx-6g6/order2.csv.gz) raw series.
+The [ordering checker](../../benchmarks/tools/vrx_ordering.py) matched draws, T2 and peak for all 25 cases against both 6D after runs. All 5,050 current trials passed replay. Across cases, median relative compile changes for median/P95/P99 were −15.6/−17.7/−18.2% and −16.9/−17.8/−17.3%. Every matched rank improved. See the [100 paired rows](../vrx-6g6/matrix.csv) and [first](../vrx-6g6/ordering.csv.gz) and [second](../vrx-6g6/order2.csv.gz) raw series.
 
 [Fixed probes](../vrx-6g6/efficiency/) · [6C](../vrx-6c/after-probes/percentiles.csv) · [6D](../vrx-6d/after-probes/percentiles.csv) · [6E](../vrx-6e/after-probes/percentiles.csv)
 
@@ -77,7 +77,7 @@ Serial sequential validation ns/input for shared geometry was 3.36/3.37 → 3.38
 
 ### Single-worker unique regression
 
-The [pre-6G.3A control](../../tests/vrx_unique.sh) uses revision `09abae0`. Both versions used the same compiler options. [Persistent observations](../vrx-6g6/unique/) matched on work and footprints. Times in ms, median/P95/P99, 101 samples after one warm-up.
+The [pre-6G.3A control](../../benchmarks/tools/vrx_unique.sh) uses revision `09abae0`. Both versions used the same compiler options. [Persistent observations](../vrx-6g6/unique/) matched on work and footprints. Times in ms, median/P95/P99, 101 samples after one warm-up.
 
 | Execution order | Record | Compile | Total |
 |---|---|---|---|

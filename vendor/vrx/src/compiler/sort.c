@@ -154,7 +154,7 @@ bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 	size_t n = phase->count;
 	if (!n)
 		return true;
-	bool local  = !inputs->state_batches && inputs->mode == VRX_COMPILE_OPTIMIZED;
+	bool local = !inputs->state_batches && inputs->mode == VRX_COMPILE_OPTIMIZED;
 #ifdef VRX_BENCH_POLICIES
 	extern bool vrx_bench_frame_only;
 	local = local && !vrx_bench_frame_only;

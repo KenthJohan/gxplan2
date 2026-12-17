@@ -3,8 +3,7 @@
         {
             "name": "Linux",
             "includePath": [
-                    "${workspaceFolder}/**/test/*/include",
-                    "${workspaceFolder}/vendor/eg/*/include",
+                    "${workspaceFolder}/vendor/vrx/tests/support",
                     "${workspaceFolder}/vendor/vrx/include",
                     "${HOME}/bake3/include",
                     "${HOME}/bake3/include/*/*",
