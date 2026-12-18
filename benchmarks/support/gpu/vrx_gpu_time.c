@@ -47,7 +47,9 @@ static void VKAPI_CALL draw_indexed(VkCommandBuffer cmd, uint32_t indices, uint3
 uint32_t first, int32_t base, uint32_t instance_base)
 {
 	assert(cmd == active && indices == 3 && !instance_base);
-#ifdef VRX_BENCH_POLICIES
+#ifdef VRX_BENCH_EXTERNAL
+	assert(first % 3 == 0 && base >= 0 && base % 3 == 0);
+#elif defined(VRX_BENCH_POLICIES)
 	uint32_t element = 3 * draws[recordings];
 	assert((!first || first == element) && (!base || base == (int32_t)element));
 #ifdef VRX_BENCH_AUDIT
@@ -178,6 +180,56 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	printf("timestamp_device=%s\n", props.deviceName);
 	return VK_SUCCESS;
 }
+
+#ifdef VRX_BENCH_EXTERNAL
+/* One serial Vulkan device. Track requests, including unused suballocation
+ * capacity, independently of process RSS and useful frame bytes. */
+static struct {
+	VkDeviceMemory handle;
+	VkDeviceSize   size;
+} allocations[4096];
+static unsigned allocation_count;
+
+static VkResult VKAPI_CALL allocate_memory(VkDevice dev, const VkMemoryAllocateInfo *info,
+const VkAllocationCallbacks *allocator, VkDeviceMemory *out)
+{
+	VkResult result = DEVICE_FN(AllocateMemory)(dev, info, allocator, out);
+	if (result == VK_SUCCESS) {
+		assert(allocation_count < 4096);
+		allocations[allocation_count].handle = *out;
+		allocations[allocation_count++].size = info->allocationSize;
+	}
+	return result;
+}
+
+static void VKAPI_CALL free_memory(VkDevice dev, VkDeviceMemory handle, const VkAllocationCallbacks *allocator)
+{
+	if (handle) {
+		unsigned i = 0;
+		while (i < allocation_count && allocations[i].handle != handle)
+			++i;
+		assert(i < allocation_count);
+		allocations[i] = allocations[--allocation_count];
+	}
+	DEVICE_FN(FreeMemory)
+	(dev, handle, allocator);
+}
+
+uint64_t retained_device_bytes(void)
+{
+	uint64_t bytes = 0;
+	for (unsigned i = 0; i < allocation_count; i++)
+		bytes += allocations[i].size;
+	return bytes;
+}
+
+/* The benchmark links this layer so both APIs use the same completion
+ * boundary. Called only between submissions on the sole render thread. */
+void wait_device(void)
+{
+	assert(device && DEVICE_FN(DeviceWaitIdle)(device) == VK_SUCCESS);
+}
+#endif
 
 static VkResult VKAPI_CALL begin(VkCommandBuffer cmd, const VkCommandBufferBeginInfo *info)
 {
@@ -340,6 +392,10 @@ static PFN_vkVoidFunction intercept(const char *name)
 	HOOK(AllocateCommandBuffers, allocate_commands);
 	HOOK(FreeCommandBuffers, free_commands);
 	HOOK(DestroyCommandPool, destroy_pool);
+#endif
+#ifdef VRX_BENCH_EXTERNAL
+	HOOK(AllocateMemory, allocate_memory);
+	HOOK(FreeMemory, free_memory);
 #endif
 	HOOK(BeginCommandBuffer, begin);
 	HOOK(CmdCopyBuffer, copy_buffer);

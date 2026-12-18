@@ -426,3 +426,9 @@ The [memory report](../docs/benchmarks/memory.md) describes the
 The ordinary resource suite also checks delayed recompilation and slot
 retirement with SDL doubles. Only the measurement build inspects private
 worker sizes.
+
+### External renderers
+
+Run the [6I comparison](external/README.md) separately. Only this benchmark
+requires bgfx. Both the original direct SDL replay control and the standalone
+SDL renderer use the same native draw operations.

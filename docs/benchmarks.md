@@ -19,6 +19,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 6G.5 | [Resource lifetime and memory](benchmarks/memory.md) | Staging gaps, post-idle capacity, cycling and delayed execution |
 | 6G.6 | [Integrated regression evaluation](benchmarks/integrated.md) | Matched CPU, GPU, contention, binding and residency repeats |
 | 6H | [Flecs integration](benchmarks/flecs.md) | Extraction, grouping, layout, visibility, simulation overlap and clustered or scattered updates |
+| 6I | [External renderers](benchmarks/external.md) | Matched and resident VRX, direct SDL and bgfx, automatic batching and producer grouping |
 
 ## Using saved samples
 
@@ -52,8 +53,9 @@ python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.cs
 | [Milestone 6G.4](vrx-6g4/standard.csv) | Rendering policy controls | 32 |
 | [Milestone 6G.6](vrx-6g6/base.csv) | Integrated regression suite | 32 |
 | [Milestone 6H](vrx-6h/after.csv) | Same inline regression suite alongside [Flecs extraction](benchmarks/flecs.md) | 32 |
+| [Milestone 6I](vrx-6i/after.csv) | Same inline regression suite alongside [external renderers](benchmarks/external.md) | 32 |
 
-The [completion records](../TODO-DONE.md) summarize verification. All CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
+The [completion records](../TODO-DONE.md) summarize verification. All standard CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
 
 The CPU harness uses SDL test doubles. In the standard series each row represents the median CPU trial of five after one warm-up, except for the M5 pair tests with 101 trials. Stage counters come from that same trial. Timing spans frame begin through compilation, including worker creation and join for parallel cases. Milestone 2 added backend and stream begin to the setup being timed. Replay verification, cancellation, real submission and GPU execution fall outside this interval. In the original M1–M3 CSVs, sorting includes gathering and compilation excludes sorting. In the instrumented before run, gathering ends immediately after the bucket copies and `sort_ns` excludes gathering. In M4, `compile_ns` includes gathering, partitioning and local ordering. Batching is part of compilation in every run. Compare `serial_ns` across the split-timing runs to include every stage from ordering through T2 emission.
 

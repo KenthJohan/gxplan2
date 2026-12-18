@@ -1,0 +1,289 @@
+#include "scene.h"
+#include "../support/gpu/vrx_gpu_assets.h"
+#include "../support/gpu/direct_draw.h"
+
+static SDL_GPUDevice               *device;
+static SDL_Window                  *window;
+static SDL_GPUTexture              *target;
+static SDL_GPUTransferBuffer       *download;
+static SDL_GPUGraphicsPipeline     *pipeline;
+static SDL_GPUTextureSamplerBinding pairs[MATERIALS];
+static vrx_sdlgpu_material_t        materials[MATERIALS];
+
+static void init_graphics(void)
+{
+	REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+	window = SDL_CreateWindow("Renderer comparison", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN);
+	device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
+	REQUIRE(window && device && SDL_ClaimWindowForGPUDevice(device, window));
+	SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(device, window);
+	REQUIRE(format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+	target   = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){.type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1});
+	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = PIXELS * 4});
+	REQUIRE(target && download);
+	static const uint32_t shader[] =
+#include "../flecs/src/scaling_spv.h"
+	;
+	pipeline = grid_pipeline(device, window, shader, sizeof shader, 1);
+	create_materials(device, pairs, materials);
+}
+
+static void fini_graphics(void)
+{
+	SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
+	for (unsigned j = 0; j < MATERIALS; j++)
+		SDL_ReleaseGPUTexture(device, pairs[j].texture);
+	SDL_ReleaseGPUSampler(device, pairs[0].sampler);
+	SDL_ReleaseGPUTransferBuffer(device, download);
+	SDL_ReleaseGPUTexture(device, target);
+	SDL_ReleaseWindowFromGPUDevice(device, window);
+	SDL_DestroyGPUDevice(device);
+	SDL_DestroyWindow(window);
+	SDL_Quit();
+}
+
+static SDL_GPUBuffer         *buffers[3];
+static SDL_GPUTransferBuffer *staging[VRX_FRAMES_IN_FLIGHT];
+static unsigned               sizes[3];
+
+static void download_image(uint32_t *pixels)
+{
+	memcpy(pixels, read_pixels(device, target, download), PIXELS * 4);
+	SDL_UnmapGPUTransferBuffer(device, download);
+}
+
+static void upload(SDL_GPUCommandBuffer *cmd, SDL_GPUTransferBuffer *src, unsigned first, unsigned end)
+{
+	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
+	CHECK(pass);
+	unsigned offset = 0;
+	for (unsigned a = first; a < end; a++) {
+		SDL_UploadToGPUBuffer(pass, &(SDL_GPUTransferBufferLocation){src, offset},
+		&(SDL_GPUBufferRegion){buffers[a], 0, sizes[a]}, false);
+		offset += sizes[a];
+	}
+	SDL_EndGPUCopyPass(pass);
+}
+
+static void setup(const SceneInput *s, bool direct)
+{
+	init_graphics();
+	sizes[0]                        = s->vertices_B;
+	sizes[1]                        = s->indices_B;
+	sizes[2]                        = 80 * s->count;
+	SDL_GPUBufferUsageFlags usage[] = {SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_INDEX, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ};
+	for (unsigned a = 0; a < 3; a++) {
+		if (!direct && (!s->resident || a == 2))
+			continue;
+		buffers[a] = SDL_CreateGPUBuffer(device, &(SDL_GPUBufferCreateInfo){.size = sizes[a], .usage = usage[a]});
+		CHECK(buffers[a]);
+	}
+	if (s->resident) {
+		SDL_GPUTransferBuffer *src = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.size = sizes[0] + sizes[1], .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD});
+		CHECK(src);
+		char *data = SDL_MapGPUTransferBuffer(device, src, false);
+		CHECK(data);
+		memcpy(data, s->vertices, sizes[0]);
+		memcpy(data + sizes[0], s->indices, sizes[1]);
+		SDL_UnmapGPUTransferBuffer(device, src);
+		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+		CHECK(cmd);
+		upload(cmd, src, 0, 2);
+		CHECK(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device));
+		SDL_ReleaseGPUTransferBuffer(device, src);
+	}
+}
+
+static void teardown(void)
+{
+	for (unsigned a = 0; a < 3; a++)
+		if (buffers[a])
+			SDL_ReleaseGPUBuffer(device, buffers[a]);
+	fini_graphics();
+}
+
+static vrx_t2_sdlgpu_t    backend;
+static vrx_frame_t        frame;
+static vrx_t2cmd_list_t   list;
+static vrx_buffer_slice_t geometry[2];
+static Draw               bins[MESHES];
+
+static void init_vrx(const SceneInput *s)
+{
+	setup(s, false);
+	unsigned v = s->resident ? 256 : (sizes[0] + 255) & ~255u;
+	unsigned i = s->resident ? 256 : (sizes[1] + 255) & ~255u;
+	unsigned m = (sizes[2] + 255) & ~255u;
+	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, s->count, s->count * sizeof(vrx_gcmd_indexed_t)}));
+	vrx_t2cmd_list_init(&list);
+	CHECK(vrx_t2_sdlgpu_init(&backend, device, window, &(vrx_frame_limits_t){v + i + m, v, i, m, s->count + 3}));
+	backend.pipelines        = &pipeline;
+	backend.pipeline_count   = 1;
+	backend.materials        = materials;
+	backend.material_count   = MATERIALS;
+	backend.offscreen_target = target;
+	if (s->resident) {
+		for (unsigned a = 0; a < 2; a++) {
+			vrx_buffer_desc_t desc = {sizes[a], a ? VRX_BUFFER_INDEX : VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
+			CHECK(vrx_t2_sdlgpu_import_buffer(&backend, buffers[a], &desc, &geometry[a].buffer));
+			geometry[a].byte_size = sizes[a];
+		}
+	}
+}
+
+static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b, unsigned first, unsigned count, bool batch)
+{
+	vrx_gcmd_indexed_t draw = {
+	.geometry       = {.vertices = {geometry[0].buffer, geometry[0].byte_offset + 60 * b.mesh, 60},
+	      .indices               = {geometry[1].buffer, geometry[1].byte_offset + 6 * b.mesh, 6},
+	      .vertex_stride         = 20,
+	      .index_format          = VRX_INDEX_U16,
+	      .count                 = 3},
+	.transforms     = {m.buffer, m.byte_offset + 64 * first, 64 * count},
+	.instance_count = count,
+	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0};
+	CHECK(vrx_encoder_indexed(encoder, (vrx_draw_t){.sequence = first, .material = b.material}, &draw));
+}
+
+static void render_vrx(const SceneInput *s, Observation *o)
+{
+	uint64_t         start = SDL_GetTicksNS();
+	vrx_phase_desc_t phase = {s->batch && s->kind != PAINTER ? VRX_PHASE_OPAQUE : VRX_PHASE_STRICT};
+	vrx_pass_desc_t  pass  = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = &phase, .phase_count = 1};
+	CHECK(vrx_t2_sdlgpu_begin(&backend));
+	CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+	uint64_t begun = SDL_GetTicksNS();
+	if (!s->resident) {
+		vrx_gring_slice_t v, i;
+		CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizes[0], 4, &v));
+		CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizes[1], 4, &i));
+		memcpy(v.cpu_ptr, s->vertices, sizes[0]);
+		memcpy(i.cpu_ptr, s->indices, sizes[1]);
+		geometry[0] = v.destination;
+		geometry[1] = i.destination;
+	}
+	vrx_gring_slice_t m;
+	CHECK(vrx_transforms_alloc(&backend.transforms, s->count, &m));
+	unsigned num_bins = 0;
+	if (s->binned)
+		num_bins = bin_opaque(s, bins, m.cpu_ptr, true);
+	else
+		for (unsigned j = 0; j < s->count; j++)
+			((Matrix *)m.cpu_ptr)[j] = s->items[j].model;
+	uint64_t      packed  = SDL_GetTicksNS();
+	vrx_encoder_t encoder = vrx_frame_encoder(&frame, 0);
+	if (s->binned) {
+		for (unsigned j = 0; j < num_bins; j++) {
+			Draw d = bins[j];
+			encode(encoder, m.destination, (Binding){d.mesh, d.material}, d.first, d.count, true);
+		}
+	} else {
+		for (unsigned j = 0; j < s->count;) {
+			Binding  b   = s->items[j].binding;
+			unsigned end = j + 1;
+			if (s->resident)
+				while (end < s->count && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
+					end++;
+			encode(encoder, m.destination, b, j, end - j, s->batch);
+			j = end;
+		}
+	}
+	uint64_t recorded = SDL_GetTicksNS();
+	CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	uint64_t compiled = SDL_GetTicksNS();
+	CHECK(vrx_t2_sdlgpu_submit(&backend, &list));
+	o->submit  = SDL_GetTicksNS() - compiled;
+	o->begin   = begun - start;
+	o->pack    = packed - begun;
+	o->record  = recorded - packed;
+	o->compile = compiled - recorded;
+	o->draws   = list.stats.emitted_draws;
+	o->t1      = list.stats.t1_bytes;
+	o->t2      = list.head;
+	o->peak    = list.stats.peak_bytes;
+}
+
+static void fini_vrx(void)
+{
+	if (buffers[0])
+		for (unsigned a = 0; a < 2; a++)
+			CHECK(vrx_buffer_release(backend.resources, geometry[a].buffer));
+	CHECK(vrx_t2_sdlgpu_fini(&backend));
+	vrx_frame_fini(&frame);
+	vrx_t2cmd_list_free(&list);
+	teardown();
+}
+
+static Draw         *draws;
+static SDL_GPUFence *fences[VRX_FRAMES_IN_FLIGHT];
+static unsigned      slot;
+
+static void init_direct(const SceneInput *s)
+{
+	setup(s, true);
+	draws = malloc(s->count * sizeof *draws);
+	CHECK(draws);
+	unsigned bytes = sizes[2] + (s->resident ? 0 : sizes[0] + sizes[1]);
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; i++) {
+		staging[i] = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.size = bytes, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD});
+		CHECK(staging[i]);
+	}
+}
+
+static void render_direct(const SceneInput *s, Observation *o)
+{
+	uint64_t start = SDL_GetTicksNS();
+	if (fences[slot]) {
+		CHECK(SDL_WaitForGPUFences(device, true, &fences[slot], 1));
+		SDL_ReleaseGPUFence(device, fences[slot]);
+	}
+	char *data = SDL_MapGPUTransferBuffer(device, staging[slot], false);
+	CHECK(data);
+	uint64_t begun = SDL_GetTicksNS();
+	if (!s->resident) {
+		memcpy(data, s->vertices, sizes[0]);
+		memcpy(data + sizes[0], s->indices, sizes[1]);
+		data += sizes[0] + sizes[1];
+	}
+	for (unsigned j = 0; j < s->count; j++)
+		((Matrix *)data)[j] = s->items[j].model;
+	o->draws = plan_draws(s, draws, data);
+	SDL_UnmapGPUTransferBuffer(device, staging[slot]);
+	uint64_t              packed = SDL_GetTicksNS();
+	SDL_GPUCommandBuffer *cmd    = SDL_AcquireGPUCommandBuffer(device);
+	CHECK(cmd);
+	upload(cmd, staging[slot], s->resident ? 2 : 0, 3);
+	SDL_GPUColorTargetInfo color = {.texture = target, .clear_color = {0, 0, 0, 1}, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE};
+	SDL_GPURenderPass     *pass  = SDL_BeginGPURenderPass(cmd, &color, 1, NULL);
+	CHECK(pass);
+	for (unsigned j = 0; j < o->draws; j++) {
+		Draw d        = draws[j];
+		bool bind     = !s->resident && (!j || d.mesh != draws[j - 1].mesh);
+		bool material = !j || d.material != draws[j - 1].material;
+		direct_draw(cmd, pass, buffers, pipeline, material ? pairs + d.material : NULL, !j, bind, bind,
+		bind ? d.mesh * 60 : 0, bind ? d.mesh * 6 : 0,
+		s->resident ? 3 * d.mesh : 0, s->resident ? (int32_t)(3 * d.mesh) : 0, 4 * s->count + d.first, d.count);
+	}
+	SDL_EndGPURenderPass(pass);
+	uint64_t recorded = SDL_GetTicksNS();
+	fences[slot]      = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+	CHECK(fences[slot]);
+	slot      = (slot + 1) % VRX_FRAMES_IN_FLIGHT;
+	o->submit = SDL_GetTicksNS() - recorded;
+	o->begin  = begun - start;
+	o->pack   = packed - begun;
+	o->record = recorded - packed;
+}
+
+static void fini_direct(void)
+{
+	for (unsigned j = 0; j < VRX_FRAMES_IN_FLIGHT; j++) {
+		SDL_ReleaseGPUFence(device, fences[j]);
+		SDL_ReleaseGPUTransferBuffer(device, staging[j]);
+	}
+	free(draws);
+	teardown();
+}
+
+const Renderer vrx_renderer    = {init_vrx, render_vrx, download_image, fini_vrx};
+const Renderer direct_renderer = {init_direct, render_direct, download_image, fini_direct};

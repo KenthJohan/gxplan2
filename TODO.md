@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6I. External renderer comparisons](#6i-external-renderer-comparisons).** Establish the comparison baseline, then complete [6J. Renderer ownership and public API ergonomics](#6j-renderer-ownership-and-public-api-ergonomics) before starting the render graph.
+**Next → [6J. Renderer ownership and public API ergonomics](#6j-renderer-ownership-and-public-api-ergonomics).** Use the [6I controls](docs/benchmarks/external.md) to compare managed and explicit execution before starting the render graph.
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -12,7 +12,8 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6A–6F | CPU controls and optimizations verified | [CPU experiments](TODO-DONE.md#6a-benchmark-controls-and-hardware-profiling) |
 | 6G | Verified through 6G.6 | [Integrated evaluation](TODO-DONE.md#6g6-integrated-regression-evaluation) |
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
-| 6I–6J, 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 6I | Verified | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
+| 6J, 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
 
@@ -34,17 +35,9 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 For each experiment, save an unchanged control before editing, compare matched inputs with the existing harness, verify reference replay and record raw results and decisions in the [benchmark history](docs/benchmarks.md). Report total time alongside stage costs, memory and tail latency. A rejected optimization is a valid result. Keep changes only when a representative workload improves and the tradeoffs are documented.
 
-### 6I. External renderer comparisons
-
-- [ ] Replay common scenes from 6G and [6H](docs/benchmarks/flecs.md#grouping-and-layouts) through VRX on SDL GPU, the [6G.3A direct SDL control](benchmarks/vrx/gpu/vrx_direct_sdl.h) and bgfx. Start with repeated geometry, unique meshes, material variation, asteroids and UI. Separate ECS preparation from renderer costs.
-- [ ] Compare identical physical work first, then each implementation's best legal strategy for equivalent images. Match hardware, backend where possible, shaders, geometry, visibility, resolution, buffering, worker budget and release settings. Document unavoidable differences.
-- [ ] Separate cold start from warmed runs. Disable presentation throttling for throughput tests. Report stage times, aggregate CPU, GPU time, frame latency and tails, throughput, draw and copy counts, transfer bytes and occupied and retained memory.
-
-**Done when** reproducible results identify VRX overhead and optimization benefits by workload, with image checks and explicit comparison limits. Reuse these controls for indirect rendering in Milestone 9.
-
 ### 6J. Renderer ownership and public API ergonomics
 
-Depends on [6I](#6i-external-renderer-comparisons). Keep window creation, events, ECS integration, shader code, vertex layouts, material definitions and pass ordering under application control.
+Depends on [6I](TODO-DONE.md#6i-external-renderer-comparisons). Keep window creation, events, ECS integration, shader code, vertex layouts, material definitions and pass ordering under application control.
 
 - [ ] Define an opaque renderer that owns frame state, T2 storage and backend resources. Use one execution path for managed frames and explicit compilation and submission. Preserve reference mode, custom executors and instrumentation.
 - [ ] Let the SDL backend create a device and claim the application window or accept a borrowed device and claimed window. Define teardown for both ownership modes, including partial initialization. Provide documented memory defaults, explicit budget overrides and diagnostics on exhaustion.
@@ -100,7 +93,7 @@ Depends on [6I](#6i-external-renderer-comparisons). Keep window creation, events
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
 - [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Test empty visibility, capacity limits and visibility changes.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
-- [ ] Repeat the 6I comparisons with direct Vulkan and multi-draw indirect where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes.
+- [ ] Repeat the [6I comparisons](benchmarks/external/README.md) with direct Vulkan and multi-draw indirect where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes.
 
 **Done when** GPU-generated work matches the reference scene and improves measured frame time on the target workload.
 
@@ -133,6 +126,7 @@ For each milestone, update the library README and types first, then implementati
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
 | Flecs experiments | [Application and file map](benchmarks/flecs/README.md#experiment-code), [runner](benchmarks/flecs/tools/run.sh), [replay checks](benchmarks/flecs/tools/vrx_flecs_audit.c), [simulation kernel](benchmarks/support/simulation/vrx_simulation.h), [shared grid assets](benchmarks/support/gpu/vrx_gpu_assets.h) and [timestamp layer manifest](benchmarks/support/gpu/vrx_timing.json) |
+| External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [sample checks](benchmarks/external/samples.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
 | Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c) and [shared pipelines](support/rendering/pipelines.h) |
 | Correctness | [Suite runner](vendor/vrx/tests/run.sh), [test sources](vendor/vrx/tests/) and [fixtures and replay oracle](vendor/vrx/tests/support/) |
 | Performance | [Instructions](benchmarks/README.md), [runner](benchmarks/run.sh), [CPU](benchmarks/vrx/cpu/), [GPU](benchmarks/vrx/gpu/), [instrumentation](benchmarks/support/) and [analysis](benchmarks/tools/) |

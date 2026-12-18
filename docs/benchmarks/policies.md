@@ -49,7 +49,7 @@ Unchanged direct SDL with both bindings measured 97.0 / 97.7 ns at 1k and 138.8 
 
 The repeat retained the median lead for neither binding in both orders at both sizes. At 100k, replay in ns/draw was 128.0 / 141.7 for both, 104.7 / 105.7 vertex, 100.4 / 107.1 index and 67.0 / 56.6 neither. The two single-bind CPU rankings therefore depend on run order. Fixing both reduced CPU from 21.13 / 22.41 to 15.07 / 13.92 ms and GPU from 2.16 / 2.17 to 1.57 / 1.58 ms. At 1k, reverse GPU time for both fell back to 32.9 µs in the repeat.
 
-**Keep the [VRX draw contract](../../vendor/vrx/README.md#draw-contract).** A nonzero base vertex can change a shader's vertex ID. Packed triangles with one stride and index format do not establish equivalence for arbitrary slice offsets, strides, generations or formats. First index alone looks promising and leaves vertex IDs intact. A production candidate must preserve slice validation and prove a common binding, account for encoding costs and test nonuniform indices and offsets. Keep the direct loop as a control for [renderer comparisons](../../TODO.md#6i-external-renderer-comparisons).
+**Keep the [VRX draw contract](../../vendor/vrx/README.md#draw-contract).** A nonzero base vertex can change a shader's vertex ID. Packed triangles with one stride and index format do not establish equivalence for arbitrary slice offsets, strides, generations or formats. First index alone looks promising and leaves vertex IDs intact. A production candidate must preserve slice validation and prove a common binding, account for encoding costs and test nonuniform indices and offsets. Keep the direct loop as a control for [renderer comparisons](external.md#equal-physical-work).
 
 ### Depth bands and fragment cost
 

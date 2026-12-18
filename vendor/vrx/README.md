@@ -460,3 +460,8 @@ upload, coalescing and replay tests with warnings as errors. SDL doubles in
 `tests/support/` track allocation and fence ownership. The replay oracle checks
 geometry, order, expanded instances and uploaded bytes against independently
 constructed expectations for both compilation modes.
+
+The [external renderer comparison](../../benchmarks/external/README.md)
+uses this public frame contract with a borrowed offscreen target. Its direct
+SDL and bgfx controls own independent command streams and resource lifetimes.
+Neither renderer is a library dependency.

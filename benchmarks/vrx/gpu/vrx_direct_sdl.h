@@ -1,4 +1,5 @@
 #pragma once
+#include "../../support/gpu/direct_draw.h"
 #include "../../../vendor/vrx/src/resources/upload.h"
 
 /* Strict grid, three packed dynamic uploads, one instance per draw.
@@ -25,23 +26,16 @@ static bool record_sdl(const vrx_t2_sdlgpu_t *b, SDL_GPUCommandBuffer *cmd, SDL_
 	const bool index  = replay_state == GEOMETRY_STATE || replay_state == INDEX_ONLY;
 	const bool unique = vertex || index || replay_state == NEITHER;
 	for (unsigned j = 0; j < n; j++) {
-		bool     reset = !j || replay_state == PIPELINE_STATE;
-		unsigned mesh  = unique ? j : 0;
-		if (reset)
-			SDL_BindGPUGraphicsPipeline(pass, b->pipelines[j % 2]);
-		if (reset || replay_state == MATERIAL_STATE)
-			SDL_BindGPUFragmentSamplers(pass, 0, b->materials[replay_state == MATERIAL_STATE ? (j * 2654435761u) >> 24 : 0].fragment_samplers, 1);
-		if (reset || vertex)
-			SDL_BindGPUVertexBuffers(pass, 0, &(SDL_GPUBufferBinding){buffers[0], p->requests[0].destination_offset + 60 * mesh}, 1);
-		if (reset) {
-			SDL_BindGPUVertexStorageBuffers(pass, 0, &buffers[2], 1);
-			SDL_BindGPUVertexStorageBuffers(pass, 1, &buffers[2], 1);
-		}
-		uint32_t base = p->requests[3].destination_offset / 16 + j;
-		SDL_PushGPUVertexUniformData(cmd, 0, &base, sizeof(base));
-		if (reset || index)
-			SDL_BindGPUIndexBuffer(pass, &(SDL_GPUBufferBinding){buffers[1], p->requests[1].destination_offset + 6 * mesh}, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-		SDL_DrawGPUIndexedPrimitives(pass, 3, 1, index ? 0 : 3 * mesh, vertex ? 0 : (int32_t)(3 * mesh), 0);
+		bool                                reset    = !j || replay_state == PIPELINE_STATE;
+		unsigned                            mesh     = unique ? j : 0;
+		const SDL_GPUTextureSamplerBinding *material = reset || replay_state == MATERIAL_STATE ?
+		                                               b->materials[replay_state == MATERIAL_STATE ? (j * 2654435761u) >> 24 : 0].fragment_samplers :
+		                                               NULL;
+		direct_draw(cmd, pass, buffers, reset ? b->pipelines[j % 2] : NULL, material, reset, vertex, index,
+		p->requests[0].destination_offset + (vertex ? 60 * mesh : 0),
+		p->requests[1].destination_offset + (index ? 6 * mesh : 0),
+		index ? 0 : 3 * mesh, vertex ? 0 : (int32_t)(3 * mesh),
+		p->requests[3].destination_offset / 16 + j, 1);
 	}
 	SDL_EndGPURenderPass(pass);
 	return true;

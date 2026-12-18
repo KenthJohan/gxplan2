@@ -5,10 +5,7 @@
 #include "triangle_frag.h"
 #include "particles_vert.h"
 
-typedef struct {
-	float position[2];
-	float color[3];
-} vertex_t;
+#include "vertex.h"
 
 static SDL_GPUGraphicsPipeline *create_triangle_pipeline(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUShader *vertex, SDL_GPUShader *fragment)
 {

@@ -1,0 +1,195 @@
+#include "scene.h"
+#include "../support/gpu/vrx_gpu_rss.h"
+#include <inttypes.h>
+#include <time.h>
+
+enum { WARM = 5,
+	SAMPLES = 101,
+	TOTAL   = WARM + 2 * SAMPLES };
+
+static uint64_t cpu_time(void)
+{
+	struct timespec t;
+	REQUIRE(!clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t));
+	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+/* Only the two opaque workloads with a known mesh-to-material mapping
+ * support this producer. VRX generates its own indirection records, so
+ * group the matrices themselves when submitting a single packet per bin. */
+unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatter_matrices)
+{
+	REQUIRE(s->kind == VARIED || s->kind == ROCKS);
+	unsigned n              = s->count;
+	unsigned counts[MESHES] = {0}, cursor[MESHES];
+	bool     rocks          = s->kind == ROCKS;
+	for (unsigned j = 0; j < n; j++) {
+		Binding b = s->items[j].binding;
+		counts[rocks ? b.mesh : b.material]++;
+	}
+	unsigned used = 0, offset = 0;
+	for (unsigned i = 0; i < (rocks ? MESHES : MATERIALS); i++) {
+		if (!counts[i])
+			continue;
+		cursor[i]     = offset;
+		draws[used++] = (Draw){rocks ? i : 0, rocks ? i % TEXTURES : i, offset, counts[i]};
+		offset += counts[i];
+	}
+	for (unsigned j = 0; j < n; j++) {
+		Binding  b    = s->items[j].binding;
+		unsigned dest = cursor[rocks ? b.mesh : b.material]++;
+		if (scatter_matrices)
+			((Matrix *)storage)[dest] = s->items[j].model;
+		else
+			memcpy((uint32_t *)storage + 16 * n + 4 * dest, (uint32_t[]){j, 0, 0, 0}, 16);
+	}
+	return used;
+}
+
+unsigned plan_draws(const SceneInput *s, Draw *draws, void *storage)
+{
+	unsigned  n       = s->count;
+	uint32_t *records = (uint32_t *)storage + 16 * n;
+	if (s->resident && (s->kind == VARIED || s->kind == ROCKS))
+		return bin_opaque(s, draws, storage, false);
+	for (unsigned j = 0; j < n; j++)
+		memcpy(records + 4 * j, (uint32_t[]){j, 0, 0, 0}, 16);
+	if (s->resident && s->kind == REPEATED) {
+		draws[0] = (Draw){0, 0, 0, n};
+		return 1;
+	}
+	for (unsigned j = 0; j < n; j++) {
+		Binding b = s->items[j].binding;
+		draws[j]  = (Draw){b.mesh, b.material, j, 1};
+	}
+	return n;
+}
+
+static void prepare(SceneInput *s, Frame *f)
+{
+	if (f->world) {
+		Sample sample = {0};
+		update(f->world, &sample);
+		project(f, &sample);
+		REQUIRE(f->count == s->count);
+	} else {
+		for (unsigned j = 0; j < s->count; j++) {
+			Instance *i = s->items + j;
+			i->binding  = (Binding){s->kind == UNIQUE_MESH ? j : 0, s->kind == VARIED ? (j * 2654435761u) >> 24 : 0};
+			grid_matrix(i->model.m, (grid_t){125, 80}, j, 0);
+		}
+	}
+}
+
+static void verify(const SceneInput *s, const Renderer *r, const char *path, bool reference)
+{
+	static uint32_t pixels[PIXELS], expected[PIXELS];
+	r->read(pixels);
+	for (unsigned j = 0; j < s->count; j++) {
+		const Instance *item = s->items + j;
+		if (s->kind == PAINTER && !(j % 2))
+			continue;
+		int      x     = (int)((item->model.m[12] + 1) * WIDTH * .5f);
+		int      y     = (int)((1 - item->model.m[13] - .4f * item->model.m[5]) * HEIGHT * .5f);
+		uint32_t color = 0xff000000u | (item->binding.material << 8) | (shade(item->binding.mesh) * 0x10001u);
+		REQUIRE(x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT);
+		if (pixels[y * WIDTH + x] != color) {
+			fprintf(stderr, "slot %u (%d,%d) expected %08x got %08x\n", j, x, y, color, pixels[y * WIDTH + x]);
+			exit(1);
+		}
+	}
+	FILE *file = fopen(path, reference ? "wb" : "rb");
+	REQUIRE(file);
+	if (reference) {
+		REQUIRE(fwrite(pixels, sizeof pixels, 1, file) == 1);
+	} else {
+		REQUIRE(fread(expected, sizeof expected, 1, file) == 1);
+		REQUIRE(!memcmp(pixels, expected, sizeof pixels));
+	}
+	REQUIRE(!fclose(file));
+	printf("crc=%08x\n", SDL_crc32(0, pixels, sizeof pixels));
+}
+
+int main(int argc, char **argv)
+{
+	REQUIRE(argc == 6);
+	int which = atoi(argv[1]);
+	REQUIRE(which >= 0 && which < 3);
+	const Renderer *r = ((const Renderer *[]){&vrx_renderer, &direct_renderer, &bgfx_renderer})[which];
+	enum { MATCHED,
+		RESIDENT,
+		AUTOMATIC,
+		BINNED };
+	int mode = atoi(argv[3]);
+	REQUIRE(mode >= MATCHED && mode <= BINNED);
+	REQUIRE(which == 0 || mode == MATCHED || mode == RESIDENT);
+	SceneInput s = {.kind = atoi(argv[2]), .resident = mode == RESIDENT || mode == BINNED, .batch = mode != MATCHED, .binned = mode == BINNED};
+	REQUIRE(s.kind <= PAINTER);
+	REQUIRE(!atoi(argv[5]) || (!which && mode == MATCHED));
+	World world;
+	Frame f = {0};
+	s.count = 10000;
+	if (s.kind >= ROCKS) {
+		world_init(&world, (Config){.scene = s.kind == ROCKS ? ASTEROIDS : UI, .workers = 1});
+		f.world = &world;
+		s.count = world.count;
+	}
+	s.meshes     = s.kind == ROCKS ? MESHES : s.kind == PAINTER ? 1 :
+	                                                              s.count;
+	s.vertices_B = s.meshes * 60;
+	s.indices_B  = (s.meshes * 6 + 3) & ~3u;
+	f.instances = s.items = calloc(s.count, sizeof(Instance));
+	s.vertices            = malloc(s.vertices_B);
+	s.indices             = calloc(1, s.indices_B);
+	REQUIRE(s.items && s.vertices && s.indices);
+	for (unsigned j = 0; j < s.meshes; j++) {
+		float    c          = shade(j) / 255.f;
+		vertex_t triangle[] = {{{0, -.8f}, {c, 0, c}}, {{.8f, .8f}, {c, 0, c}}, {{-.8f, .8f}, {c, 0, c}}};
+		memcpy(s.vertices + 3 * j, triangle, sizeof triangle);
+		memcpy(s.indices + 3 * j, (uint16_t[]){0, 1, 2}, 6);
+	}
+	uint64_t start = SDL_GetTicksNS();
+	r->init(&s);
+	wait_device();
+	uint64_t    setup          = SDL_GetTicksNS() - start;
+	Observation samples[TOTAL] = {0};
+	for (unsigned k = 0; k < TOTAL; k++) {
+		Observation *o = samples + k;
+		if (k == WARM + SAMPLES)
+			wait_device();
+		uint64_t cpu = cpu_time();
+		start        = SDL_GetTicksNS();
+		prepare(&s, &f);
+		o->prepare     = SDL_GetTicksNS() - start;
+		o->prepare_cpu = cpu_time() - cpu;
+		cpu            = cpu_time();
+		start          = SDL_GetTicksNS();
+		r->render(&s, o);
+		o->wall = SDL_GetTicksNS() - start;
+		o->cpu  = cpu_time() - cpu;
+		if (k == 0 || k >= WARM + SAMPLES) {
+			wait_device();
+			o->latency = SDL_GetTicksNS() - start;
+		}
+		if (k == 0 || k == WARM + SAMPLES - 1 || k == TOTAL - 1) {
+			if (f.world)
+				check_world(f.world);
+			char path[4096];
+			REQUIRE(snprintf(path, sizeof path, "%s-%u", argv[4], k) < (int)sizeof path);
+			verify(&s, r, path, atoi(argv[5]));
+		}
+	}
+	wait_device();
+	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
+	for (unsigned k = 0; k < TOTAL; k++) {
+		Observation o = samples[k];
+		printf("frame=%u prepare_ns=%" PRIu64 " prepare_cpu_ns=%" PRIu64 " begin_ns=%" PRIu64 " pack_ns=%" PRIu64 " record_ns=%" PRIu64 " compile_ns=%" PRIu64 " submit_ns=%" PRIu64 " wall_ns=%" PRIu64 " cpu_ns=%" PRIu64 " latency_ns=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%" PRIu64 " peak_B=%" PRIu64 " draws=%u\n",
+		k + 1, o.prepare, o.prepare_cpu, o.begin, o.pack, o.record, o.compile, o.submit, o.wall, o.cpu, o.latency, o.t1, o.t2, o.peak, o.draws);
+	}
+	r->fini();
+	if (f.world)
+		world_fini(f.world);
+	free(s.items);
+	free(s.vertices);
+	free(s.indices);
+}
