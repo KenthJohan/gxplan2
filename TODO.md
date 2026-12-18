@@ -54,18 +54,21 @@ The [resident asteroid comparison](docs/benchmarks/external.md#equivalent-images
 
 - [ ] Add an independent offscreen Vulkan path under `benchmarks/external/`. Start with one queue, three frames in flight and the same scene inputs, shader math, target, clear, resource contents and draw order as direct SDL. Match SPIR-V, binding layout, offsets and transfer regions where possible. Record every unavoidable difference.
 - [ ] Start with the existing mesh-ordered resident asteroid bins. Compare 1,000 draws, 50,000 instances and one 4 MB upload. Keep the separate 6I material-order experiment at fixed matrix placement and the wraparound readbacks for frames 49, 50, 99 and 100. Apply each strategy's expected draw count, including the consecutive VRX transition.
-- [ ] Repeat with 10k unique meshes. Match the packed-buffer and per-draw binding strategies separately. Compare the same physical commands before interpreting VRX overhead.
-- [ ] Vary shader code, descriptor updates, buffer placement and synchronization individually where controllable. Preserve required barriers. Check images and validation diagnostics outside timed runs. Leave confounded results explicitly unresolved.
+- [ ] Repeat with 10k unique meshes on direct SDL and Vulkan. Hold residency, uploads and draw order fixed. Compare per-draw slice bindings with [packed geometry](docs/benchmarks/policies.md#vertex-and-index-rebinding). Test first index alone, base vertex alone and both together. Audit native binds and offsets separately from timing.
+- [ ] On resident asteroids, compare descriptor updates with cached material and frame descriptor sets, varying each independently. Separately compare the per-draw instance record base in a uniform buffer versus a Vulkan push constant. Keep lookup math and instance placement fixed. Record required shader and pipeline layout differences.
+- [ ] Vary other shader code, buffer placement and synchronization individually where controllable. Preserve required barriers. Check full images against strict VRX and run validation outside timed runs. Leave confounded results explicitly unresolved.
 
 **Exit criterion.** A reproducible comparison shows which changes affect renderer wall time, GPU time and completed FPS, or bounds what remains unexplained. Publish timings and controls even if Vulkan offers no advantage.
 
 ### 6K.2 Shared renderer and backend contracts
 
 - [ ] Define capabilities, device ownership, resource creation and imports, binding identity, frame slots, submission, cancellation and completion in the library README and types first. Separate common renderer lifetime from SDL-specific setup. Keep native objects in backend-specific entry points.
-- [ ] Share recording, scheduling, batching, allocation planning, T2 emission and retirement rules. Audit private T2 against both backends. Specify diagnostics for unsupported capabilities. Keep backend selection independent of compile mode and worker count.
+- [ ] Share recording, scheduling, batching, allocation planning, T2 emission and retirement rules. Specify diagnostics for unsupported capabilities. Keep backend selection independent of compile mode and worker count.
+- [ ] Use 6K.1 to audit [private T2](vendor/vrx/src/vrx_t2.h). Compare the current stream with draw offsets, an instance record base in the indexed draw and resource sets in place of explicit sampler deltas and paired storage binds. Evaluate each separately. Identify which choices the backend can make with existing operands.
+- [ ] Preserve full slice validation, binding invalidation and both instance record layouts. Test varied slice offsets and shaders that observe vertex and instance IDs. Allow address changes that alter raw IDs only when the shader contract explicitly permits them and observable results are preserved.
 - [ ] Update architecture diagrams, public examples, benchmark callers and build inputs. Keep both managed and explicit execution available. Review public API changes before migration.
 
-**Done when** SDL GPU passes the existing suites and both examples through the shared contracts, with no SDL-specific requirements in portable compiler or resource interfaces.
+**Done when** the T2 audit records a decision and rationale for each alternative, SDL GPU passes the existing suites and both examples through the shared contracts, and portable compiler and resource interfaces have no SDL-specific requirements.
 
 ### 6K.3 Native Vulkan execution
 
@@ -77,6 +80,7 @@ The [resident asteroid comparison](docs/benchmarks/external.md#equivalent-images
 
 ### 6K.4 Integrated comparison and regression coverage
 
+- [ ] Verify proposed T2 changes against the unchanged stream on both VRX backends using the 6K.1 scenes and matched direct controls. Compare T2 bytes, emission, validation, replay, native bindings, renderer wall time, GPU time and completed FPS. Check images and shader-visible IDs in both compile modes. Record whether each result justifies a shared encoding change, a backend-only optimization or retaining the baseline.
 - [ ] Run the [permanent external comparisons](#permanent-external-comparisons) including threading and scaling. Compare both VRX backends on identical logical inputs and audited T2 work. Match direct controls to physical commands. Quantify setup, steady-state performance, CPU cost, GPU execution and memory.
 - [ ] Compare paired results against unchanged controls in both orders. Investigate repeatable differences, retest shared fixes on both backends and record unresolved regressions with follow-ups. Publish raw evidence and limits.
 
