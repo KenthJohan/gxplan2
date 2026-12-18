@@ -5,7 +5,8 @@
 
 #include "../backend/device.h"
 
-enum { VRX_BUFFER_SLOTS = 32 };
+enum { VRX_BUFFER_SLOTS = 32,
+	VRX_SLOT_BITS       = 8 };
 typedef struct {
 	vrx_buffer_handle_t handle;
 	uint32_t            bytes;

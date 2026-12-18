@@ -3,6 +3,7 @@ import gzip
 import unittest
 from pathlib import Path
 
+from paired import summary as paired_summary
 from samples import summary
 
 
@@ -19,6 +20,28 @@ class Comparison(unittest.TestCase):
         rows = list(summary(iter(self.log.splitlines())))
         self.assertEqual(len(rows), 74)
         self.assertTrue(all(r["n"] == 101 for r in rows))
+
+    def test_ownership(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-6j"
+        with gzip.open(root / "samples.log.gz", "rt") as source:
+            data = source.read()
+        rows = list(summary(iter(data.splitlines()), ownership=True))
+        self.assertEqual(len(rows), 120)
+        for old, new in [("steady_calls=0", "steady_calls=1"),
+                         ("t1_B=800000", "t1_B=800001"),
+                         ("case=0-1-0-3", "case=0-1-0-4")]:
+            damaged = data.replace(old, new, 1)
+            self.assertNotEqual(data, damaged)
+            with self.assertRaises(ValueError):
+                list(summary(iter(damaged.splitlines()), ownership=True))
+
+    def test_paired(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-6j/paired"
+        with gzip.open(root / "samples.log.gz", "rt") as source:
+            rows = list(paired_summary((line.rstrip() for line in source)))
+        self.assertEqual([r["api"] for r in rows[::2]],
+                         ["managed", "explicit", "explicit", "managed"])
+        self.assertTrue(all(r["n"] == 750 for r in rows))
 
     def test_reject(self) -> None:
         for old, new in [

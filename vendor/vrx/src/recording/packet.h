@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vrx/vrx_frame.h"
+#include "../resources/bindings.h"
 
 /* In an encoder arena each header is immediately followed by exactly one
  * typed payload. Both sizes preserve payload alignment for the next pair. */
@@ -44,6 +45,7 @@ typedef struct {
 } vrx_pass_t;
 
 typedef struct vrx_recording {
+	vrx_bindings_t    *bindings;
 	vrx_resources_t   *resources;
 	vrx_transforms_t  *transforms;
 	uint64_t           generation;

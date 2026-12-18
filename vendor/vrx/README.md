@@ -1,17 +1,71 @@
 # VRX SDL GPU backend
 
-Create an SDL GPU device, claim a window and initialize the backend with
-the per-slot capacities and request limit described below. The application
-owns the device, window, pipeline and material tables, sampler bindings and
-optional offscreen target. Keep those tables immutable and their contents alive through completion.
+## Managed renderer
+
+Create a window and pass it to `vrx_renderer_create`. The renderer owns the
+recording arenas, command list, registry, mappings and fences. A null device
+selects a new SDL device (default SPIR-V) and claims the window. A supplied
+device requires an already claimed window. VRX releases the claim and destroys
+the device only in the first case, including on partial initialization.
+Keep the window and any borrowed device and target alive through successful
+`vrx_renderer_destroy`. Join workers first. Destruction cancels open work,
+waits for submissions and frees remaining registrations. A failed wait retains
+the renderer for another destroy attempt. Never use an encoder after destruction.
+
+Zero fields select defaults independently. Each of three slots has 2 MiB staging,
+512 KiB vertex, 256 KiB index, 1280 KiB storage and 8192 logical uploads.
+One worker has 4096 packets and 512 KiB of payload. Override `limits` and
+`encoders` to fit the workload. Compiler scratch and T2 grow to peak demand.
+There are 29 persistent buffer slots and 256 each for pipelines and materials.
+Check all results. SDL errors describe setup, allocation and frame failures.
+An encoder rejects stale bindings, invalid metadata and exhausted packet or
+payload capacity without consuming a packet. Call `vrx_encoder_error()` on
+the recording thread for the reason.
+
+Use `vrx_renderer_buffer` between frames for persistent GPU storage. Optional
+initial data spans exactly the descriptor size. VRX zero-pads the final transfer
+word, submits a setup copy and waits before publishing the handle. Only the
+original length is drawable. A failed wait or unfenced submission retains
+storage for teardown and blocks further frames. Native imports remain borrowed.
+Create pipelines from application SDL create info. Material registration copies
+the binding array, borrowing textures and samplers. Keep all borrowed native
+objects alive through completion, including after unregistering their handles.
+Serialize registration and release with workers and frame operations.
+
+```c
+vrx_renderer_t *r = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window});
+if (!r)
+    return false;
+/* Set up geometry, pipeline and material once. Destroy r on exit. */
+if (!vrx_renderer_begin(r, &desc))
+    return false;
+vrx_encoder_t worker = vrx_renderer_encoder(r, 0);
+vrx_render_draw_t draw = {.pipeline = pipeline, .material = material};
+if (!vrx_render_array(worker, draw, &particles)) {
+    vrx_renderer_cancel(r);
+    return false;
+}
+return vrx_renderer_end(r);
+```
+
+Begin acquires a slot and copies the explicit schedule, cancelling on invalid
+declarations. Reserve transforms or dynamic geometry with `vrx_renderer_transforms`
+or `vrx_renderer_alloc`. Join producers before end or cancel. End runs
+`vrx_renderer_compile` then `vrx_renderer_submit` and cancels any remaining
+mapping on failure. Calling those steps separately permits retry of sealed
+inputs and inspection of compilation statistics. Both use the configured
+mode and optional synchronous executor. Read `vrx_renderer_stats` after success.
+The explicit low-level API below also supports caller-owned recording and T2
+storage, borrowed immutable SDL binding tables and a claimed window. Its raw
+indices cannot be used with managed encoders.
 
 ## Resource identity and ownership
 
 The six distinct handle types in `vrx_resource.h` carry a slot and generation
-in an opaque ID. Only buffers have a registry today. Pipeline and material
-bindings use compact indices into caller-owned tables.
+in an opaque ID. Managed recording validates full pipeline and material identities before
+storing compact indices. Pins follow the same lifetime as buffer pins.
 A zero ID is invalid. The low eight bits select a slot. The remaining 56 bits
-are a nonzero process-wide generation, shared by frame begins and buffer
+are a nonzero process-wide generation, shared by frame begins and resource
 registrations. Exhaustion fails new requests permanently before wraparound.
 Copy handles by value. Never construct IDs from slot numbers.
 
@@ -60,7 +114,7 @@ the same API to unregister it. External GPU work is outside this accounting.
 
 ## Frame allocation
 
-See the [current upload path](../../docs/architecture.md#current-upload-path) for the demo memory layout.
+See the [current upload path](../../docs/architecture.md#current-upload-path) for the low-level GPU smoke test layout.
 
 `vrx_frame_limits_t` sets byte capacities per slot. Each must be a positive
 multiple of 256. Each GPU capacity times `VRX_FRAMES_IN_FLIGHT` must fit
@@ -124,7 +178,7 @@ walk all logical requests, including each table in the suffix.
 
 ## Frame lifecycle
 
-At setup, initialize a reusable frame and command list. Each worker has
+For low-level execution, initialize a reusable frame and command list. Each worker has
 exclusive use of one encoder. The arena budget covers copied draw payloads.
 VRX reserves packet headers separately. The following example assumes the
 backend above has valid tables at pipeline and material index zero. It uses
@@ -300,7 +354,7 @@ before begin. The compiler splits permitted work at that limit, including
 within one input when necessary. Both modes reject oversized indivisible
 draws. Reference mode never combines inputs.
 
-Material indices identify immutable sets of texture and sampler pairs.
+Low-level material indices identify immutable sets of texture and sampler pairs.
 Supply the material table before compilation. Changing a material binds
 only changed contiguous slot runs. Matching matrix uniforms and full buffer
 bindings persist across draws and phase boundaries. A new physical pass,
@@ -456,12 +510,12 @@ run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`
 from the repository root. The suite needs no display, GPU or Flecs installation.
 
 The runner compiles recording, compiler, planning, backend dispatch, resource,
-upload, coalescing and replay tests with warnings as errors. SDL doubles in
+upload, coalescing, managed renderer and replay tests with warnings as errors. SDL doubles in
 `tests/support/` track allocation and fence ownership. The replay oracle checks
 geometry, order, expanded instances and uploaded bytes against independently
 constructed expectations for both compilation modes.
 
-The [external renderer comparison](../../benchmarks/external/README.md)
+The external renderer comparison in `benchmarks/external/README.md`
 uses this public frame contract with a borrowed offscreen target. Its direct
 SDL and bgfx controls own independent command streams and resource lifetimes.
 Neither renderer is a library dependency.

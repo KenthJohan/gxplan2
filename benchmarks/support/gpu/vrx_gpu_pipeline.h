@@ -13,13 +13,9 @@
 
 static inline SDL_GPUGraphicsPipeline *grid_pipeline(SDL_GPUDevice *device, SDL_Window *window, const uint32_t *fragment_code, size_t bytes, unsigned samplers)
 {
-	SDL_GPUShaderCreateInfo info = {
-	.code_size = sizeof(triangle_vert), .code = (const Uint8 *)triangle_vert, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .num_storage_buffers = 2, .num_uniform_buffers = 1};
-	SDL_GPUShader *vs = SDL_CreateGPUShader(device, &info);
+	SDL_GPUShader *vs = triangle_vertex_shader(device, false);
 	CHECK(vs);
-	info = (SDL_GPUShaderCreateInfo){
-	.code_size = bytes, .code = (const Uint8 *)fragment_code, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = samplers};
-	SDL_GPUShader *fs = SDL_CreateGPUShader(device, &info);
+	SDL_GPUShader *fs = triangle_fragment_shader(device, fragment_code, bytes, samplers);
 	CHECK(fs);
 	SDL_GPUGraphicsPipeline *p = create_triangle_pipeline(device, window, vs, fs);
 	CHECK(p);

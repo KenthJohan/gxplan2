@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Iterator
 
 SCENES = ("repeated", "unique", "materials", "asteroids", "ui")
-APIS = ("vrx", "sdl", "bgfx")
+APIS = ("vrx", "sdl", "bgfx", "explicit", "managed")
 MODES = ("matched", "resident", "automatic", "binned")
 WARM, N = 5, 101
 TOTAL = WARM + 2 * N
@@ -30,10 +30,24 @@ def cases(binned: bool) -> Iterator[tuple[int, int, int, int]]:
                     yield mode, run, scene, api
 
 
-def summary(lines: Iterator[str], binned: bool = True) -> Iterator[dict[str, str | int]]:
+def ownership_cases(rotated: bool = False) -> Iterator[tuple[int, int, int, int]]:
+    orders = [(0, 3, 4), (4, 3, 0)]
+    if rotated:
+        orders += [(3, 4, 0), (0, 4, 3), (3, 0, 4), (4, 0, 3)]
+    else:
+        orders *= 2
+    for mode in (0, 1):
+        for run, order in enumerate(orders, 1):
+            for scene in ((1, 2) if rotated else range(5)):
+                for api in order:
+                    yield mode, run, scene, api
+
+
+def summary(lines: Iterator[str], binned: bool = True, ownership: bool = False, rotated: bool = False) -> Iterator[dict[str, str | int]]:
     device = ""
     images: dict[int, list[str]] = {}
-    for mode, run, scene, api in cases(binned):
+    plans: dict[tuple[int, int, int], tuple[int, ...]] = {}
+    for mode, run, scene, api in (ownership_cases(rotated) if ownership else cases(binned)):
         name = f"{mode}-{run}-{scene}-{api}"
         require(next(lines) == f"case={name}", f"missing or out of order {name}")
         adapter = next(lines)
@@ -45,6 +59,9 @@ def summary(lines: Iterator[str], binned: bool = True) -> Iterator[dict[str, str
         require(images.setdefault(scene, crc) == crc, f"image mismatch at {name}")
         setup = numbers(next(lines))
         require(min(setup[k] for k in ("rss_B", "vk_B", "setup_ns")) > 0, name)
+        if ownership:
+            require(setup["setup_calls"] > 0 and setup["warm_calls"] > 0, name)
+            require(setup["steady_calls"] == 0, f"warmed heap allocation at {name}")
         frames = [numbers(next(lines)) for _ in range(TOTAL)]
         count = 50000 if scene == 3 else 10000
         geometry = (660000, 660000, 660000, 66000, 68)[scene]
@@ -57,11 +74,15 @@ def summary(lines: Iterator[str], binned: bool = True) -> Iterator[dict[str, str
             draws = count
             if mode:
                 # The last mesh wraps to zero after half of each update cycle.
-                extra = int(api == 0 and mode != 3 and k % 100 >= 50)
+                extra = int((ownership or api == 0) and mode != 3 and k % 100 >= 50)
                 draws = (1, 10000, 256, 1000 + extra, 10000)[scene]
             require(row["draws"] == row["native_draws"] == draws, label)
             require(row["regions"] == (1 if mode in (1, 3) else 3), label)
             require(row["bytes"] == size, label)
+            if ownership:
+                sizes = (row["t1_B"], row["t2_B"], row["peak_B"])
+                require(min(sizes) > 0 and plans.setdefault((mode, scene, k), sizes) == sizes,
+                        f"plan size mismatch at {label}")
             stages = ("begin", "pack", "record", "compile", "submit")
             require(sum(row[key + "_ns"] for key in stages) <= row["wall_ns"], label)
             require(min(row[key + "_ns"] for key in ("cpu", "gpu", "wall", "end_interval")) > 0, label)
@@ -90,7 +111,7 @@ def summary(lines: Iterator[str], binned: bool = True) -> Iterator[dict[str, str
 
 if __name__ == "__main__":
     with gzip.open(Path(sys.argv[1]) / "samples.log.gz", "rt") as source:
-        rows = list(summary((line.rstrip() for line in source), "--initial" not in sys.argv))
+        rows = list(summary((line.rstrip() for line in source), "--initial" not in sys.argv, "--ownership" in sys.argv, "--rotate" in sys.argv))
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

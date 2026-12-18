@@ -106,7 +106,8 @@ vrx_validated_frame_t *validated)
 			if (!pass)
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_PIPELINE) {
-				if (!backend->pipelines || cmd.handle >= backend->pipeline_count || !backend->pipelines[cmd.handle])
+				if (!backend->pipelines || cmd.handle >= backend->pipeline_count ||
+				    (backend->state->bindings && !vrx_pool_pinned(&backend->state->bindings->pipelines, cmd.handle)) || !backend->pipelines[cmd.handle])
 					return "Invalid VRX pipeline or material";
 				pipeline = true;
 				samplers = (sampler_state_t){0};
@@ -115,6 +116,7 @@ vrx_validated_frame_t *validated)
 				transform_table = index_table = instance_index_offset = false;
 			} else {
 				if (!pipeline || !backend->materials || cmd.handle >= backend->material_count ||
+				    (backend->state->bindings && !vrx_pool_pinned(&backend->state->bindings->materials, cmd.handle)) ||
 				    (backend->materials[cmd.handle].fragment_sampler_count && !backend->materials[cmd.handle].fragment_samplers))
 					return "Invalid VRX pipeline or material";
 				if (material && !inherited(&samplers, samplers.current->fragment_sampler_count))

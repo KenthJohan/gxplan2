@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through the **6I independent evaluation**, 2026-12-18. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **6J renderer ownership**, 2026-12-18. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -9,7 +9,7 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 | Milestone | Decision and reason |
 | --- | --- |
 | [1. Baselines](benchmarks.md#sources-and-measurement-boundaries) | Keep a reference path and measure logical inputs separately from emitted work. CPU tests with SDL doubles end at compilation. Real submission and GPU execution need separate measurements. |
-| [2. Resource identity](architecture.md#current-buffer-lifecycle) | Generation-checked buffer handles distinguish reuse from identity. Respect ownership and in-flight pins through retirement. Imported buffers stay caller-owned. Only buffers currently have a registry. |
+| [2. Resource identity](architecture.md#current-buffer-lifecycle) | Generation-checked handles separate identity from slot reuse for buffers, pipelines and materials. Recording pins survive release. Each submission holds its own references until completion. Imported buffers, textures and samplers stay caller-owned. |
 | [3. Uploads](architecture.md#current-upload-path) | A reservation identifies its destination. Merge adjacent compatible copies within one dependency interval. Preserve unwritten gaps and write order. Replicating staging data to every destination wasted bandwidth. |
 | [4. Ordering](architecture.md#current-recording-and-ordering) | Explicit pass order and phase policies determine which T1 packets may move. Preserve strict order and cuts. Multiple phases can share one physical pass. |
 | [5. Compilation](benchmarks/baselines.md#milestone-5-comparison) | Plan batches once per phase, assign storage in execution order and emit private T2 commands from those plans. Allocation and emission must agree even when workers finish out of order. |
@@ -47,6 +47,8 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 
 The [original RTX 5080 comparison](benchmarks/external.md#equal-physical-work) measured 42–76 ns more renderer wall time per input for VRX than direct SDL at equal draw and upload counts. The [independent repeat](benchmarks/external.md#independent-evaluation) reached 82 ns on unique meshes, mainly because direct SDL recorded faster. Repeat both controls before budgeting overhead. The earlier replay-only delta excluded recording, compilation and validation. In the 10k repeated grid, [automatic batching](benchmarks/external.md#what-batching-buys) reduced renderer wall time through submission from 1.01–1.05 ms to 0.26 ms at fixed upload volume. Unique geometry and strict UI kept every draw. bgfx used less GPU time in most scenes, with different shaders, bindings and buffer management. Compare renderer totals, preparation and completion rates separately. These single-threaded offscreen controls establish no general library ranking.
 
+[Managed frame end](benchmarks/ownership.md#execution) kept median renderer time within explicit control variation on five single-producer scenes with equal budgets and residency. The renderer copied 256 material descriptions at setup and made no measured heap calls in warmed rendering. [Alternating calls on one renderer](benchmarks/ownership.md#checking-tails) narrowed a resident material P99 gap to 406 vs 408 µs. Keep both entry points on one execution path. Explicit compilation is useful for inspection and retry. Static initialization waits per buffer, so measure setup separately before extending it to streaming assets.
+
 ## What changes upload cost
 
 [6G.2](benchmarks/staging.md#milestone-6g2-upload-strategies-and-staging-budgets) tested the RTX 5080 and an integrated Radeon. The examples below use RTX measurements unless otherwise specified.
@@ -70,7 +72,6 @@ The [original RTX 5080 comparison](benchmarks/external.md#equal-physical-work) m
 
 ## Open questions and evaluation practice
 
-- **6J.** Compare ownership paths at identical geometry residency and capacity using the [6I controls](benchmarks/external.md#equivalent-images-with-resident-geometry). Measure startup, occupied bytes and retained allocations separately.
 - **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture) and [research references](research.md).
 
 For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.

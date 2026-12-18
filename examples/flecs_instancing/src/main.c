@@ -3,9 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdalign.h>
 
-#include "../../../support/rendering/pipelines.h"
+#include "../../../support/rendering/triangle.h"
 
 enum { INITIAL_COUNT = 12 };
 
@@ -16,48 +15,17 @@ static void Rotate(ecs_iter_t *it)
 		transforms[i].angle += 0.6f * it->delta_time;
 }
 
-static bool prepare_render(ecs_world_t *world, vrx_frame_t *frame, vrx_t2_sdlgpu_t *backend)
-{
-	const vertex_t vertices[] = {
-	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
-	{{0.65f, 0.55f}, {0.2f, 0.85f, 0.45f}},
-	{{-0.65f, 0.55f}, {0.25f, 0.45f, 1.0f}},
-	};
-	const uint16_t         indices[] = {0, 1, 2};
-	vrx_gring_allocator_t *ring      = &backend->ring;
-	vrx_gring_slice_t      vertex, index;
-	if (!vrx_gring_alloc(ring, VRX_BUFFER_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, VRX_BUFFER_INDEX, sizeof(indices), alignof(uint16_t), &index))
-		return SDL_SetError("VRX ring allocation failed");
-	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
-	memcpy(index.cpu_ptr, indices, sizeof(indices));
-
-	ecs_singleton_set(world, RenderContext, {
-	                                        .transforms = &backend->transforms,
-	                                        .encoder    = vrx_frame_encoder(frame, 0),
-	                                        .geometry   = {.vertices = vertex.destination, .indices = index.destination, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
-	                                        });
-	return true;
-}
-
 enum { WIDTH = 800,
 	HEIGHT   = 600 };
 
 int main(int argc, char **argv)
 {
-	int                      frame_limit  = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
-	int                      result       = 1;
-	uint64_t                 frames       = 0;
-	SDL_Window              *window       = NULL;
-	SDL_GPUDevice           *device       = NULL;
-	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
-	vrx_t2_sdlgpu_t          backend      = {0};
-	vrx_frame_t              frame        = {0};
-	vrx_t2cmd_list_t         commands;
-	bool                     claimed = false;
-	vrx_t2cmd_list_init(&commands);
-
-	ecs_world_t *world = ecs_init();
+	int             frame_limit = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
+	int             result      = 1;
+	uint64_t        frames      = 0;
+	SDL_Window     *window      = NULL;
+	vrx_renderer_t *renderer    = NULL;
+	ecs_world_t    *world       = ecs_init();
 	ECS_IMPORT(world, Vrx);
 
 	ecs_system_init(world,
@@ -78,29 +46,13 @@ int main(int argc, char **argv)
 	window = SDL_CreateWindow("Flecs + VRX", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE);
 	if (!window)
 		goto cleanup;
-	device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, NULL);
-	if (!device || !SDL_ClaimWindowForGPUDevice(device, window))
+	renderer          = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .debug = true});
+	RenderContext ctx = {.renderer = renderer};
+	if (!renderer || !triangle_mesh(renderer, &ctx.geometry) ||
+	    !triangle_pipeline(renderer, window, false, triangle_frag, sizeof(triangle_frag), 0, &ctx.pipeline) ||
+	    !vrx_renderer_material(renderer, &(vrx_sdlgpu_material_t){0}, &ctx.material))
 		goto cleanup;
-	claimed                         = true;
-	const vrx_frame_limits_t limits = {
-	.staging_bytes = 4096,
-	.vertex_bytes  = 1024,
-	.index_bytes   = 512,
-	.storage_bytes = 2560,
-	.max_uploads   = 128,
-	};
-	if (!create_pipelines(device, window, pipelines) ||
-	    !vrx_t2_sdlgpu_init(&backend, device, window, &limits))
-		goto cleanup;
-	vrx_sdlgpu_material_t material = {0};
-	backend.pipelines              = pipelines;
-	backend.pipeline_count         = 2;
-	backend.materials              = &material;
-	backend.material_count         = 1;
-	if (!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 64, 4096})) {
-		SDL_SetError("VRX frame initialization failed");
-		goto cleanup;
-	}
+	ecs_singleton_set_ptr(world, RenderContext, &ctx);
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}};
 	const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0.05f, 0.06f, 0.09f, 1}},
 	     .phases                              = phases,
@@ -116,33 +68,23 @@ int main(int argc, char **argv)
 		if (!running)
 			break;
 
-		if (!vrx_t2_sdlgpu_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
+		if (!vrx_renderer_begin(renderer, &desc))
 			goto cleanup;
-
-		if (!prepare_render(world, &frame, &backend)) {
-			vrx_t2_sdlgpu_cancel(&backend);
-			goto cleanup;
-		}
-
-		running                     = ecs_progress(world, 0);
-		const RenderContext *render = ecs_singleton_get(world, RenderContext);
-		if (render->error) {
-			SDL_SetError("%s", render->error);
-			vrx_t2_sdlgpu_cancel(&backend);
-			goto cleanup;
-		}
-		if (!running) {
-			vrx_t2_sdlgpu_cancel(&backend);
+		RenderContext *render = ecs_singleton_get_mut(world, RenderContext);
+		render->encoder       = vrx_renderer_encoder(renderer, 0);
+		render->sequence      = 0;
+		render->error         = NULL;
+		running               = ecs_progress(world, 0);
+		const char *error     = ecs_singleton_get(world, RenderContext)->error;
+		if (error || !running) {
+			vrx_renderer_cancel(renderer);
+			if (error) {
+				SDL_SetError("%s", error);
+				goto cleanup;
+			}
 			break;
 		}
-
-		if (!vrx_frame_compile(&frame, &commands, VRX_COMPILE_OPTIMIZED)) {
-			SDL_SetError("VRX Tier 2 compilation failed");
-			vrx_t2_sdlgpu_cancel(&backend);
-			goto cleanup;
-		}
-
-		if (!vrx_t2_sdlgpu_submit(&backend, &commands))
+		if (!vrx_renderer_end(renderer))
 			goto cleanup;
 
 		++frames;
@@ -153,23 +95,13 @@ int main(int argc, char **argv)
 cleanup:
 	if (result)
 		fprintf(stderr, "VRX demo failed: %s\n", SDL_GetError());
-	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&commands);
-	if (device) {
-		if (!vrx_t2_sdlgpu_fini(&backend)) {
-			fprintf(stderr, "VRX teardown failed: %s\n", SDL_GetError());
-			result = 1;
-		}
-		for (size_t i = 0; i < SDL_arraysize(pipelines); ++i)
-			if (pipelines[i])
-				SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);
-		if (claimed)
-			SDL_ReleaseWindowFromGPUDevice(device, window);
-		SDL_DestroyGPUDevice(device);
+	ecs_fini(world);
+	if (!vrx_renderer_destroy(renderer)) {
+		fprintf(stderr, "VRX teardown failed: %s\n", SDL_GetError());
+		return 1;
 	}
 	if (window)
 		SDL_DestroyWindow(window);
 	SDL_Quit();
-	ecs_fini(world);
 	return result;
 }

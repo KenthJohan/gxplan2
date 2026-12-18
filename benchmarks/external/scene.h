@@ -33,7 +33,7 @@ typedef struct {
 	void (*fini)(void);
 } Renderer;
 
-extern const Renderer vrx_renderer, direct_renderer, bgfx_renderer;
+extern const Renderer managed_renderer, explicit_renderer, vrx_renderer, direct_renderer, bgfx_renderer;
 unsigned              bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatter_matrices);
 unsigned              plan_draws(const SceneInput *s, Draw *draws, void *storage);
 void                  wait_device(void);

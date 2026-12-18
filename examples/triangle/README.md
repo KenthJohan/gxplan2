@@ -6,14 +6,11 @@ driver supporting SPIR-V. Close the window to exit or use
 
 Follow [main.c](src/main.c) from device setup to teardown.
 
-1. Create the [SDL pipelines](../../support/rendering/) and supply immutable binding tables.
-2. Begin a frame with one color pass and two phases.
-3. Reserve vertex, index and matrix slices. Record an indexed triangle
-   in the opaque phase and a 32-instance particle grid in the strict phase.
-4. Compile and submit. The compiler adds an instance record and emits three
-   uploads. The [memory layout](../../docs/architecture.md#current-upload-path)
-   accounts for all 148 transferred bytes.
-5. Finalize the backend before releasing the pipelines and device.
+1. Create a window and a [managed renderer](../../vendor/vrx/README.md#managed-renderer).
+2. Upload [the mesh](../../support/rendering/triangle.h) once and create two pipelines and an empty material.
+3. Begin one color pass. Write a matrix and record the indexed triangle in the opaque phase, then the 32-instance particle grid in the strict phase.
+4. End the frame. The compiler joins the matrix and generated instance record in one 80-byte transfer.
+5. Destroy the renderer before the window. It drains submissions and releases owned resources.
 
 For reference image comparisons and timestamps, see
 [GPU verification](../../benchmarks/README.md#gpu-verification).

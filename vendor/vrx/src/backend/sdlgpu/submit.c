@@ -30,7 +30,8 @@ static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t slot)
 static void *create_buffer(void *device, const vrx_buffer_desc_t *desc)
 {
 	if (desc->memory == VRX_MEMORY_GPU) {
-		SDL_GPUBufferCreateInfo info = {.size = desc->byte_size};
+		/* Native storage includes the last transfer word. Logical bounds stay exact. */
+		SDL_GPUBufferCreateInfo info = {.size = desc->byte_size <= UINT32_MAX - 3 ? vrx_transfer_bytes(desc->byte_size) : desc->byte_size};
 		switch (desc->usage) {
 		case VRX_BUFFER_VERTEX:
 			info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
@@ -113,6 +114,26 @@ const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
 	return true;
 }
 
+static void complete(vrx_t2_sdlgpu_t *backend, uint32_t slot)
+{
+	vrx_registry_complete(backend->resources, slot);
+	vrx_bindings_t *b = backend->state->bindings;
+	if (b) {
+		vrx_pool_complete(&b->pipelines, slot);
+		vrx_pool_complete(&b->materials, slot);
+	}
+}
+
+static void end_recording(vrx_t2_sdlgpu_t *backend, bool submitted)
+{
+	vrx_registry_end(backend->resources, submitted);
+	vrx_bindings_t *b = backend->state->bindings;
+	if (b) {
+		vrx_pool_end(&b->pipelines, backend->state->slot, submitted);
+		vrx_pool_end(&b->materials, backend->state->slot, submitted);
+	}
+}
+
 static bool complete_slot(vrx_t2_sdlgpu_t *backend, uint32_t slot)
 {
 	vrx_sdlgpu_state_t *state = backend->state;
@@ -122,7 +143,7 @@ static bool complete_slot(vrx_t2_sdlgpu_t *backend, uint32_t slot)
 		return false;
 	SDL_ReleaseGPUFence(state->device, state->fences[slot]);
 	state->fences[slot] = NULL;
-	vrx_registry_complete(backend->resources, slot);
+	complete(backend, slot);
 	return true;
 }
 
@@ -159,7 +180,7 @@ bool vrx_t2_sdlgpu_cancel(vrx_t2_sdlgpu_t *backend)
 	if (!backend || !backend->state || !backend->ring.mapped_base)
 		return SDL_SetError("No active VRX frame");
 	unmap(backend);
-	vrx_registry_end(backend->resources, false);
+	end_recording(backend, false);
 	return true;
 }
 
@@ -174,7 +195,7 @@ bool vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend)
 		/* Submission produced no fence. Only device idle proves completion. */
 		if (!SDL_WaitForGPUIdle(state->device))
 			return false;
-		vrx_registry_complete(backend->resources, state->slot);
+		complete(backend, state->slot);
 	}
 	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
 		if (!complete_slot(backend, i))
@@ -206,20 +227,20 @@ bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list
 
 	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(state->device);
 	if (!commands) {
-		vrx_registry_end(backend->resources, false);
+		end_recording(backend, false);
 		return false;
 	}
 	SDL_GPUTexture *target = backend->offscreen_target;
 	if (!target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, state->window, &target, NULL, NULL)) {
 		SDL_CancelGPUCommandBuffer(commands);
-		vrx_registry_end(backend->resources, false);
+		end_recording(backend, false);
 		return false;
 	}
 	bool ok             = !target || vrx_t2_sdlgpu_replay(backend, commands, target, &frame);
 	state->fences[slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 	/* A partial replay may reference any recorded buffer. A skipped frame
 	 * has no GPU references even though SDL still submits an empty buffer. */
-	vrx_registry_end(backend->resources, target != NULL);
+	end_recording(backend, target != NULL);
 	if (!state->fences[slot]) {
 		state->submission_failed = true;
 		return false;

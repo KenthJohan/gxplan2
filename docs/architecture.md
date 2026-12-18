@@ -33,14 +33,14 @@ include/
   vrx/
     vrx_frame.h       vrx_encoder.h    vrx_pass.h      vrx_phase.h
     vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h
-    vrx_pipeline.h
+    vrx_renderer.h     vrx_pipeline.h
 src/
   recording/    encoder.c   stream.c     arena.c
   compiler/     compile.c   schedule.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
-  resources/    registry.c  upload.c     frame_allocator.c      retirement.c   transient.c
+  resources/    registry.c  bindings.c  upload.c     frame_allocator.c      retirement.c   transient.c
   graph/        graph.c     dependencies.c   lifetime.c
   backend/      device.h
-    sdlgpu/     submit.c    validate.c   replay.c
+    sdlgpu/     renderer.c   submit.c    validate.c   replay.c
   vrx_t2.h      t2.c
 ```
 
@@ -69,10 +69,13 @@ flowchart TD
 
 ## Target module dependencies
 
-Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph dependency is a target. The emitter and SDL reader share private opcodes and sizes. Applications use the public list and statistics. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
+Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph dependency is a target. The emitter and SDL reader share private opcodes and sizes. The managed renderer owns the list and publishes statistics. Low-level callers can own lists explicitly. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
 
 ```mermaid
 flowchart LR
+    Renderer[SDL renderer] --> Recording
+    Renderer --> Compiler
+    Renderer --> SDL
     Recording[recording] --> Packets[T1 packet definitions]
     Recording --> Resources[resources]
     Compiler[compiler] --> Packets
@@ -114,7 +117,7 @@ The [frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequence of l
 
 ```mermaid
 flowchart TD
-    Begin[Claim generation and copy passes and phases] --> Pin[Check live identities and pin static buffers]
+    Begin[Claim generation and copy passes and phases] --> Pin[Check live identities and pin buffers and managed bindings]
     Pin --> Workers[Write typed packets into exclusive arenas]
     Workers --> Join[Application joins producers]
     Join --> Seal[Compiler seals packets and producer reservations]
@@ -166,7 +169,7 @@ flowchart TD
 
 | Current module under `vendor/vrx/src/` | Responsibility |
 |---|---|
-| `recording/encoder.c`, `recording/packet.h` | Copy pass and phase declarations, translate logical IDs to dense phase indices, pin buffers and copy typed packets |
+| `recording/encoder.c`, `recording/packet.h` | Copy pass and phase declarations, translate logical IDs to dense phase indices, pin resources and copy typed packets |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous ranges following the explicit sequence |
 | `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
@@ -201,7 +204,7 @@ Each sizing job counts exactly the same opcodes it will write. After the join, t
 
 Ordering and batching stripe whole phases by declaration index. The [measured thresholds](benchmarks/parallelism.md#dispatch-thresholds) use packets outside the largest stripe as an estimate of work that can overlap. A batch job builds counters in a local copy of the plan and publishes the vector and its ownership even on failure. The scheduler, validation reduction and allocation heads stay on the calling thread.
 
-The registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1.
+The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1.
 
 The compiler validates each gathered reference once in worker arena order. It computes the bulk coverage span once and shares it with all slices. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently checks each generated table using its source offset while staging is mapped.
 
@@ -256,7 +259,7 @@ flowchart TD
 | `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads, scan forward within the interval and emit T2 |
 | `backend/sdlgpu/{submit,validate,replay}.c` | Own SDL mappings and fences, check T2 against the frozen requests, and dispatch validated commands |
 
-The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The demo covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
+The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
 
 ```text
 Byte offsets      Half-open ranges
@@ -269,6 +272,35 @@ Storage GPU       [0,64) matrix  [64,80) instance record
 ```
 
 The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The producer lock assigns both heads and log indices. After sealing, only the coordinator can claim capacity. It checks the combined table count and byte extent before advancing either aligned head. The compiler records each table separately, advancing source and destination by whole 16-byte records. The optimized planner uses the first table offsets and the increase in useful bytes since sealing to describe this one contiguous reservation. This excludes the gap before the first record. The backend still consumes the whole logical log and checks each table against its draw. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix stays in declared draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
+
+## Current renderer ownership
+
+The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and SDL backend. The application supplies the window, pass order, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
+
+```mermaid
+flowchart TD
+    Window[Application window] --> Device{Existing claimed device?}
+    Device -->|Yes| Borrow[Borrow device and claim]
+    Device -->|No| Own[Create device and claim window]
+    Borrow --> Init[Initialize backend and recording arenas]
+    Own --> Init
+    Init --> Ready[Ready for setup or recording]
+    Ready --> Copy[Copy persistent data with padded final word]
+    Copy -->|Setup fence completes| Ready
+    Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
+    Ready --> Begin[Acquire slot and copy declarations]
+    Begin --> Record[Record and join workers]
+    Record -->|End or explicit compile| Compile[Compile into owned list]
+    Compile -->|End or explicit submit| Submit[Validate and submit]
+    Submit --> Ready
+    Record -->|Cancel| Ready
+    Ready --> Drain[Destroy after cancellation and fence waits]
+    Idle --> Drain
+    Drain --> Free[Free registrations and storage]
+    Free --> Release[Release claim and device only if owned]
+```
+
+The SDL [owner](../vendor/vrx/src/backend/sdlgpu/renderer.c) unwinds the acquired subset on setup failure. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
 
 ## Current frame lifecycle
 
@@ -302,7 +334,7 @@ Sealing rejects new packets and producer allocations even after a failed compile
 
 ## Current buffer lifecycle
 
-This diagram tracks a persistent or imported buffer registration and the allocation it references. Release immediately invalidates the handle for new recordings. A slot can be reused with a new generation while an older submission still holds the original allocation.
+This diagram applies to persistent buffers, imported buffers and managed bindings. The [binding pools](../vendor/vrx/src/resources/bindings.c) each hold 256 live identities. Recording checks full identities before compacting pipeline and material indices into T1. The immutable SDL views remain available for pinned slots and submission checks the pin bits. Each submitted slot retains the actual pipeline and copied material bindings. Texture and sampler objects remain borrowed. Release immediately invalidates the handle for new recordings. A slot can be reused with a new generation while an older submission still holds the original allocation.
 
 ```mermaid
 stateDiagram-v2
@@ -314,7 +346,7 @@ stateDiagram-v2
     Detached --> Retained : Outstanding submission references
     Detached --> Retired : No outstanding references
     Retained --> Retired : Last referencing fence completes
-    Retired --> [*] : Free owned storage or forget import
+    Retired --> [*] : Free owned storage or forget borrowed objects
 ```
 
 The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).

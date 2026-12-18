@@ -3,7 +3,7 @@
 #include <string.h>
 
 enum { SLOT_COUNT = VRX_BUFFER_SLOTS,
-	SLOT_BITS     = 8 };
+	SLOT_BITS     = VRX_SLOT_BITS };
 _Static_assert(SLOT_COUNT <= 32 && SLOT_COUNT <= (1u << SLOT_BITS), "Slots must fit the pin mask and handle");
 
 /* The slot owns one reference, each submission owns at most one more.

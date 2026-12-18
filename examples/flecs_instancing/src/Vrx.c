@@ -12,7 +12,7 @@ static void Render(ecs_iter_t *it)
 	RenderContext    *ctx        = ecs_field(it, RenderContext, 2);
 	const Transform  *transforms = ecs_field(it, Transform, 0);
 	vrx_gring_slice_t slice;
-	if (!vrx_transforms_alloc(ctx->transforms, it->count, &slice)) {
+	if (!vrx_renderer_transforms(ctx->renderer, it->count, &slice)) {
 		ctx->error         = "Cannot allocate triangle transforms";
 		it->interrupted_by = it->system;
 		return;
@@ -35,8 +35,8 @@ static void Render(ecs_iter_t *it)
 	.instance_count = it->count,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
-	if (!vrx_encoder_indexed(ctx->encoder, (vrx_draw_t){.sequence = ctx->sequence++}, &draw)) {
-		ctx->error         = "Cannot record triangle instances";
+	if (!vrx_render_indexed(ctx->encoder, (vrx_render_draw_t){.pipeline = ctx->pipeline, .material = ctx->material, .sequence = ctx->sequence++}, &draw)) {
+		ctx->error         = vrx_encoder_error();
 		it->interrupted_by = it->system;
 	}
 }

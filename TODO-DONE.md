@@ -2,7 +2,19 @@
 
 [Active roadmap](TODO.md) · [Engineering findings](docs/engineering-findings.md) · [Benchmark index](docs/benchmarks.md)
 
-Milestone 6 remains open. Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
+Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
+
+## 6. Measure CPU optimizations independently
+
+Verified 2026-12-18 through 6J. Acceptance required verified 6A–6J, measured benefits and documented tradeoffs for retained optimizations and the shared checks. See the [benchmark history](docs/benchmarks.md), [integrated evaluation](docs/benchmarks/integrated.md) and [engineering decisions](docs/engineering-findings.md). The [two independent 6I follow-ups](TODO.md#6i-external-renderer-follow-ups) remain active.
+
+## 6J. Renderer ownership and public API ergonomics
+
+Verified 2026-12-18 on `01241dd` plus this change. [Contracts](vendor/vrx/README.md#managed-renderer) · [Report](docs/benchmarks/ownership.md) · [Raw evidence](docs/vrx-6j/) · [Reproduction](benchmarks/external/README.md#renderer-ownership)
+
+Acceptance required managed examples without backend tables, T2 storage or repeated mesh uploads, safe owned and borrowed lifetimes through failure and reuse, and matched images and native work without a steady-state regression beyond control variability. The opaque renderer shares compilation and submission with explicit execution, including reference mode, executors and counters. It owns pipeline registrations and copied bindings. Initial data waits for a setup fence per buffer. Applications retain shader, layout, material, window, ECS and schedule choices.
+
+Nine suites, sanitizer checks on the renderer, Bake rebuilds, both examples, formatting, Python and documentation checks passed. Triangle and Flecs transferred 80 and 960 bytes per frame. Across 79,609 GPU frames and 951 readbacks, work matched and warmed renderer calls made no measured executable heap allocations. CPU median differences fit control variation. Rotations and paired calls did not reproduce a consistent tail penalty. Measurements cover one GPU and single-producer offscreen scenes.
 
 ## 6I. External renderer comparisons
 

@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6J. Renderer ownership and public API ergonomics](#6j-renderer-ownership-and-public-api-ergonomics).** Use the [6I controls](docs/benchmarks/external.md) to compare managed and explicit execution before starting the render graph.
+**Next → [7. Add dependency-driven scheduling and the render graph](#7-add-dependency-driven-scheduling-and-the-render-graph).** Keep the explicit sequence available for graph-free frames.
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -13,7 +13,8 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6G | Verified through 6G.6 | [Integrated evaluation](TODO-DONE.md#6g6-integrated-regression-evaluation) |
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
 | 6I | Controls verified · [Two follow-ups](#6i-external-renderer-follow-ups) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
-| 6J, 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 6J | Verified | [Renderer ownership](TODO-DONE.md#6j-renderer-ownership-and-public-api-ergonomics) |
+| 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
 
@@ -33,30 +34,14 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-For each experiment, save an unchanged control before editing, compare matched inputs with the existing harness, verify reference replay and record raw results and decisions in the [benchmark history](docs/benchmarks.md). Report total time alongside stage costs, memory and tail latency. A rejected optimization is a valid result. Keep changes only when a representative workload improves and the tradeoffs are documented.
+[6A–6J verified](TODO-DONE.md#6-measure-cpu-optimizations-independently). Keep the independent 6I follow-ups below separate from graph work.
 
 ### 6I. External renderer follow-ups
 
-The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls needed for 6J. Both follow-ups can proceed independently of 6J.
+The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls needed for 6J. Both follow-ups remain ready.
 
 - [ ] Add material ordering alongside mesh ordering for resident asteroid bins in direct SDL and bgfx. Alternate run order with identical instance storage. Verify matching images, 1,000 draws, 50,000 instances and one 4 MB upload per frame. Compare recording, total renderer time, GPU time and completed FPS across repeats before selecting a strategy.
 - [ ] Add a separate correctness run for asteroid frames 49, 50, 99 and 100. Compare full images against strict VRX across all eight paths and check the 1,000 → 1,001 → 1,000 draw transition in automatic and consecutive VRX. Keep readbacks outside the throughput series.
-
-### 6J. Renderer ownership and public API ergonomics
-
-Depends on the [verified 6I controls](TODO-DONE.md#6i-external-renderer-comparisons). Keep window creation, events, ECS integration, shader code, vertex layouts, material definitions and pass ordering under application control.
-
-- [ ] Define an opaque renderer that owns frame state, T2 storage and backend resources. Use one execution path for managed frames and explicit compilation and submission. Preserve reference mode, custom executors and instrumentation.
-- [ ] Let the SDL backend create a device and claim the application window or accept a borrowed device and claimed window. Define teardown for both ownership modes, including partial initialization. Provide documented memory defaults, explicit budget overrides and diagnostics on exhaustion.
-- [ ] Support initial data for persistent buffers through the public API. Upload static geometry once, guarantee readiness before first use and retire staging and destination storage safely. Retain native imports. Compare with the [resident geometry control](docs/benchmarks/staging.md#resident-geometry-and-dynamic-updates).
-- [ ] Manage pipeline creation and material bindings through renderer handles. Replace direct writes to backend tables. Test stale handles, release during recording, in-flight reuse and borrowed resource lifetimes.
-- [ ] Manage slot acquisition, recording, compilation, submission and cancellation through a frame API. Test failure recovery, encoder expiry and teardown against the [frame lifecycle](docs/architecture.md#current-frame-lifecycle).
-- [ ] Migrate [triangle](examples/triangle/src/main.c) and [Flecs instancing](examples/flecs_instancing/src/main.c) to the managed API. Initialize static geometry once. Initialize the Flecs singleton once and refresh frame-local state before recording.
-- [ ] Compare managed and explicit execution on matched 6I scenes with identical resource residency and budgets. Separate setup from warmed runs. Alternate run order and report CPU medians and tails, aggregate CPU, GPU time, throughput, allocations and retained memory.
-
-**Done when** both examples pass the shared checks without manual backend table or T2 management, static mesh transfers disappear after setup, ownership and failure tests pass, and matched runs agree on images and native work with no steady-state regression beyond measured control variability.
-
-**Milestone 6 is done when** 6A–6J are verified, each retained optimization has measured benefits and documented tradeoffs, and the shared verification checklist passes.
 
 ## 7. Add dependency-driven scheduling and the render graph
 
@@ -124,17 +109,17 @@ For each milestone, update the library README and types first, then implementati
 
 | Area | Existing files and callers |
 |---|---|
-| Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_frame.h`, `vendor/vrx/include/vrx/vrx_encoder.h`, `vendor/vrx/include/vrx/vrx_pass.h`, `vendor/vrx/include/vrx/vrx_phase.h` |
+| Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_renderer.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_frame.h`, `vendor/vrx/include/vrx/vrx_encoder.h`, `vendor/vrx/include/vrx/vrx_pass.h`, `vendor/vrx/include/vrx/vrx_phase.h` |
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
-| Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c` |
+| Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c`, `vendor/vrx/src/resources/bindings.{h,c}` |
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
-| SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{submit,validate,replay}.c` |
+| SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{renderer,submit,validate,replay}.c` |
 | Flecs experiments | [Application and file map](benchmarks/flecs/README.md#experiment-code), [runner](benchmarks/flecs/tools/run.sh), [replay checks](benchmarks/flecs/tools/vrx_flecs_audit.c), [simulation kernel](benchmarks/support/simulation/vrx_simulation.h), [shared grid assets](benchmarks/support/gpu/vrx_gpu_assets.h) and [timestamp layer manifest](benchmarks/support/gpu/vrx_timing.json) |
-| External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [sample checks](benchmarks/external/samples.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
-| Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c) and [shared pipelines](support/rendering/pipelines.h) |
+| External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [ownership comparison](benchmarks/external/ownership.sh), [sample checks](benchmarks/external/samples.py), [paired checks](benchmarks/external/paired.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
+| Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c), [static mesh](support/rendering/triangle.h) and [shared pipelines](support/rendering/pipelines.h) |
 | Correctness | [Suite runner](vendor/vrx/tests/run.sh), [test sources](vendor/vrx/tests/) and [fixtures and replay oracle](vendor/vrx/tests/support/) |
 | Performance | [Instructions](benchmarks/README.md), [runner](benchmarks/run.sh), [CPU](benchmarks/vrx/cpu/), [GPU](benchmarks/vrx/gpu/), [instrumentation](benchmarks/support/) and [analysis](benchmarks/tools/) |
 

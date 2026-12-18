@@ -6,8 +6,9 @@ to exit or pass `-- --frames 12` for a short run.
 
 [main.c](src/main.c) imports the [Vrx module](src/Vrx.c), registers Rotate
 and creates twelve triangles. The module defines [the components and tag](src/Vrx.h)
-and registers Render. Each frame the application uploads the shared mesh
-and sets the RenderContext singleton with the geometry and encoder.
+and registers Render. At setup the application creates a [renderer](../../vendor/vrx/README.md#managed-renderer),
+uploads the shared mesh once and stores its geometry and bindings in the
+RenderContext singleton. Each frame refreshes the encoder, sequence and error.
 One `ecs_progress()` call runs Rotate in
 `EcsOnUpdate` and Render in `EcsOnStore`. Render reads the updated angles
 and records draws before the application compiles and submits the frame.
@@ -18,8 +19,8 @@ the batch. VRX can combine compatible draws across tables. Instance order
 follows iteration order and may change as entities move between tables.
 
 Create or delete entities between frames without maintaining slot indices.
-An empty query leaves only the background visible. The configured storage
-fits 32 instances including their generated records. Exceeding capacity
+An empty query leaves only the background visible. The default storage budget covers
+16,384 matrices with one generated record each. Packet and upload limits also apply. Exceeding capacity
 cancels the frame and exits with an error.
 
 The [Flecs benchmarks](../../benchmarks/flecs/) cover changing populations,

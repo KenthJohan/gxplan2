@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "../../support/rendering/triangle.h"
 #include "../support/gpu/vrx_gpu_assets.h"
 #include "../support/gpu/direct_draw.h"
 
@@ -10,7 +11,15 @@ static SDL_GPUGraphicsPipeline     *pipeline;
 static SDL_GPUTextureSamplerBinding pairs[MATERIALS];
 static vrx_sdlgpu_material_t        materials[MATERIALS];
 
-static void init_graphics(void)
+static vrx_renderer_t       *renderer;
+static vrx_pipeline_handle_t managed_pipeline;
+static vrx_material_handle_t managed_materials[MATERIALS];
+static bool                  automatic_end;
+static const uint32_t        shader[] =
+#include "../flecs/src/scaling_spv.h"
+;
+
+static void init_graphics(bool managed)
 {
 	REQUIRE(SDL_Init(SDL_INIT_VIDEO));
 	window = SDL_CreateWindow("Renderer comparison", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN);
@@ -21,16 +30,15 @@ static void init_graphics(void)
 	target   = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){.type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1});
 	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = PIXELS * 4});
 	REQUIRE(target && download);
-	static const uint32_t shader[] =
-#include "../flecs/src/scaling_spv.h"
-	;
-	pipeline = grid_pipeline(device, window, shader, sizeof shader, 1);
+	if (!managed)
+		pipeline = grid_pipeline(device, window, shader, sizeof shader, 1);
 	create_materials(device, pairs, materials);
 }
 
 static void fini_graphics(void)
 {
-	SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
+	if (pipeline)
+		SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
 	for (unsigned j = 0; j < MATERIALS; j++)
 		SDL_ReleaseGPUTexture(device, pairs[j].texture);
 	SDL_ReleaseGPUSampler(device, pairs[0].sampler);
@@ -65,12 +73,14 @@ static void upload(SDL_GPUCommandBuffer *cmd, SDL_GPUTransferBuffer *src, unsign
 	SDL_EndGPUCopyPass(pass);
 }
 
-static void setup(const SceneInput *s, bool direct)
+static void setup(const SceneInput *s, bool direct, bool managed)
 {
-	init_graphics();
-	sizes[0]                        = s->vertices_B;
-	sizes[1]                        = s->indices_B;
-	sizes[2]                        = 80 * s->count;
+	init_graphics(managed);
+	sizes[0] = s->vertices_B;
+	sizes[1] = s->indices_B;
+	sizes[2] = 80 * s->count;
+	if (managed)
+		return;
 	SDL_GPUBufferUsageFlags usage[] = {SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_INDEX, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ};
 	for (unsigned a = 0; a < 3; a++) {
 		if (!direct && (!s->resident || a == 2))
@@ -108,27 +118,48 @@ static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
 static Draw               bins[MESHES];
 
-static void init_vrx(const SceneInput *s)
+static void setup_vrx(const SceneInput *s, bool managed)
 {
-	setup(s, false);
-	unsigned v = s->resident ? 256 : (sizes[0] + 255) & ~255u;
-	unsigned i = s->resident ? 256 : (sizes[1] + 255) & ~255u;
-	unsigned m = (sizes[2] + 255) & ~255u;
-	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, s->count, s->count * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_t2cmd_list_init(&list);
-	CHECK(vrx_t2_sdlgpu_init(&backend, device, window, &(vrx_frame_limits_t){v + i + m, v, i, m, s->count + 3}));
-	backend.pipelines        = &pipeline;
-	backend.pipeline_count   = 1;
-	backend.materials        = materials;
-	backend.material_count   = MATERIALS;
-	backend.offscreen_target = target;
+	setup(s, false, managed);
+	unsigned           v        = s->resident ? 256 : (sizes[0] + 255) & ~255u;
+	unsigned           i        = s->resident ? 256 : (sizes[1] + 255) & ~255u;
+	unsigned           m        = (sizes[2] + 255) & ~255u;
+	vrx_encoder_desc_t encoders = {1, s->count, s->count * sizeof(vrx_gcmd_indexed_t)};
+	vrx_frame_limits_t limits   = {v + i + m, v, i, m, s->count + 3};
+	if (managed) {
+		renderer = vrx_renderer_create(&(vrx_renderer_desc_t){.device = device, .window = window, .offscreen_target = target, .limits = limits, .encoders = encoders});
+		CHECK(renderer);
+		CHECK(triangle_pipeline(renderer, window, false, shader, sizeof shader, 1, &managed_pipeline));
+		for (unsigned j = 0; j < MATERIALS; ++j)
+			CHECK(vrx_renderer_material(renderer, materials + j, managed_materials + j));
+	} else {
+		CHECK(vrx_frame_init(&frame, &encoders));
+		vrx_t2cmd_list_init(&list);
+		CHECK(vrx_t2_sdlgpu_init(&backend, device, window, &limits));
+		backend.pipelines        = &pipeline;
+		backend.pipeline_count   = 1;
+		backend.materials        = materials;
+		backend.material_count   = MATERIALS;
+		backend.offscreen_target = target;
+	}
 	if (s->resident) {
 		for (unsigned a = 0; a < 2; a++) {
 			vrx_buffer_desc_t desc = {sizes[a], a ? VRX_BUFFER_INDEX : VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
-			CHECK(vrx_t2_sdlgpu_import_buffer(&backend, buffers[a], &desc, &geometry[a].buffer));
+			if (managed)
+				CHECK(vrx_renderer_buffer(renderer, &desc, a ? (void *)s->indices : (void *)s->vertices, &geometry[a].buffer));
+			else
+				CHECK(vrx_t2_sdlgpu_import_buffer(&backend, buffers[a], &desc, &geometry[a].buffer));
 			geometry[a].byte_size = sizes[a];
 		}
 	}
+}
+
+static void init_vrx(const SceneInput *s) { setup_vrx(s, false); }
+static void init_explicit(const SceneInput *s) { setup_vrx(s, true); }
+static void init_managed(const SceneInput *s)
+{
+	automatic_end = true;
+	setup_vrx(s, true);
 }
 
 static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b, unsigned first, unsigned count, bool batch)
@@ -142,7 +173,10 @@ static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b
 	.transforms     = {m.buffer, m.byte_offset + 64 * first, 64 * count},
 	.instance_count = count,
 	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0};
-	CHECK(vrx_encoder_indexed(encoder, (vrx_draw_t){.sequence = first, .material = b.material}, &draw));
+	if (renderer)
+		CHECK(vrx_render_indexed(encoder, (vrx_render_draw_t){.pipeline = managed_pipeline, .material = managed_materials[b.material], .sequence = first}, &draw));
+	else
+		CHECK(vrx_encoder_indexed(encoder, (vrx_draw_t){.sequence = first, .material = b.material}, &draw));
 }
 
 static void render_vrx(const SceneInput *s, Observation *o)
@@ -150,20 +184,33 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	uint64_t         start = SDL_GetTicksNS();
 	vrx_phase_desc_t phase = {s->batch && s->kind != PAINTER ? VRX_PHASE_OPAQUE : VRX_PHASE_STRICT};
 	vrx_pass_desc_t  pass  = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = &phase, .phase_count = 1};
-	CHECK(vrx_t2_sdlgpu_begin(&backend));
-	CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+	vrx_frame_desc_t desc  = {&pass, 1};
+	if (renderer)
+		CHECK(vrx_renderer_begin(renderer, &desc));
+	else {
+		CHECK(vrx_t2_sdlgpu_begin(&backend));
+		CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
+	}
 	uint64_t begun = SDL_GetTicksNS();
 	if (!s->resident) {
 		vrx_gring_slice_t v, i;
-		CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizes[0], 4, &v));
-		CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizes[1], 4, &i));
+		if (renderer) {
+			CHECK(vrx_renderer_alloc(renderer, VRX_BUFFER_VERTEX, sizes[0], 4, &v));
+			CHECK(vrx_renderer_alloc(renderer, VRX_BUFFER_INDEX, sizes[1], 4, &i));
+		} else {
+			CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizes[0], 4, &v));
+			CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizes[1], 4, &i));
+		}
 		memcpy(v.cpu_ptr, s->vertices, sizes[0]);
 		memcpy(i.cpu_ptr, s->indices, sizes[1]);
 		geometry[0] = v.destination;
 		geometry[1] = i.destination;
 	}
 	vrx_gring_slice_t m;
-	CHECK(vrx_transforms_alloc(&backend.transforms, s->count, &m));
+	if (renderer)
+		CHECK(vrx_renderer_transforms(renderer, s->count, &m));
+	else
+		CHECK(vrx_transforms_alloc(&backend.transforms, s->count, &m));
 	unsigned num_bins = 0;
 	if (s->binned)
 		num_bins = bin_opaque(s, bins, m.cpu_ptr, true);
@@ -171,7 +218,7 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		for (unsigned j = 0; j < s->count; j++)
 			((Matrix *)m.cpu_ptr)[j] = s->items[j].model;
 	uint64_t      packed  = SDL_GetTicksNS();
-	vrx_encoder_t encoder = vrx_frame_encoder(&frame, 0);
+	vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
 	if (s->binned) {
 		for (unsigned j = 0; j < num_bins; j++) {
 			Draw d = bins[j];
@@ -188,29 +235,54 @@ static void render_vrx(const SceneInput *s, Observation *o)
 			j = end;
 		}
 	}
-	uint64_t recorded = SDL_GetTicksNS();
-	CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	uint64_t compiled = SDL_GetTicksNS();
-	CHECK(vrx_t2_sdlgpu_submit(&backend, &list));
-	o->submit  = SDL_GetTicksNS() - compiled;
-	o->begin   = begun - start;
-	o->pack    = packed - begun;
-	o->record  = recorded - packed;
-	o->compile = compiled - recorded;
-	o->draws   = list.stats.emitted_draws;
-	o->t1      = list.stats.t1_bytes;
-	o->t2      = list.head;
-	o->peak    = list.stats.peak_bytes;
+	uint64_t            recorded = SDL_GetTicksNS();
+	vrx_compile_stats_t stats;
+	if (renderer) {
+		if (automatic_end)
+			CHECK(vrx_renderer_end(renderer));
+		else {
+			CHECK(vrx_renderer_compile(renderer));
+			CHECK(vrx_renderer_submit(renderer));
+		}
+#ifdef VRX_PAIRED_END
+		automatic_end = !automatic_end;
+#endif
+		vrx_renderer_stats_t measured = vrx_renderer_stats(renderer);
+		stats                         = measured.compile;
+		o->t2                         = measured.command_bytes;
+	} else {
+		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+#ifndef VRX_OWNERSHIP
+		o->compile = SDL_GetTicksNS() - recorded;
+#endif
+		CHECK(vrx_t2_sdlgpu_submit(&backend, &list));
+		stats = list.stats;
+		o->t2 = list.head;
+	}
+#ifdef VRX_OWNERSHIP
+	o->compile = stats.compile_ns;
+#endif
+	o->submit = SDL_GetTicksNS() - recorded - o->compile;
+	o->begin  = begun - start;
+	o->pack   = packed - begun;
+	o->record = recorded - packed;
+	o->draws  = stats.emitted_draws;
+	o->t1     = stats.t1_bytes;
+	o->peak   = stats.peak_bytes;
 }
 
 static void fini_vrx(void)
 {
-	if (buffers[0])
-		for (unsigned a = 0; a < 2; a++)
-			CHECK(vrx_buffer_release(backend.resources, geometry[a].buffer));
-	CHECK(vrx_t2_sdlgpu_fini(&backend));
-	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	if (renderer) {
+		CHECK(vrx_renderer_destroy(renderer));
+	} else {
+		if (buffers[0])
+			for (unsigned a = 0; a < 2; a++)
+				CHECK(vrx_buffer_release(backend.resources, geometry[a].buffer));
+		CHECK(vrx_t2_sdlgpu_fini(&backend));
+		vrx_frame_fini(&frame);
+		vrx_t2cmd_list_free(&list);
+	}
 	teardown();
 }
 
@@ -220,7 +292,7 @@ static unsigned      slot;
 
 static void init_direct(const SceneInput *s)
 {
-	setup(s, true);
+	setup(s, true, false);
 	draws = malloc(s->count * sizeof *draws);
 	CHECK(draws);
 	unsigned bytes = sizes[2] + (s->resident ? 0 : sizes[0] + sizes[1]);
@@ -285,5 +357,7 @@ static void fini_direct(void)
 	teardown();
 }
 
-const Renderer vrx_renderer    = {init_vrx, render_vrx, download_image, fini_vrx};
-const Renderer direct_renderer = {init_direct, render_direct, download_image, fini_direct};
+const Renderer vrx_renderer      = {init_vrx, render_vrx, download_image, fini_vrx};
+const Renderer direct_renderer   = {init_direct, render_direct, download_image, fini_direct};
+const Renderer explicit_renderer = {init_explicit, render_vrx, download_image, fini_vrx};
+const Renderer managed_renderer  = {init_managed, render_vrx, download_image, fini_vrx};

@@ -9,8 +9,8 @@
  *  callers can keep allocation, validation, and synchronization out of the
  *  wrong phase.
  *
- *  The normal frame order is begin, frame begin, concurrent allocation and command
- *  recording, compile, and submit. See the VRX README for the full
+ *  Managed frames use vrx_renderer_begin, concurrent allocation and recording,
+ *  a producer join and vrx_renderer_end. Explicit compile and submit are available. See the VRX README for the full
  *  lifecycle and draw contracts.
  */
 
@@ -25,3 +25,4 @@
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_transforms.h"
 #include "vrx/vrx_t2.h"
+#include "vrx/vrx_renderer.h"

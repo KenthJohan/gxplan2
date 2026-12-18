@@ -115,21 +115,48 @@ vrx_encoder_t vrx_frame_encoder(const vrx_frame_t *frame, size_t worker)
 	return (vrx_encoder_t){frame->recording->workers + worker, frame->recording->generation};
 }
 
-static inline void *reserve_packet(vrx_encoder_t encoder, vrx_draw_t draw, vrx_packet_type_t tag, size_t size,
+static _Thread_local const char *draw_error;
+
+const char *vrx_encoder_error(void)
+{
+	return draw_error;
+}
+
+static void *reject(const char *reason)
+{
+	draw_error = reason;
+	return NULL;
+}
+
+static inline void *reserve_packet(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_render_draw_t *managed, vrx_packet_type_t tag, size_t size,
 const vrx_geometry_t *geometry, const vrx_buffer_slice_t *transforms)
 {
 	vrx_worker_t *w = encoder.worker;
 	if (!w || !encoder.generation)
-		return NULL;
+		return reject("Unavailable VRX encoder");
 	vrx_recording_t *r = w->owner;
-	if (encoder.generation != r->generation || r->transforms->ring->uploads->state != VRX_RECORDING ||
-	    draw.pass > UINT8_MAX || !r->lookup[draw.pass] || draw.pipeline > UINT16_MAX || draw.material > UINT16_MAX ||
-	    (draw.flags & ~(VRX_BOUNDARY_BEFORE | VRX_SIDE_EFFECT)) ||
-	    w->count == r->limits.draws || size > r->limits.payload_bytes - (w->bytes - w->count * sizeof(vrx_packet_t)))
-		return NULL;
+	if (encoder.generation != r->generation || r->transforms->ring->uploads->state != VRX_RECORDING || !r->transforms->ring->mapped_base)
+		return reject("Expired VRX encoder");
+	if (draw.pass > UINT8_MAX || !r->lookup[draw.pass] || draw.pipeline > UINT16_MAX || draw.material > UINT16_MAX ||
+	    (draw.flags & ~(VRX_BOUNDARY_BEFORE | VRX_SIDE_EFFECT)))
+		return reject("Invalid VRX draw metadata");
+	if (w->count == r->limits.draws)
+		return reject("VRX worker draw budget exhausted");
+	if (size > r->limits.payload_bytes - (w->bytes - w->count * sizeof(vrx_packet_t)))
+		return reject("VRX worker payload budget exhausted");
 	const vrx_pass_t *pass = r->passes + r->lookup[draw.pass] - 1;
-	if (draw.phase >= pass->phase_count || !vrx_registry_pin(r->resources, encoder.generation, geometry, transforms))
-		return NULL;
+	vrx_bindings_t   *b    = r->bindings;
+	if (draw.phase >= pass->phase_count || !!managed != !!b)
+		return reject("Invalid VRX phase or encoder type");
+	if (managed && (!managed->pipeline.id || !managed->material.id ||
+	                b->pipelines.live[draw.pipeline] != managed->pipeline.id || b->materials.live[draw.material] != managed->material.id))
+		return reject("Invalid VRX pipeline or material handle");
+	if (!vrx_registry_pin(r->resources, encoder.generation, geometry, transforms))
+		return reject("Invalid VRX geometry or transform handle");
+	if (managed) {
+		vrx_pool_pin(&b->pipelines, draw.pipeline);
+		vrx_pool_pin(&b->materials, draw.material);
+	}
 	vrx_packet_t *packet = (vrx_packet_t *)(w->arena + w->bytes);
 	*packet              = (vrx_packet_t){draw.sequence, draw.depth, pass->first_phase + draw.phase, draw.pipeline, draw.material, tag, draw.flags};
 	w->bytes += sizeof(*packet) + size;
@@ -137,24 +164,53 @@ const vrx_geometry_t *geometry, const vrx_buffer_slice_t *transforms)
 	return packet + 1;
 }
 
-bool vrx_encoder_indexed(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_indexed_t *cmd)
+static inline vrx_draw_t compact(vrx_render_draw_t draw)
 {
-	if (!cmd)
+	return (vrx_draw_t){draw.pass, draw.phase, vrx_binding_slot(draw.pipeline.id), vrx_binding_slot(draw.material.id), draw.depth, draw.sequence, draw.flags};
+}
+
+static inline bool record_indexed(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_render_draw_t *managed, const vrx_gcmd_indexed_t *cmd)
+{
+	if (!cmd) {
+		draw_error = "Missing VRX draw payload";
 		return false;
-	vrx_indexed_packet_t *out = reserve_packet(encoder, draw, VRX_INDEXED, sizeof(*out), &cmd->geometry, &cmd->transforms);
+	}
+	vrx_indexed_packet_t *out = reserve_packet(encoder, draw, managed, VRX_INDEXED, sizeof(*out), &cmd->geometry, &cmd->transforms);
 	if (!out)
 		return false;
 	*out = (vrx_indexed_packet_t){cmd->geometry, cmd->transforms.byte_offset, cmd->transforms.byte_size, cmd->instance_count, cmd->flags};
 	return true;
 }
 
-bool vrx_encoder_array(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_array_t *cmd)
+static inline bool record_array(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_render_draw_t *managed, const vrx_gcmd_array_t *cmd)
 {
-	if (!cmd)
+	if (!cmd) {
+		draw_error = "Missing VRX draw payload";
 		return false;
-	vrx_gcmd_array_t *out = reserve_packet(encoder, draw, VRX_ARRAY, sizeof(*out), &cmd->geometry, NULL);
+	}
+	vrx_gcmd_array_t *out = reserve_packet(encoder, draw, managed, VRX_ARRAY, sizeof(*out), &cmd->geometry, NULL);
 	if (!out)
 		return false;
 	*out = *cmd;
 	return true;
+}
+
+bool vrx_encoder_indexed(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_indexed_t *cmd)
+{
+	return record_indexed(encoder, draw, NULL, cmd);
+}
+
+bool vrx_render_indexed(vrx_encoder_t encoder, vrx_render_draw_t draw, const vrx_gcmd_indexed_t *cmd)
+{
+	return record_indexed(encoder, compact(draw), &draw, cmd);
+}
+
+bool vrx_encoder_array(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_gcmd_array_t *cmd)
+{
+	return record_array(encoder, draw, NULL, cmd);
+}
+
+bool vrx_render_array(vrx_encoder_t encoder, vrx_render_draw_t draw, const vrx_gcmd_array_t *cmd)
+{
+	return record_array(encoder, compact(draw), &draw, cmd);
 }

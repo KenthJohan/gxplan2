@@ -75,3 +75,43 @@ throughput. Frames 107–207 measure isolated latency.
 uses its own shaders and headless framebuffer. Reuse these inputs, physical
 work checks and reference images for future comparisons. Keep API-specific
 packing, binning, resource updates and submission inside the renderer clock.
+
+## Renderer ownership
+
+Use the same Flecs revision and GPU environment as above. The
+[ownership runner](ownership.sh) needs no bgfx checkout. Run twice into
+fresh directories to check repeatability.
+
+```sh
+out=$(mktemp -d)
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+bash benchmarks/external/ownership.sh "$out/first"
+bash benchmarks/external/ownership.sh "$out/repeat"
+bash benchmarks/external/ownership.sh "$out/rotation" --rotate
+bash benchmarks/external/ownership.sh "$out/paired" --paired
+python3 -B benchmarks/external/paired.py docs/vrx-6j/paired | cmp - docs/vrx-6j/paired/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6j/rotation --ownership --rotate | cmp - docs/vrx-6j/rotation/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6j --ownership | cmp - docs/vrx-6j/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6j/repeat --ownership | cmp - docs/vrx-6j/repeat/summary.csv
+```
+
+Each full series runs matched and resident scenes four times. The additional
+`--rotate` check runs unique meshes and materials in all six API orders. Reverse the order
+on even runs. API 0 retains the 6I low-level frame, caller-owned command
+list, tables and imported resident geometry. API 3 uses renderer handles and
+calls compile and submit separately. API 4 uses the same handles and calls
+end. The `--paired` check holds resident materials and renderer state fixed,
+alternating APIs 3 and 4 every frame. After a strict reference process,
+four processes start with 3, 4, 4 and 3. Five warm frames invert the
+starting order for the 1,500 continuous and 1,500 drained observations.
+[The paired checker](paired.py) splits them by parity.
+The renderer paths share device borrowing, offscreen target, budgets,
+setup copies and packet producers. All three report internal compile time
+and attribute the remaining time after recording to submission, including
+statistics access. The original 6I run times the outer compile call.
+
+GNU linker wrapping counts calls to malloc, calloc, realloc and
+posix_memalign by the linked executable inside setup and rendering.
+Warm-up and steady totals exclude scene preparation, readbacks and dynamic
+libraries. The checker also compares occupied T1, T2 and peak working bytes
+per frame between paths. See the [6J report](../../docs/benchmarks/ownership.md).

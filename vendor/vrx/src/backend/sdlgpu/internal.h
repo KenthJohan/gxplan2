@@ -1,8 +1,10 @@
 #pragma once
+#include "../../resources/bindings.h"
 #include "vrx/vrx_t2_sdlgpu.h"
 #include "../../vrx_t2.h"
 #include "../../resources/registry.h"
 struct vrx_sdlgpu_state {
+	vrx_bindings_t        *bindings;
 	SDL_GPUDevice         *device;
 	SDL_Window            *window;
 	SDL_GPUTransferBuffer *transfers[VRX_FRAMES_IN_FLIGHT];

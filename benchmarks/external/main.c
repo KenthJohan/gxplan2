@@ -3,8 +3,12 @@
 #include <inttypes.h>
 #include <time.h>
 
+#ifdef VRX_PAIRED_END
+enum { SAMPLES = 1500 };
+#else
+enum { SAMPLES = 101 };
+#endif
 enum { WARM = 5,
-	SAMPLES = 101,
 	TOTAL   = WARM + 2 * SAMPLES };
 
 static uint64_t cpu_time(void)
@@ -110,12 +114,48 @@ static void verify(const SceneInput *s, const Renderer *r, const char *path, boo
 	printf("crc=%08x\n", SDL_crc32(0, pixels, sizeof pixels));
 }
 
+#ifdef VRX_OWNERSHIP
+/* Count direct heap calls linked into this executable. Shared SDL and driver
+ * allocations are outside this counter. Sample only around renderer calls. */
+static unsigned allocations;
+void           *__real_malloc(size_t);
+void           *__real_calloc(size_t, size_t);
+void           *__real_realloc(void *, size_t);
+int             __real_posix_memalign(void **, size_t, size_t);
+void           *__wrap_malloc(size_t bytes)
+{
+	++allocations;
+	return __real_malloc(bytes);
+}
+void *__wrap_calloc(size_t n, size_t bytes)
+{
+	++allocations;
+	return __real_calloc(n, bytes);
+}
+void *__wrap_realloc(void *ptr, size_t bytes)
+{
+	++allocations;
+	return __real_realloc(ptr, bytes);
+}
+int __wrap_posix_memalign(void **ptr, size_t align, size_t bytes)
+{
+	++allocations;
+	return __real_posix_memalign(ptr, align, bytes);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	REQUIRE(argc == 6);
 	int which = atoi(argv[1]);
+#ifdef VRX_OWNERSHIP
+	REQUIRE(which == 0 || which == 3 || which == 4);
+	const Renderer *r = which == 0 ? &vrx_renderer : which == 3 ? &explicit_renderer :
+	                                                              &managed_renderer;
+#else
 	REQUIRE(which >= 0 && which < 3);
 	const Renderer *r = ((const Renderer *[]){&vrx_renderer, &direct_renderer, &bgfx_renderer})[which];
+#endif
 	enum { MATCHED,
 		RESIDENT,
 		AUTOMATIC,
@@ -149,9 +189,15 @@ int main(int argc, char **argv)
 		memcpy(s.indices + 3 * j, (uint16_t[]){0, 1, 2}, 6);
 	}
 	uint64_t start = SDL_GetTicksNS();
+#ifdef VRX_OWNERSHIP
+	allocations = 0;
+#endif
 	r->init(&s);
 	wait_device();
-	uint64_t    setup          = SDL_GetTicksNS() - start;
+	uint64_t setup = SDL_GetTicksNS() - start;
+#ifdef VRX_OWNERSHIP
+	unsigned setup_calls = allocations, warm_calls = 0, steady_calls = 0;
+#endif
 	Observation samples[TOTAL] = {0};
 	for (unsigned k = 0; k < TOTAL; k++) {
 		Observation *o = samples + k;
@@ -164,9 +210,18 @@ int main(int argc, char **argv)
 		o->prepare_cpu = cpu_time() - cpu;
 		cpu            = cpu_time();
 		start          = SDL_GetTicksNS();
+#ifdef VRX_OWNERSHIP
+		allocations = 0;
+#endif
 		r->render(&s, o);
 		o->wall = SDL_GetTicksNS() - start;
 		o->cpu  = cpu_time() - cpu;
+#ifdef VRX_OWNERSHIP
+		if (k < WARM)
+			warm_calls += allocations;
+		else
+			steady_calls += allocations;
+#endif
 		if (k == 0 || k >= WARM + SAMPLES) {
 			wait_device();
 			o->latency = SDL_GetTicksNS() - start;
@@ -180,6 +235,9 @@ int main(int argc, char **argv)
 		}
 	}
 	wait_device();
+#ifdef VRX_OWNERSHIP
+	printf("setup_calls=%u warm_calls=%u steady_calls=%u ", setup_calls, warm_calls, steady_calls);
+#endif
 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
 	for (unsigned k = 0; k < TOTAL; k++) {
 		Observation o = samples[k];
