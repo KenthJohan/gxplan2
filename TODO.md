@@ -12,7 +12,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6A–6F | CPU controls and optimizations verified | [CPU experiments](TODO-DONE.md#6a-benchmark-controls-and-hardware-profiling) |
 | 6G | Verified through 6G.6 | [Integrated evaluation](TODO-DONE.md#6g6-integrated-regression-evaluation) |
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
-| 6I | Verified | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
+| 6I | Controls verified · [Two follow-ups](#6i-external-renderer-follow-ups) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
 | 6J, 7–9 | Pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
@@ -35,9 +35,16 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 For each experiment, save an unchanged control before editing, compare matched inputs with the existing harness, verify reference replay and record raw results and decisions in the [benchmark history](docs/benchmarks.md). Report total time alongside stage costs, memory and tail latency. A rejected optimization is a valid result. Keep changes only when a representative workload improves and the tradeoffs are documented.
 
+### 6I. External renderer follow-ups
+
+The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls needed for 6J. Both follow-ups can proceed independently of 6J.
+
+- [ ] Add material ordering alongside mesh ordering for resident asteroid bins in direct SDL and bgfx. Alternate run order with identical instance storage. Verify matching images, 1,000 draws, 50,000 instances and one 4 MB upload per frame. Compare recording, total renderer time, GPU time and completed FPS across repeats before selecting a strategy.
+- [ ] Add a separate correctness run for asteroid frames 49, 50, 99 and 100. Compare full images against strict VRX across all eight paths and check the 1,000 → 1,001 → 1,000 draw transition in automatic and consecutive VRX. Keep readbacks outside the throughput series.
+
 ### 6J. Renderer ownership and public API ergonomics
 
-Depends on [6I](TODO-DONE.md#6i-external-renderer-comparisons). Keep window creation, events, ECS integration, shader code, vertex layouts, material definitions and pass ordering under application control.
+Depends on the [verified 6I controls](TODO-DONE.md#6i-external-renderer-comparisons). Keep window creation, events, ECS integration, shader code, vertex layouts, material definitions and pass ordering under application control.
 
 - [ ] Define an opaque renderer that owns frame state, T2 storage and backend resources. Use one execution path for managed frames and explicit compilation and submission. Preserve reference mode, custom executors and instrumentation.
 - [ ] Let the SDL backend create a device and claim the application window or accept a borrowed device and claimed window. Define teardown for both ownership modes, including partial initialization. Provide documented memory defaults, explicit budget overrides and diagnostics on exhaustion.

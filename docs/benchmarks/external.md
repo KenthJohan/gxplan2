@@ -43,7 +43,7 @@ With resident meshes, the direct and bgfx producers count opaque keys and scatte
 
 ## Equivalent images with resident geometry
 
-The table uses the best supported resident strategy by scene. VRX bins materials and groups consecutive asteroids. Direct SDL uses first index and base vertex with fixed bindings, legal because the shader ignores vertex ID. bgfx selects subranges and uses sequential submission. Each path uploads one packed storage range, 800,000 B or 4,000,000 B for asteroids. The setup mesh payload is 660,000 B for grids, 66,000 B for asteroids and 68 B for UI. Repeated and material grids retain the original packed geometry control even though only mesh zero is selected.
+The table preserves the original resident strategies. VRX bins materials and groups consecutive asteroids. Direct SDL and bgfx visit asteroid bins in mesh order. The [independent evaluation](#independent-evaluation) also tested material order. Direct SDL uses first index and base vertex with fixed bindings, legal because the shader ignores vertex ID. bgfx selects subranges and uses sequential submission. Each path uploads one packed storage range, 800,000 B or 4,000,000 B for asteroids. The setup mesh payload is 660,000 B for grids, 66,000 B for asteroids and 68 B for UI. Repeated and material grids retain the original packed geometry control even though only mesh zero is selected.
 
 Times in µs are first-run medians except where marked. CPU is process time across threads for the renderer. Latency ends at device idle in a separate series. FPS counts completed frames including preparation and gaps. See the [summary](../vrx-6i/summary.csv) for both orders and P50/P95/P99 of every stage.
 
@@ -88,6 +88,23 @@ RSS includes the world, driver, runtime and readbacks. Vulkan bytes sum outstand
 - Fresh process per case. Run matched first, then automatic, resident and binned. Reverse renderer order on repeat within each scene. Strategies run in fixed blocks. The last binning experiment has two VRX-only repeats. No assertion of global optimality across other shaders, workloads, threading policies or hardware.
 - Each process records one cold and four additional warm-up frames, 101 continuous and 101 individually drained frames. The common Vulkan layer times command-buffer top to bottom and counts indexed draws, instances, buffer regions and bytes. Completed FPS uses elapsed time across 101 consecutive bottom timestamp intervals. Latency includes the same device wait after each submission. Renderer wall and process CPU end at submission, including any earlier queue waits. Use nearest-rank tails as observations from short series.
 - All **15,318** rendered frames paired with their expected native work. All **222** readbacks checked visible pixel colors, including the last painter at each UI position. The first strict VRX run supplied full byte references for frames 1, 106 and 207. The remaining cases compared full images at those steps. CRCs remain in the log. The [negative tests](../../benchmarks/external/test_samples.py) reject altered counts, image signatures, intervals and pairings.
+
+## Independent evaluation
+
+On 2026-12-18, a [full repeat](../vrx-6i/evaluation/summary.csv) at `b2c1d33` used the same [hardware, build and sampling protocol](#method-and-limits). All 15,318 frames matched expected native work and all 222 readbacks matched the original image signatures. [Raw samples](../vrx-6i/evaluation/samples.log.gz) · [CPU baseline](../vrx-6i/evaluation/baseline.csv) · [Probe medians](../vrx-6i/evaluation/probes.csv) · [Probe logs and source changes](../vrx-6i/evaluation/probes.tar.gz) · [Reproduction](../vrx-6i/evaluation/README.md)
+
+**Matched renderer cost.** Direct SDL led all five scenes again. The original VRX overhead of 42–76 ns/input reached 82 / 79 ns/input on unique meshes in the repeat. Direct SDL recording fell from 1,052 / 894 to 875 / 876 µs while its GPU medians stayed near 250 µs. The original range depends on control variability.
+
+**Resident asteroid order.** The [producer](../../benchmarks/external/main.c#L20-L46) assigns material `mesh % 10`. Visiting the same bins by material reduced consecutive material runs from 1,000 to 10. Matrix storage and instance placement stayed fixed. Both orders matched the strict images and emitted 1,000 draws, 50,000 instances and one 4,000,000 B upload per frame. Each value below is the median of four continuous run medians in µs. The first strategy alternated within each pair.
+
+| API | Recording, mesh → material | Renderer wall through submission | GPU | Pairs with lower renderer wall |
+|---|---:|---:|---:|---:|
+| Direct SDL | 84 → 67 | 286 → 278 | 178.7 → 179.1 | 3 of 4 |
+| bgfx | 83 → 29 | 556 → 507 | 57.6 → 57.2 | 4 of 4 |
+
+Material order reduced bgfx renderer wall time by **8.7%** using unrounded medians. Completed FPS varied in both directions for each API. This experiment changes draw order only. [Scattering VRX matrices](#grouping-before-recording) also changes packing cost.
+
+**Wraparound coverage.** Frames 1, 106 and 207 all fall in the 1,000-draw part of the asteroid cycle for automatic and consecutive VRX. A separate correctness run checked frames 49, 50, 99, 100, 150 and 199 across eight paths. All 48 readbacks agreed, including the 1,001-draw cases. [Follow-ups](../../TODO.md#6i-external-renderer-follow-ups) track integration into the benchmark runner.
 
 ## Shared checks
 

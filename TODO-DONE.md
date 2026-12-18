@@ -6,11 +6,13 @@ Milestone 6 remains open. Each entry below records a verified scope. To audit th
 
 ## 6I. External renderer comparisons
 
-Verified 2026-12-18 on `fa3746b` plus this change. [Report](docs/benchmarks/external.md) · [Raw controls and repeats](docs/vrx-6i/) · [Reproduction](benchmarks/external/README.md#reproduction)
+Controls verified 2026-12-18 at `b2c1d33`. Original checklist at `fa3746b`. [Report](docs/benchmarks/external.md) · [Raw controls and repeats](docs/vrx-6i/) · [Reproduction](benchmarks/external/README.md#reproduction)
 
 Acceptance covered equal physical work and equivalent images across VRX, independent direct SDL and bgfx on five scenes. Separate scene preparation, setup, warmed CPU stages, process CPU, device timestamps, serialized latency, tails, throughput, counts, transfer and memory measurements passed verification. All 15,318 frames and 222 readbacks passed in the final series, alongside the shared checks and original binding audit.
 
-On one RTX 5080, direct SDL led matched renderer CPU. VRX batching helped repeated, material and asteroid workloads. Grouping by material before recording helped again. Keep consecutive asteroid runs as a control because the binning ranking varied. Strict UI and unique geometry retained all draws. Results cover specific single-threaded Vulkan paths with different resource policies and shader binaries. Reuse these controls in 6J and 9.
+On one RTX 5080, direct SDL led matched renderer CPU. VRX batching helped repeated, material and asteroid workloads. Grouping by material before recording helped again. Keep consecutive asteroid runs as a control because the binning ranking varied. Strict UI and unique geometry retained all draws. Results cover specific single-threaded Vulkan paths with different resource policies and shader binaries.
+
+The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls for 6J and 9. Material ordering improved bgfx renderer time, leaving the best resident asteroid strategy open. Additional wraparound images matched. Integrating both experiments into the runner remains [open](TODO.md#6i-external-renderer-follow-ups).
 
 ## 6H. Flecs and VRX integration experiments
 
