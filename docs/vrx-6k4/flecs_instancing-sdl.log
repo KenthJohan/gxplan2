@@ -1,0 +1,4 @@
+[0;32m[[0;49mrun[0;32m] package[0;49m vrx => 'vendor/vrx'[0;49m
+[0;32m[[0;49mrun[0;32m] application[0;49m flecs_instancing => 'examples/flecs_instancing'[0;49m
+$ [0;36m"/home/johan/Documents/FlecsProjects/gxplan2/examples/flecs_instancing/.bake/x64-Linux-debug/flecs_instancing"[0;49m [0;36m"--frames"[0;49m [0;36m"12"[0;49m
+[bake] started flecs_instancing (pid [0;32m134397[0;49m, env global) - run [0;36m'bake3 ps'[0;49m to see running processes

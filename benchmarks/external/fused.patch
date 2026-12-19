@@ -1,0 +1,231 @@
+--- a/backend/sdlgpu/replay.c
++++ b/backend/sdlgpu/replay.c
+@@ -65,16 +65,11 @@
+ 		SDL_PushGPUVertexUniformData(commands, 0, cmd.matrix, sizeof(cmd.matrix));
+ 		break;
+ 	}
+-	case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
+-	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET: {
+-		vrx_t2cmd_instance_index_offset_t cmd;
+-		memcpy(&cmd, data, sizeof(cmd));
+-		SDL_PushGPUVertexUniformData(commands, 0, &cmd.index, sizeof(cmd.index));
+-		break;
+-	}
++	case VRX_T2OP_DRAW_LOGICAL:
+ 	case VRX_T2OP_DRAW_INDEXED: {
+-		vrx_t2cmd_draw_t cmd;
+-		memcpy(&cmd, data, sizeof(cmd));
++		vrx_t2cmd_indexed_t cmd;
++		memcpy(&cmd, data, sizeof cmd);
++		SDL_PushGPUVertexUniformData(commands, 0, &cmd.index, sizeof cmd.index);
+ 		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0, 0);
+ 		break;
+ 	}
+--- a/backend/validate.c
++++ b/backend/validate.c
+@@ -45,7 +45,7 @@
+ 	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
+ 	bool                    copy = false, copied = false, stored = false;
+ 	uint32_t                next_upload = 0, next_table = plan->producers.count;
+-	bool                    transform_table = false, index_table = false, instance_index_offset = false;
++	bool                    transform_table = false, index_table = false;
+ 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
+ 	uint32_t                instance_index_base = 0;
+ 	size_t                  cursor              = 0;
+@@ -93,7 +93,7 @@
+ 			stored = cmd.color.store == VRX_STORE;
+ 			pass = begun = true;
+ 			pipeline = material = vertex = matrix = index = false;
+-			transform_table = index_table = instance_index_offset = false;
++			transform_table = index_table = false;
+ 			break;
+ 		}
+ 		case VRX_T2OP_END_RENDER_PASS:
+@@ -115,7 +115,7 @@
+ 				samplers = (sampler_state_t){0};
+ 				layout   = 0;
+ 				material = vertex = matrix = index = false;
+-				transform_table = index_table = instance_index_offset = false;
++				transform_table = index_table = false;
+ 			} else {
+ 				uint32_t count;
+ 				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
+@@ -186,34 +186,31 @@
+ 			++result.uniform_count;
+ 			matrix = true;
+ 			break;
+-		case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
+-		case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET: {
+-			vrx_t2cmd_instance_index_offset_t cmd;
+-			memcpy(&cmd, data, sizeof(cmd));
+-			if (!pass || !index_table || (layout && layout != op.op))
+-				goto invalid;
+-			layout = op.op;
+-			++result.uniform_count;
+-			instance_index_offset = true;
+-			instance_index_base   = cmd.index;
+-			break;
+-		}
++		case VRX_T2OP_DRAW_LOGICAL:
+ 		case VRX_T2OP_DRAW_INDEXED:
+ 		case VRX_T2OP_DRAW_ARRAY: {
+ 			vrx_t2cmd_draw_t cmd;
+ 			memcpy(&cmd, data, sizeof(cmd));
+-			if ((inputs.stride && inputs.indexed != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
+-			    (op.op == VRX_T2OP_DRAW_INDEXED ?
+-			     (!index || !transform_table || !index_table || !instance_index_offset) :
++			bool indexed = op.op != VRX_T2OP_DRAW_ARRAY;
++			if (indexed) {
++				if (layout && layout != op.op)
++					goto invalid;
++				layout = op.op;
++				++result.uniform_count;
++				memcpy(&instance_index_base, data + offsetof(vrx_t2cmd_indexed_t, index), sizeof instance_index_base);
++			}
++			if ((inputs.stride && inputs.indexed != (indexed)) || !pass || !pipeline || !material || !vertex ||
++			    (indexed ?
++			     (!index || !transform_table || !index_table) :
+ 			     !matrix))
+ 				goto invalid;
+-			vrx_t2cmd_bind_buffer_t binding = op.op == VRX_T2OP_DRAW_INDEXED ? index_binding : vertex_binding;
++			vrx_t2cmd_bind_buffer_t binding = indexed ? index_binding : vertex_binding;
+ 			if (!inherited(device, &samplers, samplers.count))
+ 				goto invalid;
+ 			samplers.next = samplers.count;
+ 			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
+ 				return "Invalid VRX draw count";
+-			if (op.op == VRX_T2OP_DRAW_INDEXED) {
++			if (indexed) {
+ 				/* Each indexed draw consumes its own compiler reservation.
+ 				 * Storage offsets cannot address the independent CPU mapping. */
+ 				if (next_table == plan->used.count)
+@@ -225,13 +222,13 @@
+ 					return "Invalid VRX instance-index range";
+ 				const vrx_instance_record_t *indices = (const vrx_instance_record_t *)(backend->ring.mapped_base + table->source_offset);
+ 				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
+-					if (indices[i].reserved || (layout == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET && (indices[i].sequence || indices[i].local_id)))
++					if (indices[i].reserved || (layout == VRX_T2OP_DRAW_INDEXED && (indices[i].sequence || indices[i].local_id)))
+ 						goto invalid;
+ 					if (!vrx_transforms_valid(&backend->transforms, indices[i].index, 1))
+ 						return "Invalid VRX transform index in instance list";
+ 				}
+ 			}
+-			instance_index_offset = false;
++
+ 			break;
+ 		}
+ 		default:
+--- a/backend/vulkan/replay.c
++++ b/backend/vulkan/replay.c
+@@ -142,30 +142,31 @@
+ 			break;
+ 		}
+ 		case VRX_T2OP_PUSH_MODEL_MATRIX:
+-		case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET:
+-		case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET: {
++		case VRX_T2OP_DRAW_LOGICAL:
++		case VRX_T2OP_DRAW_INDEXED: {
+ 			uint8_t *dst = (uint8_t *)slot->uniforms.mapped + offset;
+ 			if (op == VRX_T2OP_PUSH_MODEL_MATRIX) {
+ 				vrx_t2cmd_model_matrix_t push;
+ 				memcpy(&push, data, sizeof(push));
+ 				memcpy(dst, push.matrix, sizeof(push.matrix));
+ 			} else {
+-				vrx_t2cmd_instance_index_offset_t push;
++				vrx_t2cmd_indexed_t push;
+ 				memcpy(&push, data, sizeof(push));
+ 				memcpy(dst, &push.index, sizeof(push.index));
+ 			}
+ 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &slot->uniform_set, 1, &offset);
+ 			offset += s->alignment;
++			if (op != VRX_T2OP_PUSH_MODEL_MATRIX) {
++				vrx_t2cmd_indexed_t draw;
++				memcpy(&draw, data, sizeof draw);
++				vkCmdDrawIndexed(cmd, draw.count, draw.instance_count, 0, 0, 0);
++			}
+ 			break;
+ 		}
+-		case VRX_T2OP_DRAW_ARRAY:
+-		case VRX_T2OP_DRAW_INDEXED: {
++		case VRX_T2OP_DRAW_ARRAY: {
+ 			vrx_t2cmd_draw_t draw;
+ 			memcpy(&draw, data, sizeof(draw));
+-			if (op == VRX_T2OP_DRAW_ARRAY)
+-				vkCmdDraw(cmd, draw.count, draw.instance_count, 0, 0);
+-			else
+-				vkCmdDrawIndexed(cmd, draw.count, draw.instance_count, 0, 0, 0);
++			vkCmdDraw(cmd, draw.count, draw.instance_count, 0, 0);
+ 			break;
+ 		}
+ 		}
+--- a/compiler/emit.c
++++ b/compiler/emit.c
+@@ -157,10 +157,6 @@
+ 				return false;
+ 			out->buffer_changes += 2;
+ 		}
+-		const vrx_upload_request_t       *table = snapshot->uploads->requests + batch->request;
+-		vrx_t2cmd_instance_index_offset_t push  = {logical_ids(packet) ? VRX_T2OP_PUSH_LOGICAL_ID_OFFSET : VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, table->destination_offset / sizeof(vrx_instance_record_t)};
+-		if (!emit(out, &push, sizeof(push)))
+-			return false;
+ 		if (!old || !vrx_same_slice(g->indices, old->indices) || g->index_format != old->index_format) {
+ 			if (!emit_buffer(out, VRX_T2OP_BIND_INDEX_BUFFER, g->indices, g->index_format))
+ 				return false;
+@@ -176,8 +172,14 @@
+ 				return false;
+ 		}
+ 	}
+-	state->packet         = packet;
+-	vrx_t2cmd_draw_t draw = {indexed ? VRX_T2OP_DRAW_INDEXED : VRX_T2OP_DRAW_ARRAY, g->count, batch->instances};
++	state->packet = packet;
++	if (indexed) {
++		const vrx_upload_request_t *table = snapshot->uploads->requests + batch->request;
++		vrx_t2cmd_indexed_t         cmd   = {logical_ids(packet) ? VRX_T2OP_DRAW_LOGICAL : VRX_T2OP_DRAW_INDEXED, g->count, batch->instances, table->destination_offset / sizeof(vrx_instance_record_t)};
++		out->instances += cmd.instance_count;
++		return emit(out, &cmd, sizeof cmd);
++	}
++	vrx_t2cmd_draw_t draw = {VRX_T2OP_DRAW_ARRAY, g->count, batch->instances};
+ 	out->instances += draw.instance_count;
+ 	return emit(out, &draw, sizeof(draw));
+ }
+--- a/t2.c
++++ b/t2.c
+@@ -24,10 +24,9 @@
+ 		return sizeof(vrx_t2cmd_bind_storage_t);
+ 	case VRX_T2OP_PUSH_MODEL_MATRIX:
+ 		return sizeof(vrx_t2cmd_model_matrix_t);
+-	case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
+-	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET:
+-		return sizeof(vrx_t2cmd_instance_index_offset_t);
++	case VRX_T2OP_DRAW_LOGICAL:
+ 	case VRX_T2OP_DRAW_INDEXED:
++		return sizeof(vrx_t2cmd_indexed_t);
+ 	case VRX_T2OP_DRAW_ARRAY:
+ 		return sizeof(vrx_t2cmd_draw_t);
+ 	default:
+--- a/vrx_t2.h
++++ b/vrx_t2.h
+@@ -16,8 +16,7 @@
+ 	VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER,
+ 	VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER,
+ 	VRX_T2OP_PUSH_MODEL_MATRIX,
+-	VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET,
+-	VRX_T2OP_PUSH_LOGICAL_ID_OFFSET,
++	VRX_T2OP_DRAW_LOGICAL,
+ 	VRX_T2OP_DRAW_INDEXED,
+ 	VRX_T2OP_DRAW_ARRAY,
+ } vrx_t2op_t;
+@@ -65,11 +64,9 @@
+ 	float    matrix[16]; /**< Column-major model matrix. */
+ } vrx_t2cmd_model_matrix_t;
+
+-/** @brief Base index in the 16-byte-stride instance-index table. */
+ typedef struct {
+-	uint32_t op;    /**< @c VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET. */
+-	uint32_t index; /**< Index of the first 16-byte instance record. */
+-} vrx_t2cmd_instance_index_offset_t;
++	uint32_t op, count, instance_count, index;
++} vrx_t2cmd_indexed_t;
+
+ /** @brief Shader-visible transform index with a 16-byte stride. */
+ typedef struct {

@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6K.4 Integrated comparison and regression coverage](#6k4-integrated-comparison-and-regression-coverage).** Complete 6K before starting any part of 7.
+**Next → [7A. Logical work and resources](#7a-logical-work-and-resources).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -14,8 +14,8 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
 | 6I | Verified · [Follow-ups included in 6K.1](TODO-DONE.md#6k1-direct-vulkan-reference) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
 | 6J | Verified | [Renderer ownership](TODO-DONE.md#6j-renderer-ownership-and-public-api-ergonomics) |
-| 6K | Verified through 6K.3 · required before 7 | [Native Vulkan and SDL GPU](#6k-add-a-permanent-native-vulkan-backend) |
-| 7–9 | Pending · depends on 6K | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 6K | Verified through 6K.4 | [Native Vulkan and SDL GPU](TODO-DONE.md#6k-add-a-permanent-native-vulkan-backend) |
+| 7–9 | 7A ready · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
 
@@ -37,33 +37,9 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 [6A–6J verified](TODO-DONE.md#6-measure-cpu-optimizations-independently). The [6I follow-ups](docs/benchmarks/vulkan.md#draw-order-and-wraparound) are integrated into the direct Vulkan comparison.
 
-## 6K. Add a permanent native Vulkan backend
-
-**Depends on 6J. Blocks all of 7, including 7A.** Maintain native Vulkan and SDL GPU as supported backends for the same VRX renderer. Benchmark results guide optimization priorities. Backend support is unconditional.
-
-[6K.1 Direct Vulkan reference verified](TODO-DONE.md#6k1-direct-vulkan-reference). Retain the [staging controls](docs/benchmarks/vulkan.md#staging-placement) and [independent draw offsets](docs/benchmarks/vulkan.md#geometry-addressing) when comparing backends. The reference lives under `benchmarks/external/`.
-
-[6K.2 Shared renderer and backend contracts verified](TODO-DONE.md#6k2-shared-renderer-and-backend-contracts). Use the [shared lifecycle](docs/architecture.md#current-renderer-ownership) and keep the [audited T2 baseline](docs/benchmarks/contracts.md#private-t2-decisions) for native execution.
-
-[6K.3 Native Vulkan execution verified](TODO-DONE.md#6k3-native-vulkan-execution). Keep both [native paths](vendor/vrx/README.md#backend-selection-and-capabilities) on the shared T2 and retirement contract. Both examples passed on the RTX 5080. Recheck secondary GPU presentation when a Radeon-driven display is available. The [forced RADV run](docs/benchmarks/native-execution.md#reproduction-and-limits) passed offscreen but the desktop rejected presentation on both paths.
-
-### 6K.4 Integrated comparison and regression coverage
-
-Verify frame pairing and upload placement before comparing performance.
-
-- [ ] Extend the [sample checker](benchmarks/external/native.py) and [negative tests](benchmarks/external/test_samples.py) to match the [6K.1 placement log](docs/vrx-6k1/placement/samples.log.gz). In separate copies, change only SDL's source flags from 14 to 7, only bgfx's from 7 to 14, or only SDL's destination flags from 1 to 7. Reject each as a baseline match. These values belong to the archived device and paths.
-- [ ] Extend the [timing layer](benchmarks/support/gpu/vrx_gpu_time.c) to recognize both `vkCmdBeginRenderPass` and [native VRX dynamic rendering](vendor/vrx/src/backend/vulkan/replay.c). On both VRX backends, pair each rendered frame with exactly one GPU sample, including frames with multiple passes. Exclude setup and readback commands. Verify all 207 frame pairs per standard run and reject missing or duplicate samples.
-- [ ] Replace the [4,000,000-byte copy filter](benchmarks/support/gpu/external_audit.h) with placement tracking for every frame upload across all five paths. Reconcile audited regions and bytes with copy counters. Test different sizes, multiple regions and mixed memory types in one frame against the [permanent placement rules](#permanent-external-comparisons).
-- [ ] Test [first index](docs/benchmarks/vulkan.md#geometry-addressing) with unchanged T2 on both VRX backends. For the 10k resident unique meshes, compare slice binding against binding the index buffer at zero and deriving first index from the validated byte offset and element size. Keep vertex and instance draw offsets zero. Match each direct control, audit effective index addresses and binding counts, and check both index formats in both compile modes with the [shader ID tests](vendor/vrx/tests/ids.c). Identical index values can hide addressing errors in images.
-- [ ] Verify proposed T2 changes against the unchanged stream on both VRX backends using the 6K.1 scenes and matched direct controls. Compare T2 bytes, emission, validation, replay, native bindings, renderer wall time, GPU time and completed FPS. Check images and shader-visible IDs in both compile modes. Record whether each result justifies a shared encoding change, a backend-only optimization or retaining the baseline.
-- [ ] Run the [permanent external comparisons](#permanent-external-comparisons) including threading and scaling. Compare both VRX backends on identical logical inputs and audited T2 work. Match direct controls to physical commands. Quantify setup, steady-state performance, CPU cost, GPU execution and memory.
-- [ ] Compare paired results against unchanged controls in both orders. Investigate repeatable differences, retest shared fixes on both backends and record unresolved regressions with follow-ups. Publish raw evidence and limits.
-
-**6K is complete when** 6K.1–6K.4 and the [shared checks](#implementation-and-verification-checklist) pass, both backends are documented and maintained, and the five-path comparison is reproducible. No speedup threshold is required. Only then start 7A.
-
 ## 7. Add dependency-driven scheduling and the render graph
 
-**Requires completed [6K](#6k-add-a-permanent-native-vulkan-backend).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
+**Requires completed [6K](TODO-DONE.md#6k-add-a-permanent-native-vulkan-backend).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
 
 ### 7A. Logical work and resources
 
@@ -133,7 +109,7 @@ Verify frame pairing and upload placement before comparing performance.
 
 ## Permanent external comparisons
 
-Extend the [6I runner](benchmarks/external/README.md) and its sample checks. Run the core matrix, threading and scaling experiments at 6K, 7, 8, 8B and 9. Repeat after changes affecting replay, synchronization or draw strategy. Keep the new direct Vulkan baseline here and reserve indirect comparisons for 9.
+Use the [five-path runner and checker](benchmarks/external/README.md#integrated-controls) and the [6K.4 controls](docs/benchmarks/backends.md). Run the core matrix, threading and scaling experiments at 7, 8, 8B and 9. Repeat after changes affecting replay, synchronization or draw strategy. Keep the new direct Vulkan baseline here and reserve indirect comparisons for 9.
 
 | Path | Question |
 |---|---|
@@ -150,6 +126,12 @@ Extend the [6I runner](benchmarks/external/README.md) and its sample checks. Run
 - **Threading experiment.** Keep single-thread controls. Compare VRX worker recording and compilation against bgfx encoders and render-thread modes at matched total CPU budgets. Count coordinator and render threads, measure queue waits, drain outstanding work and report aggregate CPU. Repeat with fixed competing simulation and report tick tails. Use the results to select worker policies by workload.
 - **Scaling experiment.** Sweep 1k, 10k, 100k and 1M inputs for repeated, mixed and unique geometry. Record capacity, resolution, visibility and overdraw. Keep useful work matched at each size. Report unsupported points and allocation failures. Identify where preparation, recording, replay or GPU time takes over.
 - **Evidence.** Pin revisions and record hardware, driver, shader binaries, build flags and limitations. Save fresh samples separately and link reports from the [benchmark index](docs/benchmarks.md). Investigate repeatable regressions against paired controls before changing defaults.
+
+### Follow-ups from 6K
+
+- [ ] Before enabling [first index or changing the indexed draw](docs/benchmarks/backends.md#addressing-and-t2), isolate the asteroid wall-time variation with fixed bins, alternating handles and widths, dynamic slices and both counter settings. Preserve the current slice control.
+- [ ] On the next [large-scale comparison](docs/benchmarks/backends.md#scaling), measure SDL buffer tracking and collect clock telemetry for the long GPU intervals. Keep the 80 MB bgfx placement change separate.
+- [ ] Recheck [secondary GPU presentation](docs/benchmarks/native-execution.md#reproduction-and-limits) when a Radeon-driven display is available. Both backends passed offscreen and failed presentation on the NVIDIA desktop with forced RADV.
 
 ## Performance and regression tracking
 
@@ -182,6 +164,7 @@ For each milestone, update the library README and types first, then implementati
 | Shared renderer and execution | `vendor/vrx/include/vrx/vrx_backend.h`, `vendor/vrx/src/renderer.c`, `vendor/vrx/src/backend/{device.h,internal.h,submit.c,validate.c}` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_sdlgpu.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{renderer,submit,replay}.c` |
 | Flecs experiments | [Application and file map](benchmarks/flecs/README.md#experiment-code), [runner](benchmarks/flecs/tools/run.sh), [replay checks](benchmarks/flecs/tools/vrx_flecs_audit.c), [simulation kernel](benchmarks/support/simulation/vrx_simulation.h), [shared grid assets](benchmarks/support/gpu/vrx_gpu_assets.h) and [timestamp layer manifest](benchmarks/support/gpu/vrx_timing.json) |
+| Five-path measurements | [Matrix and checker](benchmarks/external/integrated.py), [stage probes](benchmarks/external/probes.c), [timestamp layer](benchmarks/support/gpu/vrx_gpu_time.c), [placement](benchmarks/support/gpu/placement.h), [build and experiments](benchmarks/external/build.sh), [shader IDs](benchmarks/external/ids.sh), [bucket test](benchmarks/external/test_placement.c) and [negative tests](benchmarks/external/test_samples.py) |
 | External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [ownership comparison](benchmarks/external/ownership.sh), [sample checks](benchmarks/external/samples.py), [paired checks](benchmarks/external/paired.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
 | Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c), [static mesh](support/rendering/triangle.h), [backend selection](support/rendering/example.h) and [shared pipelines](support/rendering/pipelines.h) |
 | Correctness | [Suite runner](vendor/vrx/tests/run.sh), [test sources](vendor/vrx/tests/) and [fixtures and replay oracle](vendor/vrx/tests/support/) |

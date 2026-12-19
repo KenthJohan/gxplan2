@@ -1,6 +1,6 @@
-/* One device per process. No window, swapchain, VRX commands or SDL GPU objects. */
+/* Offscreen Vulkan device and assets for the direct and VRX paths. */
 #include "scene.h"
-#include <vulkan/vulkan.h>
+#include <vrx/vrx_vulkan.h>
 #include "native_vert.h"
 #include "push_vert.h"
 #include "affine_vert.h"
@@ -60,6 +60,15 @@ static Matrix                          *scratch;
 static const VkImageSubresourceRange    color = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 static const VkImageSubresourceLayers   layer = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 
+static void create_commands(unsigned family)
+{
+	VK(vkCreateCommandPool(device, &(VkCommandPoolCreateInfo){INFO(COMMAND_POOL_CREATE_INFO), .queueFamilyIndex = family, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT}, NULL, &commands));
+	for (unsigned i = 0; i < SLOTS; i++) {
+		VK(vkAllocateCommandBuffers(device, &(VkCommandBufferAllocateInfo){INFO(COMMAND_BUFFER_ALLOCATE_INFO), .commandPool = commands, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1}, &slots[i].cmd));
+		VK(vkCreateFence(device, &(VkFenceCreateInfo){INFO(FENCE_CREATE_INFO), .flags = VK_FENCE_CREATE_SIGNALED_BIT}, NULL, &slots[i].fence));
+	}
+}
+
 static void open_device(void)
 {
 	VkApplicationInfo app = {INFO(APPLICATION_INFO), .apiVersion = VK_API_VERSION_1_1};
@@ -89,11 +98,7 @@ static void open_device(void)
 	VkDeviceQueueCreateInfo q        = {INFO(DEVICE_QUEUE_CREATE_INFO), .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
 	VK(vkCreateDevice(physical, &(VkDeviceCreateInfo){INFO(DEVICE_CREATE_INFO), .queueCreateInfoCount = 1, .pQueueCreateInfos = &q}, NULL, &device));
 	vkGetDeviceQueue(device, family, 0, &queue);
-	VK(vkCreateCommandPool(device, &(VkCommandPoolCreateInfo){INFO(COMMAND_POOL_CREATE_INFO), .queueFamilyIndex = family, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT}, NULL, &commands));
-	for (unsigned i = 0; i < SLOTS; i++) {
-		VK(vkAllocateCommandBuffers(device, &(VkCommandBufferAllocateInfo){INFO(COMMAND_BUFFER_ALLOCATE_INFO), .commandPool = commands, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1}, &slots[i].cmd));
-		VK(vkCreateFence(device, &(VkFenceCreateInfo){INFO(FENCE_CREATE_INFO), .flags = VK_FENCE_CREATE_SIGNALED_BIT}, NULL, &slots[i].fence));
-	}
+	create_commands(family);
 }
 
 typedef enum { LOCAL,
@@ -186,22 +191,8 @@ static void submit(Slot *slot, bool drain)
 		VK(vkWaitForFences(device, 1, &slot->fence, VK_TRUE, UINT64_MAX));
 }
 
-static void assets(const SceneInput *s)
+static void material_images(void)
 {
-	vertices       = buffer(s->vertices_B, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
-	indices        = buffer(s->indices_B, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
-	unsigned bytes = 80 * s->count;
-	destinations   = s->controls.slots ? SLOTS : 1;
-	for (unsigned i = 0; i < destinations; i++)
-		storage[i] = buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
-	const Placement staging[] = {[HOST_CACHED] = CACHED_HOST, [HOST_UNCACHED] = UNCACHED_HOST, [DEVICE_MAPPED] = MAPPED_LOCAL, [DEVICE_COPY] = MAPPED_LOCAL};
-	if (s->controls.staging == DEVICE_COPY) {
-		scratch = malloc(bytes);
-		REQUIRE(scratch);
-	}
-	for (unsigned i = 0; i < SLOTS; i++)
-		slots[i].upload = buffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging[s->controls.staging]);
-	download = buffer(PIXELS * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
 	VK(vkCreateSampler(device, &(VkSamplerCreateInfo){INFO(SAMPLER_CREATE_INFO)}, NULL, &sampler));
 	Buffer          src = buffer(4 * MATERIALS, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, CACHED_HOST);
 	VkCommandBuffer cmd = begin(slots);
@@ -217,7 +208,36 @@ static void assets(const SceneInput *s)
 	}
 	submit(slots, true);
 	free_buffer(src);
+}
 
+static void upload_geometry(const SceneInput *s);
+
+static void assets(const SceneInput *s)
+{
+	vertices       = buffer(s->vertices_B, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+	indices        = buffer(s->indices_B, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+	unsigned bytes = 80 * s->count;
+	destinations   = s->controls.slots ? SLOTS : 1;
+	for (unsigned i = 0; i < destinations; i++)
+		storage[i] = buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+	const Placement staging[] = {[HOST_CACHED] = CACHED_HOST, [HOST_UNCACHED] = UNCACHED_HOST, [DEVICE_MAPPED] = MAPPED_LOCAL, [DEVICE_COPY] = MAPPED_LOCAL};
+	if (s->controls.staging == DEVICE_COPY) {
+		scratch = malloc(bytes);
+		REQUIRE(scratch);
+	}
+	for (unsigned i = 0; i < SLOTS; i++)
+		slots[i].upload = buffer(bytes + (s->resident ? 0 : s->vertices_B + s->indices_B), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging[s->controls.staging]);
+	download = buffer(PIXELS * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
+	material_images();
+	if (!s->resident)
+		return;
+	upload_geometry(s);
+}
+
+static void upload_geometry(const SceneInput *s)
+{
+	VkCommandBuffer cmd;
+	Buffer          src;
 	src = buffer(s->vertices_B + s->indices_B, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, CACHED_HOST);
 	memcpy(src.mapped, s->vertices, s->vertices_B);
 	memcpy((char *)src.mapped + s->vertices_B, s->indices, s->indices_B);
@@ -280,9 +300,13 @@ static void write_uniform(Slot *slot, unsigned page)
 static void bindings(const SceneInput *s)
 {
 	Controls c                     = s->controls;
-	unsigned n                     = s->meshes;
+	unsigned n                     = !s->resident ? s->count : s->kind == ROCKS    ? MESHES :
+	                                                           s->kind == VARIED   ? MATERIALS :
+	                                                           s->kind == REPEATED ? 1 :
+	                                                           s->kind == MIXED    ? s->count / 5 + 1 :
+	                                                                                 s->count;
 	pages                          = c.push ? 0 : (n + per_page - 1) / per_page;
-	unsigned             materials = c.cache_material ? MATERIALS : SLOTS * (s->kind == ROCKS ? n : 1);
+	unsigned             materials = c.cache_material ? MATERIALS : SLOTS * (s->kind == ROCKS || s->kind == VARIED || s->kind == PAINTER ? n : 1);
 	VkDescriptorPoolSize sizes[]   = {
     {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SLOTS * 2},
     {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, materials},
@@ -375,21 +399,22 @@ static void init(const SceneInput *s)
 	render_target();
 	bindings(s);
 	create_pipeline(s->controls);
-	draws = calloc(s->meshes, sizeof(Draw));
+	draws = calloc(s->count, sizeof(Draw));
 	REQUIRE(draws);
 }
 
-static void upload(VkCommandBuffer cmd, Buffer src, Buffer dst, unsigned bytes, bool broad)
+static void upload(VkCommandBuffer cmd, Buffer src, Buffer dst, unsigned offset, unsigned bytes, bool broad, VkAccessFlags access)
 {
-	VkPipelineStageFlags  shader  = broad ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+	VkPipelineStageFlags  shader  = broad ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : access == VK_ACCESS_SHADER_READ_BIT ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT :
+	                                                                                                                   VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
 	VkPipelineStageFlags  copy    = broad ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
 	VkBufferMemoryBarrier barrier = {INFO(BUFFER_MEMORY_BARRIER), .buffer = dst.handle, .size = bytes,
 	.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-	.srcAccessMask = VK_ACCESS_SHADER_READ_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT};
+	.srcAccessMask = access, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT};
 	vkCmdPipelineBarrier(cmd, shader, copy, 0, 0, NULL, 1, &barrier, 0, NULL);
-	vkCmdCopyBuffer(cmd, src.handle, dst.handle, 1, &(VkBufferCopy){0, 0, bytes});
+	vkCmdCopyBuffer(cmd, src.handle, dst.handle, 1, &(VkBufferCopy){offset, 0, bytes});
 	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	barrier.dstAccessMask = access;
 	vkCmdPipelineBarrier(cmd, copy, shader, 0, 0, NULL, 1, &barrier, 0, NULL);
 }
 
@@ -399,7 +424,13 @@ static void render_scene(const SceneInput *s, Observation *o)
 	Slot           *slot   = slots + slot_index;
 	VkCommandBuffer cmd    = begin(slot);
 	uint64_t        begun  = SDL_GetTicksNS();
-	Matrix         *models = scratch ? scratch : slot->upload.mapped;
+	char           *mapped = slot->upload.mapped;
+	if (!s->resident) {
+		memcpy(mapped, s->vertices, s->vertices_B);
+		memcpy(mapped + s->vertices_B, s->indices, s->indices_B);
+		mapped += s->vertices_B + s->indices_B;
+	}
+	Matrix *models = scratch ? scratch : (Matrix *)mapped;
 	for (unsigned j = 0; j < s->count; j++)
 		models[j] = s->items[j].model;
 	o->draws = plan_draws(s, draws, models);
@@ -409,7 +440,11 @@ static void render_scene(const SceneInput *s, Observation *o)
 
 	Controls c    = s->controls;
 	Buffer   data = storage[slot_index % destinations];
-	upload(cmd, slot->upload, data, 80 * s->count, c.broad);
+	if (!s->resident) {
+		upload(cmd, slot->upload, vertices, 0, s->vertices_B, false, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
+		upload(cmd, slot->upload, indices, s->vertices_B, s->indices_B, false, VK_ACCESS_INDEX_READ_BIT);
+	}
+	upload(cmd, slot->upload, data, mapped - (char *)slot->upload.mapped, 80 * s->count, c.broad, VK_ACCESS_SHADER_READ_BIT);
 	VkClearValue clear = {.color.float32 = {0, 0, 0, 1}};
 	vkCmdBeginRenderPass(cmd, &(VkRenderPassBeginInfo){INFO(RENDER_PASS_BEGIN_INFO), .renderPass = pass, .framebuffer = framebuffer, .renderArea.extent = {WIDTH, HEIGHT}, .clearValueCount = 1, .pClearValues = &clear}, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -428,11 +463,12 @@ static void render_scene(const SceneInput *s, Observation *o)
 				write_material(sets[2], d.material);
 			}
 		}
-		if (!j || !base) {
+		bool changed = !j || d.mesh != draws[j - 1].mesh;
+		if (!j || (changed && !base)) {
 			VkDeviceSize offset = base ? 0 : 60 * d.mesh;
 			vkCmdBindVertexBuffers(cmd, 0, 1, &vertices.handle, &offset);
 		}
-		if (!j || !first)
+		if (!j || (changed && !first))
 			vkCmdBindIndexBuffer(cmd, indices.handle, first ? 0 : 6 * d.mesh, VK_INDEX_TYPE_UINT16);
 		uint32_t record = 4 * s->count + d.first;
 		uint32_t offset = 0;
@@ -459,18 +495,76 @@ static void render_scene(const SceneInput *s, Observation *o)
 	o->record  = recorded - packed;
 }
 
-static void read_image(uint32_t *pixels)
+static void read_target(uint32_t *pixels, bool native)
 {
 	Slot           *slot = slots + slot_index;
 	VkCommandBuffer cmd  = begin(slot);
-	transition(cmd, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+	if (!native)
+		transition(cmd, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 	vkCmdCopyImageToBuffer(cmd, target.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, download.handle, 1,
 	&(VkBufferImageCopy){.imageSubresource = layer, .imageExtent = {WIDTH, HEIGHT, 1}});
 	VkMemoryBarrier ready = {INFO(MEMORY_BARRIER), .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
 	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &ready, 0, NULL, 0, NULL);
 	submit(slot, true);
 	memcpy(pixels, download.mapped, PIXELS * 4);
+}
+
+static void read_image(uint32_t *pixels) { read_target(pixels, false); }
+
+/* Reuse only texture creation, initial transfers and readback. VRX owns
+ * every frame submission, pipeline layout, descriptor and target. */
+void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limits, vrx_buffer_slice_t *geometry)
+{
+	REQUIRE(vrx_vulkan_init(b, &(vrx_vulkan_desc_t){.context.target.extent = {WIDTH, HEIGHT}, .renderer.limits = limits}));
+	const vrx_vulkan_context_t *context = vrx_vulkan_backend_context(b);
+	device                              = context->gpu.device;
+	vkGetPhysicalDeviceMemoryProperties(context->gpu.physical, &memory);
+	vkGetDeviceQueue(device, context->gpu.family, 0, &queue);
+	create_commands(context->gpu.family);
+	target.handle = context->target.image;
+	download      = buffer(PIXELS * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
+	material_images();
+	static vrx_vulkan_pair_t     pairs[MATERIALS];
+	static vrx_vulkan_material_t bindings[MATERIALS];
+	for (unsigned j = 0; j < MATERIALS; ++j) {
+		pairs[j]    = (vrx_vulkan_pair_t){textures[j].view, sampler};
+		bindings[j] = (vrx_vulkan_material_t){pairs + j, 1};
+	}
+	static vrx_vulkan_pipeline_t      graphics;
+	VkVertexInputAttributeDescription attributes[] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(vertex_t, position)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)}};
+	REQUIRE(vrx_vulkan_build_pipeline(b, &(vrx_vulkan_pipeline_desc_t){native_vert, sizeof native_vert, fragment, sizeof fragment, attributes, 2, sizeof(vertex_t), 1, true}, &graphics));
+	pipeline             = graphics.pipeline;
+	*vrx_vulkan_views(b) = (vrx_vulkan_views_t){&graphics, 1, bindings, MATERIALS};
+	if (s->resident) {
+		vertices = buffer(s->vertices_B, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+		indices  = buffer(s->indices_B, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+		upload_geometry(s);
+		for (unsigned i = 0; i < 2; ++i) {
+			vrx_buffer_desc_t desc = {i ? s->indices_B : s->vertices_B, i ? VRX_BUFFER_INDEX : VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
+			REQUIRE(vrx_vulkan_backend_import_buffer(b, i ? indices.handle : vertices.handle, &desc, &geometry[i].buffer));
+			geometry[i].byte_size = desc.byte_size;
+		}
+	}
+}
+
+void native_read(uint32_t *pixels) { read_target(pixels, true); }
+
+void native_close(void)
+{
+	VK(vkDeviceWaitIdle(device));
+	vkDestroyCommandPool(device, commands, NULL);
+	vkDestroyPipeline(device, pipeline, NULL);
+	vkDestroySampler(device, sampler, NULL);
+	for (unsigned i = 0; i < MATERIALS; i++)
+		free_image(textures[i]);
+	if (vertices.handle) {
+		free_buffer(vertices);
+		free_buffer(indices);
+	}
+	free_buffer(download);
+	for (unsigned i = 0; i < SLOTS; ++i)
+		vkDestroyFence(device, slots[i].fence, NULL);
 }
 
 static void fini(void)

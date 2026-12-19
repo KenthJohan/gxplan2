@@ -1,20 +1,21 @@
 #pragma once
 #include <stdlib.h>
+#include "placement.h"
 
 /* Included only by the untimed external layer. Expected addresses come
  * from the workload and draw ordinal, independently of the renderer. */
 static struct {
-	bool                             enabled, first, base, material_order, push;
+	bool                             enabled, direct, first, base, material_order, push;
 	unsigned                         meshes, stride, per_page;
 	VkBuffer                         vertices, indices;
 	VkDeviceSize                     vertex, index;
 	uint32_t                         checks[MAX_RECORDINGS], writes[MAX_RECORDINGS], uniforms[MAX_RECORDINGS], images[MAX_RECORDINGS], pushes[MAX_RECORDINGS];
 	VkPhysicalDeviceMemoryProperties memory;
-	VkMemoryPropertyFlags            source[MAX_RECORDINGS], destination[MAX_RECORDINGS];
+	PlacementAudit                   uploads[MAX_RECORDINGS];
 	struct {
 		VkBuffer              buffer;
 		VkMemoryPropertyFlags flags;
-	} bindings[4096];
+	} bindings[16384];
 	unsigned used;
 } audit;
 
@@ -24,12 +25,15 @@ static VkMemoryPropertyFlags source_flags(VkBuffer buffer)
 	for (unsigned i = audit.used; i > 0; i--)
 		if (audit.bindings[i - 1].buffer == buffer)
 			return audit.bindings[i - 1].flags;
-	assert(false);
+	return UINT32_MAX;
 }
 
 static void audit_init(const VkPhysicalDeviceLimits *limits)
 {
 	const char *name = getenv("VRX_AUDIT_DIRECT");
+	audit.direct     = name != NULL;
+	if (!name)
+		name = getenv("VRX_AUDIT_UNIQUE");
 	if (!name)
 		return;
 	audit.enabled        = true;
@@ -46,22 +50,18 @@ static void audit_init(const VkPhysicalDeviceLimits *limits)
 
 static void audit_copy(VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copy)
 {
-	if (count == 1 && copy->size == 4000000) {
-		audit.source[recordings]      = source_flags(src);
-		audit.destination[recordings] = source_flags(dst);
-	}
-	if (!audit.enabled)
+	track_copies(&audit.uploads[recordings], source_flags(src), source_flags(dst), count, copy);
+	if (!audit.enabled || audit.indices)
 		return;
+	/* Resident address tests initialize vertices then local indices. */
 	assert(count == 1 && !copy->dstOffset);
 	if (!audit.vertices) {
-		assert(!copy->srcOffset && (copy->size == 60000 || copy->size == 600000));
+		assert(!(copy->size % 60));
 		audit.vertices = dst;
 		audit.meshes   = copy->size / 60;
-	} else if (!audit.indices) {
-		assert(copy->srcOffset == 60 * audit.meshes && copy->size == 6 * audit.meshes);
-		audit.indices = dst;
 	} else {
-		assert(!copy->srcOffset && copy->size == (audit.meshes == 1000 ? 4000000 : 800000));
+		assert(copy->size == 6 * audit.meshes);
+		audit.indices = dst;
 	}
 }
 
@@ -80,7 +80,7 @@ static void audit_draw(uint32_t rank, uint32_t first, int32_t base)
 static void VKAPI_CALL update_sets(VkDevice dev, uint32_t count, const VkWriteDescriptorSet *writes,
 uint32_t copies, const VkCopyDescriptorSet *src)
 {
-	if (audit.enabled && active && rendered[recordings]) {
+	if (audit.direct && active && rendered[recordings]) {
 		assert(!copies);
 		for (unsigned i = 0; i < count; i++) {
 			const VkWriteDescriptorSet *w = writes + i;

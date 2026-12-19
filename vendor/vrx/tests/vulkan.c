@@ -36,6 +36,43 @@ static enum { NORMAL,
 	SLOT_FAIL } fault;
 static unsigned destroyed, chains, presents;
 
+static uint32_t selected, attempts;
+VkResult        __real_vkAllocateMemory(VkDevice, const VkMemoryAllocateInfo *, const VkAllocationCallbacks *, VkDeviceMemory *);
+VkResult        __wrap_vkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *allocator, VkDeviceMemory *memory)
+{
+	if (device)
+		return __real_vkAllocateMemory(device, info, allocator, memory);
+	assert(info->allocationSize == 4096);
+	selected = info->memoryTypeIndex;
+	++attempts;
+	return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+
+static void memory_selection(void)
+{
+	const VkMemoryPropertyFlags host         = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+	const VkMemoryPropertyFlags cached       = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+	vkx_t                       mock         = {0};
+	mock.memory.memoryTypeCount              = 3;
+	mock.memory.memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | cached;
+	mock.memory.memoryTypes[1].propertyFlags = host;
+	mock.memory.memoryTypes[2].propertyFlags = host | cached;
+	VkMemoryRequirements requirements        = {.size = 4096, .memoryTypeBits = 7};
+	VkDeviceMemory       memory;
+	/* Fail the chosen allocation. Retrying another type would hide the error. */
+	assert(!vkx_memory(&mock, requirements, host, cached, &memory));
+	assert(attempts == 1 && selected == 2);
+	assert(!vkx_memory(&mock, requirements, host, 0, &memory));
+	assert(attempts == 2 && selected == 1);
+	requirements.memoryTypeBits = 3;
+	assert(!vkx_memory(&mock, requirements, host, cached, &memory));
+	assert(attempts == 3 && selected == 1);
+	requirements.memoryTypeBits = 1;
+	assert(!vkx_memory(&mock, requirements, host, cached, &memory));
+	assert(attempts == 3);
+	SDL_ClearError();
+}
+
 VkResult __real_vkAcquireNextImageKHR(VkDevice, VkSwapchainKHR, uint64_t, VkSemaphore, VkFence, uint32_t *);
 VkResult __wrap_vkAcquireNextImageKHR(VkDevice d, VkSwapchainKHR c, uint64_t timeout, VkSemaphore s, VkFence f, uint32_t *index)
 {
@@ -260,6 +297,7 @@ static void recovery(void)
 int main(void)
 {
 	assert(SDL_Init(SDL_INIT_VIDEO));
+	memory_selection();
 	presentation();
 	recovery();
 	printf("Vulkan lifetime and recovery passed (%u swapchains, %u present calls)\n", chains, presents);

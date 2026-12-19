@@ -1,9 +1,11 @@
 """Negative controls for the archived comparison and checker."""
 import gzip
+import re
 import unittest
 from pathlib import Path
 
-from native import report
+from integrated import Checks, Trial, placement, report as integrated_report
+from native import RTX, UNKNOWN, breakdown, placement_status, report
 from paired import summary as paired_summary
 from samples import summary
 
@@ -60,8 +62,77 @@ class Comparison(unittest.TestCase):
         root = Path(__file__).resolve().parents[2] / "docs/vrx-6k1/placement"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
         self.assertEqual(report(data, placement=True), (root / "summary.csv").read_text())
-        with self.assertRaisesRegex(ValueError, "upload placement"):
-            report(data.replace(b"src_flags=7 ", b"src_flags=6 "), placement=True)
+        for api, old, new in [(1, b"src_flags=14", b"src_flags=7"),
+                              (2, b"src_flags=7", b"src_flags=14"),
+                              (1, b"dst_flags=1", b"dst_flags=7"),
+                              (5, b"src_flags=7", b"src_flags=6")]:
+            with self.subTest(api=api, field=old):
+                offset = data.index(f"case=audit-0-3-{api}-1-".encode())
+                damaged = data[:offset] + data[offset:].replace(old, new, 1)
+                self.assertNotEqual(data, damaged)
+                with self.assertRaisesRegex(ValueError, "upload placement"):
+                    report(damaged, placement=True)
+
+    def test_mixed_placement(self) -> None:
+        row = dict(pairs=2, regions=3, bytes=160, src0=14, dst0=1, regions0=2,
+                   bytes0=96, src1=7, dst1=1, regions1=1, bytes1=64)
+        expected = {(14, 1): (2, 96), (7, 1): (1, 64)}
+        self.assertEqual(placement_status(expected, breakdown(row)), "matched")
+        for changed in (dict(row, bytes0=64, bytes1=96), dict(row, regions0=1, regions1=2)):
+            self.assertEqual(placement_status(expected, breakdown(changed)), "changed")
+        for key in ("regions0", "bytes1", "regions", "bytes"):
+            with self.assertRaisesRegex(ValueError, "placement totals"):
+                breakdown(dict(row, **{key: row[key] + 1}))
+        with self.assertRaisesRegex(ValueError, "bucket"):
+            breakdown(dict(row, src1=14))
+
+    def test_placement_status(self) -> None:
+        trial = Trial(1, 10000, 1, mode=0)
+        self.assertEqual(placement(RTX, trial, {(14, 1): (3, 1460000)}), "matched")
+        self.assertEqual(placement("another GPU", trial, {(14, 1): (3, 1460000)}), "unknown")
+        self.assertEqual(placement(RTX, trial, {(UNKNOWN, 1): (3, 1460000)}), "unknown")
+        mixed = {(14, 1): (2, 660000), (7, 1): (1, 800000)}
+        self.assertEqual(placement(RTX, trial, mixed), "changed")
+        self.assertEqual(placement(RTX, trial, {(14, 7): (3, 1460000)}), "changed")
+
+    def test_integrated(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k4/variants"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
+        self.assertEqual(integrated_report("variants", data), expected)
+        for api in (0, 6):
+            case = Trial(1, 10000, api, variant="multipass")
+            block = data.split(f"case=audit-0-{case.name()}\n".encode())[1].split(b"case=")[0]
+            lines = block.splitlines(keepends=True)
+            self.assertEqual(sum(line.startswith(b"gpu_frame=") for line in lines), 207)
+            for damaged in (lines[:-1], lines + lines[-1:], lines[:-1] + lines[-2:-1],
+                            [line.replace(b"passes=2", b"passes=1") for line in lines]):
+                with self.subTest(api=api), self.assertRaises(ValueError):
+                    Checks().check("audit", 0, case, b"".join(damaged))
+            first = Trial(1, 10000, api, binary="first", variant="first-index")
+            block = data.split(f"case=audit-0-{first.name()}\n".encode())[1].split(b"case=")[0]
+            for old, new in ((b"addresses=10000 ", b"addresses=9999 "),
+                             (b"vk_index=1 ", b"vk_index=2 "),
+                             (b"bytes0=800000 ", b"bytes0=800004 ")):
+                damaged_block = block.replace(old, new, 1)
+                self.assertNotEqual(damaged_block, block)
+                with self.assertRaises(ValueError):
+                    Checks().check("audit", 0, first, damaged_block)
+
+    def test_backend_work(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k4/core"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        checks = Checks()
+        for api in (0, 6):
+            case = Trial(1, 10000, api, mode=0)
+            block = data.split(f"case=probe-0-{case.name()}\n".encode())[1].split(b"case=")[0]
+            checks.check("probe", 0, case, block)
+        for field in (b"digest", b"t1_B", b"t2_B"):
+            damaged = re.sub(field + rb"=(\d+)", lambda m: field + b"=" + str(int(m[1]) + 1).encode(),
+                             block, count=1)
+            self.assertNotEqual(damaged, block)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "plan changed|T2 mismatch"):
+                checks.check("probe", 0, case, damaged)
 
     def test_paired(self) -> None:
         root = Path(__file__).resolve().parents[2] / "docs/vrx-6j/paired"

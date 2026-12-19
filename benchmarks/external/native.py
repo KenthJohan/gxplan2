@@ -91,6 +91,43 @@ def readbacks(phase: str, scene: int) -> tuple[int, ...]:
     return (1, 49, 50, 99, 100, 106, 207) if scene == ROCKS else (1, 106, 207)
 
 
+RTX = "timestamp_device=NVIDIA GeForce RTX 5080"
+UNKNOWN = 2 ** 32 - 1
+Breakdown = dict[tuple[int, int], tuple[int, int]]
+
+
+def breakdown(row: dict[str, int]) -> Breakdown:
+    if "pairs" not in row:
+        # Legacy logs captured one copy only. Never infer the placement
+        # of other regions from that observation.
+        require(row["regions"] == 1 and "src_flags" in row and "dst_flags" in row,
+                "incomplete legacy placement")
+        return {(row["src_flags"], row["dst_flags"]): (1, row["bytes"])}
+    result: Breakdown = {}
+    require(0 <= row["pairs"] <= row["regions"], "invalid placement bucket count")
+    for i in range(row["pairs"]):
+        pair = row[f"src{i}"], row[f"dst{i}"]
+        values = row[f"regions{i}"], row[f"bytes{i}"]
+        require(pair not in result and 0 <= min(pair) <= max(pair) <= UNKNOWN and min(values) > 0, "invalid placement bucket")
+        result[pair] = values
+    require(sum(v[0] for v in result.values()) == row["regions"] and
+            sum(v[1] for v in result.values()) == row["bytes"], "placement totals")
+    return result
+
+
+def placement_status(expected: Breakdown | None, observed: Breakdown) -> str:
+    if expected is None or any(UNKNOWN in key for key in observed):
+        return "unknown"
+    return "matched" if observed == expected else "changed"
+
+
+def rtx_source(api: int, variant: str) -> int:
+    """Source flags on this device for the original external paths."""
+    if api == VULKAN:
+        return {"uncached-upload": 6, "local-upload": 7, "local-copy": 7}.get(variant, 14)
+    return {VRX: 14, SDL: 14, BGFX: 7}[api]
+
+
 def summary(lines: Iterator[str], placement: bool) -> Iterator[dict[str, str | int]]:
     images: dict[tuple[int, int], str] = {}
     device = ""
@@ -110,22 +147,17 @@ def summary(lines: Iterator[str], placement: bool) -> Iterator[dict[str, str | i
         frames = check_frames(lines, name, c.mode, c.scene, c.api, total)
         for row in frames:
             require(("vk_sets" in row) == (phase == "audit"), name)
+            if phase == "audit" and "pairs" in row:
+                breakdown(row)
             if phase == "audit" and c.scene == UNIQUE and c.api == VRX:
                 require(row["vk_vertex"] == row["vk_index"] == row["draws"], "strict slices")
             if phase == "audit" and c.mode == RESIDENT:
                 if c.api in (VULKAN, SDL):
                     check_bindings(c, row)
                 if placement:
-                    src = row["src_flags"]
-                    # Low memory property bits are device-local, host-visible,
-                    # coherent and cached. SDL and bgfx select their own types.
-                    local, visible, coherent, cached = 1, 2, 4, 8
-                    host = visible | coherent
-                    require(src & host == host and row["dst_flags"] & local != 0, "memory flags")
-                    if c.api == VULKAN:
-                        expected = {"default": host | cached, "uncached-upload": host,
-                                    "local-upload": host | local, "local-copy": host | local}
-                        require(src & (host | local | cached) == expected[c.variant], "upload placement")
+                    expected = {(rtx_source(c.api, c.variant), 1): (row["regions"], row["bytes"])}
+                    require(device == RTX and placement_status(expected, breakdown(row)) == "matched",
+                            "upload placement differs from archived 6K.1 control")
         if phase == "time":
             yield dict(variant=c.variant, **statistics(frames, setup, c.mode, run, c.scene, c.api))
     require(next(lines, "") == "", "extra records")
@@ -138,7 +170,8 @@ def collect(build: Path, tmp: Path, placement: bool) -> bytes:
         print(name, flush=True)
         layer = build / "audit" if phase == "audit" else build
         env = dict(os.environ, VK_ADD_LAYER_PATH=str(layer), VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing")
-        env.pop("VRX_AUDIT_DIRECT", None)
+        for key in ("VRX_AUDIT_DIRECT", "VRX_AUDIT_UNIQUE", "VRX_ASYNC_SUBMIT"):
+            env.pop(key, None)
         if phase == "audit":
             env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, (str(layer), env.get("LD_LIBRARY_PATH"))))
             if case.api in (SDL, VULKAN) and case.mode == RESIDENT:

@@ -4,9 +4,19 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6K. Add a permanent native Vulkan backend
+
+Verified 2026-12-19 on `15d40fd` plus this change. Acceptance required [6K.1](#6k1-direct-vulkan-reference), [6K.2](#6k2-shared-renderer-and-backend-contracts), [6K.3](#6k3-native-vulkan-execution), [6K.4](#6k4-integrated-comparison-and-regression-coverage), the [shared checks](TODO.md#implementation-and-verification-checklist), two documented and maintained backends and a reproducible [five-path comparison](benchmarks/external/README.md#integrated-controls). Both [SDL GPU and Vulkan](vendor/vrx/README.md#backend-selection-and-capabilities) use the same graph-free T2, validation and retirement contracts. Backend support is unconditional. The [remaining hardware and performance questions](TODO.md#follow-ups-from-6k) do not block 7A.
+
+## 6K.4 Integrated comparison and regression coverage
+
+Verified 2026-12-19 on `15d40fd` plus this change. [Report](docs/benchmarks/backends.md) · [Raw evidence](docs/vrx-6k4/) · [Reproduction](benchmarks/external/README.md#integrated-controls)
+
+Acceptance required rejection of the 6K.1 placement mutations, full per-frame upload accounting, 207 CPU/GPU pairs including multi-pass rendering, matched first-index and T2 experiments with independent address, binding, image and shader ID checks, five-path core, threading and scaling runs, reversed orders, counter controls, regression investigation and the shared checks. Both backends passed both compile modes and index formats. Cached native staging reduced CPU validation at a GPU cost. Retain the shared stream and slice control. First index helped unique geometry but asteroid wall results varied. Measurements cover one RTX 5080. Three bgfx cases exceeded capacity and the 80 MB repeated upload changed placement.
+
 ## 6K.3 Native Vulkan execution
 
-Verified 2026-12-19 on `8df321c` plus this change. [API](vendor/vrx/README.md#native-vulkan) · [Execution and controls](docs/benchmarks/native-execution.md) · [Evidence](docs/vrx-6k3/) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)
+Verified 2026-12-19 on `8df321c` plus this change. [API](vendor/vrx/README.md#native-vulkan) · [Execution and controls](docs/benchmarks/native-execution.md) · [Evidence](docs/vrx-6k3/) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
 
 Acceptance required one-queue Vulkan execution of the full graph-free T2 contract in both modes, equivalent output and lifetime checks on SDL GPU and Vulkan, both examples on both backends, clean validation and the shared checks. Native managed and explicit execution now support offscreen and swapchain targets, recreation, owned and borrowed resources, uploads, descriptors, attachment operations, array and indexed instancing and fenced retirement. All 12 image readbacks matched. Cancellation, stale identities, retries, skipped presentation, partial failures, reuse and teardown passed. Both examples ran on the RTX 5080 and validation reported no errors.
 
@@ -14,7 +24,7 @@ The additional forced RADV test passed offscreen but this desktop rejected prese
 
 ## 6K.2 Shared renderer and backend contracts
 
-Verified 2026-12-19 on `c5954ef` plus this change. [Contracts](vendor/vrx/README.md#backend-selection-and-capabilities) · [API review and T2 audit](docs/benchmarks/contracts.md) · [Raw evidence](docs/vrx-6k2/) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)
+Verified 2026-12-19 on `c5954ef` plus this change. [Contracts](vendor/vrx/README.md#backend-selection-and-capabilities) · [API review and T2 audit](docs/benchmarks/contracts.md) · [Raw evidence](docs/vrx-6k2/) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
 
 Acceptance required portable compiler and resource interfaces, common managed and explicit lifetimes, independent decisions on each T2 alternative, preserved slice and shader semantics, the existing SDL suites and both public examples. Shared code now validates T2, owns frame slots and retires pins from native submission outcomes. The portable suite linked without SDL. Nine SDL suites, both examples, shader ID readbacks in both modes and the shared checks passed. All 53 native binding summaries matched after unifying nested clocks.
 
@@ -22,7 +32,7 @@ Retain the current encoding. First index and descriptor caching are possible wit
 
 ## 6K.1 Direct Vulkan reference
 
-Verified 2026-12-19 on `e2927f7` plus this change. [Results](docs/benchmarks/vulkan.md) · [Raw samples](docs/vrx-6k1/) · [Reproduction](benchmarks/external/README.md#direct-vulkan-reference) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)
+Verified 2026-12-19 on `e2927f7` plus this change. [Results](docs/benchmarks/vulkan.md) · [Raw samples](docs/vrx-6k1/) · [Reproduction](benchmarks/external/README.md#direct-vulkan-reference) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
 
 Acceptance required an independent one-queue, three-slot offscreen reference, full strict VRX images, native work and offset audits, separate validation and reproducible wall, GPU and completed FPS comparisons. Resident asteroids isolated material and frame caching, uniform vs push base, shader math, placement and synchronization. Resident 10k unique meshes varied first index and base vertex independently on SDL and Vulkan. Both 6I follow-ups passed with fixed-placement order comparisons and frames 49, 50, 99 and 100 across the original eight strategies, including the 1,000 → 1,001 → 1,000 draw transition.
 

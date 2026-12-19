@@ -214,15 +214,23 @@ void vkx_close(vrx_backend_state_t *base)
 	free(s);
 }
 
-bool vkx_memory(vkx_t *s, VkMemoryRequirements req, VkMemoryPropertyFlags flags, VkDeviceMemory *memory)
+bool vkx_memory(vkx_t *s, VkMemoryRequirements req, VkMemoryPropertyFlags flags, VkMemoryPropertyFlags preferred, VkDeviceMemory *memory)
 {
+	uint32_t choice = UINT32_MAX;
 	for (uint32_t i = 0; i < s->memory.memoryTypeCount; i++) {
 		if (!(req.memoryTypeBits & (1u << i)) || (s->memory.memoryTypes[i].propertyFlags & flags) != flags)
 			continue;
-		VkMemoryAllocateInfo info = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = i};
-		return VKX(vkAllocateMemory(s->device, &info, NULL, memory));
+		if (choice == UINT32_MAX)
+			choice = i;
+		if ((s->memory.memoryTypes[i].propertyFlags & preferred) == preferred) {
+			choice = i;
+			break;
+		}
 	}
-	return SDL_SetError("No compatible Vulkan memory type for flags %u", flags);
+	if (choice == UINT32_MAX)
+		return SDL_SetError("No compatible Vulkan memory type for flags %u", flags);
+	VkMemoryAllocateInfo info = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = choice};
+	return VKX(vkAllocateMemory(s->device, &info, NULL, memory));
 }
 
 void vkx_free(vkx_t *s, vkx_buffer_t *b)
@@ -241,8 +249,9 @@ bool vkx_buffer(vkx_t *s, vkx_buffer_t *b, VkDeviceSize bytes, VkBufferUsageFlag
 		return false;
 	VkMemoryRequirements req;
 	vkGetBufferMemoryRequirements(s->device, b->handle, &req);
-	VkMemoryPropertyFlags flags = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-	if (!vkx_memory(s, req, flags, &b->memory) || !VKX(vkBindBufferMemory(s->device, b->handle, b->memory, 0)) ||
+	VkMemoryPropertyFlags flags     = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+	VkMemoryPropertyFlags preferred = host && (usage & VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
+	if (!vkx_memory(s, req, flags, preferred, &b->memory) || !VKX(vkBindBufferMemory(s->device, b->handle, b->memory, 0)) ||
 	    (host && !VKX(vkMapMemory(s->device, b->memory, 0, VK_WHOLE_SIZE, 0, &b->mapped)))) {
 		vkx_free(s, b);
 		return false;

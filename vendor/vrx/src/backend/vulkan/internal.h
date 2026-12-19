@@ -79,7 +79,7 @@ bool                           vkx_target(vkx_t *);
 void                           vkx_release_target(vkx_t *);
 bool                           vkx_acquire(vkx_t *, vkx_slot_t *, uint32_t *, vkx_image_t *);
 bool                           vkx_present(vkx_t *, uint32_t);
-bool                           vkx_memory(vkx_t *, VkMemoryRequirements, VkMemoryPropertyFlags, VkDeviceMemory *);
+bool                           vkx_memory(vkx_t *, VkMemoryRequirements, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred, VkDeviceMemory *);
 bool                           vkx_buffer(vkx_t *, vkx_buffer_t *, VkDeviceSize, VkBufferUsageFlags, bool);
 void                           vkx_free(vkx_t *, vkx_buffer_t *);
 void                          *vkx_create_buffer(void *, const vrx_buffer_desc_t *);

@@ -19,7 +19,8 @@ static void geometry(const SceneInput *s)
 
 static void init(const SceneInput *s)
 {
-	bgfx_render_frame(0);
+	if (!s->controls.threaded)
+		bgfx_render_frame(0);
 	bgfx_init_t config;
 	bgfx_init_ctor(&config);
 	config.type            = BGFX_RENDERER_TYPE_VULKAN;
@@ -30,7 +31,13 @@ static void init(const SceneInput *s)
 	config.swapChain.maxFrameLatency                 = VRX_FRAMES_IN_FLIGHT;
 	REQUIRE(bgfx_init(&config));
 	REQUIRE(bgfx_get_renderer_type() == BGFX_RENDERER_TYPE_VULKAN);
-	REQUIRE(bgfx_get_caps()->limits.maxDrawCalls > s->count);
+	unsigned required = s->resident && s->kind == REPEATED ? 1 : s->resident && s->kind == MIXED ? s->count / 5 + 1 :
+	                                                                                               s->count;
+	if (required >= bgfx_get_caps()->limits.maxDrawCalls) {
+		fprintf(stderr, "unsupported draws=%u limit=%u\n", required, bgfx_get_caps()->limits.maxDrawCalls);
+		bgfx_shutdown();
+		exit(77);
+	}
 	target   = bgfx_create_frame_buffer(WIDTH, HEIGHT, BGFX_TEXTURE_FORMAT_RGBA8, BGFX_TEXTURE_RT);
 	download = bgfx_create_texture_2d(WIDTH, HEIGHT, false, 1, BGFX_TEXTURE_FORMAT_RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK, NULL, 0);
 	bgfx_set_view_frame_buffer(0, target);
@@ -68,6 +75,44 @@ static void init(const SceneInput *s)
 	bgfx_frame(0);
 }
 
+void bgfx_flush(void)
+{
+	/* A frame handoff waits for the previous render submission. */
+	bgfx_frame(BGFX_FRAME_FLUSH);
+}
+
+typedef struct {
+	const SceneInput *scene;
+	unsigned          count;
+} WorkBatch;
+
+static bool encode_range(void *arg, unsigned worker)
+{
+	const WorkBatch  *batch   = arg;
+	const SceneInput *s       = batch->scene;
+	unsigned          workers = s->pool ? s->controls.workers : 1;
+	unsigned          start = batch->count * worker / workers, end = batch->count * (worker + 1) / workers;
+	bgfx_encoder_t   *enc = bgfx_encoder_begin(s->pool != NULL);
+	REQUIRE(enc);
+	for (unsigned i = 0; i < 2; i++)
+		bgfx_encoder_set_compute_dynamic_vertex_buffer(enc, i, storage, BGFX_ACCESS_READ, 0, UINT32_MAX);
+	for (unsigned j = start; j < end; j++) {
+		Draw d = draws[j];
+		if (j == start || d.mesh != draws[j - 1].mesh) {
+			bgfx_encoder_set_dynamic_vertex_buffer(enc, 0, vertices, 3 * d.mesh, 3);
+			bgfx_encoder_set_dynamic_index_buffer(enc, indices, 3 * d.mesh, 3);
+		}
+		if (j == start || d.material != draws[j - 1].material)
+			bgfx_encoder_set_texture(enc, 2, sampler, textures[d.material], BGFX_SAMPLER_POINT);
+		bgfx_encoder_set_uniform(enc, base, (float[]){4 * s->count + d.first, 0, 0, 0}, 1);
+		bgfx_encoder_set_instance_count(enc, d.count);
+		bgfx_encoder_set_state(enc, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A, 0);
+		bgfx_encoder_submit(enc, 0, program, 0, j + 1 == end ? BGFX_DISCARD_ALL : BGFX_DISCARD_STATE);
+	}
+	bgfx_encoder_end(enc);
+	return true;
+}
+
 static void render_scene(const SceneInput *s, Observation *o)
 {
 	uint64_t start = SDL_GetTicksNS();
@@ -79,25 +124,20 @@ static void render_scene(const SceneInput *s, Observation *o)
 		((Matrix *)mem->data)[j] = s->items[j].model;
 	o->draws = plan_draws(s, draws, mem->data);
 	bgfx_update_dynamic_vertex_buffer(storage, 0, mem);
-	uint64_t packed = SDL_GetTicksNS();
-	for (unsigned i = 0; i < 2; i++)
-		bgfx_set_compute_dynamic_vertex_buffer(i, storage, BGFX_ACCESS_READ, 0, UINT32_MAX);
-	for (unsigned j = 0; j < o->draws; j++) {
-		Draw d = draws[j];
-		if (!j || d.mesh != draws[j - 1].mesh) {
-			bgfx_set_dynamic_vertex_buffer(0, vertices, 3 * d.mesh, 3);
-			bgfx_set_dynamic_index_buffer(indices, 3 * d.mesh, 3);
-		}
-		if (!j || d.material != draws[j - 1].material)
-			bgfx_set_texture(2, sampler, textures[d.material], BGFX_SAMPLER_POINT);
-		bgfx_set_uniform(base, (float[]){4 * s->count + d.first, 0, 0, 0}, 1);
-		bgfx_set_instance_count(d.count);
-		bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A, 0);
-		bgfx_submit(0, program, 0, j + 1 == o->draws ? BGFX_DISCARD_ALL : BGFX_DISCARD_STATE);
-	}
+	uint64_t  packed = SDL_GetTicksNS();
+	WorkBatch batch  = {s, o->draws};
+	if (s->pool)
+		join_batch(launch(s->pool, s->controls.workers, encode_range, &batch));
+	else
+		encode_range(&batch, 0);
 	uint64_t recorded = SDL_GetTicksNS();
 	bgfx_frame(0);
 	o->submit = SDL_GetTicksNS() - recorded;
+	if (s->controls.threaded) {
+		const bgfx_stats_t *stats = bgfx_get_stats();
+		if (stats->cpuTimerFreq)
+			o->wait = stats->waitRender * 1000000000ull / stats->cpuTimerFreq;
+	}
 	o->pack   = packed - start;
 	o->record = recorded - packed;
 }

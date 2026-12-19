@@ -32,7 +32,7 @@ if [[ ${1:-} == --gpu ]]; then
     run_validated "$build/ids"
     echo "SDL and Vulkan shader IDs, sampler deltas and full images passed"
     glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
-    wrappers=(-Wl,--wrap=vk{AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
+    wrappers=(-Wl,--wrap=vk{AllocateMemory,AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
     cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"
     run_validated "$build/vulkan"
 fi

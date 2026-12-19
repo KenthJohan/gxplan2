@@ -122,13 +122,21 @@ static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
 static Draw               bins[MESHES];
 
-static void setup_vrx(const SceneInput *s, bool managed)
+static void setup_vrx(const SceneInput *s, bool managed, bool native)
 {
-	setup(s, false, managed);
+	if (!native)
+		setup(s, false, managed);
+	else {
+		sizes[0] = s->vertices_B;
+		sizes[1] = s->indices_B;
+		sizes[2] = 80 * s->count;
+	}
 	unsigned           v        = s->resident ? 256 : (sizes[0] + 255) & ~255u;
 	unsigned           i        = s->resident ? 256 : (sizes[1] + 255) & ~255u;
 	unsigned           m        = (sizes[2] + 255) & ~255u;
-	vrx_encoder_desc_t encoders = {1, s->count, s->count * sizeof(vrx_gcmd_indexed_t)};
+	unsigned           workers  = s->pool ? s->controls.workers : 1;
+	unsigned           capacity = (s->count + workers - 1) / workers;
+	vrx_encoder_desc_t encoders = {workers, capacity, capacity * sizeof(vrx_gcmd_indexed_t)};
 	vrx_frame_limits_t limits   = {v + i + m, v, i, m, s->count + 3};
 	if (managed) {
 		renderer = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.device = device, .window = window, .offscreen_target = target, .renderer.limits = limits, .renderer.encoders = encoders});
@@ -139,6 +147,12 @@ static void setup_vrx(const SceneInput *s, bool managed)
 	} else {
 		CHECK(vrx_frame_init(&frame, &encoders));
 		vrx_t2cmd_list_init(&list);
+#ifdef VRX_DIRECT_VULKAN
+		if (native) {
+			native_setup(s, &backend, limits, geometry);
+			return;
+		}
+#endif
 		CHECK(vrx_sdlgpu_init(&backend, device, window, &limits));
 		*vrx_sdlgpu_views(&backend) = (vrx_sdlgpu_views_t){&pipeline, 1, materials, MATERIALS, target};
 	}
@@ -154,12 +168,12 @@ static void setup_vrx(const SceneInput *s, bool managed)
 	}
 }
 
-static void init_vrx(const SceneInput *s) { setup_vrx(s, false); }
-static void init_explicit(const SceneInput *s) { setup_vrx(s, true); }
+static void init_vrx(const SceneInput *s) { setup_vrx(s, false, false); }
+static void init_explicit(const SceneInput *s) { setup_vrx(s, true, false); }
 static void init_managed(const SceneInput *s)
 {
 	automatic_end = true;
-	setup_vrx(s, true);
+	setup_vrx(s, true, false);
 }
 
 static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b, unsigned first, unsigned count, bool batch)
@@ -179,12 +193,39 @@ static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b
 		CHECK(vrx_encoder_indexed(encoder, (vrx_draw_t){.sequence = first, .material = b.material}, &draw));
 }
 
+typedef struct {
+	const SceneInput  *scene;
+	vrx_buffer_slice_t matrices;
+} Recording;
+
+static bool record_range(void *arg, unsigned worker)
+{
+	const Recording  *job     = arg;
+	const SceneInput *s       = job->scene;
+	unsigned          workers = s->pool ? s->controls.workers : 1;
+	unsigned          stop    = s->count * (worker + 1) / workers;
+	vrx_encoder_t     encoder = renderer ? vrx_renderer_encoder(renderer, worker) : vrx_frame_encoder(&frame, worker);
+	for (unsigned j = s->count * worker / workers; j < stop;) {
+		Binding  b   = s->items[j].binding;
+		unsigned end = j + 1;
+		if (s->resident)
+			while (end < stop && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
+				end++;
+		encode(encoder, job->matrices, b, j, end - j, s->batch);
+		j = end;
+	}
+	return true;
+}
+
 static void render_vrx(const SceneInput *s, Observation *o)
 {
-	uint64_t         start = SDL_GetTicksNS();
-	vrx_phase_desc_t phase = {s->batch && s->kind != PAINTER ? VRX_PHASE_OPAQUE : VRX_PHASE_STRICT};
-	vrx_pass_desc_t  pass  = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = &phase, .phase_count = 1};
-	vrx_frame_desc_t desc  = {&pass, 1};
+	uint64_t         start    = SDL_GetTicksNS();
+	vrx_phase_desc_t phase    = {s->batch && s->kind != PAINTER ? VRX_PHASE_OPAQUE : VRX_PHASE_STRICT};
+	vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = &phase, .phase_count = 1};
+	vrx_pass_desc_t  passes[] = {pass, pass};
+	passes[1].id              = 1;
+	passes[1].color.load      = VRX_LOAD;
+	vrx_frame_desc_t desc     = {passes, s->controls.multipass ? 2 : 1};
 	if (renderer)
 		CHECK(vrx_renderer_begin(renderer, &desc));
 	else {
@@ -217,23 +258,19 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	else
 		for (unsigned j = 0; j < s->count; j++)
 			((Matrix *)m.cpu_ptr)[j] = s->items[j].model;
-	uint64_t      packed  = SDL_GetTicksNS();
-	vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
+	uint64_t packed = SDL_GetTicksNS();
 	if (s->binned) {
+		vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
 		for (unsigned j = 0; j < num_bins; j++) {
 			Draw d = bins[j];
 			encode(encoder, m.destination, (Binding){d.mesh, d.material}, d.first, d.count, true);
 		}
 	} else {
-		for (unsigned j = 0; j < s->count;) {
-			Binding  b   = s->items[j].binding;
-			unsigned end = j + 1;
-			if (s->resident)
-				while (end < s->count && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
-					end++;
-			encode(encoder, m.destination, b, j, end - j, s->batch);
-			j = end;
-		}
+		Recording job = {s, m.destination};
+		if (s->pool)
+			join_batch(launch(s->pool, s->controls.workers, record_range, &job));
+		else
+			record_range(&job, 0);
 	}
 	uint64_t            recorded = SDL_GetTicksNS();
 	vrx_compile_stats_t stats;
@@ -251,9 +288,18 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		stats                         = measured.compile;
 		o->t2                         = measured.command_bytes;
 	} else {
-		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		vrx_compile_mode_t mode = s->controls.reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
+		if (s->pool)
+			CHECK(vrx_frame_compile_parallel(&frame, &list, mode, executor(s->pool)));
+		else
+			CHECK(vrx_frame_compile(&frame, &list, mode));
 #ifndef VRX_OWNERSHIP
 		o->compile = SDL_GetTicksNS() - recorded;
+#endif
+#ifdef VRX_DIRECT_VULKAN
+
+		if (s->controls.audit)
+			o->digest = SDL_crc32(0, list.buffer, list.head);
 #endif
 		CHECK(vrx_backend_submit(&backend, &list));
 		stats = list.stats;
@@ -266,6 +312,7 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	o->begin  = begun - start;
 	o->pack   = packed - begun;
 	o->record = recorded - packed;
+	o->emit   = stats.emit_ns;
 	o->draws  = stats.emitted_draws;
 	o->t1     = stats.t1_bytes;
 	o->peak   = stats.peak_bytes;
@@ -285,6 +332,18 @@ static void fini_vrx(void)
 	}
 	teardown();
 }
+
+#ifdef VRX_DIRECT_VULKAN
+static void init_native(const SceneInput *s) { setup_vrx(s, false, true); }
+static void fini_native(void)
+{
+	native_close();
+	CHECK(vrx_backend_fini(&backend));
+	vrx_frame_fini(&frame);
+	vrx_t2cmd_list_free(&list);
+}
+const Renderer native_renderer = {init_native, render_vrx, native_read, fini_native};
+#endif
 
 static Draw         *draws;
 static SDL_GPUFence *fences[VRX_FRAMES_IN_FLIGHT];

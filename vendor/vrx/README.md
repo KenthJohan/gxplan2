@@ -53,6 +53,8 @@ Khronos validation. Offscreen callers can lend a device with this feature
 enabled and queue zero of its graphics family. The caller owns validation
 on borrowed devices. Keep the device, imported buffers, sampled views and
 samplers alive through completion. Host buffers use coherent mapped memory.
+Prefer cached host memory for transfer sources because submission validation
+reads the mapped instance records before replay.
 The entire three-slot storage buffer must fit maxStorageBufferRange.
 
 Register triangle-list pipelines with `vrx_vulkan_pipeline` using SPIR-V
@@ -385,9 +387,11 @@ For array draws leave the index slice and format zero and provide at least
 `count * vertex_stride` bytes. Indexed draws need at least one complete
 vertex and `count` aligned indices of format `VRX_INDEX_U16` or
 `VRX_INDEX_U32`. The caller must match the pipeline stride and ensure
-index values address complete vertices within the slice. First vertex,
-index and instance are zero. Vertex IDs are relative to the bound vertex
-slice. Index values are local to it. No current flag permits a base vertex,
+index values address complete vertices within the slice. Replay binds the
+index slice and uses first index zero. The benchmark also tests binding
+at zero and passing the slice offset in whole elements as the first index.
+First vertex, base vertex and first instance are zero. Vertex IDs are
+relative to the bound vertex slice. Index values are local to it. No current flag permits a base vertex,
 first vertex or first instance that changes shader-visible IDs. The batching
 permission below covers record-preserving splits and combinations only.
 Counts and instance counts must be positive. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
@@ -611,11 +615,12 @@ Vulkan headers and loader, the Khronos validation layer, a display with a
 resizable surface, SDL GPU with SPIR-V and a linker supporting GNU --wrap.
 The tests compare full images across backends and modes, check shader IDs,
 pass loads, sampler changes, batching and slot reuse, then exercise native
-resize, borrowing and injected failures with synchronization validation.
+memory selection, resize, borrowing and injected failures with synchronization
+validation.
 Run timing experiments separately with validation disabled.
 
-The external renderer comparison in `benchmarks/external/README.md`
-uses this public frame contract with a borrowed offscreen target. Its direct
-SDL, Vulkan and bgfx controls own independent command streams and resource
-lifetimes. The [direct Vulkan reference](../../benchmarks/external/README.md#direct-vulkan-reference)
+The [integrated comparison](../../benchmarks/external/README.md#integrated-controls)
+uses the public frame contract with a borrowed SDL offscreen target and a
+VRX-owned Vulkan offscreen target. Direct SDL, Vulkan and bgfx controls
+own independent command streams and resource lifetimes. The [direct Vulkan reference](../../benchmarks/external/README.md#direct-vulkan-reference)
 remains independent of both VRX backends.

@@ -180,3 +180,91 @@ python3 -B benchmarks/external/native.py "$saved/placement" --placement | cmp - 
 head -5 "$saved/shaders.sha256" | (cd "$out/build" && sha256sum -c -)
 tail -2 "$saved/shaders.sha256" | sha256sum -c -
 ```
+
+## Integrated controls
+
+One primary command buffer holds every pass of a rendered frame. Setup and
+readback have no render passes. Pair one timestamp interval with each CPU
+ordinal and check the number of pass starts separately. Audit every buffer
+copy region in that recording by the complete source and destination memory
+property flags. Sum region counts and bytes independently of the copy totals.
+Compare every bucket with the selected device, workload and path baseline.
+Unobserved bindings or device baselines are unknown. Changed and unknown
+placements do not qualify as matches.
+
+VRX uses identical explicit producer code and compile settings on both
+backends. Slice binding is the control. First index changes only replay,
+binding at byte zero and selecting an element within the validated slice.
+Both controls keep base vertex and first instance zero. Check the effective
+byte addresses independently of the image for the resident unique workload.
+
+Use the dependency pins above, GNU patch, glslc, Vulkan 1.3 with dynamic
+rendering and the Khronos validation layer. Allow enough memory for three
+slots and a million independent draws. The selected RTX control requires
+an 80 MB instance stream per slot. Run groups serially on an idle machine.
+The [integrated runner](integrated.py) writes each group to a fresh path.
+
+```sh
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+out=$(mktemp -d)
+bash benchmarks/external/build.sh "$out/build" --vulkan
+bash benchmarks/external/ids.sh "$out/build"
+for group in modes variants core bins scale threads; do
+    python3 -B benchmarks/external/integrated.py "$group" "$out/$group" "$out/build"
+done
+for run in 1 2; do
+    sleep 2 | "$out/build/simulation" "$out/alone-$run.csv"
+    gzip -nc "$out/alone-$run.csv" > "$out/alone-$run.csv.gz"
+    gzip -dc "$out/alone-$run.csv.gz" | cmp - "$out/alone-$run.csv"
+done
+```
+
+The build keeps the library source intact and applies the
+[old allocation choice](original.patch), [first index](first.patch) and
+[combined instance base and draw](fused.patch) to separate copies.
+The ID check uses the library test on all four builds. The layer counts
+draws in `time`. In `light` it omits just that hook. Both retain timestamps
+and copies. The separate `audit` and four-frame `probe` processes also
+check T2 digests, native bindings and memory placement. The `validate`
+processes use synchronization validation. Only time and light supply
+performance observations.
+
+| Group | Coverage |
+|---|---|
+| modes | Strict validation across scenes, reference and optimized two-pass image and work checks |
+| variants | Full 207-frame audits, staging, addressing and private stream experiments, four runs per counter setting |
+| core | Five scenes, dynamic and resident paths, producer grouping, draw order and staging controls |
+| bins | Fixed asteroid bins, four runs per counter setting |
+| scale | Three resident geometry distributions from 1k through 1M inputs |
+| threads | Strict 50k scenes, one, two or five application threads with and without competing simulation |
+
+The case header lists phase, run, scene, input count, API, mode, binary,
+variant, extra workers, render thread and simulation. Scene 5 is mixed
+geometry. API 6 is native VRX. Even runs reverse trial order. Zero workers
+uses the coordinator. With workers, the coordinator dispatches and joins.
+For asynchronous bgfx include the dedicated render thread in the budget.
+`window_cpu` measures aggregate process CPU ns including preparation and
+the final drain across 101 continuous frames. Simulation samples use a
+separate process and only whole ticks inside the monotonic window count.
+
+Summary fields include per-run nearest-rank P50/P95/P99 in ns or bytes,
+setup, RSS, live Vulkan allocations and completed FPS. Zero stage times
+indicate an unused or uninstrumented stage. Each placement entry is
+`source/destination/regions/bytes`. A plus joins buckets in a frame and a
+vertical bar separates different observed frames. The RTX baseline is
+device-specific. Select a measured baseline before comparing results on
+another device. Preserve capacity notices in the log and omit those cases
+from timing tables. Other execution or allocation failures stop the run.
+
+Replay [the saved comparison](../../docs/benchmarks/backends.md) without
+a GPU or dependencies beyond Python. Omit the build argument to print a
+summary without writing to the archive.
+
+```sh
+set -eo pipefail
+python3 -B -m unittest discover -s benchmarks/external
+for group in modes variants core bins scale threads; do
+    saved=docs/vrx-6k4/$group
+    gzip -cdf "$saved"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$saved")
+done
+```

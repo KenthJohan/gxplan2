@@ -19,7 +19,10 @@ def require(condition: bool, message: str) -> None:
 
 
 def numbers(line: str) -> dict[str, int]:
-    return {k: int(v) for k, v in (field.split("=") for field in line.split())}
+    fields = line.split()
+    row = {k: int(v) for k, v in (field.split("=") for field in fields)}
+    require(len(fields) == len(row), "duplicate sample field")
+    return row
 
 
 def cases(binned: bool) -> Iterator[tuple[int, int, int, int]]:
@@ -44,16 +47,32 @@ def ownership_cases(rotated: bool = False) -> Iterator[tuple[int, int, int, int]
                     yield mode, run, scene, api
 
 
+def pair_frames(lines: Iterator[str], name: str, total: int) -> list[dict[str, int]]:
+    frames = [numbers(next(lines, "")) for _ in range(total)]
+    for k, row in enumerate(frames, 1):
+        gpu = numbers(next(lines, ""))
+        label = f"{name} frame {k}"
+        require(row.get("frame") == gpu.get("gpu_frame") == k and
+                row.keys().isdisjoint(gpu), label)
+        row.update(gpu)
+        stages = ("begin", "pack", "record", "compile", "submit")
+        require(sum(row[key + "_ns"] for key in stages) <= row["wall_ns"], label)
+        require(min(row[key + "_ns"] for key in ("cpu", "gpu", "wall", "end_interval")) > 0, label)
+        if k == 1 or k > WARM + N:
+            require(row["latency_ns"] >= row["wall_ns"], label)
+        else:
+            require(row["latency_ns"] == 0, label)
+    return frames
+
+
 def check_frames(lines: Iterator[str], name: str, mode: int, scene: int, api: int,
                  total: int = TOTAL) -> list[dict[str, int]]:
-    frames = [numbers(next(lines)) for _ in range(total)]
+    frames = pair_frames(lines, name, total)
     count = 50000 if scene == 3 else 10000
     geometry = GEOMETRY[scene]
     size = count * 80 + (0 if mode in (1, 3) else geometry)
     for k, row in enumerate(frames, 1):
-        row.update(numbers(next(lines)))
         label = f"{name} frame {k}"
-        require(row["frame"] == row["gpu_frame"] == k, label)
         require(row["native_instances"] == count, label)
         draws = count
         if mode:
@@ -63,13 +82,6 @@ def check_frames(lines: Iterator[str], name: str, mode: int, scene: int, api: in
         require(row["draws"] == row["native_draws"] == draws, label)
         require(row["regions"] == (1 if mode in (1, 3) else 3), label)
         require(row["bytes"] == size, label)
-        stages = ("begin", "pack", "record", "compile", "submit")
-        require(sum(row[key + "_ns"] for key in stages) <= row["wall_ns"], label)
-        require(min(row[key + "_ns"] for key in ("cpu", "gpu", "wall", "end_interval")) > 0, label)
-        if k == 1 or k > WARM + N:
-            require(row["latency_ns"] >= row["wall_ns"], label)
-        else:
-            require(row["latency_ns"] == 0, label)
     return frames
 
 

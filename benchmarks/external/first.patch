@@ -1,0 +1,123 @@
+--- a/backend/internal.h
++++ b/backend/internal.h
+@@ -2,6 +2,22 @@
+ #include "vrx/vrx_renderer.h"
+ #include "../resources/bindings.h"
+ #include "../vrx_t2.h"
++
++/* Replay receives a validated, element-aligned index slice. The
++ * native binding is constant until the handle or element width changes. */
++typedef struct {
++	uint64_t buffer;
++	uint32_t width, first;
++} vrx_index_state_t;
++
++static inline bool vrx_index_change(vrx_index_state_t *state, vrx_t2cmd_bind_buffer_t cmd)
++{
++	bool changed  = state->buffer != cmd.slice.buffer.id || state->width != cmd.element_size;
++	state->buffer = cmd.slice.buffer.id;
++	state->width  = cmd.element_size;
++	state->first  = cmd.slice.byte_offset / cmd.element_size;
++	return changed;
++}
+
+ /* Only the shared validator can publish a list for unchecked replay. */
+ typedef struct {
+--- a/backend/sdlgpu/replay.c
++++ b/backend/sdlgpu/replay.c
+@@ -3,13 +3,14 @@
+
+ static bool execute_op(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
+ SDL_GPUColorTargetInfo *target, SDL_GPURenderPass **pass, vrx_t2op_t op,
+-const uint8_t *data)
++const uint8_t *data, vrx_index_state_t *index)
+ {
+ 	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
+ 	switch (op) {
+ 	case VRX_T2OP_BEGIN_RENDER_PASS: {
+ 		vrx_t2cmd_render_pass_t cmd;
+ 		memcpy(&cmd, data, sizeof(cmd));
++		*index              = (vrx_index_state_t){0};
+ 		target->clear_color = (SDL_FColor){cmd.color.clear[0], cmd.color.clear[1], cmd.color.clear[2], cmd.color.clear[3]};
+ 		target->load_op     = cmd.color.load == VRX_CLEAR ? SDL_GPU_LOADOP_CLEAR :
+ 		                      cmd.color.load == VRX_LOAD  ? SDL_GPU_LOADOP_LOAD :
+@@ -55,7 +56,9 @@
+ 	case VRX_T2OP_BIND_INDEX_BUFFER: {
+ 		vrx_t2cmd_bind_buffer_t cmd;
+ 		memcpy(&cmd, data, sizeof(cmd));
+-		SDL_GPUBufferBinding binding = {vrx_registry_native(backend->resources, cmd.slice.buffer), cmd.slice.byte_offset};
++		if (!vrx_index_change(index, cmd))
++			break;
++		SDL_GPUBufferBinding binding = {vrx_registry_native(backend->resources, cmd.slice.buffer), 0};
+ 		SDL_BindGPUIndexBuffer(*pass, &binding, cmd.element_size == VRX_INDEX_U16 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+ 		break;
+ 	}
+@@ -75,7 +78,7 @@
+ 	case VRX_T2OP_DRAW_INDEXED: {
+ 		vrx_t2cmd_draw_t cmd;
+ 		memcpy(&cmd, data, sizeof(cmd));
+-		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0, 0);
++		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, index->first, 0, 0);
+ 		break;
+ 	}
+ 	case VRX_T2OP_DRAW_ARRAY: {
+@@ -96,6 +99,7 @@
+ SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
+ {
+
++	vrx_index_state_t      index  = {0};
+ 	SDL_GPUColorTargetInfo target = {
+ 	.texture = swapchain,
+ 	};
+@@ -128,7 +132,7 @@
+ 			copy = NULL;
+ 			break;
+ 		default:
+-			if (!execute_op(backend, commands, &target, &pass, (vrx_t2op_t)op.op, data))
++			if (!execute_op(backend, commands, &target, &pass, (vrx_t2op_t)op.op, data, &index))
+ 				return false;
+ 			break;
+ 		}
+--- a/backend/vulkan/replay.c
++++ b/backend/vulkan/replay.c
+@@ -68,6 +68,7 @@
+ 	vkx_t                  *s        = (vkx_t *)b->state;
+ 	vkx_slot_t             *slot     = &s->slots[frame->slot];
+ 	VkCommandBuffer         cmd      = slot->cmd;
++	vrx_index_state_t       index    = {0};
+ 	VkPipelineLayout        layout   = VK_NULL_HANDLE;
+ 	VkExtent2D              extent   = s->window ? s->chain.extent : s->context.target.extent;
+ 	VkImageLayout           previous = VK_IMAGE_LAYOUT_UNDEFINED;
+@@ -96,6 +97,7 @@
+ 			memcpy(&pass, data, sizeof(pass));
+ 			transition(cmd, target.image, previous, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+ 			previous = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++			index    = (vrx_index_state_t){0};
+ 			begin_render(cmd, target, extent, pass.color);
+ 			break;
+ 		}
+@@ -133,12 +135,14 @@
+ 		case VRX_T2OP_BIND_INDEX_BUFFER: {
+ 			vrx_t2cmd_bind_buffer_t bind;
+ 			memcpy(&bind, data, sizeof(bind));
++			if (op == VRX_T2OP_BIND_INDEX_BUFFER && !vrx_index_change(&index, bind))
++				break;
+ 			VkBuffer     handle = buffer(b, bind.slice.buffer);
+ 			VkDeviceSize start  = bind.slice.byte_offset;
+ 			if (op == VRX_T2OP_BIND_VERTEX_BUFFER)
+ 				vkCmdBindVertexBuffers(cmd, 0, 1, &handle, &start);
+ 			else
+-				vkCmdBindIndexBuffer(cmd, handle, start, bind.element_size == VRX_INDEX_U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
++				vkCmdBindIndexBuffer(cmd, handle, 0, bind.element_size == VRX_INDEX_U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+ 			break;
+ 		}
+ 		case VRX_T2OP_PUSH_MODEL_MATRIX:
+@@ -165,7 +169,7 @@
+ 			if (op == VRX_T2OP_DRAW_ARRAY)
+ 				vkCmdDraw(cmd, draw.count, draw.instance_count, 0, 0);
+ 			else
+-				vkCmdDrawIndexed(cmd, draw.count, draw.instance_count, 0, 0, 0);
++				vkCmdDrawIndexed(cmd, draw.count, draw.instance_count, index.first, 0, 0);
+ 			break;
+ 		}
+ 		}

@@ -11,6 +11,13 @@ enum { SAMPLES = 101 };
 enum { WARM = 5,
 	TOTAL   = WARM + 2 * SAMPLES };
 
+static uint64_t monotonic(void)
+{
+	struct timespec t;
+	REQUIRE(!clock_gettime(CLOCK_MONOTONIC, &t));
+	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
 static uint64_t cpu_time(void)
 {
 	struct timespec t;
@@ -63,6 +70,13 @@ unsigned plan_draws(const SceneInput *s, Draw *draws, void *storage)
 		return bin_opaque(s, draws, storage, false);
 	for (unsigned j = 0; j < n; j++)
 		memcpy(records + 4 * j, (uint32_t[]){j, 0, 0, 0}, 16);
+	if (s->resident && s->kind == MIXED) {
+		unsigned unique = n / 5;
+		for (unsigned i = 0; i < unique; ++i)
+			draws[i] = (Draw){i + 1, 0, i, 1};
+		draws[unique] = (Draw){0, 0, unique, n - unique};
+		return unique + 1;
+	}
 	if (s->resident && s->kind == REPEATED) {
 		draws[0] = (Draw){0, 0, 0, n};
 		return 1;
@@ -82,10 +96,14 @@ static void prepare(SceneInput *s, Frame *f)
 		project(f, &sample);
 		REQUIRE(f->count == s->count);
 	} else {
+		grid_t grid = s->count == 1000 ? (grid_t){40, 25} : s->count == 10000 ? (grid_t){125, 80} :
+		                                                                        (grid_t){400, 250};
 		for (unsigned j = 0; j < s->count; j++) {
 			Instance *i = s->items + j;
-			i->binding  = (Binding){s->kind == UNIQUE_MESH ? j : 0, s->kind == VARIED ? (j * 2654435761u) >> 24 : 0};
-			grid_matrix(i->model.m, (grid_t){125, 80}, j, 0);
+			i->binding  = (Binding){s->kind == UNIQUE_MESH ? j : s->kind == MIXED && j < s->count / 5 ? j + 1 :
+			                                                                                            0,
+            s->kind == VARIED ? (j * 2654435761u) >> 24 : 0};
+			grid_matrix(i->model.m, grid, j % (grid.cols * grid.rows), 0);
 		}
 	}
 }
@@ -96,7 +114,7 @@ static void verify(const SceneInput *s, const Renderer *r, const char *path, boo
 	r->read(pixels);
 	for (unsigned j = 0; j < s->count; j++) {
 		const Instance *item = s->items + j;
-		if (s->kind == PAINTER && !(j % 2))
+		if (j + 100000 < s->count || (s->kind == PAINTER && !(j % 2)))
 			continue;
 		int      x     = (int)((item->model.m[12] + 1) * WIDTH * .5f);
 		int      y     = (int)((1 - item->model.m[13] - .4f * item->model.m[5]) * HEIGHT * .5f);
@@ -153,22 +171,27 @@ int __wrap_posix_memalign(void **ptr, size_t align, size_t bytes)
 static Controls experiment(const char *name, Workload scene, int api, bool resident)
 {
 	Controls c = {.addressing = resident ? PACKED : SLICES};
+	if (!strcmp(name, "slices") || !strcmp(name, "first-index")) {
+		c.addressing = !strcmp(name, "slices") ? SLICES : FIRST_INDEX;
+		return c;
+	}
+	if (!strcmp(name, "multipass") || !strcmp(name, "reference")) {
+		c.multipass = true;
+		c.reference = !strcmp(name, "reference");
+		return c;
+	}
 	if (!strcmp(name, "default"))
 		return c;
 	REQUIRE(resident);
 	if (scene == UNIQUE_MESH) {
 		REQUIRE(api == 1 || api == 5);
-		if (!strcmp(name, "first-index"))
-			c.addressing = FIRST_INDEX;
-		else if (!strcmp(name, "base-vertex"))
-			c.addressing = BASE_VERTEX;
-		else {
-			REQUIRE(!strcmp(name, "slices"));
-			c.addressing = SLICES;
-		}
+		REQUIRE(!strcmp(name, "base-vertex"));
+		c.addressing = BASE_VERTEX;
 	} else {
 		REQUIRE(scene == ROCKS);
-		if (!strcmp(name, "material")) {
+		if (!strcmp(name, "material") || !strcmp(name, "ordered-slices")) {
+			if (!strcmp(name, "ordered-slices"))
+				c.addressing = SLICES;
 			REQUIRE(api == 1 || api == 2 || api == 5);
 			c.material_order = true;
 		} else {
@@ -193,14 +216,28 @@ static Controls experiment(const char *name, Workload scene, int api, bool resid
 }
 #endif
 
+static void drain(const SceneInput *s)
+{
+#ifdef VRX_DIRECT_VULKAN
+	if (s->controls.threaded)
+		bgfx_flush();
+#else
+	(void)s;
+#endif
+	wait_device();
+}
+
 int main(int argc, char **argv)
 {
 	bool     timed = false, audit = false;
 	unsigned total = TOTAL;
 #ifdef VRX_DIRECT_VULKAN
-	REQUIRE(argc == 8);
-	timed = !strcmp(argv[7], "time");
-	audit = !strcmp(argv[7], "audit");
+	REQUIRE(argc == 8 || argc == 11);
+	timed      = !strcmp(argv[7], "time");
+	bool probe = !strcmp(argv[7], "probe");
+	audit      = !strcmp(argv[7], "audit") || probe;
+	if (probe)
+		total = VRX_FRAMES_IN_FLIGHT + 1;
 	if (!timed && !audit) {
 		REQUIRE(!strcmp(argv[7], "validate"));
 		total = VRX_FRAMES_IN_FLIGHT + 1;
@@ -214,8 +251,9 @@ int main(int argc, char **argv)
 	const Renderer *r = which == 0 ? &vrx_renderer : which == 3 ? &explicit_renderer :
 	                                                              &managed_renderer;
 #elif defined(VRX_DIRECT_VULKAN)
-	REQUIRE(which == 0 || which == 1 || which == 2 || which == 5);
-	const Renderer *r = which == 5 ? &vulkan_renderer : which == 2 ? &bgfx_renderer :
+	REQUIRE(which == 0 || which == 1 || which == 2 || which == 5 || which == 6);
+	const Renderer *r = which == 6 ? &native_renderer : which == 5 ? &vulkan_renderer :
+	                                                    which == 2 ? &bgfx_renderer :
 	                                                    which == 1 ? &direct_renderer :
 	                                                                 &vrx_renderer;
 #else
@@ -228,24 +266,35 @@ int main(int argc, char **argv)
 		BINNED };
 	int mode = atoi(argv[3]);
 	REQUIRE(mode >= MATCHED && mode <= BINNED);
-	REQUIRE(which == 0 || mode == MATCHED || mode == RESIDENT);
+	REQUIRE(which == 0 || which == 6 || mode == MATCHED || mode == RESIDENT);
 	SceneInput s = {.kind = atoi(argv[2]), .resident = mode == RESIDENT || mode == BINNED, .batch = mode != MATCHED, .binned = mode == BINNED};
-	REQUIRE(s.kind <= PAINTER);
+	REQUIRE(s.kind <= MIXED);
 	s.controls.addressing = s.resident ? PACKED : SLICES;
 #ifdef VRX_DIRECT_VULKAN
-	REQUIRE(which != 5 || (s.resident && (s.kind == ROCKS || s.kind == UNIQUE_MESH)));
-	s.controls = experiment(argv[6], s.kind, which, s.resident);
+
+	s.controls       = experiment(argv[6], s.kind, which, s.resident);
+	s.controls.audit = audit;
+	if (argc == 11) {
+		s.controls.workers  = atoi(argv[9]);
+		s.controls.threaded = atoi(argv[10]);
+		REQUIRE(s.controls.workers <= LANES && (!s.controls.threaded || which == 2));
+	}
 #endif
 	REQUIRE(!atoi(argv[5]) || (!which && mode == MATCHED));
 	World world;
 	Frame f = {0};
-	s.count = 10000;
-	if (s.kind >= ROCKS) {
+	s.count = argc == 11 ? atoi(argv[8]) : 10000;
+	REQUIRE(s.count == 1000 || s.count == 10000 || s.count == 100000 || s.count == 1000000 || s.count == 50000);
+	if (argc == 11) {
+		REQUIRE((s.kind == ROCKS) == (s.count == 50000) || s.kind == UNIQUE_MESH);
+	}
+	if (s.kind == ROCKS || s.kind == PAINTER) {
 		world_init(&world, (Config){.scene = s.kind == ROCKS ? ASTEROIDS : UI, .workers = 1});
 		f.world = &world;
 		s.count = world.count;
 	}
 	s.meshes     = s.kind == ROCKS ? MESHES : s.kind == PAINTER ? 1 :
+	                                          s.kind == MIXED   ? s.count / 5 + 1 :
 	                                                              s.count;
 	s.vertices_B = s.meshes * 60;
 	s.indices_B  = (s.meshes * 6 + 3) & ~3u;
@@ -263,17 +312,27 @@ int main(int argc, char **argv)
 #ifdef VRX_OWNERSHIP
 	allocations = 0;
 #endif
+	if (s.controls.workers)
+		s.pool = pool_create(s.controls.workers);
 	r->init(&s);
-	wait_device();
+	drain(&s);
 	uint64_t setup = SDL_GetTicksNS() - start;
 #ifdef VRX_OWNERSHIP
 	unsigned setup_calls = allocations, warm_calls = 0, steady_calls = 0;
 #endif
 	Observation samples[TOTAL] = {0};
+	uint64_t    window_start = 0, window_cpu = 0, window_end = 0;
 	for (unsigned k = 0; k < total; k++) {
 		Observation *o = samples + k;
-		if (k == WARM + SAMPLES)
-			wait_device();
+		if (k == WARM) {
+			window_start = monotonic();
+			window_cpu   = cpu_time();
+		}
+		if (k == WARM + SAMPLES) {
+			drain(&s);
+			window_cpu = cpu_time() - window_cpu;
+			window_end = monotonic();
+		}
 		uint64_t cpu = cpu_time();
 		start        = SDL_GetTicksNS();
 		prepare(&s, &f);
@@ -284,7 +343,13 @@ int main(int argc, char **argv)
 #ifdef VRX_OWNERSHIP
 		allocations = 0;
 #endif
+#ifdef VRX_DIRECT_VULKAN
+		measuring = o;
+#endif
 		r->render(&s, o);
+#ifdef VRX_DIRECT_VULKAN
+		measuring = NULL;
+#endif
 		o->wall = SDL_GetTicksNS() - start;
 		o->cpu  = cpu_time() - cpu;
 #ifdef VRX_OWNERSHIP
@@ -294,7 +359,7 @@ int main(int argc, char **argv)
 			steady_calls += allocations;
 #endif
 		if (k == 0 || k >= WARM + SAMPLES) {
-			wait_device();
+			drain(&s);
 			o->latency = SDL_GetTicksNS() - start;
 		}
 		bool wrap = audit && s.kind == ROCKS && (k == 48 || k == 49 || k == 98 || k == 99);
@@ -309,17 +374,29 @@ int main(int argc, char **argv)
 			verify(&s, r, path, atoi(argv[5]));
 		}
 	}
-	wait_device();
+	drain(&s);
 #ifdef VRX_OWNERSHIP
 	printf("setup_calls=%u warm_calls=%u steady_calls=%u ", setup_calls, warm_calls, steady_calls);
+#endif
+#ifdef VRX_DIRECT_VULKAN
+	if (argc == 11)
+		printf("window_start=%" PRIu64 " window_end=%" PRIu64 " window_cpu=%" PRIu64 " ", window_start, window_end, window_cpu);
+#else
+	(void)window_start;
+	(void)window_end;
 #endif
 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
 	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];
+#ifdef VRX_DIRECT_VULKAN
+		printf("emit_ns=%" PRIu64 " validation_ns=%" PRIu64 " replay_ns=%" PRIu64 " wait_ns=%" PRIu64 " digest=%" PRIu64 " ", o.emit, o.validate, o.replay, o.wait, o.digest);
+#endif
 		printf("frame=%u prepare_ns=%" PRIu64 " prepare_cpu_ns=%" PRIu64 " begin_ns=%" PRIu64 " pack_ns=%" PRIu64 " record_ns=%" PRIu64 " compile_ns=%" PRIu64 " submit_ns=%" PRIu64 " wall_ns=%" PRIu64 " cpu_ns=%" PRIu64 " latency_ns=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%" PRIu64 " peak_B=%" PRIu64 " draws=%u\n",
 		k + 1, o.prepare, o.prepare_cpu, o.begin, o.pack, o.record, o.compile, o.submit, o.wall, o.cpu, o.latency, o.t1, o.t2, o.peak, o.draws);
 	}
 	r->fini();
+	if (s.pool)
+		pool_destroy(s.pool);
 	if (f.world)
 		world_fini(f.world);
 	free(s.items);

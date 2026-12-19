@@ -6,7 +6,8 @@ typedef enum { REPEATED,
 	UNIQUE_MESH,
 	VARIED,
 	ROCKS,
-	PAINTER } Workload;
+	PAINTER,
+	MIXED } Workload;
 typedef enum {
 	SLICES      = 0,
 	FIRST_INDEX = 1,
@@ -20,12 +21,15 @@ typedef enum { HOST_CACHED,
 typedef struct {
 	Addressing addressing;
 	Staging    staging;
+	bool       multipass, reference, threaded, audit;
+	unsigned   workers;
 	bool       material_order, cache_material, cache_frame, push, shader, slots, broad, host_uniform;
 } Controls;
 typedef struct {
 	Controls  controls;
 	Workload  kind;
 	bool      resident, batch, binned;
+	Pool     *pool;
 	unsigned  count, meshes, vertices_B, indices_B;
 	Instance *items;
 	vertex_t *vertices;
@@ -38,7 +42,7 @@ typedef struct {
 
 typedef struct {
 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
-	uint64_t t1, t2, peak;
+	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;
 } Observation;
 
@@ -49,8 +53,16 @@ typedef struct {
 	void (*fini)(void);
 } Renderer;
 
-extern const Renderer managed_renderer, explicit_renderer, vrx_renderer, direct_renderer, bgfx_renderer, vulkan_renderer;
+extern const Renderer native_renderer, managed_renderer, explicit_renderer, vrx_renderer, direct_renderer, bgfx_renderer, vulkan_renderer;
 unsigned              bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatter_matrices);
 unsigned              plan_draws(const SceneInput *s, Draw *draws, void *storage);
 void                  wait_device(void);
 uint64_t              retained_device_bytes(void);
+
+#ifdef VRX_DIRECT_VULKAN
+void                bgfx_flush(void);
+void                native_setup(const SceneInput *, vrx_backend_t *, vrx_frame_limits_t, vrx_buffer_slice_t *);
+void                native_read(uint32_t *);
+void                native_close(void);
+extern Observation *measuring;
+#endif

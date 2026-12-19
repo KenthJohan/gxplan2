@@ -62,7 +62,7 @@ bool vkx_target(vkx_t *s)
 		return false;
 	VkMemoryRequirements req;
 	vkGetImageMemoryRequirements(s->device, t->image, &req);
-	return vkx_memory(s, req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &s->target_memory) &&
+	return vkx_memory(s, req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, &s->target_memory) &&
 	       VKX(vkBindImageMemory(s->device, t->image, s->target_memory, 0)) && color_view(s, t->image, &t->view);
 }
 
