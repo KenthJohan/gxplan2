@@ -75,6 +75,7 @@ The [original RTX 5080 comparison](benchmarks/external.md#equal-physical-work) m
 
 ## Open questions and evaluation practice
 
-- **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture) and [research references](research.md).
+- **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture).
+- **10 and 11 are research questions.** Can [device-generated commands or GPU Work Graphs](research.md#gpu-generated-work) improve completed frame time over optimized compute and indirect rendering at equal useful work and memory budgets? The [6K.4 replay measurements](benchmarks/backends.md#scaling) motivate the comparison. They cover CPU-issued draws only.
 
 Use [one host clock](benchmarks/contracts.md#verification-and-reproduction) for nested intervals. Combining two monotonic sources made a measured frame exceed its enclosing interval. For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.

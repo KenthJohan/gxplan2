@@ -10,6 +10,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 |---|---|---|
 | 1–6 | Complete | [Completed milestones](TODO-DONE.md) |
 | 7–9 | 7A ready · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
 
 ## Architecture and module boundaries
 
@@ -36,6 +37,8 @@ Keep this section and the shared verification checklist in the active roadmap wh
 - [ ] Define stable logical pass, phase, work and resource version IDs independent of declaration and execution positions. Allow consumers to name producers before recording. Define explicit edges and observable roots. Use the [6H graph inputs](docs/benchmarks/flecs.md#inputs-to-the-graph-design) for ownership, multi-view readers and simulation overlap. Keep publication and extraction joins outside VRX.
 - [ ] Add logical copy and compute work alongside render passes. Declare buffer ranges and texture mip, layer and aspect ranges with stage and access intent. Cover vertex, index, uniform, storage, indirect, sampled, attachment and transfer access.
 - [ ] Derive common accesses from geometry, materials and phase attachments. Require additional shader side effects to be declared. Track dependencies per pass or work group, splitting at necessary boundaries.
+- [ ] Allow one logical operation to produce zero, one or many GPU commands. Declare all potential reads and writes, guaranteed outputs, ordering, effects, capacity, scratch requirements and required capabilities independently of the physical command count. Define which data remains valid when fewer records are written. Keep native command layouts and Work Graph node types out of the logical API.
+- [ ] Test the declarations with a consumer named before a variable-length producer. Express an always-written count, a valid prefix bounded by capacity and observable overflow. Reuse this fixture in 9 to verify execution.
 
 ### 7B. Dependencies and liveness
 
@@ -91,15 +94,35 @@ Keep this section and the shared verification checklist in the active roadmap wh
 - [ ] Build persistent geometry, material, object and transform tables. Upload changed ranges only. Allocate per-frame visibility, instance-index, draw-parameter and indirect argument buffers.
 - [ ] Reuse the 8B update patterns and CPU baselines. Benchmark dense persistent tables and dirty-page uploads against individual range copies, CPU repacking and compute scatter where supported. Vary the fraction and clustering of changed records. Verify unchanged records and compare CPU time, GPU time, transfer bytes, copy count and scratch memory.
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
-- [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Test empty visibility, capacity limits and visibility changes.
+- [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Run the 7A fixture with empty, partial, full and overflowing outputs. Check that visibility changes never expose stale records.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
-- [ ] Extend the [6K direct Vulkan reference](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with multi-draw indirect where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes.
+- [ ] Extend the [6K direct Vulkan reference](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with multi-draw indirect and GPU-provided draw counts where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes. Retain the best verified compute and indirect path per workload as the control for 10 and 11.
 
 **Done when** GPU-generated work matches the reference scene and improves measured frame time on the target workload.
 
+## 10. Evaluate GPU-generated commands and dynamic state selection
+
+**Requires the Milestone 9 indirect baseline.** Start with a [Vulkan device-generated commands](docs/research.md#gpu-generated-work) experiment on a supporting device. Keep the existing paths available on both backends.
+
+- [ ] Reuse the same visible objects, packed geometry and shaders. Compare indirect draws grouped by the CPU with GPU-generated command sequences. Hold state fixed first, then vary pipeline and geometry binding changes independently on mixed and unique scenes.
+- [ ] Check device limits and supported state changes. Verify empty, full and overflowing sequences, preprocessing dependencies and scratch reuse across in-flight frames. Audit selected pipelines, buffer ranges, shader-visible IDs, order and full images.
+- [ ] Measure CPU grouping and replay, GPU generation, preprocessing and execution, temporary bytes and completed frame time using the [shared controls](#permanent-external-comparisons). Identify where reduced CPU work pays for the added GPU work.
+
+**Done when** matched runs establish which workloads, if any, benefit over indirect rendering. Record the decision and measured limits. Adopt a compiler strategy only where repeated gains preserve observable behavior.
+
+## 11. Evaluate GPU Work Graphs and dynamic work expansion
+
+**Requires the Milestone 9 compute and indirect baseline.** Include 10 where supported. The frame graph owns external dependencies, synchronization and resource lifetimes. A [GPU Work Graph](docs/research.md#gpu-generated-work) may distribute work dynamically inside one logical operation.
+
+- [ ] Choose a device and toolchain with verified support. Compare hierarchical visibility and LOD selection against an optimized sequence of compute dispatches and indirect draws on the same device. Vary expansion per visible object and keep simple frustum culling as a control.
+- [ ] Match scene data, cameras, visibility rules, shaders where equivalent and memory budgets. Check visible IDs, LODs, output counts, side effects and images. Test empty and maximum expansion, overflow reporting, backing memory retirement and transitions to later readers. Keep strict painter order outside unordered node execution.
+- [ ] Use the [shared controls](#permanent-external-comparisons) to measure CPU submission, GPU time, frame latency and throughput. Report intermediate traffic, peak scratch and backing memory, and occupancy where observable. Separate setup and initialization from steady-state cost.
+
+**Done when** repeated comparisons with equivalent output justify adopting or deferring Work Graphs for the tested workloads. Record unsupported configurations and leave unmeasured comparisons open. Preserve the compute and indirect path.
+
 ## Permanent external comparisons
 
-Use the [five-path runner and checker](benchmarks/external/README.md#integrated-controls) and the [6K.4 controls](docs/benchmarks/backends.md). Run the core matrix, threading and scaling experiments at 7, 8, 8B and 9. Repeat after changes affecting replay, synchronization or draw strategy. Keep the new direct Vulkan baseline here and reserve indirect comparisons for 9.
+Use the [five-path runner and checker](benchmarks/external/README.md#integrated-controls) and the [6K.4 controls](docs/benchmarks/backends.md). Run the core matrix, threading and scaling experiments at 7, 8, 8B and 9. Repeat after changes affecting replay, synchronization or draw strategy. Retain direct Vulkan throughout. From 9 onward, compare GPU-generated work against matched compute and indirect controls on the same device. Verify useful work separately from physical command counts.
 
 | Path | Question |
 |---|---|
