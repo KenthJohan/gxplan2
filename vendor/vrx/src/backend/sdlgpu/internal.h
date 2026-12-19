@@ -1,39 +1,27 @@
 #pragma once
-#include "../../resources/bindings.h"
-#include "vrx/vrx_t2_sdlgpu.h"
-#include "../../vrx_t2.h"
-#include "../../resources/registry.h"
-struct vrx_sdlgpu_state {
-	vrx_bindings_t        *bindings;
+#include "../internal.h"
+#include "vrx/vrx_sdlgpu.h"
+
+typedef struct {
+	SDL_GPUGraphicsPipeline *pipelines[VRX_BINDING_SLOTS];
+	vrx_sdlgpu_material_t    materials[VRX_BINDING_SLOTS];
+} vrx_sdlgpu_tables_t;
+
+typedef struct {
+	vrx_backend_state_t    base;
 	SDL_GPUDevice         *device;
 	SDL_Window            *window;
+	bool                   owned, claimed;
+	vrx_sdlgpu_views_t     views;
 	SDL_GPUTransferBuffer *transfers[VRX_FRAMES_IN_FLIGHT];
 	SDL_GPUFence          *fences[VRX_FRAMES_IN_FLIGHT];
-	uint32_t               slot;
-	bool                   submission_failed;
-	uint64_t               frame_start_ns;
-};
+	SDL_GPUTransferBuffer *pending_upload;
+	SDL_GPUFence          *pending_fence;
+	/* One set for managed registration. Explicit callers supply their own. */
+	vrx_sdlgpu_tables_t tables[];
+} vrx_sdlgpu_state_t;
 
-/* Private trust boundary between full validation and unchecked dispatch. */
-typedef struct {
-	const vrx_t2cmd_list_t *list;
-	uint32_t                slot;
-} vrx_validated_frame_t;
-
-const char *vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list,
-vrx_validated_frame_t *validated);
-bool        vrx_t2_sdlgpu_replay(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
-       SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame);
-
-#ifdef VRX_BENCH_VALIDATION
-enum { UPLOAD_COST,
-	PASS_COST,
-	BIND_COST,
-	DRAW_COST,
-	COST_COUNT };
-typedef struct {
-	uint64_t ns[COST_COUNT];
-	unsigned count[COST_COUNT];
-} vrx_validation_cost_t;
-extern vrx_validation_cost_t vrx_validation_cost;
-#endif
+extern const vrx_backend_ops_t vrx_sdlgpu_ops;
+vrx_sdlgpu_state_t            *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *desc, bool managed);
+bool                           vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
+                          SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame);

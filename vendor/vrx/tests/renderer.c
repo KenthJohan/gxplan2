@@ -59,21 +59,23 @@ void SDLCALL SDL_BindGPUFragmentSamplers(SDL_GPURenderPass *pass, Uint32 first, 
 static vrx_render_draw_t register_draw(vrx_renderer_t *r, unsigned token)
 {
 	vrx_render_draw_t draw = {0};
-	assert(vrx_renderer_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){0}, &draw.pipeline));
+	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){0}, &draw.pipeline));
 	SDL_GPUTextureSamplerBinding pair = {(SDL_GPUTexture *)&tokens[token], (SDL_GPUSampler *)&tokens[token + 1]};
-	assert(vrx_renderer_material(r, &(vrx_sdlgpu_material_t){&pair, 1}, &draw.material));
+	assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){&pair, 1}, &draw.material));
 	return draw;
 }
 
 static void test_lifetime(void)
 {
-	vrx_renderer_t *r = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window});
-	assert(r && claims && vrx_renderer_device(r) == device);
+	vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window});
+	assert(r && claims && vrx_sdlgpu_device(r) == device);
+	vrx_capabilities_t caps = vrx_renderer_capabilities(r);
+	assert(caps.presentation && caps.offscreen && caps.max_instances_per_draw == UINT32_MAX);
 	vrx_render_draw_t draw   = register_draw(r, 1);
 	vrx_gcmd_array_t  cmd    = {.geometry = {.vertices.byte_size = 12, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	vrx_buffer_desc_t desc   = {12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
 	SDL_GPUBuffer    *import = (SDL_GPUBuffer *)&tokens[10];
-	assert(vrx_renderer_import_buffer(r, import, &desc, &cmd.geometry.vertices.buffer));
+	assert(vrx_sdlgpu_import_buffer(r, import, &desc, &cmd.geometry.vertices.buffer));
 	assert(!vrx_renderer_begin(r, NULL) && !gpu.mapped);
 	assert(vrx_renderer_begin(r, &test_desc) && !vrx_renderer_begin(r, &test_desc));
 	vrx_encoder_t first = vrx_renderer_encoder(r, 0);
@@ -117,11 +119,11 @@ static void test_lifetime(void)
 static void test_initialization(void)
 {
 	fail_claim = true;
-	assert(!vrx_renderer_create(&(vrx_renderer_desc_t){.window = window}) && !devices);
+	assert(!vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window}) && !devices);
 	fail_claim = false;
-	assert(!vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .limits.storage_bytes = 1}) && !devices && !claims);
-	vrx_renderer_desc_t desc = {.device = device, .window = window, .limits = test_limits(256), .encoders = {1, 1, 128}, .mode = VRX_COMPILE_REFERENCE};
-	vrx_renderer_t     *r    = vrx_renderer_create(&desc);
+	assert(!vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .renderer.limits.storage_bytes = 1}) && !devices && !claims);
+	vrx_sdlgpu_desc_t desc = {.device = device, .window = window, .renderer.limits = test_limits(256), .renderer.encoders = {1, 1, 128}, .renderer.mode = VRX_COMPILE_REFERENCE};
+	vrx_renderer_t   *r    = vrx_sdlgpu_create(&desc);
 	assert(r && !devices && !claims);
 	vrx_buffer_desc_t   ib      = {6, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, NULL};
 	unsigned char       data[6] = {1, 2, 3, 4, 5, 6};
@@ -144,7 +146,7 @@ static void test_initialization(void)
 
 static void test_recovery(void)
 {
-	vrx_renderer_t *r = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .limits = test_limits(256), .encoders = {1, 1, 128}});
+	vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .renderer.limits = test_limits(256), .renderer.encoders = {1, 1, 128}});
 	assert(r);
 	vrx_render_draw_t draw = register_draw(r, 4);
 	vrx_buffer_desc_t desc = {12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
@@ -194,7 +196,7 @@ static void test_reference_executor(void)
 	enum { N = 16384 };
 	unsigned        calls = 0;
 	vrx_executor_t  pool  = {2, &calls, dispatch};
-	vrx_renderer_t *r     = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .device = device, .mode = VRX_COMPILE_REFERENCE, .executor = &pool, .encoders = {2, N / 2, N / 2 * sizeof(vrx_gcmd_indexed_t)}, .limits.max_uploads = N + 1});
+	vrx_renderer_t *r     = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .device = device, .renderer.mode = VRX_COMPILE_REFERENCE, .renderer.executor = &pool, .renderer.encoders = {2, N / 2, N / 2 * sizeof(vrx_gcmd_indexed_t)}, .renderer.limits.max_uploads = N + 1});
 	assert(r);
 	outcome                 = PRESENT;
 	vrx_render_draw_t  draw = register_draw(r, 2);
@@ -218,13 +220,13 @@ static void test_reference_executor(void)
 
 static void test_budget_diagnostics(void)
 {
-	vrx_renderer_t *r = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .encoders.payload_bytes = 1});
+	vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .renderer.encoders.payload_bytes = 1});
 	assert(r);
 	vrx_render_draw_t     draw = register_draw(r, 1);
 	vrx_material_handle_t next;
 	for (unsigned i = 1; i < 256; ++i)
-		assert(vrx_renderer_material(r, &(vrx_sdlgpu_material_t){0}, &next));
-	assert(!vrx_renderer_material(r, &(vrx_sdlgpu_material_t){0}, &next) && strstr(SDL_GetError(), "256 slots"));
+		assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){0}, &next));
+	assert(!vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){0}, &next) && strstr(SDL_GetError(), "256 slots"));
 	assert(vrx_renderer_begin(r, &test_desc));
 	assert(!vrx_render_array(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_array_t){0}));
 	assert(strstr(vrx_encoder_error(), "payload budget"));

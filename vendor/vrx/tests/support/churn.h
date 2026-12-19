@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "submission.h"
-static vrx_t2_sdlgpu_t  backend;
+static vrx_backend_t    backend;
 static vrx_frame_t      frame;
 static vrx_t2cmd_list_t list;
 
@@ -13,7 +13,7 @@ static void finish(void)
 {
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
 }
 
@@ -89,13 +89,13 @@ static void test_churn(churn_observer_t observe)
 		if (submit) {
 			draws = uploads = 0;
 			bound = bound_index = NULL;
-			assert(vrx_t2_sdlgpu_submit(&backend, &list));
+			assert(vrx_backend_submit(&backend, &list));
 			assert(draws == n && uploads == 1 && bound == (SDL_GPUBuffer *)pair && bound_index == (SDL_GPUBuffer *)(pair + 1));
 			assert(!pair[0].released && !pair[1].released);
 			pending[slot] = pair;
 			++submitted;
 		} else {
-			assert(vrx_t2_sdlgpu_cancel(&backend));
+			assert(vrx_backend_cancel(&backend));
 			assert(pair[0].released && pair[1].released);
 		}
 		if (observe)

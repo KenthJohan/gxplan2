@@ -1,0 +1,75 @@
+#pragma once
+/** @file
+ * @brief Shared execution and retirement for explicit command lists.
+ */
+#include "vrx/vrx_t2.h"
+
+/** @brief Supported output paths and per-command instance ceiling. */
+typedef struct {
+	bool     presentation;           /**< Window presentation. */
+	bool     offscreen;              /**< Rendering to a borrowed target. */
+	uint32_t max_instances_per_draw; /**< Positive device ceiling before application limits. */
+} vrx_capabilities_t;
+
+/** @brief Caller-owned explicit backend. Keep at a stable address until finalization.
+ * Only max_instances_per_draw may be changed between frames.
+ */
+typedef struct {
+	struct vrx_backend_state *state;                  /**< Private execution state. */
+	vrx_resources_t          *resources;              /**< Owned registry. */
+	vrx_gring_allocator_t     ring;                   /**< Staging reservations during recording. */
+	vrx_transforms_t          transforms;             /**< Matrix reservations during recording. */
+	uint32_t                  max_instances_per_draw; /**< Effective instance limit for the next begin. */
+	uint64_t                  cpu_frame_ns;           /**< Begin through submission including slot wait. */
+} vrx_backend_t;
+
+/** @brief Query device limits at setup.
+ * @param backend Initialized backend.
+ * @return Supported targets and instance ceiling.
+ */
+vrx_capabilities_t vrx_backend_capabilities(const vrx_backend_t *backend);
+
+/** @brief Begin a frame, waiting for slot reuse and mapping staging storage.
+ *
+ *  A previous fence may block this call. On success, producers may allocate
+ *  through `ring` and `transforms` and write into returned CPU slices.
+ *  The backend rotates the slot only after obtaining a completion token.
+ *
+ *  @param[in,out] backend Initialized, inactive backend.
+ *  @return true on success, false with no active mapped frame on failure.
+ *  @note Frame-boundary operation. Fence waits and mapping belong here; do not
+ *  hide this call inside per-draw work.
+ */
+bool vrx_backend_begin(vrx_backend_t *backend);
+
+/** @brief Abandon a mapped recording after producers join.
+ *  @param[in,out] backend Active backend.
+ *  @return False when there is no active recording.
+ */
+bool vrx_backend_cancel(vrx_backend_t *backend);
+
+/** @brief Cancel recording, wait for GPU completion and release owned storage.
+ *  @param[in,out] backend Backend to finalize after joining producers.
+ *  @return False if waiting failed. The backend retains storage for a retry.
+ */
+bool vrx_backend_fini(vrx_backend_t *backend);
+
+/** @brief Validate, upload, replay, and submit one compiled frame.
+ *
+ *  With an offscreen target the backend renders there and skips acquisition.
+ *  Keep it alive until GPU completion. The default target is the swapchain.
+ *  Validation occurs while staging remains mapped and must complete before the
+ *  transfer buffer is unmapped. The command list remains caller-owned and is
+ *  not modified or retained. A validation failure leaves the frame mapped and
+ *  active for correction or finalization. An unfenced submission poisons the
+ *  backend for later frames and requires finalization.
+ *
+ *  @param[in,out] backend Active backend.
+ *  @param[in] list Compiled command list for the active frame.
+ *  @return true when the frame command sequence was submitted and replayed
+ *  successfully, false otherwise.
+ *  @warning Frame-submit hot boundary, not a draw hot path. This performs full
+ *  command validation, upload encoding, command recording, and native submission;
+ *  call it once after all producers and compilation have completed.
+ */
+bool vrx_backend_submit(vrx_backend_t *backend, const vrx_t2cmd_list_t *list);

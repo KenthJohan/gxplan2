@@ -18,7 +18,8 @@ typedef struct {
 	vrx_device_t             device;
 } vrx_snapshot_t;
 
-void vrx_registry_resolve(const vrx_resources_t *resources, vrx_snapshot_t *out);
+vrx_clock_t vrx_registry_clock(const vrx_resources_t *resources);
+void        vrx_registry_resolve(const vrx_resources_t *resources, vrx_snapshot_t *out);
 
 vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_allocator_t *ring);
 void             vrx_registry_destroy(vrx_resources_t *resources);

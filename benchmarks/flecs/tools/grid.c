@@ -22,8 +22,8 @@ int main(void)
 	SDL_Window    *window = SDL_CreateWindow("Grid", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN);
 	SDL_GPUDevice *device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
 	CHECK(device && window && SDL_ClaimWindowForGPUDevice(device, window));
-	vrx_t2_sdlgpu_t b;
-	CHECK(vrx_t2_sdlgpu_init(&b, device, window, &(vrx_frame_limits_t){15 << 20, 6 << 20, 1 << 20, 8 << 20, 100003}));
+	vrx_backend_t b;
+	CHECK(vrx_sdlgpu_init(&b, device, window, &(vrx_frame_limits_t){15 << 20, 6 << 20, 1 << 20, 8 << 20, 100003}));
 	enum { N = 100000 };
 	grid_t               grid = {400, 250};
 	static unsigned char expected[N * 130], scratch[N * 130];
@@ -35,7 +35,7 @@ int main(void)
 		for (int trial = -1; trial < 101; trial++) {
 			for (int k = 0; k < 7; k++) {
 				int mode = (trial + 7 + (run == 1 ? k : 6 - k)) % 7;
-				CHECK(vrx_t2_sdlgpu_begin(&b));
+				CHECK(vrx_backend_begin(&b));
 				vrx_gring_slice_t chunks[3];
 				CHECK(vrx_gring_alloc(&b.ring, VRX_BUFFER_VERTEX, N * 60, 4, chunks));
 				CHECK(vrx_gring_alloc(&b.ring, VRX_BUFFER_INDEX, N * 6, 4, chunks + 1));
@@ -66,13 +66,13 @@ int main(void)
 				uint64_t elapsed = SDL_GetTicksNS() - start;
 				for (unsigned j = mode >= 5 ? 2 : 0; j < 3; j++)
 					CHECK(!memcmp(chunks[j].cpu_ptr, golden[j].cpu_ptr, chunks[j].destination.byte_size));
-				CHECK(vrx_t2_sdlgpu_cancel(&b));
+				CHECK(vrx_backend_cancel(&b));
 				if (trial >= 0)
 					printf("%d,%d,%s,%" PRIu64 "\n", run, trial, names[mode], elapsed);
 			}
 		}
 	}
-	CHECK(vrx_t2_sdlgpu_fini(&b));
+	CHECK(vrx_backend_fini(&b));
 	SDL_ReleaseWindowFromGPUDevice(device, window);
 	SDL_DestroyGPUDevice(device);
 	SDL_DestroyWindow(window);

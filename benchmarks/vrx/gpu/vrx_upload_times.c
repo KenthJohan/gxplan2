@@ -28,7 +28,7 @@ SDL_GPUFence *__wrap_SDL_SubmitGPUCommandBufferAndAcquireFence(SDL_GPUCommandBuf
 	return fence;
 }
 
-const char *__wrap_vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list, vrx_validated_frame_t *frame)
+const char *__wrap_vrx_validate_commands(const vrx_backend_t *backend, const vrx_t2cmd_list_t *list, vrx_validated_frame_t *frame)
 {
 	uint64_t    start     = SDL_GetTicksNS();
 	const char *error     = __real_vrx_validate_commands(backend, list, frame);
@@ -36,7 +36,7 @@ const char *__wrap_vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const v
 	return error;
 }
 
-bool __wrap_vrx_t2_sdlgpu_replay(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, const vrx_validated_frame_t *frame)
+bool __wrap_vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, const vrx_validated_frame_t *frame)
 {
 	uint64_t start = SDL_GetTicksNS();
 	bool     ok =

@@ -1,6 +1,7 @@
 /* Only this test links depth attachments into the demo pipeline and pass.
  * Draws are opaque, have distinct depths within a tile and no side effects. */
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include "../../support/gpu/vrx_gpu_pipeline.h"
 #include <vulkan/vulkan.h>
 #include <assert.h>
@@ -55,7 +56,7 @@ SDL_GPURenderPass *__wrap_SDL_BeginGPURenderPass(SDL_GPUCommandBuffer *cmd, cons
 	return __real_SDL_BeginGPURenderPass(cmd, color, count, &z);
 }
 
-static void record(vrx_t2_sdlgpu_t *b, vrx_encoder_t e, bool adverse, bool buckets)
+static void record(vrx_backend_t *b, vrx_encoder_t e, bool adverse, bool buckets)
 {
 	vrx_gring_slice_t v, i, m;
 	assert(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, STATES * 3 * sizeof(vertex_t), 4, &v));
@@ -139,14 +140,10 @@ int main(int argc, char **argv)
 	depth                            = SDL_CreateGPUTexture(device, &texture);
 	SDL_GPUTransferBuffer *download  = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = WIDTH * HEIGHT * 4});
 	assert(color && depth && download);
-	vrx_t2_sdlgpu_t backend;
-	assert(vrx_t2_sdlgpu_init(&backend, device, window, &(vrx_frame_limits_t){1048576, 1024, 256, 524288, N + 3}));
+	vrx_backend_t backend;
+	assert(vrx_sdlgpu_init(&backend, device, window, &(vrx_frame_limits_t){1048576, 1024, 256, 524288, N + 3}));
 	vrx_sdlgpu_material_t materials[STATES] = {0};
-	backend.pipelines                       = &pipeline;
-	backend.pipeline_count                  = 1;
-	backend.materials                       = materials;
-	backend.material_count                  = STATES;
-	backend.offscreen_target                = color;
+	*vrx_sdlgpu_views(&backend)             = (vrx_sdlgpu_views_t){&pipeline, 1, materials, STATES, color};
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, N, N * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_t2cmd_list_t list   = {0};
@@ -160,11 +157,11 @@ int main(int argc, char **argv)
 		vrx_pass_desc_t pass = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = phases, .phase_count = buckets ? 8 : 1};
 		for (int sample = -5; sample < 101; sample++) {
 			bool ref = sample == -5;
-			assert(vrx_t2_sdlgpu_begin(&backend));
+			assert(vrx_backend_begin(&backend));
 			assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 			record(&backend, vrx_frame_encoder(&frame, 0), adverse, buckets);
 			assert(vrx_frame_compile(&frame, &list, ref ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
-			assert(vrx_t2_sdlgpu_submit(&backend, &list));
+			assert(vrx_backend_submit(&backend, &list));
 			if (sample < -3 || sample == 100)
 				check(device, color, download, number == 0);
 			const vrx_compile_stats_t *t = &list.stats;
@@ -176,7 +173,7 @@ int main(int argc, char **argv)
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 	SDL_ReleaseGPUTransferBuffer(device, download);
 	SDL_ReleaseGPUTexture(device, color);
 	SDL_ReleaseGPUTexture(device, depth);

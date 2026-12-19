@@ -2,7 +2,7 @@
 #include "vrx_gpu_grid.h"
 
 upload_times_t upload_times;
-static void    prepare(vrx_t2_sdlgpu_t *b, grid_t grid, vrx_gring_slice_t *v, vrx_gring_slice_t *i, vrx_gring_slice_t *m)
+static void    prepare(vrx_backend_t *b, grid_t grid, vrx_gring_slice_t *v, vrx_gring_slice_t *i, vrx_gring_slice_t *m)
 {
 	unsigned n = grid.cols * grid.rows;
 	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, n * 3 * sizeof(vertex_t), 4, v));
@@ -78,7 +78,7 @@ static void report(const sample_t *s, unsigned frame, scene_t scene, int n, bool
 	);
 }
 
-static void measure(SDL_GPUDevice *device, vrx_t2_sdlgpu_t *b, SDL_GPUTransferBuffer *download, vrx_frame_t *frame,
+static void measure(SDL_GPUDevice *device, vrx_backend_t *b, SDL_GPUTransferBuffer *download, vrx_frame_t *frame,
 vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *number)
 {
 	const vrx_phase_desc_t phases[]                           = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
@@ -93,7 +93,7 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		sample_t *s    = results + k;
 		upload_times   = (upload_times_t){0};
 		uint64_t start = SDL_GetTicksNS();
-		CHECK(vrx_t2_sdlgpu_begin(b));
+		CHECK(vrx_backend_begin(b));
 		CHECK(vrx_frame_begin(frame, b->resources, &b->transforms, &desc));
 		vrx_gring_slice_t v, i, m;
 		uint64_t          begin = SDL_GetTicksNS();
@@ -107,14 +107,14 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		CHECK(vrx_frame_compile(frame, list, k == 0 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
 #endif
 		uint64_t compiled = SDL_GetTicksNS();
-		CHECK(vrx_t2_sdlgpu_submit(b, list));
+		CHECK(vrx_backend_submit(b, list));
 		uint64_t submitted = SDL_GetTicksNS();
 #ifdef VRX_BENCH_SCHEDULING
 		s->submitted_ns = monotonic_ns();
 #endif
 		s->backend = upload_times;
 		if (latency) {
-			CHECK(SDL_WaitForGPUFences(device, true, &b->state->fences[b->ring.frame_index], 1));
+			CHECK(SDL_WaitForGPUFences(device, true, &((vrx_sdlgpu_state_t *)b->state)->fences[b->ring.frame_index], 1));
 			uint64_t done      = SDL_GetTicksNS();
 			s->latency         = done - start;
 			s->completion_wait = upload_times.wait;
@@ -133,7 +133,7 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		CHECK(s->stats.requested_copies == s->stats.emitted_draws + 3);
 		CHECK(s->stats.emitted_copies == (k ? 3 : inputs + 3));
 		if (k < CHECKS || k == SDL_arraysize(results) - 1)
-			verify(device, b->offscreen_target, download, scene, grid, k == 0);
+			verify(device, vrx_sdlgpu_views(b)->offscreen_target, download, scene, grid, k == 0);
 	}
 	for (int n = -CHECKS - WARMUP; n < SAMPLES; n++)
 		report(results + (n + CHECKS + WARMUP), ++*number, scene, n, latency);
@@ -164,20 +164,16 @@ int main(int argc, char **argv)
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, MAX_INPUT, MAX_INPUT * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_t2cmd_list_t list;
 	vrx_t2cmd_list_init(&list);
-	vrx_t2_sdlgpu_t b;
+	vrx_backend_t b;
 	enum { MIB = 1024 * 1024 };
 	const vrx_frame_limits_t limits = {15 * MIB, 6 * MIB, MIB, 8 * MIB, MAX_INPUT + 3};
-	CHECK(vrx_t2_sdlgpu_init(&b, device, window, &limits));
-	b.pipelines        = pipelines;
-	b.pipeline_count   = 1;
-	b.materials        = materials;
-	b.material_count   = MATERIALS;
-	b.offscreen_target = target;
-	unsigned number    = 0;
+	CHECK(vrx_sdlgpu_init(&b, device, window, &limits));
+	*vrx_sdlgpu_views(&b) = (vrx_sdlgpu_views_t){pipelines, 1, materials, MATERIALS, target};
+	unsigned number       = 0;
 #ifdef VRX_BENCH_POLICIES
 	CHECK(!latency);
-	pipelines[1]     = alpha_pipeline(device, window);
-	b.pipeline_count = 2;
+	pipelines[1]                         = alpha_pipeline(device, window);
+	vrx_sdlgpu_views(&b)->pipeline_count = 2;
 	policies(device, &b, download, &frame, &list, &number);
 #elif defined(VRX_BENCH_SCHEDULING)
 	integrated = getenv("VRX_INTEGRATED") != NULL;
@@ -202,8 +198,8 @@ int main(int argc, char **argv)
 		for (unsigned j = 0; j < SDL_arraysize(names); j++)
 			measure(device, &b, download, &frame, &list, j, grids[g], latency, &number);
 #endif
-	size_t pipeline_count = b.pipeline_count;
-	CHECK(vrx_t2_sdlgpu_fini(&b));
+	size_t pipeline_count = vrx_sdlgpu_views(&b)->pipeline_count;
+	CHECK(vrx_backend_fini(&b));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	for (unsigned i = 0; i < pipeline_count; ++i)

@@ -1,10 +1,11 @@
 #include "internal.h"
 #include <string.h>
 
-static bool execute_op(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
+static bool execute_op(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
 SDL_GPUColorTargetInfo *target, SDL_GPURenderPass **pass, vrx_t2op_t op,
 const uint8_t *data)
 {
+	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
 	switch (op) {
 	case VRX_T2OP_BEGIN_RENDER_PASS: {
 		vrx_t2cmd_render_pass_t cmd;
@@ -24,7 +25,7 @@ const uint8_t *data)
 	case VRX_T2OP_BIND_PIPELINE: {
 		vrx_t2cmd_bind_handle_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
-		SDL_BindGPUGraphicsPipeline(*pass, backend->pipelines[cmd.handle]);
+		SDL_BindGPUGraphicsPipeline(*pass, views->pipelines[cmd.handle]);
 		break;
 	}
 	case VRX_T2OP_BIND_MATERIAL:
@@ -33,7 +34,7 @@ const uint8_t *data)
 	case VRX_T2OP_BIND_SAMPLERS: {
 		vrx_t2cmd_samplers_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
-		SDL_BindGPUFragmentSamplers(*pass, cmd.first, backend->materials[cmd.material].fragment_samplers + cmd.first, cmd.count);
+		SDL_BindGPUFragmentSamplers(*pass, cmd.first, views->materials[cmd.material].fragment_samplers + cmd.first, cmd.count);
 		break;
 	}
 	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
@@ -91,7 +92,7 @@ const uint8_t *data)
 	return true;
 }
 
-bool vrx_t2_sdlgpu_replay(const vrx_t2_sdlgpu_t *backend, SDL_GPUCommandBuffer *commands,
+bool vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
 SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
 {
 
@@ -117,7 +118,7 @@ SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
 		case VRX_T2OP_UPLOAD_BUFFER: {
 			vrx_t2cmd_upload_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			SDL_GPUTransferBufferLocation source = {backend->state->transfers[frame->slot], cmd.source_offset};
+			SDL_GPUTransferBufferLocation source = {((const vrx_sdlgpu_state_t *)backend->state)->transfers[frame->slot], cmd.source_offset};
 			SDL_GPUBufferRegion           dest   = {vrx_registry_native(backend->resources, cmd.destination.buffer), cmd.destination.byte_offset, cmd.destination.byte_size};
 			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
 			break;

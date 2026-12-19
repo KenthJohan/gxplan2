@@ -20,7 +20,7 @@
 #include "vrx/vrx_buffer.h"
 #include "vrx/vrx_geometry.h"
 #include "vrx/vrx_frame.h"
-#include "vrx/vrx_t2_sdlgpu.h"
+#include "vrx/vrx_backend.h"
 #include "vrx/vrx_gcmd.h"
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_transforms.h"

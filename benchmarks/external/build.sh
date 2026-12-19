@@ -31,6 +31,6 @@ fi
 cc -std=gnu11 -O3 -pthread -DFLECS_NDEBUG -c "$flecs/flecs.c" -o "$out/flecs.o"
 cc "${flags[@]}" -DNDEBUG -DFLECS_NDEBUG -pthread -Ivendor/vrx/include -I"$flecs" -I"$out" \
     -I"$bgfx/include" -I"$bgfx/../bx/include" "${paths[@]}" benchmarks/flecs/src/{Vrx,pool}.c \
-    vendor/vrx/src/*.c vendor/vrx/src/{recording,resources,compiler,backend/sdlgpu}/*.c \
+    vendor/vrx/src/*.c vendor/vrx/src/{recording,resources,compiler,backend,backend/sdlgpu}/*.c \
     "$out/flecs.o" "$bgfx"/.build/linux64_gcc/bin/lib{bgfx,bimg,bx}Release.a \
     -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so "${sdl[@]}" -lstdc++ -lX11 -ldl -lm -o "$out/compare"

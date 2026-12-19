@@ -75,7 +75,7 @@ static void *produce(void *arg)
 
 static void run(unsigned workers)
 {
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   list   = {0};
 	vrx_frame_limits_t limits = {CAP + 512, 256, 256, CAP, N};
@@ -130,7 +130,7 @@ static void run(unsigned workers)
 				names[pool.policy], workers, pool.bytes, trial, N / pool.step, retries, N * (8 - pool.bytes), sizeof(vrx_upload_request_t),
 				N / pool.step * sizeof(*pool.blocks), limits.staging_bytes - CAP,
 				limits.storage_bytes - pool.ring->uploads->used.destination[VRX_FRAME_STORAGE], t->peak_bytes, reserve, joined - start, end - joined, end - start);
-			assert(vrx_t2_sdlgpu_cancel(&backend));
+			assert(vrx_backend_cancel(&backend));
 		}
 	}
 	pool.stop = true;
@@ -140,7 +140,7 @@ static void run(unsigned workers)
 	assert(!pthread_barrier_destroy(&pool.barrier));
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 int main(void)

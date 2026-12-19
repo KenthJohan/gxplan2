@@ -1,6 +1,7 @@
 /* Offscreen controls for the real SDL backend. Read back outside the
  * measured series, with the same render pass even in the no-copy case. */
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include "../../../support/rendering/pipelines.h"
 #include "../../../vendor/vrx/src/resources/registry.h"
 #include "vrx_upload_times.h"
@@ -79,7 +80,7 @@ static const scene_t experiments[] = {
 
 /* Keep geometry, vertex traffic and visible output equal. Only the selected
  * slices and phase boundaries change between draw controls. */
-static void draw_grid(const scene_t *s, vrx_frame_t *frame, vrx_t2_sdlgpu_t *backend)
+static void draw_grid(const scene_t *s, vrx_frame_t *frame, vrx_backend_t *backend)
 {
 	kind_t   kind   = s->kind;
 	unsigned chunks = kind == MIXED ? s->size : 1;
@@ -162,7 +163,7 @@ static void upload(const scene_t *s, vrx_gring_allocator_t *ring, uint8_t seed)
 
 #include "vrx_gpu_placement.h"
 
-static void verify(const scene_t *s, SDL_GPUDevice *device, vrx_t2_sdlgpu_t *backend,
+static void verify(const scene_t *s, SDL_GPUDevice *device, vrx_backend_t *backend,
 SDL_GPUTransferBuffer *download, uint32_t *reference, bool first, uint8_t seed)
 {
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
@@ -171,7 +172,7 @@ SDL_GPUTransferBuffer *download, uint32_t *reference, bool first, uint8_t seed)
 	CHECK(pass);
 	bool image = s->kind == MIXED || s->kind <= PHASES || (s->kind == BULK && !s->size);
 	if (image) {
-		SDL_GPUTextureRegion       src = {.texture = backend->offscreen_target, .w = WIDTH, .h = HEIGHT, .d = 1};
+		SDL_GPUTextureRegion       src = {.texture = vrx_sdlgpu_views(backend)->offscreen_target, .w = WIDTH, .h = HEIGHT, .d = 1};
 		SDL_GPUTextureTransferInfo dst = {.transfer_buffer = download};
 		SDL_DownloadFromGPUTexture(pass, &src, &dst);
 		if (s->kind == MIXED) {
@@ -268,7 +269,7 @@ int main(int argc, char **argv)
 	unsigned number = 0;
 	for (unsigned i = 0; i < (experiment ? SDL_arraysize(experiments) : SDL_arraysize(scenes)); ++i) {
 		const scene_t     *s = (experiment ? experiments : scenes) + i;
-		vrx_t2_sdlgpu_t    backend;
+		vrx_backend_t      backend;
 		uint32_t           capacity = !experiment && s->kind == BULK ? 64 * MIB : MIB;
 		vrx_frame_limits_t limits   = {capacity, MIB, MIB, capacity, WRITES};
 		if (experiment) {
@@ -280,12 +281,8 @@ int main(int argc, char **argv)
 				limits.staging_bytes = 2 * MIB;
 			}
 		}
-		CHECK(vrx_t2_sdlgpu_init(&backend, device, window, &limits));
-		backend.pipelines               = pipelines;
-		backend.pipeline_count          = 2;
-		backend.materials               = &material;
-		backend.material_count          = 1;
-		backend.offscreen_target        = target;
+		CHECK(vrx_sdlgpu_init(&backend, device, window, &limits));
+		*vrx_sdlgpu_views(&backend)     = (vrx_sdlgpu_views_t){pipelines, 2, &material, 1, target};
 		const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
 		const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}},
 		     .phases                              = phases,
@@ -296,7 +293,7 @@ int main(int argc, char **argv)
 			bool    ref  = n == -WARMUP - 2;
 			uint8_t seed = n < -WARMUP ? 7 : (uint8_t)(n + 11);
 			upload_times = (upload_times_t){0};
-			CHECK(vrx_t2_sdlgpu_begin(&backend));
+			CHECK(vrx_backend_begin(&backend));
 			if (ref && s->kind == FRAGMENTED)
 				prime(&backend, device);
 			CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
@@ -317,7 +314,7 @@ int main(int argc, char **argv)
 				packing = SDL_GetTicksNS() - packing;
 			}
 			CHECK(vrx_frame_compile(&frame, &list, ref || s->kind == SWEEP ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
-			CHECK(vrx_t2_sdlgpu_submit(&backend, &list));
+			CHECK(vrx_backend_submit(&backend, &list));
 			const vrx_compile_stats_t *t           = &list.stats;
 			bool                       partitioned = experiment && (!strategy || bulk);
 			bool                       packed      = repack || (conditional && (s->kind == INTERLEAVED || (s->kind == MIXED && s->size >= 64)));
@@ -354,7 +351,7 @@ int main(int argc, char **argv)
 			t->useful_bytes, t->transferred_bytes, t->peak_bytes + extra, t->t1_bytes, list.head, t->compile_ns, backend.cpu_frame_ns, packing, produce,
 			t->copy_ns, upload_times.wait, upload_times.validate, upload_times.replay, upload_times.submit);
 		}
-		CHECK(vrx_t2_sdlgpu_fini(&backend));
+		CHECK(vrx_backend_fini(&backend));
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);

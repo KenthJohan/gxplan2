@@ -88,7 +88,7 @@ static void *worker(void *arg)
 static void measure(unsigned workers)
 {
 	vrx_frame_t        frame;
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_t2cmd_list_t   list   = {0};
 	vrx_frame_limits_t limits = {N * 80 + 512, 256, 256, N * 80, 4};
 	test_backend_init_limits(&backend, &limits);
@@ -163,7 +163,7 @@ static void measure(unsigned workers)
 					assert(index == a);
 				}
 			}
-			assert(vrx_t2_sdlgpu_cancel(&backend));
+			assert(vrx_backend_cancel(&backend));
 			if (trial >= 0)
 				printf("%s,%u,%d,%u,%" PRIu64 ",%" PRIu64 "\n", names[k], workers, trial, N, longest, total);
 		}
@@ -177,7 +177,7 @@ static void measure(unsigned workers)
 	assert(!pthread_barrier_destroy(&pool.barrier));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 int main(void)
 {

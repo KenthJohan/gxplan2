@@ -1,32 +1,30 @@
 #include "internal.h"
-#ifdef VRX_BENCH_VALIDATION
-#include <SDL3/SDL_timer.h>
-#endif
 #include <string.h>
-#include "../../attachment.h"
+#include "../attachment.h"
 
-/* A delta may reuse a slot only when both objects match the last
- * established material. Explicit ranges are ordered and disjoint. */
+/* Inheritance is legal only across equal texture AND sampler identities.
+ * The previous count is zero at a pipeline or layout change. */
 typedef struct {
-	const vrx_sdlgpu_material_t *previous, *current;
-	uint32_t                     next;
+	uint32_t previous, previous_count;
+	uint32_t current, count, next;
 } sampler_state_t;
 
-static bool inherited(const sampler_state_t *state, uint32_t end)
+static bool inherited(const vrx_device_t *device, const sampler_state_t *state, uint32_t end)
 {
 	if (end == state->next)
 		return true;
-	if (!state->previous || end > state->previous->fragment_sampler_count)
+	if (end > state->previous_count)
 		return false;
 	for (uint32_t i = state->next; i < end; ++i) {
-		SDL_GPUTextureSamplerBinding a = state->previous->fragment_samplers[i], b = state->current->fragment_samplers[i];
+		vrx_sampler_pair_t a = device->pair(device->context, state->previous, i);
+		vrx_sampler_pair_t b = device->pair(device->context, state->current, i);
 		if (a.texture != b.texture || a.sampler != b.sampler)
 			return false;
 	}
 	return true;
 }
 
-const char *vrx_validate_commands(const vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list,
+const char *vrx_validate_commands(const vrx_backend_t *backend, const vrx_t2cmd_list_t *list,
 vrx_validated_frame_t *validated)
 {
 	if (!list || !list->buffer || !list->head || list->head > list->capacity)
@@ -38,6 +36,8 @@ vrx_validated_frame_t *validated)
 		return "Stale VRX frame command list";
 	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(backend->resources, &snapshot);
+	const vrx_device_t     *device   = &snapshot.device;
+	const vrx_bindings_t   *bindings = backend->state->bindings;
 	sampler_state_t         samplers = {0};
 	uint32_t                layout   = 0;
 	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
@@ -52,7 +52,7 @@ vrx_validated_frame_t *validated)
 #endif
 	while (cursor < list->head) {
 #ifdef VRX_BENCH_VALIDATION
-		uint64_t start = SDL_GetTicksNS();
+		uint64_t start = device->clock_ns();
 #endif
 		vrx_t2cmd_op_t op;
 		if (list->head - cursor < sizeof(op))
@@ -106,8 +106,8 @@ vrx_validated_frame_t *validated)
 			if (!pass)
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_PIPELINE) {
-				if (!backend->pipelines || cmd.handle >= backend->pipeline_count ||
-				    (backend->state->bindings && !vrx_pool_pinned(&backend->state->bindings->pipelines, cmd.handle)) || !backend->pipelines[cmd.handle])
+				if ((bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->pipelines, cmd.handle))) ||
+				    !backend->state->ops->pipeline(backend->state, cmd.handle))
 					return "Invalid VRX pipeline or material";
 				pipeline = true;
 				samplers = (sampler_state_t){0};
@@ -115,13 +115,13 @@ vrx_validated_frame_t *validated)
 				material = vertex = matrix = index = false;
 				transform_table = index_table = instance_index_offset = false;
 			} else {
-				if (!pipeline || !backend->materials || cmd.handle >= backend->material_count ||
-				    (backend->state->bindings && !vrx_pool_pinned(&backend->state->bindings->materials, cmd.handle)) ||
-				    (backend->materials[cmd.handle].fragment_sampler_count && !backend->materials[cmd.handle].fragment_samplers))
+				uint32_t count;
+				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
+				    !device->material_size(device->context, cmd.handle, &count))
 					return "Invalid VRX pipeline or material";
-				if (material && !inherited(&samplers, samplers.current->fragment_sampler_count))
+				if (material && !inherited(device, &samplers, samplers.count))
 					goto invalid;
-				samplers = (sampler_state_t){samplers.current, &backend->materials[cmd.handle], 0};
+				samplers = (sampler_state_t){samplers.current, samplers.count, cmd.handle, count, 0};
 				material = true;
 			}
 			break;
@@ -129,14 +129,14 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_BIND_SAMPLERS: {
 			vrx_t2cmd_samplers_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (!pass || !material || cmd.material >= backend->material_count || &backend->materials[cmd.material] != samplers.current ||
+			if (!pass || !material || cmd.material != samplers.current ||
 			    !cmd.count || cmd.first < samplers.next ||
-			    cmd.first > samplers.current->fragment_sampler_count ||
-			    cmd.count > samplers.current->fragment_sampler_count - cmd.first || !inherited(&samplers, cmd.first))
+			    cmd.first > samplers.count ||
+			    cmd.count > samplers.count - cmd.first || !inherited(device, &samplers, cmd.first))
 				goto invalid;
 			samplers.next = cmd.first + cmd.count;
 			for (uint32_t i = cmd.first; i < samplers.next; ++i) {
-				SDL_GPUTextureSamplerBinding pair = samplers.current->fragment_samplers[i];
+				vrx_sampler_pair_t pair = device->pair(device->context, samplers.current, i);
 				if (!pair.texture || !pair.sampler)
 					goto invalid;
 			}
@@ -202,9 +202,9 @@ vrx_validated_frame_t *validated)
 			     !matrix))
 				goto invalid;
 			vrx_t2cmd_bind_buffer_t binding = op.op == VRX_T2OP_DRAW_INDEXED ? index_binding : vertex_binding;
-			if (!inherited(&samplers, samplers.current->fragment_sampler_count))
+			if (!inherited(device, &samplers, samplers.count))
 				goto invalid;
-			samplers.next = samplers.current->fragment_sampler_count;
+			samplers.next = samplers.count;
 			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
 				return "Invalid VRX draw count";
 			if (op.op == VRX_T2OP_DRAW_INDEXED) {
@@ -232,7 +232,7 @@ vrx_validated_frame_t *validated)
 			goto invalid;
 		}
 #ifdef VRX_BENCH_VALIDATION
-		uint64_t elapsed = SDL_GetTicksNS() - start;
+		uint64_t elapsed = device->clock_ns() - start;
 		unsigned group   = op.op == VRX_T2OP_UPLOAD_BUFFER ? UPLOAD_COST : op.op <= VRX_T2OP_END_RENDER_PASS ? PASS_COST :
 		                                                                   op.op >= VRX_T2OP_DRAW_INDEXED    ? DRAW_COST :
 		                                                                                                       BIND_COST;

@@ -7,7 +7,7 @@
 #include <string.h>
 #include <pthread.h>
 
-static vrx_gcmd_array_t array_draw(vrx_t2_sdlgpu_t *backend)
+static vrx_gcmd_array_t array_draw(vrx_backend_t *backend)
 {
 	return (vrx_gcmd_array_t){
 	.geometry       = {.vertices = {test_buffer(backend, VRX_BUFFER_VERTEX, 64), 0, 64}, .vertex_stride = 4, .count = 3},
@@ -15,7 +15,7 @@ static vrx_gcmd_array_t array_draw(vrx_t2_sdlgpu_t *backend)
 	};
 }
 
-static vrx_gcmd_indexed_t indexed_draw(vrx_t2_sdlgpu_t *backend, vrx_gring_slice_t matrices)
+static vrx_gcmd_indexed_t indexed_draw(vrx_backend_t *backend, vrx_gring_slice_t matrices)
 {
 	return (vrx_gcmd_indexed_t){
 	.geometry = {
@@ -91,7 +91,7 @@ _Static_assert(_Generic(((vrx_t2cmd_list_t *)0)->buffer, const uint8_t *: 1, def
 static void test_recording(void)
 {
 	vrx_frame_t      frame;
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
 	assert(!vrx_frame_init(&frame, &(vrx_encoder_desc_t){0, 1, 1}));
@@ -129,8 +129,8 @@ static void test_recording(void)
 	assert(list.stats.t1_bytes == 3 * 16 + sizeof(draw) + 2 * 64);
 	assert(!vrx_encoder_array(worker, meta, &draw));
 	assert(!vrx_frame_begin(&frame, backend.resources, &backend.transforms, &test_desc));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped); /* compact but unbound */
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped); /* compact but unbound */
+	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
 	draw.geometry.count = 3;
 	assert(!vrx_encoder_array(worker, meta, &draw)); /* stale encoder */
@@ -138,7 +138,7 @@ static void test_recording(void)
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(!list.stats.input_draws && !list.stats.t1_bytes);
 	assert(!vrx_encoder_array(worker, meta, &draw)); /* unused capacity after sealing */
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
 	worker = vrx_frame_encoder(&frame, 0);
 	assert(vrx_encoder_array(worker, meta, &draw));
@@ -148,7 +148,7 @@ static void test_recording(void)
 	assert(!vrx_transforms_alloc(&backend.transforms, 1, &matrices));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void test_ring(void)
@@ -269,7 +269,7 @@ static void test_transforms(void)
 	free(mapped);
 }
 
-static void begin_gapped(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame, vrx_gring_slice_t *a, vrx_gring_slice_t *gap, vrx_gring_slice_t *b)
+static void begin_gapped(vrx_backend_t *backend, vrx_frame_t *frame, vrx_gring_slice_t *a, vrx_gring_slice_t *gap, vrx_gring_slice_t *b)
 {
 	test_begin(backend, frame);
 	assert(vrx_transforms_alloc(&backend->transforms, 1, a));
@@ -281,7 +281,7 @@ static void test_indexed_batch_compile(void)
 {
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init(&backend, 256);
 	vrx_gring_slice_t transform_a, gap, transform_b;
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
@@ -295,14 +295,14 @@ static void test_indexed_batch_compile(void)
 	draw.transforms = gap.destination;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.transforms           = transform_a.destination;
 	draw.instance_count       = 3;
 	draw.transforms.byte_size = 3 * VRX_TRANSFORM_BYTES;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.instance_count    = 1;
 	draw.transforms        = transform_a.destination;
@@ -342,7 +342,7 @@ static void test_indexed_batch_compile(void)
 	assert(indices[0].index == transform_a.destination.byte_offset / sizeof(float[16]));
 	assert(indices[1].index == transform_b.destination.byte_offset / sizeof(float[16]));
 
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.transforms = transform_a.destination;
 	draw.flags      = 0;
@@ -362,7 +362,7 @@ static void test_indexed_batch_compile(void)
 	assert(draw_count == 2);
 
 	/* Full binding ranges, strides and index formats affect compatibility. */
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
 	assert(vrx_transforms_alloc(&backend.transforms, 1, &transform_a));
 	draw.transforms = transform_a.destination;
@@ -380,7 +380,7 @@ static void test_indexed_batch_compile(void)
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* The first and last matrices come from adjacent allocations. A matching
@@ -388,7 +388,7 @@ static void test_indexed_batch_compile(void)
 static void test_dense_ranges(void)
 {
 	vrx_frame_t      frame;
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_t2cmd_list_t list = {0};
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 1, 128}));
 	test_backend_init(&backend, 512);
@@ -421,14 +421,14 @@ static void test_dense_ranges(void)
 			else
 				assert(!list.head && !list.stats.input_draws && gpu.mapped);
 		}
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
-static void begin_validation(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame, vrx_gcmd_indexed_t *valid,
+static void begin_validation(vrx_backend_t *backend, vrx_frame_t *frame, vrx_gcmd_indexed_t *valid,
 vrx_gring_slice_t *transform, vrx_gring_slice_t *gap)
 {
 	vrx_gring_slice_t later;
@@ -442,7 +442,7 @@ static void test_validation(void)
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
 	vrx_t2cmd_list_t list;
 	vrx_t2cmd_list_init(&list);
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init(&backend, 512);
 	vrx_gring_slice_t  transform = {0}, gap;
 	vrx_gcmd_indexed_t valid     = indexed_draw(&backend, transform);
@@ -458,7 +458,7 @@ static void test_validation(void)
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));              \
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)                                       \
 			assert(!vrx_frame_compile(&frame, &list, mode) && !list.head);                              \
-		assert(vrx_t2_sdlgpu_cancel(&backend));                                                         \
+		assert(vrx_backend_cancel(&backend));                                                           \
 	} while (0)
 	REJECT(geometry.index_format, 3);
 	REJECT(geometry.index_format, VRX_INDEX_NONE);
@@ -498,7 +498,7 @@ static void test_validation(void)
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	vrx_gcmd_array_t   array    = array_draw(&backend);
 	vrx_buffer_slice_t vertices = array.geometry.vertices;
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	vrx_gring_slice_t v;
 	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 16, 4, &v));
@@ -506,34 +506,34 @@ static void test_validation(void)
 	array.geometry.vertices.byte_offset = 132; /* Past the used partition, within physical capacity. */
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.vertices = vertices;
 	array.geometry.count    = UINT32_MAX;
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.count   = 3;
 	array.geometry.indices = valid.geometry.indices;
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 
 	/* Replay validates the snapshot independently of T1, before unmapping. */
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.indices = (vrx_buffer_slice_t){0};
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	--list.head;
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 	++list.head;
 	vrx_t2cmd_op_t invalid = {UINT32_MAX};
 	memcpy((uint8_t *)list.buffer, &invalid, sizeof(invalid));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &valid));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
@@ -550,15 +550,15 @@ static void test_validation(void)
 			vrx_t2cmd_bind_buffer_t bad = saved;
 			bad.slice.buffer.id ^= UINT64_C(1) << 32;
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			bad                 = saved;
 			bad.slice.byte_size = 1;
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			bad              = saved;
 			bad.element_size = 3;
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			memcpy(data, &saved, sizeof(saved));
 		} else if (op.op == VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER || op.op == VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER) {
 			vrx_t2cmd_bind_storage_t saved;
@@ -566,11 +566,11 @@ static void test_validation(void)
 			vrx_t2cmd_bind_storage_t bad = saved;
 			bad.buffer                   = v.destination.buffer;
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			bad = saved;
 			bad.slot ^= 1;
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			memcpy(data, &saved, sizeof(saved));
 		} else if (op.op == VRX_T2OP_UPLOAD_BUFFER) {
 			vrx_t2cmd_upload_buffer_t upload;
@@ -586,7 +586,7 @@ static void test_validation(void)
 			assert(offset.index == 12);
 			vrx_t2cmd_instance_index_offset_t bad = {op.op, 0};
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			memcpy(data, &offset, sizeof(offset));
 		} else if (op.op == VRX_T2OP_DRAW_INDEXED) {
 			vrx_t2cmd_draw_t saved;
@@ -594,18 +594,18 @@ static void test_validation(void)
 			vrx_t2cmd_draw_t bad = saved;
 			bad.count            = UINT32_MAX;
 			memcpy(data, &bad, sizeof(bad));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			memcpy(data, &saved, sizeof(saved));
 		}
 		cursor += width;
 	}
 	assert(indices);
 	indices[0].index = 1;
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list));
+	assert(!vrx_backend_submit(&backend, &list));
 	assert(gpu.mapped && strstr(SDL_GetError(), "transform index in instance list"));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 int main(void)

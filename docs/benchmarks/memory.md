@@ -50,7 +50,7 @@ The 1k endpoints differ by about 1 GB. Device destruction released a substantial
 
 | Allocation | Reuse rule |
 |---|---|
-| Mapped transfer per slot | [Begin](../../vendor/vrx/src/backend/sdlgpu/submit.c) waits and retires the selected slot before mapping with cycling disabled. Cancellation unmaps without advancing the slot. |
+| Mapped transfer per slot | [Begin](../../vendor/vrx/src/backend/submit.c) waits and retires the selected slot before mapping with cycling disabled. Cancellation unmaps without advancing the slot. |
 | Shared vertex, index and storage buffers | The same fence protects disjoint destination ranges. [Replay](../../vendor/vrx/src/backend/sdlgpu/replay.c) disables cycling on every partial upload. Whole-buffer rotation could lose earlier writes needed by later draws. |
 | Persistent and imported buffers | Recording pins survive release and recompilation. Submission retains allocation references through completion, cancellation drops pins. The external owner retains imports. |
 | T1, T2 and compiler jobs | Producers join before compilation. The synchronous executor joins before publication or reuse. SDL has recorded native work by submit return. SDL owns native command storage. |

@@ -153,9 +153,19 @@ static uint32_t phase_work(const vrx_workspace_t *w, const vrx_executor_t *execu
 	return s->count - largest;
 }
 
-static uint64_t elapsed(uint64_t *start)
+static inline uint64_t now_ns(vrx_clock_t clock_ns)
 {
-	uint64_t now = vrx_now_ns(), duration = now - *start;
+#ifdef VRX_BENCH_NO_COMPILER_TIMERS
+	(void)clock_ns;
+	return 0;
+#else
+	return clock_ns();
+#endif
+}
+
+static uint64_t elapsed(vrx_clock_t clock_ns, uint64_t *start)
+{
+	uint64_t now = now_ns(clock_ns), duration = now - *start;
 	*start = now;
 	return duration;
 }
@@ -164,11 +174,14 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 {
 	if (!list)
 		return false;
-	uint64_t start = vrx_now_ns();
-	vrx_t2cmd_list_clear(list);
 	if ((mode != VRX_COMPILE_OPTIMIZED && mode != VRX_COMPILE_REFERENCE) ||
-	    !frame || !frame->recording || !frame->recording->generation)
+	    !frame || !frame->recording || !frame->recording->generation) {
+		vrx_t2cmd_list_clear(list);
 		return false;
+	}
+	vrx_clock_t clock_ns = vrx_registry_clock(frame->recording->resources);
+	uint64_t    start    = now_ns(clock_ns);
+	vrx_t2cmd_list_clear(list);
 	const vrx_recording_t *r    = frame->recording;
 	vrx_gring_allocator_t *ring = r->transforms->ring;
 	if (!vrx_registry_active(r->resources, ring, r->generation) || !ring->mapped_base)
@@ -182,22 +195,23 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 		list->workspace = calloc(1, sizeof(*list->workspace));
 	vrx_workspace_t     *w     = list->workspace;
 	vrx_compile_stats_t *stats = &list->stats;
+	uint64_t             stage = now_ns(clock_ns);
 	if (!w || !vrx_schedule_gather(&w->schedule, r, stats))
 		goto fail;
-	uint64_t       stage = vrx_now_ns();
+	stats->gather_ns = elapsed(clock_ns, &stage);
 	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(r->resources, &snapshot);
-	stats->resolve_ns = elapsed(&stage);
+	stats->resolve_ns = elapsed(clock_ns, &stage);
 	jobs_t jobs       = {.workspace = w, .validation = vrx_validation(&snapshot, r->transforms)};
 	bool   shared_indexed;
 	if (!validate_all(&jobs, executor, thresholds.validate, &shared_indexed))
 		goto fail;
-	stats->validate_ns = elapsed(&stage);
+	stats->validate_ns = elapsed(clock_ns, &stage);
 	vrx_schedule_partition(&w->schedule);
 	if (!prepare_phases(w, r))
 		goto fail;
 	stats->peak_bytes += r->phase_count * sizeof(vrx_phase_plan_t);
-	stats->partition_ns     = elapsed(&stage);
+	stats->partition_ns     = elapsed(clock_ns, &stage);
 	const vrx_schedule_t *s = &w->schedule;
 	jobs.inputs             = (vrx_inputs_t){
 	            .snapshot        = &snapshot,
@@ -212,30 +226,30 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 		work = phase_work(w, executor);
 	if (!run(&jobs, executor, work, thresholds.order, s->phase_count, order))
 		goto fail;
-	stats->sort_ns = elapsed(&stage);
+	stats->sort_ns = elapsed(clock_ns, &stage);
 	if (!run(&jobs, executor, work, thresholds.batch, s->phase_count, batch))
 		goto fail;
-	stats->batch_ns = elapsed(&stage);
+	stats->batch_ns = elapsed(clock_ns, &stage);
 	if (!vrx_allocate_tables(w, ring, stats))
 		goto fail;
-	stats->allocate_ns = elapsed(&stage);
+	stats->allocate_ns = elapsed(clock_ns, &stage);
 	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
 		goto fail;
-	stats->instance_ns = elapsed(&stage);
+	stats->instance_ns = elapsed(clock_ns, &stage);
 	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
-	stats->copy_ns     = elapsed(&stage);
+	stats->copy_ns     = elapsed(clock_ns, &stage);
 	bool parallel_emit = executor && executor->workers >= thresholds.emit_workers && stats->emitted_draws >= thresholds.emit;
 	if (!vrx_emit(list, &snapshot, parallel_emit ? executor : NULL))
 		goto fail;
-	stats->emit_ns      = elapsed(&stage);
+	stats->emit_ns      = elapsed(clock_ns, &stage);
 	list->ring          = ring;
 	list->generation    = ring->generation;
 	list->staging_size  = plan->used.staging;
 	list->plan_revision = plan->revision;
 	vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
 	stats->peak_bytes += vrx_uploads_working_bytes(plan) + r->transforms->capacity + list->head + w->copies.count * sizeof(*w->copies.commands);
-	stats->compile_ns = vrx_now_ns() - start;
+	stats->compile_ns = now_ns(clock_ns) - start;
 	return true;
 fail:
 	vrx_uploads_rollback(plan);

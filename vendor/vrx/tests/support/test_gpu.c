@@ -82,26 +82,23 @@ bool SDLCALL SDL_WaitForGPUIdle(SDL_GPUDevice *device)
 	return !gpu.fail_idle;
 }
 
-void test_backend_init(vrx_t2_sdlgpu_t *backend, uint32_t capacity)
+void test_backend_init(vrx_backend_t *backend, uint32_t capacity)
 {
 	vrx_frame_limits_t limits = test_limits(capacity);
 	test_backend_init_limits(backend, &limits);
 }
 
-void test_backend_init_limits(vrx_t2_sdlgpu_t *backend, const vrx_frame_limits_t *limits)
+void test_backend_init_limits(vrx_backend_t *backend, const vrx_frame_limits_t *limits)
 {
 	static SDL_GPUGraphicsPipeline    *pipeline                   = (SDL_GPUGraphicsPipeline *)&gpu;
 	static const vrx_sdlgpu_material_t materials[UINT16_MAX + 1u] = {0};
 	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
 	gpu = (test_gpu_t){0};
-	assert(vrx_t2_sdlgpu_init(backend, (SDL_GPUDevice *)&gpu, (SDL_Window *)&gpu, limits));
-	backend->pipelines      = &pipeline;
-	backend->pipeline_count = 1;
-	backend->materials      = materials;
-	backend->material_count = SDL_arraysize(materials);
+	assert(vrx_sdlgpu_init(backend, (SDL_GPUDevice *)&gpu, (SDL_Window *)&gpu, limits));
+	*vrx_sdlgpu_views(backend) = (vrx_sdlgpu_views_t){&pipeline, 1, materials, SDL_arraysize(materials), NULL};
 }
 
-vrx_buffer_handle_t test_buffer(vrx_t2_sdlgpu_t *backend, vrx_buffer_usage_t usage, uint32_t bytes)
+vrx_buffer_handle_t test_buffer(vrx_backend_t *backend, vrx_buffer_usage_t usage, uint32_t bytes)
 {
 	vrx_buffer_handle_t buffer;
 	vrx_buffer_desc_t   desc = {bytes, usage, VRX_MEMORY_GPU, "test"};
@@ -113,8 +110,8 @@ static const vrx_phase_desc_t phase     = {VRX_PHASE_STRICT};
 static const vrx_pass_desc_t  pass      = {.phases = &phase, .phase_count = 1};
 const vrx_frame_desc_t        test_desc = {&pass, 1};
 
-void test_begin(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame)
+void test_begin(vrx_backend_t *backend, vrx_frame_t *frame)
 {
-	assert(vrx_t2_sdlgpu_begin(backend));
+	assert(vrx_backend_begin(backend));
 	assert(vrx_frame_begin(frame, backend->resources, &backend->transforms, &test_desc));
 }

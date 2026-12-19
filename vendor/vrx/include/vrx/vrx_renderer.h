@@ -1,24 +1,18 @@
 #pragma once
 /** @file
- * @brief Renderer-owned recording, compilation and SDL submission.
+ * @brief Renderer-owned recording, compilation and backend submission.
  */
 #include "vrx/vrx_frame.h"
-#include "vrx/vrx_t2_sdlgpu.h"
+#include "vrx/vrx_backend.h"
 
 /** @brief Stable owner of one recording and its outstanding submissions. */
 typedef struct vrx_renderer vrx_renderer_t;
 
 /** @brief Setup options. Zero capacity fields select the documented defaults. */
 typedef struct {
-	SDL_Window           *window;                 /**< Application window. */
-	SDL_GPUDevice        *device;                 /**< Borrow with claimed window or leave null to create and claim. */
-	SDL_GPUShaderFormat   formats;                /**< New device shader formats. Defaults to SPIR-V. */
-	const char           *driver;                 /**< Optional new device driver. */
-	bool                  debug;                  /**< Request new device debugging. */
-	SDL_GPUTexture       *offscreen_target;       /**< Optional borrowed color target on the supplied device. */
 	vrx_frame_limits_t    limits;                 /**< Per-slot budgets. */
 	vrx_encoder_desc_t    encoders;               /**< Worker count and per-worker budgets. */
-	uint32_t              max_instances_per_draw; /**< Zero selects UINT32_MAX. */
+	uint32_t              max_instances_per_draw; /**< Zero selects the device ceiling. */
 	vrx_compile_mode_t    mode;                   /**< Optimized by default. */
 	const vrx_executor_t *executor;               /**< Optional borrowed synchronous executor. */
 } vrx_renderer_desc_t;
@@ -30,23 +24,17 @@ typedef struct {
 	uint64_t            cpu_frame_ns;  /**< Begin through submission including slot wait. */
 } vrx_renderer_stats_t;
 
-/** @brief Setup. Initialize a renderer and its backend.
- * @param desc Configuration copied at creation except borrowed objects.
- * @return Renderer or NULL with SDL error.
+/** @brief Query the selected device before choosing workload limits.
+ * @param renderer Live renderer.
+ * @return Supported targets and instance ceiling.
  */
-vrx_renderer_t *vrx_renderer_create(const vrx_renderer_desc_t *desc);
+vrx_capabilities_t vrx_renderer_capabilities(const vrx_renderer_t *renderer);
 
 /** @brief Teardown. Cancel, drain and free all owned resources.
  * @param renderer Renderer or NULL.
  * @return False on failed wait. Retry with the same renderer.
  */
 bool vrx_renderer_destroy(vrx_renderer_t *renderer);
-
-/** @brief Setup. Access the device for application assets.
- * @param renderer Live renderer.
- * @return Borrowed device.
- */
-SDL_GPUDevice *vrx_renderer_device(vrx_renderer_t *renderer);
 
 /** @brief Setup. Create persistent storage between frames.
  * @param renderer Live renderer.
@@ -56,31 +44,6 @@ SDL_GPUDevice *vrx_renderer_device(vrx_renderer_t *renderer);
  * @return False on failure. No handle is published.
  */
 bool vrx_renderer_buffer(vrx_renderer_t *renderer, const vrx_buffer_desc_t *desc, const void *data, vrx_buffer_handle_t *out);
-
-/** @brief Setup. Register borrowed GPU storage through completion.
- * @param renderer Live renderer.
- * @param native Borrowed native buffer.
- * @param desc Actual size and usage.
- * @param out New handle.
- * @return False on invalid descriptor or exhaustion.
- */
-bool vrx_renderer_import_buffer(vrx_renderer_t *renderer, SDL_GPUBuffer *native, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
-
-/** @brief Setup. Create an owned pipeline.
- * @param renderer Live renderer.
- * @param info Application pipeline description.
- * @param out New handle.
- * @return False on exhaustion or creation failure.
- */
-bool vrx_renderer_pipeline(vrx_renderer_t *renderer, const SDL_GPUGraphicsPipelineCreateInfo *info, vrx_pipeline_handle_t *out);
-
-/** @brief Setup. Copy a material and borrow its textures and samplers through completion.
- * @param renderer Live renderer.
- * @param desc Fragment bindings.
- * @param out New handle.
- * @return False on invalid input or exhaustion.
- */
-bool vrx_renderer_material(vrx_renderer_t *renderer, const vrx_sdlgpu_material_t *desc, vrx_material_handle_t *out);
 
 /** @brief Invalidate a buffer after joining workers. Recorded draws retain it.
  * @param renderer Live renderer.

@@ -194,6 +194,11 @@ bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)
 	return true;
 }
 
+vrx_clock_t vrx_registry_clock(const vrx_resources_t *r)
+{
+	return r->device.clock_ns;
+}
+
 void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 {
 	r->device     = device;

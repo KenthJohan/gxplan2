@@ -60,7 +60,7 @@ static uint32_t pack_producers(vrx_gring_allocator_t *ring)
 
 /* Read the submitted slot before reuse. Only this test needs native access
  * to the private frame buffers. Pack storage before vertex for comparison. */
-static void download_buffer(vrx_t2_sdlgpu_t *backend, SDL_GPUCopyPass *pass, SDL_GPUTransferBuffer *download,
+static void download_buffer(vrx_backend_t *backend, SDL_GPUCopyPass *pass, SDL_GPUTransferBuffer *download,
 vrx_frame_arena_t arena, uint32_t bytes, uint32_t offset)
 {
 	vrx_gring_allocator_t        *ring   = &backend->ring;
@@ -72,7 +72,7 @@ vrx_frame_arena_t arena, uint32_t bytes, uint32_t offset)
 }
 
 /* Initialize real destination gaps in all slots before any measured work. */
-static void prime(vrx_t2_sdlgpu_t *b, SDL_GPUDevice *device)
+static void prime(vrx_backend_t *b, SDL_GPUDevice *device)
 {
 	SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = 16 * WRITES};
 	SDL_GPUTransferBuffer          *src  = SDL_CreateGPUTransferBuffer(device, &info);

@@ -2,7 +2,7 @@
 #include "pool.h"
 #include "test_gpu.h"
 #include "../../../vendor/vrx/src/compiler/plan.h"
-#include "../../../vendor/vrx/src/backend/sdlgpu/internal.h"
+#include "../../../vendor/vrx/src/backend/internal.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,7 +46,7 @@ static int compare(const void *x, const void *y)
 }
 
 /* Check physical bindings, interval cuts and every logical record. */
-static void replay(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list, unsigned n, unsigned extra, bool reference)
+static void replay(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, unsigned n, unsigned extra, bool reference)
 {
 	vrx_validated_frame_t checked;
 	assert(!vrx_validate_commands(backend, list, &checked));
@@ -142,7 +142,7 @@ static uint64_t process_time(void)
 
 static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shape, unsigned incompatible, const enum strategy *modes, unsigned nmodes)
 {
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){N * 80, 256, 256, N * 80, N + 1});
 	vrx_frame_t frame;
 	unsigned    per = (n + ARENAS - 1) / ARENAS;
@@ -163,14 +163,14 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 				bindings[m][j] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&bindings[m && j % 2][j], (SDL_GPUSampler *)&gpu};
 			materials[m] = (vrx_sdlgpu_material_t){bindings[m], 4};
 		}
-		backend.materials      = materials;
-		backend.material_count = 2;
+		vrx_sdlgpu_views(&backend)->materials      = materials;
+		vrx_sdlgpu_views(&backend)->material_count = 2;
 	}
 	vrx_pass_desc_t passes[16];
 	unsigned        pass_count = fragmented ? phases : 1;
 	for (unsigned p = 0; p < pass_count; p++)
 		passes[p] = (vrx_pass_desc_t){.id = p, .phases = policies + p, .phase_count = phases / pass_count};
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, pass_count}));
 	vrx_gring_slice_t matrices;
 	unsigned          extra = shape == HEAVY ? N - n : 0;
@@ -280,7 +280,7 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	free(copy);
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void header(void)

@@ -103,7 +103,7 @@ void render(Frame *f, Sample *s, bool audit)
 	if (c.scene == UI)
 		phases[0].order = VRX_PHASE_STRICT;
 	vrx_pass_desc_t pass = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = phases, .phase_count = c.scene == MIXED_WORLD ? 4 : w->views};
-	REQUIRE(vrx_t2_sdlgpu_begin(&f->backend));
+	REQUIRE(vrx_backend_begin(&f->backend));
 	REQUIRE(vrx_frame_begin(&f->frame, f->backend.resources, &f->backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 	project(f, s);
 	uint64_t start = SDL_GetTicksNS();
@@ -134,7 +134,7 @@ void render(Frame *f, Sample *s, bool audit)
 #else
 	(void)audit;
 #endif
-	REQUIRE(vrx_t2_sdlgpu_submit(&f->backend, &f->list));
+	REQUIRE(vrx_backend_submit(&f->backend, &f->list));
 	s->packing   = packed - start;
 	s->recording = recorded - packed;
 	s->compile   = compiled - recorded;
@@ -246,12 +246,8 @@ void run_case(Config c, int samples)
 	vrx_t2cmd_list_init(&f.list);
 	uint32_t           storage = (80 * n + 255) & ~255u;
 	vrx_frame_limits_t limits  = {storage + 73728, 65536, 8192, storage, n * 2 + 2};
-	REQUIRE(vrx_t2_sdlgpu_init(&f.backend, device, window, &limits));
-	f.backend.pipelines              = &pipeline;
-	f.backend.pipeline_count         = 1;
-	f.backend.materials              = materials;
-	f.backend.material_count         = TEXTURES;
-	f.backend.offscreen_target       = target;
+	REQUIRE(vrx_sdlgpu_init(&f.backend, device, window, &limits));
+	*vrx_sdlgpu_views(&f.backend)    = (vrx_sdlgpu_views_t){&pipeline, 1, materials, TEXTURES, target};
 	f.backend.max_instances_per_draw = 16384;
 	uint64_t last_tick               = 0;
 	int      end                     = samples == 1 ? samples : samples + 11;
@@ -280,7 +276,7 @@ void run_case(Config c, int samples)
 		if (trial == -4 || trial == samples - 1 || trial == end - 1)
 			compare(&f);
 	}
-	REQUIRE(vrx_t2_sdlgpu_fini(&f.backend));
+	REQUIRE(vrx_backend_fini(&f.backend));
 	vrx_t2cmd_list_free(&f.list);
 	vrx_frame_fini(&f.frame);
 	free(f.instances);

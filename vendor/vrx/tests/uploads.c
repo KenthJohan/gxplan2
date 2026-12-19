@@ -5,7 +5,7 @@
 
 static void test_ranges(void)
 {
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
@@ -44,7 +44,7 @@ static void test_ranges(void)
 		draw.geometry.vertices.byte_size   = invalid[trial][1];
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	assert(list.stats.emitted_copies == 2 && list.stats.requested_copies == 3);
 	assert(list.stats.useful_bytes == 17 && list.stats.transferred_bytes == 20 && list.staging_size == 28);
@@ -61,7 +61,7 @@ static void test_ranges(void)
 			memcpy(&binding, list.buffer + cursor, sizeof(binding));
 			binding.slice.byte_offset = 0;
 			memcpy((uint8_t *)list.buffer + cursor, &binding, sizeof(binding));
-			assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+			assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 			assert(strstr(SDL_GetError(), "vertex buffer binding"));
 			rejected = true;
 		}
@@ -70,12 +70,12 @@ static void test_ranges(void)
 	assert(rejected);
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void test_compiler_reservations(void)
 {
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   first = {0}, second = {0};
 	vrx_frame_limits_t limits = {512, 256, 256, 256, 2};
@@ -113,8 +113,8 @@ static void test_compiler_reservations(void)
 	assert(first.staging_size == 160 && first.stats.requested_copies == 2 && first.stats.emitted_copies == 1);
 	assert(vrx_frame_compile(&frame, &second, VRX_COMPILE_OPTIMIZED));
 	assert(second.staging_size == first.staging_size && second.plan_revision != first.plan_revision);
-	assert(!vrx_t2_sdlgpu_submit(&backend, &first) && gpu.mapped && strstr(SDL_GetError(), "Stale"));
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(!vrx_backend_submit(&backend, &first) && gpu.mapped && strstr(SDL_GetError(), "Stale"));
+	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
 	vrx_gring_slice_t storage;
 	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 257, 4, &storage));
@@ -126,7 +126,7 @@ static void test_compiler_reservations(void)
 	vrx_t2cmd_list_free(&first);
 	vrx_t2cmd_list_free(&second);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 enum { WORKERS = 4,
@@ -153,7 +153,7 @@ static void *produce(void *arg)
 
 static void test_joined_writes(void)
 {
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   list   = {0};
 	vrx_frame_limits_t limits = {12 * WORDS, 4 * WORDS, 4 * WORDS, 4 * WORDS, WORKERS * EACH};
@@ -195,12 +195,12 @@ static void test_joined_writes(void)
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void test_blocks(void)
 {
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   list   = {0};
 	vrx_frame_limits_t limits = {768, 256, 256, 256, 6};
@@ -249,14 +249,14 @@ static void test_blocks(void)
 	/* Reject a forged copy covering the unowned gap, even in bounds. */
 	copies[1].destination.byte_size = 16;
 	memcpy(data, copies, sizeof(copies));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
 	assert(list.stats.emitted_copies == 6);
 	memcpy(copies, list.buffer + sizeof(vrx_t2cmd_op_t), sizeof(copies));
 	assert(copies[0].source_offset == 512 && copies[1].source_offset == 528 && copies[2].source_offset == 0);
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 int main(void)

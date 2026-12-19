@@ -12,14 +12,14 @@ int main(void)
 			bool   persistent = modes[j] == VRX_COMPILE_OPTIMIZED;
 			if (persistent)
 				pool_init(&pool.pool, scene->workers);
-			assert(vrx_t2_sdlgpu_begin(&ctx.backend));
+			assert(vrx_backend_begin(&ctx.backend));
 			assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.transforms, &ctx.desc));
 			targets_t targets = produce(scene, &ctx.frame, &ctx.backend.transforms, ctx.buffers, &pool, persistent);
 			if (persistent)
 				pool_fini(&pool.pool);
 			assert(vrx_frame_compile(&ctx.frame, &ctx.list, modes[j]));
 			verify(scene, &ctx.list, ctx.order, ctx.expected, ctx.storage, modes[j] == VRX_COMPILE_REFERENCE, ctx.buffers, targets);
-			assert(vrx_t2_sdlgpu_cancel(&ctx.backend));
+			assert(vrx_backend_cancel(&ctx.backend));
 		}
 		replay_fini(&ctx);
 	}

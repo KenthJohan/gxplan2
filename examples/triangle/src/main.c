@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,12 +54,12 @@ int main(int argc, char **argv)
 	window = SDL_CreateWindow("VRX particles", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE);
 	if (!window)
 		goto cleanup;
-	renderer = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .debug = true});
+	renderer = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .debug = true});
 	Scene scene;
 	if (!renderer || !triangle_mesh(renderer, &scene.geometry) ||
 	    !triangle_pipeline(renderer, window, false, triangle_frag, sizeof(triangle_frag), 0, &scene.triangle) ||
 	    !triangle_pipeline(renderer, window, true, triangle_frag, sizeof(triangle_frag), 0, &scene.particles) ||
-	    !vrx_renderer_material(renderer, &(vrx_sdlgpu_material_t){0}, &scene.material))
+	    !vrx_sdlgpu_material(renderer, &(vrx_sdlgpu_material_t){0}, &scene.material))
 		goto cleanup;
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
 	const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0.05f, 0.06f, 0.09f, 1}},

@@ -16,7 +16,7 @@ cc -std=gnu11 -O3 -pthread -DFLECS_NDEBUG -c "$flecs/flecs.c" -o "$build/flecs.o
 if [[ ${2:-} == --paired ]]; then flags+=(-DVRX_PAIRED_END); fi
 cc "${flags[@]}" -DNDEBUG -DFLECS_NDEBUG -DVRX_OWNERSHIP -pthread -Ivendor/vrx/include -I"$flecs" \
     "$src"/{main,sdl}.c benchmarks/flecs/src/{Vrx,pool}.c vendor/vrx/src/*.c \
-    vendor/vrx/src/{recording,resources,compiler,backend/sdlgpu}/*.c "$build/flecs.o" \
+    vendor/vrx/src/{recording,resources,compiler,backend,backend/sdlgpu}/*.c "$build/flecs.o" \
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=posix_memalign \
     -L"$build" -Wl,-rpath,'$ORIGIN' -l:timing.so "${sdl[@]}" -lm -o "$build/compare"
 export VK_ADD_LAYER_PATH="$build" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing

@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6K.2 Shared renderer and backend contracts
+
+Verified 2026-12-19 on `c5954ef` plus this change. [Contracts](vendor/vrx/README.md#backend-selection-and-capabilities) · [API review and T2 audit](docs/benchmarks/contracts.md) · [Raw evidence](docs/vrx-6k2/) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)
+
+Acceptance required portable compiler and resource interfaces, common managed and explicit lifetimes, independent decisions on each T2 alternative, preserved slice and shader semantics, the existing SDL suites and both public examples. Shared code now validates T2, owns frame slots and retires pins from native submission outcomes. The portable suite linked without SDL. Nine SDL suites, both examples, shader ID readbacks in both modes and the shared checks passed. All 53 native binding summaries matched after unifying nested clocks.
+
+Retain the current encoding. First index and descriptor caching are possible with existing operands. Keep zero vertex and instance offsets to preserve shader-visible IDs. Native execution and comparative encoding measurements remain in 6K.3 and 6K.4.
+
 ## 6K.1 Direct Vulkan reference
 
 Verified 2026-12-19 on `e2927f7` plus this change. [Results](docs/benchmarks/vulkan.md) · [Raw samples](docs/vrx-6k1/) · [Reproduction](benchmarks/external/README.md#direct-vulkan-reference) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)

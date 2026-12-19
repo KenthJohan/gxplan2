@@ -116,7 +116,7 @@ static void teardown(void)
 	fini_graphics();
 }
 
-static vrx_t2_sdlgpu_t    backend;
+static vrx_backend_t      backend;
 static vrx_frame_t        frame;
 static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
@@ -131,20 +131,16 @@ static void setup_vrx(const SceneInput *s, bool managed)
 	vrx_encoder_desc_t encoders = {1, s->count, s->count * sizeof(vrx_gcmd_indexed_t)};
 	vrx_frame_limits_t limits   = {v + i + m, v, i, m, s->count + 3};
 	if (managed) {
-		renderer = vrx_renderer_create(&(vrx_renderer_desc_t){.device = device, .window = window, .offscreen_target = target, .limits = limits, .encoders = encoders});
+		renderer = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.device = device, .window = window, .offscreen_target = target, .renderer.limits = limits, .renderer.encoders = encoders});
 		CHECK(renderer);
 		CHECK(triangle_pipeline(renderer, window, false, shader, sizeof shader, 1, &managed_pipeline));
 		for (unsigned j = 0; j < MATERIALS; ++j)
-			CHECK(vrx_renderer_material(renderer, materials + j, managed_materials + j));
+			CHECK(vrx_sdlgpu_material(renderer, materials + j, managed_materials + j));
 	} else {
 		CHECK(vrx_frame_init(&frame, &encoders));
 		vrx_t2cmd_list_init(&list);
-		CHECK(vrx_t2_sdlgpu_init(&backend, device, window, &limits));
-		backend.pipelines        = &pipeline;
-		backend.pipeline_count   = 1;
-		backend.materials        = materials;
-		backend.material_count   = MATERIALS;
-		backend.offscreen_target = target;
+		CHECK(vrx_sdlgpu_init(&backend, device, window, &limits));
+		*vrx_sdlgpu_views(&backend) = (vrx_sdlgpu_views_t){&pipeline, 1, materials, MATERIALS, target};
 	}
 	if (s->resident) {
 		for (unsigned a = 0; a < 2; a++) {
@@ -152,7 +148,7 @@ static void setup_vrx(const SceneInput *s, bool managed)
 			if (managed)
 				CHECK(vrx_renderer_buffer(renderer, &desc, a ? (void *)s->indices : (void *)s->vertices, &geometry[a].buffer));
 			else
-				CHECK(vrx_t2_sdlgpu_import_buffer(&backend, buffers[a], &desc, &geometry[a].buffer));
+				CHECK(vrx_sdlgpu_backend_import_buffer(&backend, buffers[a], &desc, &geometry[a].buffer));
 			geometry[a].byte_size = sizes[a];
 		}
 	}
@@ -192,7 +188,7 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	if (renderer)
 		CHECK(vrx_renderer_begin(renderer, &desc));
 	else {
-		CHECK(vrx_t2_sdlgpu_begin(&backend));
+		CHECK(vrx_backend_begin(&backend));
 		CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
 	}
 	uint64_t begun = SDL_GetTicksNS();
@@ -259,7 +255,7 @@ static void render_vrx(const SceneInput *s, Observation *o)
 #ifndef VRX_OWNERSHIP
 		o->compile = SDL_GetTicksNS() - recorded;
 #endif
-		CHECK(vrx_t2_sdlgpu_submit(&backend, &list));
+		CHECK(vrx_backend_submit(&backend, &list));
 		stats = list.stats;
 		o->t2 = list.head;
 	}
@@ -283,7 +279,7 @@ static void fini_vrx(void)
 		if (buffers[0])
 			for (unsigned a = 0; a < 2; a++)
 				CHECK(vrx_buffer_release(backend.resources, geometry[a].buffer));
-		CHECK(vrx_t2_sdlgpu_fini(&backend));
+		CHECK(vrx_backend_fini(&backend));
 		vrx_frame_fini(&frame);
 		vrx_t2cmd_list_free(&list);
 	}

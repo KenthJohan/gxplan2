@@ -7,12 +7,12 @@
 
 static void declarations(void)
 {
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 2, 512}));
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	vrx_phase_desc_t phase     = {0};
 	vrx_pass_desc_t  passes[2] = {{.id = 255, .phases = &phase, .phase_count = 1}, {.id = 3, .color.load = VRX_LOAD}};
 	vrx_frame_desc_t desc      = {passes, 2};
@@ -61,8 +61,8 @@ static void declarations(void)
 	assert(vrx_encoder_array(e, (vrx_draw_t){.pass = 255, .phase = 65535}, &draw));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(list.stats.emitted_draws == 1);
-	assert(vrx_t2_sdlgpu_cancel(&backend));
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_cancel(&backend));
+	assert(vrx_backend_begin(&backend));
 	passes[0] = (vrx_pass_desc_t){0};
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
@@ -70,7 +70,7 @@ static void declarations(void)
 	assert(!list.stats.emitted_draws && !list.stats.emitted_copies);
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static const unsigned expected[] = {
@@ -84,7 +84,7 @@ static const unsigned expected[] = {
 
 static void shuffled(void)
 {
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
@@ -102,7 +102,7 @@ static void shuffled(void)
     {.id = 1, .phase_count = 1, .phases = phases, .color.load = VRX_LOAD},
     };
 	for (unsigned run = 0; run < 16; ++run) {
-		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_backend_begin(&backend));
 		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, 2}));
 		for (unsigned j = 0; j < 21; ++j) {
 			unsigned id = (j * 5 + run) % 21, k = id % 4;
@@ -148,18 +148,18 @@ static void shuffled(void)
 			}
 			assert(begun == 2 && ended == 2 && seen == 21 && list.stats.emitted_draws == 21);
 		}
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* Near red over far blue, both half opaque. A state-first inversion yields
  * 0.25 red. Exercise different materials on both shared and distinct pipelines. */
 static void alpha(void)
 {
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
@@ -171,7 +171,7 @@ static void alpha(void)
 	const vrx_phase_desc_t phase = {VRX_PHASE_BACK_TO_FRONT};
 	const vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
 	for (unsigned pipe = 0; pipe < 2; ++pipe) {
-		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_backend_begin(&backend));
 		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 1), (vrx_draw_t){.pipeline = pipe, .material = 1, .sequence = 1, .depth = 1}, &draw));
@@ -194,23 +194,23 @@ static void alpha(void)
 			}
 			assert(red == 0.5f && list.stats.emitted_draws == 2);
 		}
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void intervals(void)
 {
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 1024);
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, 4, 512}));
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_STRICT}, {VRX_PHASE_FRONT_TO_BACK}};
 	const vrx_pass_desc_t  pass     = {.phases = phases, .phase_count = 2};
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_gring_slice_t matrices;
 	assert(vrx_transforms_alloc(&backend.transforms, 10, &matrices));
@@ -264,7 +264,7 @@ static void intervals(void)
 	}
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&list);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* Each worker is locally sorted. Duplicates may straddle a boundary,
@@ -274,7 +274,7 @@ static void duplicates(void)
 	const uint32_t ids[][4] = {
 	{0, 1, 1, 3}, {3, 7, 7, 15}, {0, 1, 1, UINT32_MAX}, {42, 42, 42, 42},
 	{UINT32_MAX - 3, UINT32_MAX - 2, UINT32_MAX - 2, UINT32_MAX}};
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 256);
@@ -283,7 +283,7 @@ static void duplicates(void)
 	const vrx_phase_desc_t phase = {VRX_PHASE_OPAQUE};
 	const vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
 	for (size_t test = 0; test < SDL_arraysize(ids); test++) {
-		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_backend_begin(&backend));
 		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 		for (unsigned j = 0; j < 4; j++) {
 			vrx_draw_t meta = {.sequence = ids[test][j], .material = j, .flags = j == 2 ? VRX_BOUNDARY_BEFORE : 0};
@@ -293,11 +293,11 @@ static void duplicates(void)
 			assert(!vrx_frame_compile(&frame, &list, mode));
 			assert(!list.head && !list.stats.input_draws);
 		}
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* Reuse the same workspace across fast and general paths. The middle
@@ -313,7 +313,7 @@ static void state_runs(void)
 		CUT,
 		MANY,
 		AGAIN };
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_frame_t      frame;
 	vrx_t2cmd_list_t list = {0};
 	test_backend_init(&backend, 1024);
@@ -328,7 +328,7 @@ static void state_runs(void)
 	        .index_format          = VRX_INDEX_U16,
 	        .count                 = 3}};
 	for (unsigned test = SHARED; test <= AGAIN; test++) {
-		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_backend_begin(&backend));
 		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t matrices;
 		assert(vrx_transforms_alloc(&backend.transforms, 7, &matrices));
@@ -387,11 +387,11 @@ static void state_runs(void)
 				}
 			}
 		}
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 int main(void)

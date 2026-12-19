@@ -1,7 +1,7 @@
 #include "pool.h"
 #include "test_gpu.h"
 #include "../src/compiler/plan.h"
-#include "../src/backend/sdlgpu/internal.h"
+#include "../src/backend/internal.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -13,19 +13,19 @@ static void planned(enum failure failure)
 {
 	test_pool_t pool = {.delay = true};
 	pool_init(&pool, 5);
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_frame_limits_t limits = {2560, 256, 256, 2048, failure == ALLOCATION ? 7 : 32};
 	test_backend_init_limits(&backend, &limits);
 	backend.max_instances_per_draw = 3;
 	/* Missing final material fails emission after all tables and copies exist. */
 	if (failure == EMISSION)
-		backend.material_count = 1;
+		vrx_sdlgpu_views(&backend)->material_count = 1;
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 16, 2048}));
 	vrx_t2cmd_list_t a = {0}, b = {0};
 	vrx_phase_desc_t phases[5] = {0};
 	vrx_pass_desc_t  pass      = {.phases = phases, .phase_count = 5};
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_encoder_t     e = vrx_frame_encoder(&frame, 0);
 	vrx_gring_slice_t matrices;
@@ -124,7 +124,7 @@ static void planned(enum failure failure)
 	vrx_t2cmd_list_free(&a);
 	vrx_t2cmd_list_free(&b);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* Keep the 6G.3B instance distribution but put the largest draw one
@@ -134,7 +134,7 @@ static void reject_large_indivisible(void)
 	enum { packets = 16384,
 		instances  = 100000,
 		largest    = instances - packets + 1 };
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){instances * 80, 256, 256, instances * 80, packets + 1});
 	backend.max_instances_per_draw = largest - 1;
 	vrx_frame_t frame;
@@ -162,15 +162,15 @@ static void reject_large_indivisible(void)
 		pool.calls = 0;
 	}
 	pool_fini(&pool);
-	assert(vrx_t2_sdlgpu_cancel(&backend));
+	assert(vrx_backend_cancel(&backend));
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void reject_indivisible(void)
 {
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init(&backend, 512);
 	backend.max_instances_per_draw = 1;
 	vrx_frame_t frame;
@@ -193,24 +193,24 @@ static void reject_indivisible(void)
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), meta, &draw));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)
 			assert(!vrx_frame_compile(&frame, &list, mode) && !list.head && backend.ring.uploads->used.count == 1);
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 static void reject_missing_pairs(void)
 {
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init(&backend, 256);
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 2, 256}));
-	vrx_t2cmd_list_t             list        = {0};
-	SDL_GPUTextureSamplerBinding bindings[]  = {{(SDL_GPUTexture *)&gpu, (SDL_GPUSampler *)&gpu}, {(SDL_GPUTexture *)&frame, (SDL_GPUSampler *)&gpu}};
-	vrx_sdlgpu_material_t        materials[] = {{bindings, 1}, {bindings + 1, 1}};
-	backend.materials                        = materials;
-	backend.material_count                   = 2;
+	vrx_t2cmd_list_t             list          = {0};
+	SDL_GPUTextureSamplerBinding bindings[]    = {{(SDL_GPUTexture *)&gpu, (SDL_GPUSampler *)&gpu}, {(SDL_GPUTexture *)&frame, (SDL_GPUSampler *)&gpu}};
+	vrx_sdlgpu_material_t        materials[]   = {{bindings, 1}, {bindings + 1, 1}};
+	vrx_sdlgpu_views(&backend)->materials      = materials;
+	vrx_sdlgpu_views(&backend)->material_count = 2;
 	test_begin(&backend, &frame);
 	vrx_gcmd_array_t array = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	for (unsigned i = 0; i < 2; ++i)
@@ -228,17 +228,17 @@ static void reject_missing_pairs(void)
 	vrx_t2cmd_samplers_t invalid = {VRX_T2OP_BIND_SAMPLERS, 1, UINT32_MAX, 1};
 	uint8_t             *bytes   = (uint8_t *)list.buffer + last;
 	memcpy(bytes, &invalid, sizeof(invalid));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 	invalid.first    = 0;
 	invalid.material = 0;
 	memcpy(bytes, &invalid, sizeof(invalid));
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 	list.head -= sizeof(invalid);
 	memmove(bytes, bytes + sizeof(invalid), list.head - last);
-	assert(!vrx_t2_sdlgpu_submit(&backend, &list) && gpu.mapped);
+	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 enum input_case { DIFFERENT_MESH,
@@ -255,14 +255,14 @@ static void worker_boundaries(enum input_case which)
 		PER        = 40 };
 	test_pool_t pool = {.delay = true};
 	pool_init(&pool, WORKERS);
-	vrx_t2_sdlgpu_t backend;
-	uint32_t        capacity = which == TABLE_LIMIT ? 1024 : 4096;
+	vrx_backend_t backend;
+	uint32_t      capacity = which == TABLE_LIMIT ? 1024 : 4096;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){capacity, 256, 256, capacity, 256});
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){WORKERS, PER, PER * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
 	vrx_pass_desc_t  pass     = {.phases = phases, .phase_count = 2};
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_gring_slice_t matrices, hole, tail;
 	assert(vrx_transforms_alloc(&backend.transforms, 2, &matrices));
@@ -334,7 +334,7 @@ static void worker_boundaries(enum input_case which)
 	vrx_t2cmd_list_free(&serial);
 	vrx_t2cmd_list_free(&parallel);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* One encoder, one phase and a run larger than a job. Keep an effect
@@ -342,7 +342,7 @@ static void worker_boundaries(enum input_case which)
 static void single_phase(void)
 {
 	enum { N = 16384 };
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){N * 80, 256, 256, N * 80, N + 1});
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, N, N * sizeof(vrx_gcmd_indexed_t)}));
@@ -396,20 +396,20 @@ static void single_phase(void)
 		vrx_validated_frame_t checked;
 		assert(!vrx_validate_commands(&backend, &b, &checked));
 		free(copy);
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	pool_fini(&pool);
 	vrx_t2cmd_list_free(&a);
 	vrx_t2cmd_list_free(&b);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* Each job starts after a draw. Exercise inherited slots, uniforms and
  * geometry, including cuts before empty phases and an empty pass. */
 static void range_bindings(void)
 {
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init(&backend, 256);
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
@@ -420,14 +420,12 @@ static void range_bindings(void)
 			pairs[m][i] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&pairs[m && !(i % 2)][i], (SDL_GPUSampler *)&gpu};
 		materials[m] = (vrx_sdlgpu_material_t){pairs[m], 4};
 	}
-	backend.materials                    = materials;
-	backend.material_count               = 2;
-	SDL_GPUGraphicsPipeline *pipelines[] = {backend.pipelines[0], backend.pipelines[0]};
-	backend.pipelines                    = pipelines;
-	backend.pipeline_count               = 2;
+	vrx_sdlgpu_views_t      *views       = vrx_sdlgpu_views(&backend);
+	SDL_GPUGraphicsPipeline *pipelines[] = {views->pipelines[0], views->pipelines[0]};
+	*views                               = (vrx_sdlgpu_views_t){pipelines, 2, materials, 2, NULL};
 	vrx_phase_desc_t phases[3]           = {0};
 	vrx_pass_desc_t  passes[]            = {{.phases = phases, .phase_count = 3}, {.id = 1}, {.id = 2, .phases = phases, .phase_count = 1}, {.id = 3}};
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, 4}));
 	vrx_gcmd_array_t draw = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	for (unsigned i = 0; i < 8; i++) {
@@ -459,15 +457,15 @@ static void range_bindings(void)
 	vrx_t2cmd_list_free(&a);
 	vrx_t2cmd_list_free(&b);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 /* One producer tail leaves a twelve-byte gap to the first table.
  * Eleven records exactly fill both the byte budget and request log. */
 static void suffix_capacity(bool partitioned, bool over)
 {
-	vrx_t2_sdlgpu_t backend;
-	uint32_t        base = partitioned ? 512 : 0;
+	vrx_backend_t backend;
+	uint32_t      base = partitioned ? 512 : 0;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){base + 256, 256, 256, 256, over ? 14 : 13});
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 12, 1024}));
@@ -509,7 +507,7 @@ static void suffix_capacity(bool partitioned, bool over)
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 
 int main(void)

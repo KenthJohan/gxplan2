@@ -1,10 +1,11 @@
 #pragma once
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include "pipelines.h"
 
 static inline bool triangle_pipeline(vrx_renderer_t *renderer, SDL_Window *window, bool particles, const void *code, size_t size, unsigned samplers, vrx_pipeline_handle_t *out)
 {
-	SDL_GPUDevice *device = vrx_renderer_device(renderer);
+	SDL_GPUDevice *device = vrx_sdlgpu_device(renderer);
 	SDL_GPUShader *vertex = triangle_vertex_shader(device, particles);
 	if (!vertex)
 		return false;
@@ -13,7 +14,7 @@ static inline bool triangle_pipeline(vrx_renderer_t *renderer, SDL_Window *windo
 	if (fragment) {
 		SDL_GPUColorTargetDescription     color = {.format = SDL_GetGPUSwapchainTextureFormat(device, window)};
 		SDL_GPUGraphicsPipelineCreateInfo info  = triangle_pipeline_info(&color, vertex, fragment);
-		ok                                      = vrx_renderer_pipeline(renderer, &info, out);
+		ok                                      = vrx_sdlgpu_pipeline(renderer, &info, out);
 		SDL_ReleaseGPUShader(device, fragment);
 	}
 	SDL_ReleaseGPUShader(device, vertex);

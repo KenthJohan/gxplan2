@@ -2,6 +2,7 @@
 
 /* SDL allocation and completion doubles. Exercise VRX only via public headers. */
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include <assert.h>
 
 typedef struct {
@@ -23,10 +24,10 @@ static inline vrx_frame_limits_t test_limits(uint32_t bytes)
 	return (vrx_frame_limits_t){bytes, bytes, bytes, bytes, bytes / 4};
 }
 
-void test_backend_init_limits(vrx_t2_sdlgpu_t *backend, const vrx_frame_limits_t *limits);
+void test_backend_init_limits(vrx_backend_t *backend, const vrx_frame_limits_t *limits);
 
-void                test_backend_init(vrx_t2_sdlgpu_t *backend, uint32_t capacity);
-vrx_buffer_handle_t test_buffer(vrx_t2_sdlgpu_t *backend, vrx_buffer_usage_t usage, uint32_t bytes);
-void                test_begin(vrx_t2_sdlgpu_t *backend, vrx_frame_t *frame);
+void                test_backend_init(vrx_backend_t *backend, uint32_t capacity);
+vrx_buffer_handle_t test_buffer(vrx_backend_t *backend, vrx_buffer_usage_t usage, uint32_t bytes);
+void                test_begin(vrx_backend_t *backend, vrx_frame_t *frame);
 
 extern const vrx_frame_desc_t test_desc;

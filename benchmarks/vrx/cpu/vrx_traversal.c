@@ -2,7 +2,7 @@
  * setup, replay, or reconstruction of payloads in the measured interval. */
 #include "test_gpu.h"
 #include "../../../vendor/vrx/src/compiler/plan.h"
-#include "../../../vendor/vrx/src/backend/sdlgpu/internal.h"
+#include "../../../vendor/vrx/src/backend/internal.h"
 #include <SDL3/SDL_timer.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -23,14 +23,14 @@ static uint32_t mix(uint32_t x)
 static void measure(bool unique)
 {
 	vrx_frame_t        frame;
-	vrx_t2_sdlgpu_t    backend;
+	vrx_backend_t      backend;
 	vrx_t2cmd_list_t   list   = {0};
 	vrx_frame_limits_t limits = {N * 80, 256, 256, N * 80, N + 1};
 	test_backend_init_limits(&backend, &limits);
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, N, N * sizeof(vrx_indexed_packet_t)}));
 	vrx_phase_desc_t phase = {VRX_PHASE_OPAQUE};
 	vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
-	assert(vrx_t2_sdlgpu_begin(&backend));
+	assert(vrx_backend_begin(&backend));
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_encoder_t     worker = vrx_frame_encoder(&frame, 0);
 	vrx_gring_slice_t matrices;
@@ -104,7 +104,7 @@ static void measure(bool unique)
 		free(views[i]);
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 int main(void)
 {

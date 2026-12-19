@@ -1,8 +1,40 @@
-# VRX SDL GPU backend
+# VRX renderer and backend contracts
+
+## Backend selection and capabilities
+
+Include `<vrx.h>` for portable recording, compilation, resources and frame
+execution. Include `<vrx/vrx_sdlgpu.h>` at SDL setup and import sites.
+The backend factory selects the device independently of compile mode,
+encoder count and executor. SDL GPU is implemented. Native Vulkan execution
+is planned for 6K.3. There is no implicit backend substitution.
+
+| Contract | Owner |
+|---|---|
+| Frame, T2 storage, compiler settings and managed registrations | Shared renderer |
+| Staging slots, validation, pin transfer, cancellation and retirement | Shared backend lifecycle for managed and explicit callers |
+| Device, presentation, mapping, initialization copies, native bindings, replay and completion proof | Selected backend, subject to borrowing rules below |
+
+Every backend must provide array and indexed draws, U16 and U32 indices,
+both record layouts, the declared attachment operations, three independently
+reusable slots and the requested target. Query `vrx_renderer_capabilities`
+or `vrx_backend_capabilities` for supported target types and the hardware
+or API instance ceiling. Zero managed draw limit selects that ceiling.
+An explicit limit must be positive and cannot exceed it. Unsupported targets
+or limits fail at setup or explicit begin before mapping. The backend reports
+the unsupported capability through its error channel (`SDL_GetError()` for
+SDL). An indivisible oversized draw fails compilation. No mode or worker
+setting relaxes these checks.
+
+The backend borrows explicit pipeline and material tables. Set
+`*vrx_sdlgpu_views(&backend)` before begin. Keep views immutable through
+submission and native objects alive through completion. Compact indices are
+local to those tables or to pinned managed registrations. A material slot
+matches only when both texture and sampler identities match. Native caches
+must include layout and resource lifetime, never just a reusable index.
 
 ## Managed renderer
 
-Create a window and pass it to `vrx_renderer_create`. The renderer owns the
+Create a window and pass it to `vrx_sdlgpu_create`. The renderer owns the
 recording arenas, command list, registry, mappings and fences. A null device
 selects a new SDL device (default SPIR-V) and claims the window. A supplied
 device requires an already claimed window. VRX releases the claim and destroys
@@ -14,8 +46,8 @@ the renderer for another destroy attempt. Never use an encoder after destruction
 
 Zero fields select defaults independently. Each of three slots has 2 MiB staging,
 512 KiB vertex, 256 KiB index, 1280 KiB storage and 8192 logical uploads.
-One worker has 4096 packets and 512 KiB of payload. Override `limits` and
-`encoders` to fit the workload. Compiler scratch and T2 grow to peak demand.
+One worker has 4096 packets and 512 KiB of payload. Override `renderer.limits` and
+`renderer.encoders` to fit the workload. Compiler scratch and T2 grow to peak demand.
 There are 29 persistent buffer slots and 256 each for pipelines and materials.
 Check all results. SDL errors describe setup, allocation and frame failures.
 An encoder rejects stale bindings, invalid metadata and exhausted packet or
@@ -27,13 +59,14 @@ initial data spans exactly the descriptor size. VRX zero-pads the final transfer
 word, submits a setup copy and waits before publishing the handle. Only the
 original length is drawable. A failed wait or unfenced submission retains
 storage for teardown and blocks further frames. Native imports remain borrowed.
-Create pipelines from application SDL create info. Material registration copies
+Use `vrx_sdlgpu_pipeline` with SDL create info and `vrx_sdlgpu_import_buffer` for borrowed buffers.
+`vrx_sdlgpu_material` copies
 the binding array, borrowing textures and samplers. Keep all borrowed native
 objects alive through completion, including after unregistering their handles.
 Serialize registration and release with workers and frame operations.
 
 ```c
-vrx_renderer_t *r = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window});
+vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window});
 if (!r)
     return false;
 /* Set up geometry, pipeline and material once. Destroy r on exit. */
@@ -74,7 +107,7 @@ debug name (copied on creation). Lifetime is separate. Use
 `vrx_buffer_create` for persistent owned buffers. GPU memory supports vertex,
 index or read-only graphics storage usage. Upload and readback memory use
 copy-source and copy-destination usage respectively and cannot be drawn.
-`vrx_t2_sdlgpu_import_buffer` borrows an existing GPU buffer. Supply its true
+`vrx_sdlgpu_backend_import_buffer` borrows an existing GPU buffer. Supply its true
 size and usage and retain it until every referencing submission completes.
 VRX never frees imports. Use imports for prefilled static geometry. Frame uploads target
 three registry-owned GPU buffers, each partitioned by frame slot and
@@ -84,7 +117,7 @@ created for one SDL usage. Their private identities occupy three of the
 ```c
 vrx_buffer_handle_t vertices;
 vrx_buffer_desc_t desc = { 60, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "triangle" };
-if (!vrx_t2_sdlgpu_import_buffer(&backend, native_vertices, &desc, &vertices))
+if (!vrx_sdlgpu_backend_import_buffer(&backend, native_vertices, &desc, &vertices))
     return false;
 vrx_geometry_t mesh = {
     .vertices = { vertices, 0, 60 }, .vertex_stride = 20, .count = 3
@@ -133,8 +166,13 @@ vrx_frame_limits_t limits = {
     .staging_bytes = 4096, .vertex_bytes = 1024, .index_bytes = 512,
     .storage_bytes = 2560, .max_uploads = 128
 };
-if (!vrx_t2_sdlgpu_init(&backend, device, window, &limits))
+vrx_backend_t backend;
+if (!vrx_sdlgpu_init(&backend, device, window, &limits))
     return false;
+*vrx_sdlgpu_views(&backend) = (vrx_sdlgpu_views_t){
+    .pipelines = pipelines, .pipeline_count = pipeline_count,
+    .materials = materials, .material_count = material_count
+};
 ```
 
 When staging covers the sum of all three GPU budgets, each destination
@@ -197,7 +235,7 @@ const vrx_pass_desc_t pass = {
     .phases = phases, .phase_count = 2
 };
 const vrx_frame_desc_t desc = {&pass, 1};
-if (!vrx_t2_sdlgpu_begin(&backend) ||
+if (!vrx_backend_begin(&backend) ||
     !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
     return false;
 vrx_gring_slice_t v, i, m;
@@ -219,7 +257,7 @@ if (!vrx_encoder_indexed(worker, (vrx_draw_t){.pass = 7, .sequence = 42}, &draw)
     return false;
 /* Join all producers before compiling. */
 if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
-    !vrx_t2_sdlgpu_submit(&backend, &list))
+    !vrx_backend_submit(&backend, &list))
     return false;
 ```
 
@@ -249,12 +287,12 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
    with `vrx_t2cmd_list_free` and the frame with `vrx_frame_fini` at teardown.
 
 Submission validation failure leaves staging mapped for retry or cancellation. After joining
-producers, `vrx_t2_sdlgpu_cancel` unmaps, drops recording pins and keeps the
+producers, `vrx_backend_cancel` unmaps, drops recording pins and keeps the
 same slot for a new generation. Acquisition failure also drops recording pins.
 A missing swapchain texture skips replay and releases the pins immediately.
 The backend still submits and fences the empty command buffer. A partial
 replay retains pins through its fence. A failed submission blocks new frames
-and requires device idle at finalization. Finalization cancels active recording
+and requires device idle at finalization. `vrx_backend_fini` cancels active recording
 and waits for outstanding work before releasing owned storage. If waiting
 fails, finalization returns false and retains resources for a retry.
 
@@ -306,7 +344,11 @@ For array draws leave the index slice and format zero and provide at least
 vertex and `count` aligned indices of format `VRX_INDEX_U16` or
 `VRX_INDEX_U32`. The caller must match the pipeline stride and ensure
 index values address complete vertices within the slice. First vertex,
-index and instance are zero. Counts and instance counts must be positive.
+index and instance are zero. Vertex IDs are relative to the bound vertex
+slice. Index values are local to it. No current flag permits a base vertex,
+first vertex or first instance that changes shader-visible IDs. The batching
+permission below covers record-preserving splits and combinations only.
+Counts and instance counts must be positive. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
 
 For indexed draws set `transforms` to `transform.destination` from a
 `vrx_transforms_alloc` reservation. Subranges must contain enough consecutive
@@ -348,17 +390,17 @@ batch crosses an interval end. All proofs expire at recompilation.
 The optimized compiler combines two or more adjacent permitted inputs within
 one interval when pipeline, material, geometry (including both full ranges),
 layout and shader semantics agree. It preserves packet and local instance
-order. A singleton stays direct. The SDL backend defaults to the full uint32
+order. A singleton stays direct. SDL exposes the full uint32
 instance-count domain. A smaller positive `max_instances_per_draw` can be set
 before begin. The compiler splits permitted work at that limit, including
 within one input when necessary. Both modes reject oversized indivisible
 draws. Reference mode never combines inputs.
 
 Low-level material indices identify immutable sets of texture and sampler pairs.
-Supply the material table before compilation. Changing a material binds
+Supply the material table before begin. Changing a material binds
 only changed contiguous slot runs. Matching matrix uniforms and full buffer
 bindings persist across draws and phase boundaries. A new physical pass,
-pipeline or shader layout invalidates all cached bindings. SDL validates
+pipeline or shader layout invalidates all cached bindings. The shared validator checks
 the resulting state, ranges and coverage independently before unmapping.
 
 ## Performance boundaries
@@ -485,6 +527,9 @@ remainder) in the CSV. Command accounting, backend and harness clocks,
 outer serial and CPU intervals and replay checks remain active in both
 builds. Normal builds retain all measurements.
 
+The selected device supplies one monotonic nanosecond clock for the frame,
+compiler stages and validation probes. Measure enclosing intervals in the
+same clock domain (SDL uses `SDL_GetTicksNS`).
 CPU frame time covers begin through submit including waits (through compile
 in CPU tests). GPU time is measured independently with device timestamps
 in the Vulkan demo test. CPU-only runs report GPU time as unavailable.
@@ -505,6 +550,10 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
 
+Run `bash vendor/vrx/tests/run.sh --portable` from the repository root to
+compile and link the common modules with a test device and no native SDK.
+It exercises capability rejection, range validation, reuse and completion retry.
+
 With SDL3 development files, pkg-config, pthreads and a GNU C11 compiler,
 run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`
 from the repository root. The suite needs no display, GPU or Flecs installation.
@@ -514,6 +563,10 @@ upload, coalescing, managed renderer and replay tests with warnings as errors. S
 `tests/support/` track allocation and fence ownership. The replay oracle checks
 geometry, order, expanded instances and uploaded bytes against independently
 constructed expectations for both compilation modes.
+
+Add `--gpu` to the full runner for the offscreen shader ID check. This
+requires glslc, a display and SDL GPU with Vulkan and SPIR-V support.
+The test checks known pixels across all slots and reuse in both modes.
 
 The external renderer comparison in `benchmarks/external/README.md`
 uses this public frame contract with a borrowed offscreen target. Its direct

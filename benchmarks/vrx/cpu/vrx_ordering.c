@@ -2,7 +2,7 @@
  * Precompute the oracle from logical objects, never from compiler entries. */
 #include "test_gpu.h"
 #include "../../../vendor/vrx/src/vrx_t2.h"
-#include "../../../vendor/vrx/src/backend/sdlgpu/internal.h"
+#include "../../../vendor/vrx/src/backend/internal.h"
 #include <SDL3/SDL_timer.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -109,13 +109,13 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 		memcpy(expected[version], objects[version], sizeof(objects[version]));
 		qsort(expected[version], N, sizeof(object_t), compare);
 	}
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){N * 80, 256, 256, N * 80, N + 1});
 	SDL_GPUGraphicsPipeline *pipelines[4];
 	for (unsigned i = 0; i < SDL_arraysize(pipelines); i++)
-		pipelines[i] = backend.pipelines[0];
-	backend.pipelines      = pipelines;
-	backend.pipeline_count = SDL_arraysize(pipelines);
+		pipelines[i] = vrx_sdlgpu_views(&backend)->pipelines[0];
+	vrx_sdlgpu_views(&backend)->pipelines      = pipelines;
+	vrx_sdlgpu_views(&backend)->pipeline_count = SDL_arraysize(pipelines);
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){WORKERS, N / WORKERS, N / WORKERS * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_phase_desc_t policies[4];
@@ -133,7 +133,7 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS};
 	for (int trial = -2; trial < TRIALS; trial++) {
 		unsigned version = churn && (trial & 1);
-		assert(vrx_t2_sdlgpu_begin(&backend));
+		assert(vrx_backend_begin(&backend));
 		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t matrices;
 		assert(vrx_transforms_alloc(&backend.transforms, N, &matrices));
@@ -171,11 +171,11 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 			                                   "constant",
 			sparse ? "sparse" : "dense", names[spans], trial, t->emitted_draws, list.head, t->peak_bytes, t->gather_ns, t->partition_ns, t->resolve_ns, t->validate_ns, t->sort_ns, t->batch_ns, t->instance_ns, t->allocate_ns, t->copy_ns, t->emit_ns, t->compile_ns, elapsed);
 		}
-		assert(vrx_t2_sdlgpu_cancel(&backend));
+		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
-	assert(vrx_t2_sdlgpu_fini(&backend));
+	assert(vrx_backend_fini(&backend));
 }
 int main(void)
 {

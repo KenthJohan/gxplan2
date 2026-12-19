@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include <stdio.h>
 #include <inttypes.h>
 #include <stdlib.h>
@@ -8,7 +9,7 @@
 
 #include "../../../../../support/rendering/pipelines.h"
 
-static bool submit_draws(vrx_frame_t *frame, vrx_t2_sdlgpu_t *backend, bool pair)
+static bool submit_draws(vrx_frame_t *frame, vrx_backend_t *backend, bool pair)
 {
 	const vertex_t vertices[] = {
 	{{0.0f, -0.65f}, {1.0f, 0.25f, 0.2f}},
@@ -122,7 +123,7 @@ int main(int argc, char **argv)
 	SDL_Window              *window       = NULL;
 	SDL_GPUDevice           *device       = NULL;
 	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
-	vrx_t2_sdlgpu_t          backend      = {0};
+	vrx_backend_t            backend      = {0};
 	vrx_frame_t              frame        = {0};
 	vrx_t2cmd_list_t         commands;
 	bool                     claimed = false;
@@ -144,13 +145,10 @@ int main(int argc, char **argv)
 	.max_uploads   = 128,
 	};
 	if (!create_pipelines(device, window, pipelines) ||
-	    !vrx_t2_sdlgpu_init(&backend, device, window, &limits))
+	    !vrx_sdlgpu_init(&backend, device, window, &limits))
 		goto cleanup;
 	vrx_sdlgpu_material_t material = {0};
-	backend.pipelines              = pipelines;
-	backend.pipeline_count         = 2;
-	backend.materials              = &material;
-	backend.material_count         = 1;
+	*vrx_sdlgpu_views(&backend)    = (vrx_sdlgpu_views_t){pipelines, 2, &material, 1, NULL};
 	if (!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 64, 4096})) {
 		SDL_SetError("VRX frame initialization failed");
 		goto cleanup;
@@ -193,8 +191,8 @@ int main(int argc, char **argv)
 			break;
 
 		if (verify)
-			backend.offscreen_target = targets[frames];
-		if (!vrx_t2_sdlgpu_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
+			vrx_sdlgpu_views(&backend)->offscreen_target = targets[frames];
+		if (!vrx_backend_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
 			goto cleanup;
 
 		if (!submit_draws(&frame, &backend, verify))
@@ -206,7 +204,7 @@ int main(int argc, char **argv)
 			goto cleanup;
 		}
 
-		if (!vrx_t2_sdlgpu_submit(&backend, &commands))
+		if (!vrx_backend_submit(&backend, &commands))
 			goto cleanup;
 
 		if (frame_limit)
@@ -238,7 +236,7 @@ cleanup:
 	vrx_frame_fini(&frame);
 	vrx_t2cmd_list_free(&commands);
 	if (device) {
-		if (!vrx_t2_sdlgpu_fini(&backend)) {
+		if (!vrx_backend_fini(&backend)) {
 			fprintf(stderr, "VRX teardown failed: %s\n", SDL_GetError());
 			result = 1;
 		}

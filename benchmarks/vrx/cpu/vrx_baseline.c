@@ -54,7 +54,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 	bool reference = mode == VRX_COMPILE_REFERENCE;
 	for (int trial = -1; trial < count; ++trial) {
 		uint64_t start = SDL_GetTicksNS();
-		assert(vrx_t2_sdlgpu_begin(&ctx.backend));
+		assert(vrx_backend_begin(&ctx.backend));
 		assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.transforms, &ctx.desc));
 		targets_t targets = produce(s, &ctx.frame, &ctx.backend.transforms, ctx.buffers, &pool, persistent);
 		uint64_t  serial  = SDL_GetTicksNS();
@@ -67,7 +67,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 		assert(timers || !ctx.list.stats.compile_ns);
 		assert(pool.record + pool.sync <= serial - start);
 		verify(s, &ctx.list, ctx.order, ctx.expected, ctx.storage, reference, ctx.buffers, targets);
-		assert(vrx_t2_sdlgpu_cancel(&ctx.backend));
+		assert(vrx_backend_cancel(&ctx.backend));
 		if (trial >= 0)
 			samples[trial] = (sample_t){end - start, pool.record, pool.sync, end - serial, ctx.list.head, trial, ctx.list.stats};
 	}

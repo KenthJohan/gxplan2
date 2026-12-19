@@ -53,7 +53,7 @@ The [6G.1](scaling.md#scaling-interpretation-and-limits) 87→148 ns trend recur
 
 ### Validation cost and probe overhead
 
-The [validator](../../vendor/vrx/src/backend/sdlgpu/validate.c) clocks each successful command from header decode through checks. Pass includes copy and render begin/end. Bindings include material selection, samplers and uniform pushes. Run 1 continuous unique full medians follow. Total divided by count gives the instrumented average per command.
+The [validator](../../vendor/vrx/src/backend/validate.c) clocks each successful command from header decode through checks. Pass includes copy and render begin/end. Bindings include material selection, samplers and uniform pushes. Run 1 continuous unique full medians follow. Total divided by count gives the instrumented average per command.
 
 | Class | Count | Total ns | ns per command |
 |---|---:|---:|---:|

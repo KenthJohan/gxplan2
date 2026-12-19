@@ -1,5 +1,4 @@
 #include "schedule.h"
-#include "../backend/device.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -70,7 +69,6 @@ void vrx_schedule_partition(vrx_schedule_t *s)
 
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 {
-	uint64_t start = vrx_now_ns();
 	s->passes      = r->passes;
 	s->pass_count  = r->pass_count;
 	s->phase_count = r->phase_count;
@@ -122,6 +120,5 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 	s->grouped          = grouped;
 	s->has_boundaries   = flags != 0;
 	s->has_depth        = depth != 0;
-	stats->gather_ns    = vrx_now_ns() - start;
 	return true;
 }

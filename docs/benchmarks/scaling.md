@@ -66,11 +66,16 @@ cp -R --parents vendor/vrx/{include,src} benchmarks/vrx/gpu support/rendering "$
 for tree in old current; do
     (
         cd "$tmp/$tree"
-        source=benchmarks/vrx/gpu/vrx_gpu_controls.c
-        if [ "$tree" = old ]; then source=tests/vrx_gpu_controls.c; fi
+        if [ "$tree" = old ]; then
+            source=tests/vrx_gpu_controls.c
+            shared=()
+        else
+            source=benchmarks/vrx/gpu/vrx_gpu_controls.c
+            shared=(vendor/vrx/src/backend/*.c)
+        fi
         sed -i '/const uint32_t \*pixels =/a\        if (s->kind <= PHASES) CHECK(fwrite(pixels, 4, PIXELS, stdout) == PIXELS);' "$source"
         sed -i 's/i < (experiment ? SDL_arraysize(experiments) : SDL_arraysize(scenes))/i < 3/;s/i < SDL_arraysize(scenes)/i < 3/; s/printf("frame=/fprintf(stderr, "frame=/' "$source"
-        cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include "$source" vendor/vrx/src/{*,recording/*,resources/*,compiler/*,backend/sdlgpu/*}.c $(pkg-config --cflags --libs sdl3) -o check
+        cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include "$source" "${shared[@]}" vendor/vrx/src/{*,recording/*,resources/*,compiler/*,backend/sdlgpu/*}.c $(pkg-config --cflags --libs sdl3) -o check
         ./check > images 2>frames.log
         test "$(wc -c < images)" = 17280000
         split -b 1920000 images image-

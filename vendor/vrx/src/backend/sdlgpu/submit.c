@@ -1,18 +1,22 @@
 #include "internal.h"
-#include <string.h>
-#include <stdlib.h>
 #include <SDL3/SDL_timer.h>
+#include <stdlib.h>
+#include <string.h>
 
-#ifndef VRX_BENCH_NO_COMPILER_TIMERS
-uint64_t vrx_now_ns(void)
+static bool offscreen(const vrx_backend_state_t *base)
 {
-	return SDL_GetTicksNS();
+	return ((const vrx_sdlgpu_state_t *)base)->views.offscreen_target != NULL;
 }
-#endif
+
+static bool pipeline(const vrx_backend_state_t *base, uint32_t id)
+{
+	const vrx_sdlgpu_views_t *v = &((const vrx_sdlgpu_state_t *)base)->views;
+	return v->pipelines && id < v->pipeline_count && v->pipelines[id];
+}
 
 static bool material_size(const void *context, uint32_t id, uint32_t *count)
 {
-	const vrx_t2_sdlgpu_t *backend = context;
+	const vrx_sdlgpu_views_t *backend = context;
 	if (!backend->materials || id >= backend->material_count)
 		return false;
 	const vrx_sdlgpu_material_t *m = backend->materials + id;
@@ -22,7 +26,7 @@ static bool material_size(const void *context, uint32_t id, uint32_t *count)
 
 static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t slot)
 {
-	const vrx_t2_sdlgpu_t       *backend = context;
+	const vrx_sdlgpu_views_t    *backend = context;
 	SDL_GPUTextureSamplerBinding binding = backend->materials[id].fragment_samplers[slot];
 	return (vrx_sampler_pair_t){binding.texture, binding.sampler};
 }
@@ -65,188 +69,196 @@ static void destroy_buffer(void *device, vrx_memory_class_t memory, void *native
 		SDL_ReleaseGPUTransferBuffer(device, native);
 }
 
-bool vrx_t2_sdlgpu_init(vrx_t2_sdlgpu_t *backend, SDL_GPUDevice *device, SDL_Window *window, const vrx_frame_limits_t *limits)
+static void destroy_pipeline(void *context, void *pipeline)
 {
-	if (!backend)
-		return SDL_SetError("Invalid VRX backend");
-	memset(backend, 0, sizeof(*backend));
-	if (!device || !window)
-		return SDL_SetError("Invalid VRX device or window");
-	vrx_sdlgpu_state_t *state = calloc(1, sizeof(*state));
-	if (!state)
-		return SDL_SetError("VRX backend allocation failed");
-	backend->max_instances_per_draw = UINT32_MAX;
-	backend->state                  = state;
-	state->device                   = device;
-	state->window                   = window;
-	if (!vrx_gring_allocator_init(&backend->ring, limits)) {
-		SDL_SetError("VRX frame allocator initialization failed");
-		goto fail;
-	}
-	if (!vrx_transforms_init(&backend->transforms, &backend->ring)) {
-		SDL_SetError("VRX transform registry initialization failed");
-		goto fail;
-	}
-	vrx_buffer_ops_t ops = {device, create_buffer, destroy_buffer};
-	backend->resources   = vrx_registry_create(ops, &backend->ring);
-	if (!backend->resources)
-		goto fail;
-	SDL_GPUTransferBufferCreateInfo transfer_info = {
-	.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-	.size  = limits->staging_bytes,
-	};
-	for (size_t i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
-		state->transfers[i] = SDL_CreateGPUTransferBuffer(device, &transfer_info);
-		if (!state->transfers[i])
-			goto fail;
-	}
-	return true;
-fail:
-	vrx_t2_sdlgpu_fini(backend);
-	return false;
+	SDL_ReleaseGPUGraphicsPipeline(((vrx_sdlgpu_state_t *)context)->device, pipeline);
 }
 
-bool vrx_t2_sdlgpu_import_buffer(vrx_t2_sdlgpu_t *backend, SDL_GPUBuffer *buffer,
-const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
+static void destroy_material(void *context, void *pairs)
 {
-	if (!backend || !vrx_registry_import(backend->resources, buffer, desc, out))
-		return SDL_SetError("VRX buffer import failed");
-	return true;
+	(void)context;
+	free(pairs);
 }
 
-static void complete(vrx_t2_sdlgpu_t *backend, uint32_t slot)
+static vrx_initial_upload_t initialize_buffer(vrx_backend_state_t *base, void *dst, const void *data, uint32_t bytes)
 {
-	vrx_registry_complete(backend->resources, slot);
-	vrx_bindings_t *b = backend->state->bindings;
-	if (b) {
-		vrx_pool_complete(&b->pipelines, slot);
-		vrx_pool_complete(&b->materials, slot);
-	}
-}
-
-static void end_recording(vrx_t2_sdlgpu_t *backend, bool submitted)
-{
-	vrx_registry_end(backend->resources, submitted);
-	vrx_bindings_t *b = backend->state->bindings;
-	if (b) {
-		vrx_pool_end(&b->pipelines, backend->state->slot, submitted);
-		vrx_pool_end(&b->materials, backend->state->slot, submitted);
-	}
-}
-
-static bool complete_slot(vrx_t2_sdlgpu_t *backend, uint32_t slot)
-{
-	vrx_sdlgpu_state_t *state = backend->state;
-	if (!state->fences[slot])
-		return true;
-	if (!SDL_WaitForGPUFences(state->device, true, &state->fences[slot], 1))
-		return false;
-	SDL_ReleaseGPUFence(state->device, state->fences[slot]);
-	state->fences[slot] = NULL;
-	complete(backend, slot);
-	return true;
-}
-
-bool vrx_t2_sdlgpu_begin(vrx_t2_sdlgpu_t *backend)
-{
-	if (!backend || !backend->state || backend->ring.mapped_base || backend->state->submission_failed || !backend->max_instances_per_draw)
-		return SDL_SetError("Invalid VRX frame begin");
-	vrx_sdlgpu_state_t *state = backend->state;
-	state->frame_start_ns     = SDL_GetTicksNS();
-	backend->cpu_frame_ns     = 0;
-	uint32_t slot             = state->slot;
-	if (!complete_slot(backend, slot))
-		return false;
-	void *mapped = SDL_MapGPUTransferBuffer(state->device, state->transfers[slot], false);
+	vrx_sdlgpu_state_t    *r      = (vrx_sdlgpu_state_t *)base;
+	SDL_GPUDevice         *device = r->device;
+	uint32_t               size   = vrx_transfer_bytes(bytes);
+	SDL_GPUTransferBuffer *src    = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.size = size, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD});
+	if (!src)
+		return VRX_UPLOAD_FAILED;
+	uint8_t *mapped = SDL_MapGPUTransferBuffer(device, src, false);
 	if (!mapped)
-		return false;
-	if (!vrx_transforms_begin(&backend->transforms, slot, mapped)) {
-		SDL_UnmapGPUTransferBuffer(state->device, state->transfers[slot]);
-		return SDL_SetError("Invalid VRX ring state");
+		goto fail;
+	memcpy(mapped, data, bytes);
+	memset(mapped + bytes, 0, size - bytes);
+	SDL_UnmapGPUTransferBuffer(device, src);
+	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+	if (!cmd)
+		goto fail;
+	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
+	if (!pass) {
+		SDL_CancelGPUCommandBuffer(cmd);
+		goto fail;
 	}
-	vrx_registry_begin(backend->resources, (vrx_device_t){backend, backend->max_instances_per_draw, material_size, pair});
-	return true;
+	SDL_UploadToGPUBuffer(pass, &(SDL_GPUTransferBufferLocation){src, 0}, &(SDL_GPUBufferRegion){dst, 0, size}, false);
+	SDL_EndGPUCopyPass(pass);
+	SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+	if (!fence || !SDL_WaitForGPUFences(device, true, &fence, 1)) {
+		r->pending_fence  = fence;
+		r->pending_upload = src;
+		return VRX_UPLOAD_PENDING;
+	}
+	SDL_ReleaseGPUFence(device, fence);
+	SDL_ReleaseGPUTransferBuffer(device, src);
+	return VRX_UPLOAD_COMPLETE;
+fail:
+	SDL_ReleaseGPUTransferBuffer(device, src);
+	return VRX_UPLOAD_FAILED;
 }
 
-static void unmap(vrx_t2_sdlgpu_t *backend)
+static bool create_slots(vrx_backend_state_t *base, uint32_t bytes)
 {
-	vrx_sdlgpu_state_t *state = backend->state;
-	SDL_UnmapGPUTransferBuffer(state->device, state->transfers[state->slot]);
-	backend->ring.mapped_base = NULL;
-}
-
-bool vrx_t2_sdlgpu_cancel(vrx_t2_sdlgpu_t *backend)
-{
-	if (!backend || !backend->state || !backend->ring.mapped_base)
-		return SDL_SetError("No active VRX frame");
-	unmap(backend);
-	end_recording(backend, false);
-	return true;
-}
-
-bool vrx_t2_sdlgpu_fini(vrx_t2_sdlgpu_t *backend)
-{
-	if (!backend || !backend->state)
-		return true;
-	vrx_sdlgpu_state_t *state = backend->state;
-	if (backend->ring.mapped_base)
-		vrx_t2_sdlgpu_cancel(backend);
-	if (state->submission_failed) {
-		/* Submission produced no fence. Only device idle proves completion. */
-		if (!SDL_WaitForGPUIdle(state->device))
+	vrx_sdlgpu_state_t             *s    = (vrx_sdlgpu_state_t *)base;
+	SDL_GPUTransferBufferCreateInfo info = {.size = bytes, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
+		s->transfers[i] = SDL_CreateGPUTransferBuffer(s->device, &info);
+		if (!s->transfers[i])
 			return false;
-		complete(backend, state->slot);
 	}
-	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
-		if (!complete_slot(backend, i))
-			return false;
-	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
-		if (state->transfers[i])
-			SDL_ReleaseGPUTransferBuffer(state->device, state->transfers[i]);
-	if (backend->resources)
-		vrx_registry_destroy(backend->resources);
-	vrx_transforms_fini(&backend->transforms);
-	vrx_gring_allocator_fini(&backend->ring);
-	free(state);
-	memset(backend, 0, sizeof(*backend));
 	return true;
 }
 
-bool vrx_t2_sdlgpu_submit(vrx_t2_sdlgpu_t *backend, const vrx_t2cmd_list_t *list)
+static void *map(vrx_backend_state_t *base, uint32_t slot)
 {
-	if (!backend || !backend->state || !backend->ring.mapped_base)
-		return SDL_SetError("Invalid VRX frame");
-	vrx_sdlgpu_state_t   *state = backend->state;
-	vrx_validated_frame_t frame;
-	const char           *error = vrx_validate_commands(backend, list, &frame);
-	if (error)
-		return SDL_SetError("%s", error);
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	return SDL_MapGPUTransferBuffer(s->device, s->transfers[slot], false);
+}
 
-	uint32_t slot = frame.slot;
-	unmap(backend);
+static void unmap(vrx_backend_state_t *base, uint32_t slot)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	SDL_UnmapGPUTransferBuffer(s->device, s->transfers[slot]);
+}
 
-	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(state->device);
-	if (!commands) {
-		end_recording(backend, false);
+static bool wait_slot(vrx_backend_state_t *base, uint32_t slot)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	if (!SDL_WaitForGPUFences(s->device, true, &s->fences[slot], 1))
 		return false;
-	}
-	SDL_GPUTexture *target = backend->offscreen_target;
-	if (!target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, state->window, &target, NULL, NULL)) {
+	SDL_ReleaseGPUFence(s->device, s->fences[slot]);
+	s->fences[slot] = NULL;
+	return true;
+}
+
+static bool idle(vrx_backend_state_t *base)
+{
+	return SDL_WaitForGPUIdle(((vrx_sdlgpu_state_t *)base)->device);
+}
+
+static void close_device(vrx_backend_state_t *base)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	if (s->pending_fence)
+		SDL_ReleaseGPUFence(s->device, s->pending_fence);
+	if (s->pending_upload)
+		SDL_ReleaseGPUTransferBuffer(s->device, s->pending_upload);
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
+		if (s->transfers[i])
+			SDL_ReleaseGPUTransferBuffer(s->device, s->transfers[i]);
+	if (s->claimed)
+		SDL_ReleaseWindowFromGPUDevice(s->device, s->window);
+	if (s->owned && s->device)
+		SDL_DestroyGPUDevice(s->device);
+	free(s);
+}
+
+static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame_t *frame)
+{
+	vrx_sdlgpu_state_t   *s        = (vrx_sdlgpu_state_t *)b->state;
+	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(s->device);
+	if (!commands)
+		return VRX_NOT_SUBMITTED;
+	SDL_GPUTexture *target = s->views.offscreen_target;
+	if (!target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
 		SDL_CancelGPUCommandBuffer(commands);
-		end_recording(backend, false);
-		return false;
+		return VRX_NOT_SUBMITTED;
 	}
-	bool ok             = !target || vrx_t2_sdlgpu_replay(backend, commands, target, &frame);
-	state->fences[slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
-	/* A partial replay may reference any recorded buffer. A skipped frame
-	 * has no GPU references even though SDL still submits an empty buffer. */
-	end_recording(backend, target != NULL);
-	if (!state->fences[slot]) {
-		state->submission_failed = true;
-		return false;
+	bool ok                = !target || vrx_t2_sdlgpu_replay(b, commands, target, frame);
+	s->fences[frame->slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+	if (!s->fences[frame->slot])
+		return target ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
+	if (!target)
+		return VRX_SKIPPED;
+	return ok ? VRX_SUBMITTED : VRX_PARTIAL;
+}
+
+const vrx_backend_ops_t vrx_sdlgpu_ops = {
+.error            = SDL_SetError,
+.offscreen        = offscreen,
+.pipeline         = pipeline,
+.create_slots     = create_slots,
+.map              = map,
+.unmap            = unmap,
+.submit           = submit,
+.wait             = wait_slot,
+.idle             = idle,
+.initialize       = initialize_buffer,
+.destroy_pipeline = destroy_pipeline,
+.destroy_material = destroy_material,
+.close            = close_device};
+
+vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
+{
+	if (!d || !d->window || (!d->device && d->offscreen_target)) {
+		SDL_SetError("VRX requires a window and a supplied device for borrowed targets");
+		return NULL;
 	}
-	state->slot = (slot + 1) % VRX_FRAMES_IN_FLIGHT;
-	if (ok)
-		backend->cpu_frame_ns = SDL_GetTicksNS() - state->frame_start_ns;
-	return ok;
+	vrx_sdlgpu_state_t *s = calloc(1, sizeof(*s) + (managed ? sizeof(*s->tables) : 0));
+	if (!s) {
+		SDL_SetError("VRX SDL backend allocation failed");
+		return NULL;
+	}
+	s->window = d->window;
+	s->device = d->device;
+	s->owned  = !s->device;
+	if (s->owned) {
+		s->device = SDL_CreateGPUDevice(d->formats ? d->formats : SDL_GPU_SHADERFORMAT_SPIRV, d->debug, d->driver);
+		if (!s->device || !SDL_ClaimWindowForGPUDevice(s->device, s->window)) {
+			close_device(&s->base);
+			return NULL;
+		}
+		s->claimed = true;
+	}
+	s->base.ops     = &vrx_sdlgpu_ops;
+	s->base.caps    = (vrx_capabilities_t){true, true, UINT32_MAX};
+	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .material_size = material_size, .pair = pair};
+	s->base.buffers = (vrx_buffer_ops_t){s->device, create_buffer, destroy_buffer};
+	return s;
+}
+
+bool vrx_sdlgpu_init(vrx_backend_t *b, SDL_GPUDevice *device, SDL_Window *window, const vrx_frame_limits_t *limits)
+{
+	if (!b || !device)
+		return SDL_SetError("Invalid VRX backend or borrowed device");
+	*b                    = (vrx_backend_t){0};
+	vrx_sdlgpu_state_t *s = vrx_sdlgpu_open(&(vrx_sdlgpu_desc_t){.window = window, .device = device}, false);
+	return s && vrx_backend_open(b, &s->base, limits, 0);
+}
+
+vrx_sdlgpu_views_t *vrx_sdlgpu_views(vrx_backend_t *b)
+{
+	if (b->state->ops != &vrx_sdlgpu_ops) {
+		SDL_SetError("VRX backend does not use SDL GPU");
+		return NULL;
+	}
+	return &((vrx_sdlgpu_state_t *)b->state)->views;
+}
+
+bool vrx_sdlgpu_backend_import_buffer(vrx_backend_t *b, SDL_GPUBuffer *buffer, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
+{
+	if (!vrx_sdlgpu_views(b))
+		return false;
+	return vrx_registry_import(b->resources, buffer, desc, out) || SDL_SetError("VRX buffer import failed");
 }

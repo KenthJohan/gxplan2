@@ -58,7 +58,7 @@ static inline void matrix(void *out, grid_t grid, unsigned j)
 	memcpy(out, m, sizeof(m));
 }
 
-static void prefill(vrx_t2_sdlgpu_t *b)
+static void prefill(vrx_backend_t *b)
 {
 	uint64_t               start = SDL_GetTicksNS();
 	SDL_GPUTransferBuffer *src   = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = 66 * MAX_INPUT});
@@ -69,7 +69,7 @@ static void prefill(vrx_t2_sdlgpu_t *b)
 		unsigned size = (a ? 6 : 60) * MAX_INPUT;
 		native[a]     = SDL_CreateGPUBuffer(device, &(SDL_GPUBufferCreateInfo){.size = size, .usage = a ? SDL_GPU_BUFFERUSAGE_INDEX : SDL_GPU_BUFFERUSAGE_VERTEX});
 		CHECK(native[a]);
-		CHECK(vrx_t2_sdlgpu_import_buffer(b, native[a], &(vrx_buffer_desc_t){size, usages[a], VRX_MEMORY_GPU, NULL}, &meshes[a].buffer));
+		CHECK(vrx_sdlgpu_backend_import_buffer(b, native[a], &(vrx_buffer_desc_t){size, usages[a], VRX_MEMORY_GPU, NULL}, &meshes[a].buffer));
 		meshes[a].byte_size = size;
 	}
 	uint64_t allocated = SDL_GetTicksNS();
@@ -93,7 +93,7 @@ static void prefill(vrx_t2_sdlgpu_t *b)
 
 /* Reserve all groups before filling. The draw loop addresses the same
  * contiguous destination slices independent of source placement. */
-static void draw(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r)
+static void draw(const series_t *s, vrx_backend_t *b, observation_t *r)
 {
 	grid_t            grid = dimensions(s);
 	unsigned          n = grid.cols * grid.rows, group = n / s->groups;
@@ -158,7 +158,7 @@ static void budgets(vrx_upload_plan_t *plan, observation_t *r, policy_t policy, 
 	plan->partitioned = !r->failures;
 }
 
-static void produce(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r, unsigned seed, unsigned phase)
+static void produce(const series_t *s, vrx_backend_t *b, observation_t *r, unsigned seed, unsigned phase)
 {
 	vrx_gring_allocator_t *ring = &b->ring;
 	vrx_gring_slice_t      slices[WRITES];
@@ -205,7 +205,7 @@ static void produce(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r, uns
 	r->fill    = SDL_GetTicksNS() - allocated;
 }
 
-static void placement(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r)
+static void placement(const series_t *s, vrx_backend_t *b, observation_t *r)
 {
 	vrx_upload_plan_t *p       = b->ring.uploads;
 	uint64_t           start   = SDL_GetTicksNS();
@@ -224,7 +224,7 @@ static void placement(const series_t *s, vrx_t2_sdlgpu_t *b, observation_t *r)
 
 /* The geometry and matrix oracle rebuilds the input in logical order.
  * Instance indices follow stable phase, material, then submission order. */
-static void check_draw(const series_t *s, vrx_t2_sdlgpu_t *b, const uint8_t *data)
+static void check_draw(const series_t *s, vrx_backend_t *b, const uint8_t *data)
 {
 	grid_t          grid         = dimensions(s);
 	unsigned        n            = grid.cols * grid.rows;
@@ -255,7 +255,7 @@ static void check_draw(const series_t *s, vrx_t2_sdlgpu_t *b, const uint8_t *dat
 	}
 }
 
-static void readback(const series_t *s, vrx_t2_sdlgpu_t *b, const observation_t *r, unsigned seed, bool reference)
+static void readback(const series_t *s, vrx_backend_t *b, const observation_t *r, unsigned seed, bool reference)
 {
 	bool rendering = s->work == GEOMETRY || s->work == GRID;
 	if (rendering) {
@@ -338,7 +338,7 @@ static void report(const series_t *s, const observation_t *r, int sample)
 	r->backend.replay, r->backend.submit, r->wait, r->latency, r->interval);
 }
 
-static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
+static void measure(const series_t *s, vrx_backend_t *b)
 {
 	vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
 #ifdef VRX_BENCH_REPLAY
@@ -359,7 +359,7 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 		direct_sdl = sdl_pair && !reference;
 #endif
 		uint64_t start = SDL_GetTicksNS();
-		CHECK(vrx_t2_sdlgpu_begin(b));
+		CHECK(vrx_backend_begin(b));
 		if (reference && s->work == SPARSE)
 			prime(b, device);
 		CHECK(vrx_frame_begin(&frame, b->resources, &b->transforms, &desc));
@@ -372,14 +372,14 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 		uint64_t begin = SDL_GetTicksNS();
 		CHECK(vrx_frame_compile(&frame, &list, reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
 		r->compile = SDL_GetTicksNS() - begin;
-		CHECK(vrx_t2_sdlgpu_submit(b, &list));
+		CHECK(vrx_backend_submit(b, &list));
 		uint64_t submitted = SDL_GetTicksNS();
 		r->backend         = upload_times;
 #ifdef VRX_BENCH_VALIDATION
 		r->cost = vrx_validation_cost;
 #endif
 		if (latency) {
-			CHECK(SDL_WaitForGPUFences(device, true, &b->state->fences[b->ring.frame_index], 1));
+			CHECK(SDL_WaitForGPUFences(device, true, &((vrx_sdlgpu_state_t *)b->state)->fences[b->ring.frame_index], 1));
 			r->latency = SDL_GetTicksNS() - start;
 			r->wait    = upload_times.wait;
 		} else if (k >= 0)
@@ -416,20 +416,16 @@ static void measure(const series_t *s, vrx_t2_sdlgpu_t *b)
 		report(s, &results[k + CHECKS + WARMUP], k);
 }
 
-static void initialize(vrx_t2_sdlgpu_t *b, const vrx_frame_limits_t *limits)
+static void initialize(vrx_backend_t *b, const vrx_frame_limits_t *limits)
 {
-	CHECK(vrx_t2_sdlgpu_init(b, device, window, limits));
-	b->pipelines        = graphics;
-	b->pipeline_count   = graphics[1] ? 2 : 1;
-	b->materials        = materials;
-	b->material_count   = MATERIALS;
-	b->offscreen_target = target;
+	CHECK(vrx_sdlgpu_init(b, device, window, limits));
+	*vrx_sdlgpu_views(b) = (vrx_sdlgpu_views_t){graphics, graphics[1] ? 2 : 1, materials, MATERIALS, target};
 }
 
 #ifndef VRX_BENCH_MEMORY
 static void run(series_t s)
 {
-	vrx_t2_sdlgpu_t backend;
+	vrx_backend_t backend;
 	initialize(&backend, &s.limits);
 	if (s.work == BUDGET) {
 		vrx_upload_plan_t *p = backend.ring.uploads;
@@ -438,14 +434,14 @@ static void run(series_t s)
 		CHECK(p->order);
 	}
 	measure(&s, &backend);
-	CHECK(vrx_t2_sdlgpu_fini(&backend));
+	CHECK(vrx_backend_fini(&backend));
 }
 
 #endif
 
 static void geometry(void)
 {
-	vrx_t2_sdlgpu_t    b;
+	vrx_backend_t      b;
 	vrx_frame_limits_t limits = {15 * MIB, 6 * MIB, MIB, 8 * MIB, MAX_INPUT + 3};
 	initialize(&b, &limits);
 	prefill(&b);
@@ -494,7 +490,7 @@ static void geometry(void)
 #endif
 	for (unsigned a = 0; a < 2; a++)
 		CHECK(vrx_buffer_release(b.resources, meshes[a].buffer));
-	CHECK(vrx_t2_sdlgpu_fini(&b));
+	CHECK(vrx_backend_fini(&b));
 #ifdef VRX_BENCH_MEMORY
 	dlclose(layer);
 #endif

@@ -114,7 +114,7 @@ typedef struct {
 } Instance;
 typedef struct {
 	World            *world;
-	vrx_t2_sdlgpu_t   backend;
+	vrx_backend_t     backend;
 	vrx_frame_t       frame;
 	vrx_t2cmd_list_t  list;
 	vrx_gring_slice_t vertices, indices, whole;

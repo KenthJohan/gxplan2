@@ -6,9 +6,13 @@ typedef struct {
 	const void *texture, *sampler;
 } vrx_sampler_pair_t;
 
+/* Use the host's monotonic clock for all nested measurements. */
+typedef uint64_t (*vrx_clock_t)(void);
+
 typedef struct {
-	void    *context;
-	uint32_t max_instances;
+	vrx_clock_t clock_ns;
+	void       *context;
+	uint32_t    max_instances;
 	bool (*material_size)(const void *context, uint32_t material, uint32_t *count);
 	vrx_sampler_pair_t (*pair)(const void *context, uint32_t material, uint32_t slot);
 } vrx_device_t;
@@ -19,13 +23,3 @@ typedef struct {
 	void *(*create)(void *context, const vrx_buffer_desc_t *desc);
 	void (*destroy)(void *context, vrx_memory_class_t memory, void *native);
 } vrx_buffer_ops_t;
-
-/* Monotonic clock shared with the host frame measurement. */
-#ifdef VRX_BENCH_NO_COMPILER_TIMERS
-static inline uint64_t vrx_now_ns(void)
-{
-	return 0;
-}
-#else
-uint64_t vrx_now_ns(void);
-#endif

@@ -46,11 +46,11 @@ int main(int argc, char **argv)
 	window = SDL_CreateWindow("Flecs + VRX", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE);
 	if (!window)
 		goto cleanup;
-	renderer          = vrx_renderer_create(&(vrx_renderer_desc_t){.window = window, .debug = true});
+	renderer          = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .debug = true});
 	RenderContext ctx = {.renderer = renderer};
 	if (!renderer || !triangle_mesh(renderer, &ctx.geometry) ||
 	    !triangle_pipeline(renderer, window, false, triangle_frag, sizeof(triangle_frag), 0, &ctx.pipeline) ||
-	    !vrx_renderer_material(renderer, &(vrx_sdlgpu_material_t){0}, &ctx.material))
+	    !vrx_sdlgpu_material(renderer, &(vrx_sdlgpu_material_t){0}, &ctx.material))
 		goto cleanup;
 	ecs_singleton_set_ptr(world, RenderContext, &ctx);
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}};

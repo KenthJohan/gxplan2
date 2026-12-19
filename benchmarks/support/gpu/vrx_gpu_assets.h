@@ -1,5 +1,6 @@
 #pragma once
 #include <vrx.h>
+#include <vrx/vrx_sdlgpu.h>
 #include "vrx_gpu_pipeline.h"
 #include <string.h>
 

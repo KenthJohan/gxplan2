@@ -198,7 +198,7 @@ typedef struct {
 	uint64_t            prepare, record, compile, cpu;
 } frame_sample_t;
 
-static void measure_policy(SDL_GPUDevice *device, vrx_t2_sdlgpu_t *b, SDL_GPUTransferBuffer *download,
+static void measure_policy(SDL_GPUDevice *device, vrx_backend_t *b, SDL_GPUTransferBuffer *download,
 vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene, grid_t grid, const char *policy, bool first)
 {
 	static const vrx_phase_desc_t opaque[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
@@ -224,7 +224,7 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 		frame_sample_t *r = results + k;
 		direct_sdl        = sweep && !reference;
 		upload_times      = (upload_times_t){0};
-		CHECK(vrx_t2_sdlgpu_begin(b));
+		CHECK(vrx_backend_begin(b));
 		CHECK(vrx_frame_begin(frame, b->resources, &b->transforms, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t v, i, m;
 		uint64_t          start = SDL_GetTicksNS();
@@ -247,7 +247,7 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 		uint64_t compiled = SDL_GetTicksNS();
 		if (k < CHECKS && !sweep)
 			check_plan(list, m.destination.byte_offset / 64, reference);
-		CHECK(vrx_t2_sdlgpu_submit(b, list));
+		CHECK(vrx_backend_submit(b, list));
 		r->backend = upload_times;
 		r->prepare = ready - start;
 		r->record  = recorded - ready;
@@ -258,9 +258,9 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 		r->fast    = state_packets(list->workspace);
 		if (checked) {
 			if (sweep)
-				verify(device, b->offscreen_target, download, UNIQUE, grid, first && reference);
+				verify(device, vrx_sdlgpu_views(b)->offscreen_target, download, UNIQUE, grid, first && reference);
 			else
-				check_scene(device, b->offscreen_target, download, grid, first && reference, scene.work == WORLD);
+				check_scene(device, vrx_sdlgpu_views(b)->offscreen_target, download, grid, first && reference, scene.work == WORLD);
 		}
 	}
 	for (unsigned k = 0; k < SDL_arraysize(results); k++) {
@@ -276,7 +276,7 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 	}
 }
 
-static void policies(SDL_GPUDevice *device, vrx_t2_sdlgpu_t *b, SDL_GPUTransferBuffer *download,
+static void policies(SDL_GPUDevice *device, vrx_backend_t *b, SDL_GPUTransferBuffer *download,
 vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number)
 {
 	CHECK(getenv("ROTATION"));

@@ -392,7 +392,7 @@ typedef struct {
 	uint32_t        *order;
 	uint8_t         *expected, *storage;
 	vrx_frame_t      frame;
-	vrx_t2_sdlgpu_t  backend;
+	vrx_backend_t    backend;
 	vrx_t2cmd_list_t list;
 	mesh_buffers_t   buffers;
 	vrx_phase_desc_t phases[4];
@@ -442,7 +442,7 @@ static void replay_init(replay_t *ctx, const scene_t *s)
 static void replay_fini(replay_t *ctx)
 {
 	vrx_t2cmd_list_free(&ctx->list);
-	assert(vrx_t2_sdlgpu_fini(&ctx->backend));
+	assert(vrx_backend_fini(&ctx->backend));
 	vrx_frame_fini(&ctx->frame);
 	free(ctx->storage);
 	free(ctx->expected);
