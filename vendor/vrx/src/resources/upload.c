@@ -1,4 +1,5 @@
 #include "upload.h"
+#include "versions.h"
 #include <string.h>
 
 void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
@@ -132,4 +133,41 @@ uint64_t generation, uint32_t source_offset, vrx_buffer_slice_t destination)
 		size -= bytes;
 	}
 	return true;
+}
+
+/* The original request index survives copy coalescing, grouping and
+ * placement. Validate against that log, never a physical copy index. */
+static bool describe(const vrx_gring_allocator_t *ring, uint64_t generation, uint64_t revision,
+uint32_t index, vrx_version_id_t id, vrx_version_t *out)
+{
+	if (!ring || !ring->mapped_base || ring->generation != generation)
+		return false;
+	const vrx_upload_plan_t *plan = ring->uploads;
+	if (plan->state != VRX_FROZEN || plan->revision != revision || index >= plan->used.count)
+		return false;
+	const vrx_upload_request_t *r = plan->requests + index;
+	*out                          = (vrx_version_t){
+	                         .id     = id,
+	                         .origin = index < plan->producers.count ? VRX_HOST_WRITE : VRX_GENERATED_WRITE,
+	                         .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {plan->buffers[r->arena], r->destination_offset, r->bytes}},
+	                         .write  = {ring, generation, revision, ring->frame_index, index, r->source_offset, vrx_transfer_bytes(r->bytes)}};
+	return true;
+}
+
+bool vrx_upload_version(const vrx_t2cmd_list_t *list, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
+{
+	return list && id && out && describe(list->ring, list->generation, list->plan_revision, request, id, out);
+}
+
+bool vrx_upload_version_current(const vrx_version_t *v)
+{
+	const vrx_frame_write_t *w = &v->write;
+	vrx_version_t            current;
+	if (!describe(w->ring, w->generation, w->revision, w->request, v->id, &current))
+		return false;
+	vrx_buffer_slice_t a = v->extent.buffer, b = current.extent.buffer;
+	return v->origin == current.origin && v->extent.kind == VRX_BUFFER_RANGE &&
+	       a.buffer.id == b.buffer.id && a.byte_offset == b.byte_offset && a.byte_size == b.byte_size &&
+	       w->slot == current.write.slot && w->source == current.write.source &&
+	       w->initialized_bytes == current.write.initialized_bytes;
 }

@@ -4,11 +4,19 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7A. Logical work and resources
+
+Verified 2026-12-19 on `a8756be` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/logical.md) · [Samples](docs/vrx-7a/)
+
+Acceptance required stable pass, phase, work and version IDs, forward references, edges, roots and explicit initialized imports. [Declaration tests](vendor/vrx/tests/logical.c) verified a load before its writer, two views sharing an input, copy and compute stages, derived geometry, material and attachment ranges, effect boundaries and subresource overlap. [Publication and extraction joins](docs/benchmarks/flecs.md#inputs-to-the-graph-design) stay with the application. The [variable-output fixture](vendor/vrx/tests/support/variable_work.h) separates potential accesses, guaranteed count, bounded prefix, observable overflow, ordering, scratch and capabilities from physical commands. Execution remains in 9.
+
+The [slot tests](vendor/vrx/tests/support/placement.h) verified versioned host and generated writes, readers, initialized tails, gaps and the record suffix across all eight Vulkan placements on both devices in both modes. Submission independently checked records and coverage. Shared checks passed with unchanged explicit work counts. [7B](TODO.md#7b-dependencies-and-liveness) begins dependency and liveness analysis. Compiler integration and scheduled execution remain open.
+
 ## 6L. GPU execution efficiency and upload placement
 
 Verified 2026-12-19 on `edb9e76` plus this change. [Report](docs/benchmarks/placement.md) · [Raw evidence](docs/vrx-6l/) · [Reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement)
 
-Acceptance required unchanged five-path matched and resident controls on discrete and integrated GPUs, fixed asteroid bins, whole and split timestamps, CPU stages, memory, throughput and tails, independent matrix and record placement, actual memory and copy audits, corruption, range, image, shader ID, cancellation and reuse tests in both modes, paired shader, binding and synchronization controls, two orders, per-workload decisions and [shared checks](TODO.md#implementation-and-verification-checklist). All passed on the RTX 5080 and integrated Radeon offscreen. Keep independent single-index validation and resolve producer mappings once per slot. Direct matrices with cached records helped fixed bins on both devices. Cached coherent staging remains the public preference. The Radeon matched asteroid timing anomaly and small-write overhead remain documented. [7A](TODO.md#7a-logical-work-and-resources) and [8](TODO.md#8-optimize-physical-passes-and-transient-memory) carry forward coverage and lifetime requirements.
+Acceptance required unchanged five-path matched and resident controls on discrete and integrated GPUs, fixed asteroid bins, whole and split timestamps, CPU stages, memory, throughput and tails, independent matrix and record placement, actual memory and copy audits, corruption, range, image, shader ID, cancellation and reuse tests in both modes, paired shader, binding and synchronization controls, two orders, per-workload decisions and [shared checks](TODO.md#implementation-and-verification-checklist). All passed on the RTX 5080 and integrated Radeon offscreen. Keep independent single-index validation and resolve producer mappings once per slot. Direct matrices with cached records helped fixed bins on both devices. Cached coherent staging remains the public preference. The Radeon matched asteroid timing anomaly and small-write overhead remain documented. [7A](#7a-logical-work-and-resources) and [8](TODO.md#8-optimize-physical-passes-and-transient-memory) carry forward coverage and lifetime requirements.
 
 ## 6K. Add a permanent native Vulkan backend
 

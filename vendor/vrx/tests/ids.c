@@ -79,16 +79,20 @@ static SDL_GPUTexture *solid(SDL_GPUDevice *d, SDL_FColor color)
 	return texture;
 }
 
-static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alternate)
+static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alternate, const vrx_texture_handle_t colors[2])
 {
 	vrx_material_handle_t h;
+	vrx_texture_view_t    views[] = {{colors[0], 0, 1, 0, 1, VRX_ASPECT_COLOR}, {colors[alternate], 0, 1, 0, 1, VRX_ASPECT_COLOR}};
 	if (native) {
 		vrx_vulkan_pair_t pairs[] = {{images.red.view, images.sampler}, {alternate ? images.blue.view : images.red.view, images.sampler}};
-		assert(vrx_vulkan_material(r, &(vrx_vulkan_material_t){pairs, 2}, &h));
+		assert(vrx_vulkan_material(r, &(vrx_vulkan_material_t){pairs, 2, views}, &h));
 	} else {
 		SDL_GPUTextureSamplerBinding pairs[] = {{red, sampler}, {alternate ? blue : red, sampler}};
-		assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){pairs, 2}, &h));
+		assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){pairs, 2, views}, &h));
 	}
+	vrx_material_views_t copied;
+	assert(vrx_renderer_material_views(r, h, &copied) && copied.count == 2 && copied.views != views);
+	assert(copied.views[0].texture.id == colors[0].id && copied.views[1].texture.id == colors[alternate].id);
 	return h;
 }
 
@@ -109,9 +113,10 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 		.offscreen_target = target,
 		.renderer.mode    = mode});
 	assert(r && vrx_renderer_capabilities(r).offscreen);
-	vrx_render_draw_t     draw      = {.pipeline = pipeline(r, false, native), .material = material(r, native, false)};
+	vrx_texture_handle_t  colors[]  = {vrx_texture_identity(), vrx_texture_identity()};
+	vrx_render_draw_t     draw      = {.pipeline = pipeline(r, false, native), .material = material(r, native, false, colors)};
 	vrx_pipeline_handle_t array     = pipeline(r, true, native);
-	vrx_material_handle_t alternate = material(r, native, true);
+	vrx_material_handle_t alternate = material(r, native, true, colors);
 	vrx_phase_desc_t      phase     = {VRX_PHASE_STRICT};
 	vrx_pass_desc_t       passes[]  = {
     {.id = 2, .color = {.load = VRX_LOAD_DISCARD, .store = VRX_STORE_DISCARD}, .phases = &phase, .phase_count = 1},
@@ -208,8 +213,10 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 #endif
 		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
 #ifdef VRX_TEST_PLACEMENT
-		if (native)
+		if (native) {
+			check_writes(r, frame, mode);
 			reject_corruption(r);
+		}
 #endif
 		assert(vrx_renderer_submit(r));
 #ifdef VRX_TEST_PLACEMENT
@@ -223,8 +230,8 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 		if (frame == 2) {
 			/* Swap the compact material indices while earlier slots retain both sets. */
 			assert(vrx_renderer_release_material(r, draw.material) && vrx_renderer_release_material(r, alternate));
-			alternate     = material(r, native, true);
-			draw.material = material(r, native, false);
+			alternate     = material(r, native, true, colors);
+			draw.material = material(r, native, false, colors);
 		}
 		if (frame == 0 || frame >= 4) {
 			uint8_t pixels[BYTES];

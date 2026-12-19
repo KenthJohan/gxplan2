@@ -86,12 +86,12 @@ bool vrx_vulkan_material(vrx_renderer_t *r, const vrx_vulkan_material_t *d, vrx_
 			return SDL_OutOfMemory();
 		memcpy(pairs, d->pairs, d->count * sizeof(*pairs));
 	}
-	uint64_t id = vrx_pool_register(&r->bindings.materials, pairs);
+	uint64_t id = vrx_pool_register(&r->bindings.materials, pairs, (vrx_material_views_t){d->views, d->count});
 	if (!id) {
 		free(pairs);
-		return SDL_SetError("VRX Vulkan material allocation failed");
+		return SDL_SetError("Invalid texture views or unavailable Vulkan material allocation");
 	}
-	s->tables->materials[vrx_binding_slot(id)] = (vrx_vulkan_material_t){pairs, d->count};
+	s->tables->materials[vrx_binding_slot(id)] = (vrx_vulkan_material_t){.pairs = pairs, .count = d->count};
 	out->id                                    = id;
 	return true;
 }
@@ -218,7 +218,7 @@ bool vrx_vulkan_pipeline(vrx_renderer_t *r, const vrx_vulkan_pipeline_desc_t *d,
 		return false;
 	}
 	vkx_t   *s  = (vkx_t *)r->backend.state;
-	uint64_t id = vrx_pool_register(&r->bindings.pipelines, p);
+	uint64_t id = vrx_pool_register(&r->bindings.pipelines, p, (vrx_material_views_t){0});
 	if (!id) {
 		vkx_destroy_pipeline(s, p);
 		return SDL_SetError("VRX Vulkan pipeline allocation failed");

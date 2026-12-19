@@ -282,7 +282,7 @@ static void test_materials(void)
 		pairs[0][i] = pairs[1][i] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&tokens[i], (SDL_GPUSampler *)&tokens[i + 3]};
 	pairs[1][0].texture                  = (SDL_GPUTexture *)&tokens[6];
 	pairs[1][2].sampler                  = (SDL_GPUSampler *)&tokens[7];
-	vrx_sdlgpu_material_t    materials[] = {{pairs[0], 3}, {pairs[1], 3}, {pairs[1], 3}};
+	vrx_sdlgpu_material_t    materials[] = {{pairs[0], 3, NULL}, {pairs[1], 3, NULL}, {pairs[1], 3, NULL}};
 	SDL_GPUGraphicsPipeline *pipelines[] = {(SDL_GPUGraphicsPipeline *)&tokens[0], (SDL_GPUGraphicsPipeline *)&tokens[1]};
 	*vrx_sdlgpu_views(&backend)          = (vrx_sdlgpu_views_t){pipelines, 2, materials, 3, NULL};
 	vrx_gcmd_array_t draw                = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};

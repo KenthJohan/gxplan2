@@ -8,6 +8,9 @@ sources=(src/*.c src/{recording,resources,compiler,backend}/*.c)
 cc "${flags[@]}" tests/portable.c "${sources[@]}" -o "$build/portable"
 "$build/portable"
 echo "portable backend passed"
+cc "${flags[@]}" tests/logical.c "${sources[@]}" -o "$build/logical"
+"$build/logical"
+echo "logical declarations passed"
 if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)

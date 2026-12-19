@@ -63,8 +63,9 @@ typedef struct {
 
 /** @brief Fragment sampler slots in binding order. */
 typedef struct {
-	const vrx_vulkan_pair_t *pairs; /**< Copied for managed registration. */
-	uint32_t                 count; /**< Number of pairs. */
+	const vrx_vulkan_pair_t  *pairs; /**< Copied for managed registration. */
+	uint32_t                  count; /**< Number of pairs. */
+	const vrx_texture_view_t *views; /**< Optional parallel portable views. Required for logical sampling. */
 } vrx_vulkan_material_t;
 
 /** @brief Borrowed explicit tables, immutable from begin through submit. */

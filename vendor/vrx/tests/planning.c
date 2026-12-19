@@ -208,7 +208,7 @@ static void reject_missing_pairs(void)
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 2, 256}));
 	vrx_t2cmd_list_t             list          = {0};
 	SDL_GPUTextureSamplerBinding bindings[]    = {{(SDL_GPUTexture *)&gpu, (SDL_GPUSampler *)&gpu}, {(SDL_GPUTexture *)&frame, (SDL_GPUSampler *)&gpu}};
-	vrx_sdlgpu_material_t        materials[]   = {{bindings, 1}, {bindings + 1, 1}};
+	vrx_sdlgpu_material_t        materials[]   = {{bindings, 1, NULL}, {bindings + 1, 1, NULL}};
 	vrx_sdlgpu_views(&backend)->materials      = materials;
 	vrx_sdlgpu_views(&backend)->material_count = 2;
 	test_begin(&backend, &frame);
@@ -418,7 +418,7 @@ static void range_bindings(void)
 	for (unsigned m = 0; m < 2; m++) {
 		for (unsigned i = 0; i < 4; i++)
 			pairs[m][i] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&pairs[m && !(i % 2)][i], (SDL_GPUSampler *)&gpu};
-		materials[m] = (vrx_sdlgpu_material_t){pairs[m], 4};
+		materials[m] = (vrx_sdlgpu_material_t){pairs[m], 4, NULL};
 	}
 	vrx_sdlgpu_views_t      *views       = vrx_sdlgpu_views(&backend);
 	SDL_GPUGraphicsPipeline *pipelines[] = {views->pipelines[0], views->pipelines[0]};

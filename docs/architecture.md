@@ -32,12 +32,12 @@ include/
   vrx.h
   vrx/
     vrx_frame.h       vrx_encoder.h    vrx_pass.h      vrx_phase.h
-    vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h
+    vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h   vrx_logical.h
     vrx_renderer.h     vrx_backend.h    vrx_sdlgpu.h    vrx_vulkan.h    vrx_pipeline.h
 src/
-  recording/    encoder.c   stream.c     arena.c
+  recording/    encoder.c   logical.c   stream.c     arena.c
   compiler/     compile.c   schedule.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
-  resources/    registry.c  bindings.c  upload.c     frame_allocator.c      retirement.c   transient.c
+  resources/    registry.c  bindings.c  versions.c   upload.c     frame_allocator.c      retirement.c   transient.c
   graph/        graph.c     dependencies.c   lifetime.c
   renderer.c
   backend/      device.h    internal.h   submit.c    validate.c
@@ -48,18 +48,19 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. The explicit sequence and worker path are implemented. The graph path is a Milestone 7 target. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
+Arrows show data and control flow. The explicit sequence, worker path and [logical declarations](#current-logical-declarations) are implemented. Graph analysis and scheduled execution remain Milestone 7 targets. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
 
 ```mermaid
 flowchart TD
     App[Application or ECS] --> Workers[Worker encoders]
     App --> Sequence[Explicit pass sequence]
     App -->|Optional synchronous executor| Compiler
-    App -.-> Graph[Optional T0 render graph]
+    App --> Logical[Versioned T0 declarations]
+    Logical -.-> Graph[Optional render graph analysis]
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
     Resources -.->|Valid retained results| Selection
-    Selection -.->|Selected producers and inputs| Graph
+    Selection -.->|Selected producers and inputs| Logical
     Selection -.->|Work to record this frame| Workers
     Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
     Sequence --> Compiler
@@ -114,6 +115,8 @@ flowchart LR
     Compiler --> T2[Private T2 definitions]
     Compiler --> Device[Device limits, material views, clock and allocation API]
     Resources --> Device
+    Recording --> Logical[Logical work and access contracts]
+    Graph -.-> Logical
     SDL[backend/sdlgpu] --> T2
     SDL -->|Setup| Renderer
     SDL -->|implements| Ops
@@ -145,6 +148,33 @@ flowchart TD
     GatherData --> Copies[Coalesce dependency-safe copies]
     Copies --> Emit[Encode ordered T2 inline or in disjoint byte ranges]
 ```
+
+## Current logical declarations
+
+The [logical API](../vendor/vrx/README.md#logical-work-and-resources) accepts immutable descriptions independently of the explicit frame sequence. A pass names ordered phases. Each phase names ordered work groups. Each group owns a set of potential accesses and validity guarantees. Only IDs connect declarations across arrays. Group membership and explicit edges survive a permutation of the work table.
+
+```mermaid
+flowchart TD
+    App[Application publication and extraction joins] --> Inputs[Initialized imports and named results]
+    App --> Work[Render groups, copies and compute operations]
+    Frozen[Frozen explicit reservations] -->|Optional snapshot before unmap| Inputs
+    Inputs --> Index[Index IDs and validate membership]
+    Work --> Index
+    Index --> Uses[Expand ranges and stage intents per work group]
+    Views[Geometry, portable material views and attachments] --> Uses
+    Prefix[Capacity, count and overflow contract] --> Uses
+    Uses --> Result[Logical groups, edges and roots]
+    Result -.-> Future[Future dependency and liveness analysis]
+```
+
+| Implemented code under `vendor/vrx/src/` | Responsibility |
+|---|---|
+| [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
+| [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
+| [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
+| [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a host or generated request in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
+
+Two accesses to one version can name the same data before allocation. Different versions can also share physical storage. Overlap of backed views uses the image identity, intersecting mip and layer intervals and a common aspect. The [visibility fixture](../vendor/vrx/tests/support/variable_work.h) declares its consumer before the producer. Declaration validation checks the count guard and overflow root. It does not yet prove producer coverage, select live work or feed the compiler.
 
 ## Current recording and ordering
 

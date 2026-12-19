@@ -23,7 +23,7 @@ static inline void create_materials(SDL_GPUDevice *device, SDL_GPUTextureSampler
 		                                                   .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = 1, .height = 1, .layer_count_or_depth = 1, .num_levels = 1});
 		CHECK(tex);
 		pairs[j]     = (SDL_GPUTextureSamplerBinding){tex, sampler};
-		materials[j] = (vrx_sdlgpu_material_t){pairs + j, 1};
+		materials[j] = (vrx_sdlgpu_material_t){pairs + j, 1, NULL};
 	}
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
 	CHECK(cmd);

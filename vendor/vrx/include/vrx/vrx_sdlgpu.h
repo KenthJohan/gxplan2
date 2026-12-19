@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
 	const SDL_GPUTextureSamplerBinding *fragment_samplers;      /**< Borrowed sampler bindings. */
 	uint32_t                            fragment_sampler_count; /**< Number of bindings. */
+	const vrx_texture_view_t           *views;                  /**< Optional parallel portable views. Required for logical sampling. */
 } vrx_sdlgpu_material_t;
 
 /** @brief Borrowed explicit tables and target, configured between frames. */

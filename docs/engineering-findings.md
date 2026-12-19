@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **6L GPU execution efficiency and upload placement**, 2026-12-19. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **7A Logical work and resources**, 2026-12-19. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -13,6 +13,7 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 | [3. Uploads](architecture.md#current-upload-path) | A reservation identifies its destination. Merge adjacent compatible copies within one dependency interval. Preserve unwritten gaps and write order. Replicating staging data to every destination wasted bandwidth. |
 | [4. Ordering](architecture.md#current-recording-and-ordering) | Explicit pass order and phase policies determine which T1 packets may move. Preserve strict order and cuts. Multiple phases can share one physical pass. |
 | [5. Compilation](benchmarks/baselines.md#milestone-5-comparison) | Plan batches once per phase, assign storage in execution order and emit private T2 commands from those plans. Allocation and emission must agree even when workers finish out of order. |
+| [7A. Logical work](benchmarks/logical.md#declaration-and-placement-checks) | Select results by version and compare backed views by allocation and subresource intersection. The same matrix and generated ranges survived all eight placements on both devices, even with no native storage copies. Keep the reservation log authoritative. Declaration checks alone cannot establish producer coverage or a valid execution order. |
 
 ## Which optimizations earned their place
 
@@ -80,7 +81,7 @@ On [resident asteroids](benchmarks/vulkan.md#descriptors-and-instance-base), Vul
 
 ## Open questions and evaluation practice
 
-- **7 through 9 are target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture).
+- **Scheduling and GPU-driven execution remain target designs.** Preserve legal upload intervals in the graph, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture).
 - **[Temporal scheduling](architecture.md#target-temporal-scheduling) is unverified.** Can selecting completed versions within application freshness limits reduce frame-time spikes compared with fixed intervals or round-robin updates? Measure visual error, update age and retained memory alongside timing. Current commands and upload ranges belong to one frame generation.
 - **10 and 11 are research questions.** Can [device-generated commands or GPU Work Graphs](research.md#gpu-generated-work) improve completed frame time over optimized compute and indirect rendering at equal useful work and memory budgets? The [6K.4 replay measurements](benchmarks/backends.md#scaling) motivate the comparison. They cover CPU-issued draws only.
 

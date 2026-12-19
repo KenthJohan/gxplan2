@@ -201,8 +201,8 @@ the same API to unregister it. External GPU work is outside this accounting.
 
 ## Frame representations
 
-- **T0** supplies an explicit logical pass sequence with attachment operations
-  and ordered phases. All uploads precede rendering. Dependency graphs are future work.
+- **T0** can describe versioned work independently of recording. Execution
+  still takes an explicit pass sequence. All explicit uploads precede rendering.
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
   A pinned indexed packet stores matrix offset and length. Its unique frame
@@ -210,6 +210,81 @@ the same API to unregister it. External GPU work is outside this accounting.
 - **T2** contains ordered executable copies, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
   acquisition, command submission, fences and slot reuse.
+
+## Logical work and resources
+
+Use `vrx_logical_build` to validate and expand portable declarations before
+recording. This is a description, with no scheduling, culling, allocation of
+GPU resources or execution. Managed and low-level submission still use the
+explicit pass sequence.
+The application chooses nonzero IDs unique within each namespace (including
+phases across passes). A work ID identifies one operation, regardless of
+whether it eventually issues zero, one or many commands. Declaration order
+has no meaning. The phase list in a pass and group list in a phase specify
+required order. Each render group belongs to exactly one phase. Split groups
+where an intervening operation needs a result, at an ordering cut or around a
+draw with observable effects. Explicit edges constrain work across groups.
+Presentation, export and readback select version IDs. An observable group
+is itself a root. The expanded group includes both declared requirements
+and those implied by compute, indirect fetch and image storage.
+
+Keep the description and all referenced arrays immutable until
+`vrx_logical_free`. Free it before releasing any borrowed views or
+expiring a referenced upload plan. The expanded accesses belong to the result. Give each
+version its own extent and optionally a backing allocation. Different
+versions can overlap on one allocation. An initialized import promises the
+entire declared extent is ready, has backing and is immutable as that
+version. Other versions require explicit writes. Reads always select a
+version, including attachment loads declared before their writers. No
+latest-version rule applies. A store after clear or load preserves the
+selected view. Discard gives no such initialization guarantee.
+
+Declare one pass per view when visibility, ordering or outputs differ.
+Finish publishing shared data in the application before extraction. Both
+views may select one initialized input while simulation writes disjoint
+next-tick data. Join extraction workers before compilation. Keep CPU data
+alive through its last reader and borrowed GPU objects through fence
+completion. Descriptions acquire no pins. Never pass ECS pointers or entity
+IDs as backing identities.
+
+Ranges are half-open in allocation coordinates. A whole-version access
+expands to the version extent. Draws derive vertex, index, matrix and
+sampled reads from their slices and material slots. Supply one portable
+view per borrowed sampler slot for logical use. Assign one
+`vrx_texture_identity` per image lifetime, shared across all its views,
+with actual mip, layer and aspect ranges. Explicit tables borrow the
+array. Managed material registration copies it and
+`vrx_renderer_material_views` borrows that copy until handle release.
+Native pair equality still governs rebinding. Declare every additional
+shader read and possible write, even on paths that may do no work.
+Isolate a draw marked `VRX_SIDE_EFFECT` and declare its storage writes
+or an observable external effect. That draw makes the group observable.
+Shader behavior is a caller contract.
+
+Each access specifies a stage, role and read or write intent. Separate
+the old-version read from the new-version write for read-modify-write.
+A potential write establishes no valid bytes. A complete write guarantees
+the declared range. A compute prefix output guarantees two distinct
+32-bit words even on empty input. Count is min(requested, capacity).
+Overflow is one exactly when requested exceeds capacity and is an
+observable result. Declare a readback or export root for the flag.
+Only the first count records are valid. No reader may
+rely on the remaining contents. Read the count and declare the guarded
+record read in the same work. Record order, scratch and required capabilities
+are independent of any physical command stream.
+
+After explicit compilation, `vrx_upload_version` or
+`vrx_renderer_upload_version` describes one frozen reservation by its
+original log index and an application-selected version ID. Select that ID
+in every reading group. The result records slot, generation, revision,
+source, useful destination and initialized length including the zero tail.
+Alignment gaps belong to no write. The generated suffix has a separate
+origin and one reservation per indexed table. Neither grouping transfers,
+splitting them between mappings nor publishing directly changes this log.
+All frame writes in one description must come from the same frozen plan.
+These descriptions expire on recompilation, submission or cancellation.
+Submission independently checks the exact frozen coverage and stored records
+on the active slot before replay.
 
 ## Frame allocation
 
@@ -624,6 +699,8 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 Run `bash vendor/vrx/tests/run.sh --portable` from the repository root to
 compile and link the common modules with a test device and no native SDK.
 It exercises capability rejection, range validation, reuse and completion retry.
+The portable run also builds [logical declarations](tests/logical.c) using
+only public headers. It includes a [consumer-first visibility fixture](tests/support/variable_work.h).
 
 With SDL3 development files, pkg-config, pthreads and a GNU C11 compiler,
 run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`
@@ -647,7 +724,8 @@ Run timing experiments separately with validation disabled.
 On devices with coherent host-visible device-local memory, run
 `bash vendor/vrx/tests/run.sh --placement` for the additional offscreen
 tests. These compile the generation checks and exercise every private
-placement in both modes. The fixture injects invalid matrix ownership
+placement in both modes. The fixture checks versioned host and generated
+ranges against the same expected layout, injects invalid matrix ownership
 during generation, mutates records and T2 ranges before submission, and
 checks retry, cancellation, a failed fence wait, shader IDs, complete images
 and byte-for-byte storage readback across three slots. Test-only transfer

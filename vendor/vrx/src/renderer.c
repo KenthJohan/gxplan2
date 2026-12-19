@@ -169,3 +169,13 @@ vrx_renderer_stats_t vrx_renderer_stats(vrx_renderer_t *r)
 {
 	return (vrx_renderer_stats_t){r->commands.stats, r->commands.head, r->backend.cpu_frame_ns};
 }
+
+bool vrx_renderer_upload_version(const vrx_renderer_t *r, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
+{
+	return vrx_upload_version(&r->commands, request, id, out);
+}
+
+bool vrx_renderer_material_views(const vrx_renderer_t *r, vrx_material_handle_t h, vrx_material_views_t *out)
+{
+	return vrx_pool_views(&r->bindings.materials, h.id, out);
+}

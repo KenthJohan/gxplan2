@@ -64,6 +64,54 @@ static void marker(vrx_renderer_t *r, uint8_t tag)
 	memset(slice.cpu_ptr, tag, 3);
 }
 
+/* The same original log describes every placement, including the case
+ * where the GPU issues no storage copies. Both views can name a single
+ * matrix result. Generated tables belong to the indexed reader only. */
+static void check_writes(vrx_renderer_t *r, unsigned frame, vrx_compile_mode_t mode)
+{
+	uint32_t      tables = 2 + (mode == VRX_COMPILE_REFERENCE && frame % 2);
+	uint32_t      slot   = frame % VRX_FRAMES_IN_FLIGHT;
+	uint32_t      base   = slot * PARTITION;
+	vrx_version_t versions[6];
+	vrx_access_t  reads[4] = {{.version = 101, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE}};
+	assert(vrx_renderer_stats(r).compile.requested_copies == 5 + tables);
+	for (uint32_t j = 0; j < 3 + tables; ++j) {
+		vrx_version_t *v = versions + j;
+		assert(vrx_renderer_upload_version(r, 2 + j, 100 + j, v));
+		assert(v->write.slot == slot && v->write.generation == versions[0].write.generation &&
+		       v->write.revision == versions[0].write.revision && v->write.request == 2 + j);
+		assert(v->extent.buffer.buffer.id == versions[0].extent.buffer.buffer.id &&
+		       v->write.source == 512 + v->extent.buffer.byte_offset - base);
+		if (j < 3) {
+			uint32_t offsets[] = {0, 64, 192};
+			assert(v->origin == VRX_HOST_WRITE && v->extent.buffer.byte_offset == base + offsets[j]);
+			assert(v->extent.buffer.byte_size == (j == 1 ? 128u : 3u));
+			assert(v->write.initialized_bytes == (j == 1 ? 128u : 4u));
+		} else {
+			uint32_t bytes = j == 3 || tables == 2 ? 32 : 16;
+			assert(v->origin == VRX_GENERATED_WRITE && v->extent.buffer.byte_size == bytes);
+			assert(v->write.initialized_bytes == bytes && v->extent.buffer.byte_offset == base + 208 + (j == 3 ? 0 : j == 4 ? 32 :
+			                                                                                                                  48));
+			reads[j - 2] = (vrx_access_t){.version = v->id, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE};
+		}
+	}
+	vrx_work_t work[] = {
+	{.id = 41, .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){0}, .accesses = reads, .access_count = 1 + tables},
+	{.id = 55, .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){0}, .accesses = reads, .access_count = 1}};
+	vrx_logical_phase_t phase   = {19, VRX_PHASE_STRICT, (vrx_work_id_t[]){41, 55}, 2};
+	vrx_logical_pass_t  pass    = {1, &phase, 1};
+	vrx_logical_desc_t  desc    = {.versions = versions, .version_count = 3 + tables, .work = work, .work_count = 2, .passes = &pass, .pass_count = 1};
+	vrx_logical_t      *logical = vrx_logical_build(&desc);
+	assert(logical && logical->groups[1].accesses[0].version == logical->groups[0].accesses[0].version);
+	assert(logical->groups[0].accesses[1].range.buffer.byte_offset == base + 208);
+	vrx_logical_free(logical);
+	versions[0].extent.buffer.byte_size = 4;
+	assert(!vrx_logical_build(&desc));
+	versions[0].extent.buffer.byte_size = 3;
+	versions[3].write.slot              = (slot + 1) % VRX_FRAMES_IN_FLIGHT;
+	assert(!vrx_logical_build(&desc));
+}
+
 static void reject_corruption(vrx_renderer_t *r)
 {
 	vrx_backend_t              *b      = &r->backend;

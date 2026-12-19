@@ -3,6 +3,7 @@
  * @brief Renderer-owned recording, compilation and backend submission.
  */
 #include "vrx/vrx_frame.h"
+#include "vrx/vrx_logical.h"
 #include "vrx/vrx_backend.h"
 
 /** @brief Stable owner of one recording and its outstanding submissions. */
@@ -127,3 +128,20 @@ bool vrx_renderer_cancel(vrx_renderer_t *renderer);
  * @return Statistics for the current plan and submission.
  */
 vrx_renderer_stats_t vrx_renderer_stats(vrx_renderer_t *renderer);
+
+/** @brief Borrow the portable views of a registered material until release.
+ * @param renderer Material owner.
+ * @param material Live registration.
+ * @param out Views in fragment binding order.
+ * @return False for a stale material or missing view metadata.
+ */
+bool vrx_renderer_material_views(const vrx_renderer_t *renderer, vrx_material_handle_t material, vrx_material_views_t *out);
+
+/** @brief Frame boundary. Describe one managed write after compilation and before submission.
+ * @param renderer Active managed renderer.
+ * @param request Original reservation index.
+ * @param id Application-assigned result name.
+ * @param out Write version on success.
+ * @return False for expired or invalid requests.
+ */
+bool vrx_renderer_upload_version(const vrx_renderer_t *renderer, uint32_t request, vrx_version_id_t id, vrx_version_t *out);

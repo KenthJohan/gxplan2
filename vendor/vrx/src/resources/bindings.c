@@ -1,10 +1,13 @@
 #include "bindings.h"
-#include "registry.h"
+#include "versions.h"
 #include <stdlib.h>
+#include <string.h>
 
 struct vrx_binding {
-	void    *native;
-	unsigned references;
+	void                *native;
+	unsigned             references;
+	vrx_material_views_t material;
+	vrx_texture_view_t   views[];
 };
 
 void vrx_pool_init(vrx_binding_pool_t *pool, void (*destroy)(void *, void *), void *context)
@@ -15,8 +18,14 @@ void vrx_pool_init(vrx_binding_pool_t *pool, void (*destroy)(void *, void *), vo
 		atomic_init(&pool->pins[i], 0);
 }
 
-uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native)
+uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native, vrx_material_views_t material)
 {
+	size_t count = material.views ? material.count : 0;
+	if (count > (SIZE_MAX - sizeof(vrx_binding_t)) / sizeof(vrx_texture_view_t))
+		return 0;
+	for (size_t j = 0; j < count; ++j)
+		if (!material.views[j].texture.id || !vrx_texture_valid(material.views[j]))
+			return 0;
 	unsigned i = 0;
 	while (i < VRX_BINDING_SLOTS && pool->slots[i])
 		i++;
@@ -25,13 +34,29 @@ uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native)
 	uint64_t generation = vrx_next_generation();
 	if (!generation)
 		return 0;
-	vrx_binding_t *b = malloc(sizeof(*b));
+	vrx_binding_t *b = malloc(sizeof(*b) + count * sizeof(*b->views));
 	if (!b)
 		return 0;
-	*b             = (vrx_binding_t){native, 1};
+	b->native     = native;
+	b->references = 1;
+	b->material   = (vrx_material_views_t){count ? b->views : NULL, material.count};
+	if (count)
+		memcpy(b->views, material.views, count * sizeof(*b->views));
 	pool->slots[i] = b;
 	pool->live[i]  = generation * VRX_BINDING_SLOTS + i;
 	return pool->live[i];
+}
+
+bool vrx_pool_views(const vrx_binding_pool_t *pool, uint64_t id, vrx_material_views_t *out)
+{
+	unsigned i = vrx_binding_slot(id);
+	if (!id || !out || pool->live[i] != id)
+		return false;
+	vrx_material_views_t m = pool->slots[i]->material;
+	if (m.count && !m.views)
+		return false;
+	*out = m;
+	return true;
 }
 
 static void drop(vrx_binding_pool_t *pool, vrx_binding_t *b)

@@ -161,7 +161,7 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 		for (unsigned m = 0; m < 2; m++) {
 			for (unsigned j = 0; j < 4; j++)
 				bindings[m][j] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&bindings[m && j % 2][j], (SDL_GPUSampler *)&gpu};
-			materials[m] = (vrx_sdlgpu_material_t){bindings[m], 4};
+			materials[m] = (vrx_sdlgpu_material_t){bindings[m], 4, NULL};
 		}
 		vrx_sdlgpu_views(&backend)->materials      = materials;
 		vrx_sdlgpu_views(&backend)->material_count = 2;

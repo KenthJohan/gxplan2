@@ -4,13 +4,13 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7A. Logical work and resources](#7a-logical-work-and-resources).**
+**Next → [7B. Dependencies and liveness](#7b-dependencies-and-liveness).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
-| 7–8B | 7A ready · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7–8B | [7A complete](TODO-DONE.md#7a-logical-work-and-resources) · 7B ready | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -23,7 +23,7 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 
 | Module | Responsibility |
 |---|---|
-| `recording/` | Encoders, worker arenas and logical command packets |
+| `recording/` | Logical declarations, encoder arenas and typed command packets |
 | `compiler/` | Pass scheduling, phase ordering, batching, physical pass planning, copy coalescing and T2 emission |
 | `resources/` | Registry, allocation, upload requests and retirement |
 | `graph/` | Resource versions, dependencies, live work and lifetime analysis |
@@ -35,15 +35,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 **Follows [6L](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
 
-### 7A. Logical work and resources
-
-- [ ] Define stable logical pass, phase, work and resource version IDs independent of declaration and execution positions. Allow consumers to name producers before recording. Define explicit edges and observable roots. Use the [6H graph inputs](docs/benchmarks/flecs.md#inputs-to-the-graph-design) for ownership, multi-view readers and simulation overlap. Keep publication and extraction joins outside VRX.
-- [ ] Distinguish a logical result from its backing allocation and frame generation. Allow an explicitly imported, initialized version as a graph input. Name the version read by an attachment load. Test a load declared before its writer and two views of one imported result. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
-- [ ] Add logical copy and compute work alongside render passes. Declare buffer ranges and texture mip, layer and aspect ranges with stage and access intent. Cover vertex, index, uniform, storage, indirect, sampled, attachment and transfer access.
-- [ ] Describe [host and generated writes](docs/benchmarks/placement.md#where-the-bytes-go) by version, slot, range and reader. Preserve initialized tails, gaps and the generated record suffix even when replay needs zero copies or splits a span across mappings. Validate the stored records and exact coverage independently at submission.
-- [ ] Derive common accesses from geometry, materials and phase attachments. Associate borrowed material views with portable texture identities and subresource ranges so overlapping views of one image share dependencies. Require additional shader side effects to be declared. Track dependencies per pass or work group, splitting at necessary boundaries.
-- [ ] Allow one logical operation to produce zero, one or many GPU commands. Declare all potential reads and writes, guaranteed outputs, ordering, effects, capacity, scratch requirements and required capabilities independently of the physical command count. Define which data remains valid when fewer records are written. Keep native command layouts and Work Graph node types out of the logical API.
-- [ ] Test the declarations with a consumer named before a variable-length producer. Express an always-written count, a valid prefix bounded by capacity and observable overflow. Reuse this fixture in 9 to verify execution.
+[7A. Logical work and resources](TODO-DONE.md#7a-logical-work-and-resources) is verified. Use the [version and access contracts](vendor/vrx/README.md#logical-work-and-resources) and [declaration controls](docs/benchmarks/logical.md) for graph analysis. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
 
 ### 7B. Dependencies and liveness
 
@@ -117,7 +109,7 @@ Use the 8B baseline with temporal scheduling disabled. The 8C adoption decision 
 - [ ] Build persistent geometry, material, object and transform tables. Upload changed ranges only. Allocate per-frame visibility, instance-index, draw-parameter and indirect argument buffers.
 - [ ] Reuse the 8B update patterns and CPU baselines. Benchmark dense persistent tables and dirty-page uploads against individual range copies, CPU repacking and compute scatter where supported. Vary the fraction and clustering of changed records. Verify unchanged records and compare CPU time, GPU time, transfer bytes, copy count and scratch memory.
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
-- [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Run the 7A fixture with empty, partial, full and overflowing outputs. Check that visibility changes never expose stale records.
+- [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Run the [7A fixture](vendor/vrx/tests/support/variable_work.h) with empty, partial, full and overflowing outputs. Check that visibility changes never expose stale records.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
 - [ ] Extend the [6K direct Vulkan reference](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with multi-draw indirect and GPU-provided draw counts where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes. Retain the best verified compute and indirect path per workload as the control for 10 and 11.
 
@@ -195,6 +187,7 @@ For each milestone, update the library README and types first, then implementati
 | Area | Files and callers |
 |---|---|
 | Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_renderer.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_frame.h`, `vendor/vrx/include/vrx/vrx_encoder.h`, `vendor/vrx/include/vrx/vrx_pass.h`, `vendor/vrx/include/vrx/vrx_phase.h` |
+| Logical work and versions | `vendor/vrx/include/vrx/{vrx_logical,vrx_texture}.h`, `vendor/vrx/src/recording/logical.c`, `vendor/vrx/src/resources/versions.{c,h}`, `vendor/vrx/src/resources/geometry.h`, [portable tests](vendor/vrx/tests/logical.c) and [visibility fixture](vendor/vrx/tests/support/variable_work.h) |
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
 | Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c`, `vendor/vrx/src/resources/bindings.{h,c}` |
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |

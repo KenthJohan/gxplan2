@@ -61,7 +61,11 @@ static vrx_render_draw_t register_draw(vrx_renderer_t *r, unsigned token)
 	vrx_render_draw_t draw = {0};
 	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){0}, &draw.pipeline));
 	SDL_GPUTextureSamplerBinding pair = {(SDL_GPUTexture *)&tokens[token], (SDL_GPUSampler *)&tokens[token + 1]};
-	assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){&pair, 1}, &draw.material));
+	vrx_texture_view_t           view = {vrx_texture_identity(), 1, 2, 2, 3, VRX_ASPECT_COLOR};
+	assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){&pair, 1, &view}, &draw.material));
+	vrx_material_views_t copy;
+	assert(vrx_renderer_material_views(r, draw.material, &copy) && copy.count == 1 && copy.views != &view);
+	assert(copy.views->texture.id == view.texture.id && copy.views->first_mip == 1 && copy.views->layer_count == 3);
 	return draw;
 }
 
@@ -71,7 +75,14 @@ static void test_lifetime(void)
 	assert(r && claims && vrx_sdlgpu_device(r) == device);
 	vrx_capabilities_t caps = vrx_renderer_capabilities(r);
 	assert(caps.presentation && caps.offscreen && caps.max_instances_per_draw == UINT32_MAX);
-	vrx_render_draw_t draw   = register_draw(r, 1);
+	vrx_render_draw_t            draw = register_draw(r, 1);
+	vrx_material_handle_t        plain;
+	SDL_GPUTextureSamplerBinding borrowed = {(SDL_GPUTexture *)&tokens[1], (SDL_GPUSampler *)&tokens[2]};
+	vrx_texture_view_t           invalid  = {.texture = vrx_texture_identity(), .layer_count = 1, .aspects = VRX_ASPECT_COLOR};
+	assert(!vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){&borrowed, 1, &invalid}, &plain));
+	assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){&borrowed, 1, NULL}, &plain));
+	assert(!vrx_renderer_material_views(r, plain, &(vrx_material_views_t){0}));
+	assert(vrx_renderer_release_material(r, plain));
 	vrx_gcmd_array_t  cmd    = {.geometry = {.vertices.byte_size = 12, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	vrx_buffer_desc_t desc   = {12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
 	SDL_GPUBuffer    *import = (SDL_GPUBuffer *)&tokens[10];
@@ -92,6 +103,7 @@ static void test_lifetime(void)
 	assert(!vrx_renderer_release_pipeline(r, draw.pipeline));
 	assert(vrx_renderer_release_material(r, draw.material));
 	assert(!vrx_renderer_release_material(r, draw.material));
+	assert(!vrx_renderer_material_views(r, draw.material, &(vrx_material_views_t){0}));
 	assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
 	assert(vrx_renderer_submit(r) && !released && draws == 2);
 	assert(bound_pipeline == (SDL_GPUGraphicsPipeline *)tokens);

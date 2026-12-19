@@ -1,4 +1,5 @@
 #include "registry.h"
+#include "geometry.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -298,28 +299,23 @@ static bool descriptor_fits(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, v
 	       (uint64_t)slice.byte_offset + slice.byte_size <= a->bytes;
 }
 
+static bool available(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buffer_usage_t usage)
+{
+	uint32_t slot = slot_of(slice.buffer);
+	return descriptor_fits(r, slice, usage) && (slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(r->uploads, slot, slice));
+}
+
 bool vrx_registry_binding(const vrx_snapshot_t *r, vrx_buffer_slice_t slice,
 uint32_t element_size, vrx_buffer_usage_t usage)
 {
-	uint32_t slot = slot_of(slice.buffer);
-	if (!descriptor_fits(r, slice, usage) || slice.byte_size < element_size ||
-	    (slot < VRX_FRAME_ARENAS && !vrx_uploads_cover(r->uploads, slot, slice)))
-		return false;
-	if (usage == VRX_BUFFER_VERTEX)
-		return element_size && element_size % 4 == 0 && slice.byte_offset % 4 == 0;
-	return (element_size == VRX_INDEX_U16 || element_size == VRX_INDEX_U32) &&
-	       (slice.byte_offset & (element_size - 1)) == 0;
+	return available(r, slice, usage) &&
+	       (usage == VRX_BUFFER_VERTEX ? vrx_vertex_layout(slice, element_size) : vrx_index_layout(slice, element_size));
 }
 
 bool vrx_registry_geometry(const vrx_snapshot_t *r, const vrx_geometry_t *g, bool indexed)
 {
-	if (!g->count || !vrx_registry_binding(r, g->vertices, g->vertex_stride, VRX_BUFFER_VERTEX))
-		return false;
-	if (!indexed)
-		return g->index_format == VRX_INDEX_NONE && !g->indices.buffer.id && !g->indices.byte_size &&
-		       !g->indices.byte_offset && (uint64_t)g->count * g->vertex_stride <= g->vertices.byte_size;
-	return vrx_registry_binding(r, g->indices, g->index_format, VRX_BUFFER_INDEX) &&
-	       (uint64_t)g->count * g->index_format <= g->indices.byte_size;
+	return vrx_geometry_layout(g, indexed) && available(r, g->vertices, VRX_BUFFER_VERTEX) &&
+	       (!indexed || available(r, g->indices, VRX_BUFFER_INDEX));
 }
 
 void *vrx_registry_frame(const vrx_resources_t *r, vrx_frame_arena_t arena)

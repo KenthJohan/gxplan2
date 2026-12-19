@@ -26,6 +26,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 6K.3 | [Native Vulkan execution](benchmarks/native-execution.md) | Cross-backend images, validation, presentation, failure recovery and CPU controls |
 | 6K.4 | [Integrated backend comparison](benchmarks/backends.md) | Five paths, placement, first index, T2, threading, simulation and scaling |
 | 6L | [GPU execution and placement](benchmarks/placement.md) | Five paths on discrete and integrated GPUs, upload and render intervals, validation and mapped destinations |
+| 7A | [Logical work and resources](benchmarks/logical.md) | Versioned declarations, placement coverage and explicit frame controls |
 
 ## Using saved samples
 
@@ -66,6 +67,7 @@ python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.cs
 | [Milestone 6K.3](vrx-6k3/after.csv) | Same inline regression suite alongside native Vulkan execution | 32 |
 | [Milestone 6K.4](vrx-6k4/after.csv) | Same inline regression suite alongside the five-path comparison | 32 |
 | [Milestone 6L](vrx-6l/after.csv) | Same inline regression suite with slot-specific writer mappings | 32 |
+| [Milestone 7A](vrx-7a/repeat.csv) | Same explicit regression suite with [declaration and placement checks](benchmarks/logical.md) | 32 |
 
 The [completion records](../TODO-DONE.md) summarize verification. All standard CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
 
