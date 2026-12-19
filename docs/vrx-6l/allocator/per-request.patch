@@ -1,0 +1,37 @@
+--- a/vendor/vrx/src/resources/upload.h
++++ b/vendor/vrx/src/resources/upload.h
+@@ -72,2 +71,0 @@
+-	/* Active producer mappings at the corresponding source_base. */
+-	uint8_t *writers[VRX_FRAME_ARENAS];
+--- a/vendor/vrx/src/resources/frame_allocator.c
++++ b/vendor/vrx/src/resources/frame_allocator.c
+@@ -72,13 +72,8 @@
+-	ring->frame_index       = frame_index;
+-	ring->generation        = generation;
+-	ring->mapped_base       = mapped_base;
+-	vrx_upload_plan_t *plan = ring->uploads;
+-	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
+-		plan->buffers[i] = vrx_frame_buffer(generation, i);
+-		plan->writers[i] = ring->mapped_base + plan->source_base[i];
+-	}
+-	if (plan->storage[frame_index].producers)
+-		plan->writers[VRX_FRAME_STORAGE] = plan->storage[frame_index].producers;
+-	plan->used     = (vrx_frame_usage_t){0};
+-	plan->revision = 0;
+-	plan->state    = VRX_MAPPED;
++	ring->frame_index = frame_index;
++	ring->generation  = generation;
++	ring->mapped_base = mapped_base;
++	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
++		ring->uploads->buffers[i] = vrx_frame_buffer(generation, i);
++	ring->uploads->used     = (vrx_frame_usage_t){0};
++	ring->uploads->revision = 0;
++	ring->uploads->state    = VRX_MAPPED;
+@@ -142,2 +137,2 @@
+-	uint8_t *writer = plan->writers[arena];
+-	if ((uintptr_t)writer & (alignment - 1))
++	uint8_t *storage = arena == VRX_FRAME_STORAGE ? plan->storage[ring->frame_index].producers : NULL;
++	if ((uintptr_t)(storage ? storage : ring->mapped_base) & (alignment - 1))
+@@ -165 +160 @@
+-	uint8_t *ptr = writer + (src - plan->source_base[arena]);
++	uint8_t *ptr = storage ? storage + base.destination : ring->mapped_base + src;

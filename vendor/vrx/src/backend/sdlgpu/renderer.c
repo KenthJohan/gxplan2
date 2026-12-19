@@ -1,0 +1,82 @@
+#include "internal.h"
+#include <stdlib.h>
+
+vrx_renderer_t *vrx_sdlgpu_create(const vrx_sdlgpu_desc_t *desc)
+{
+	vrx_sdlgpu_state_t *m = vrx_sdlgpu_open(desc, true);
+	if (!m)
+		return NULL;
+	m->views = (vrx_sdlgpu_views_t){m->tables->pipelines, VRX_BINDING_SLOTS, m->tables->materials, VRX_BINDING_SLOTS, desc->offscreen_target};
+	return vrx_renderer_open(&m->base, &desc->renderer);
+}
+
+static vrx_sdlgpu_state_t *managed(vrx_renderer_t *r)
+{
+	if (r->backend.state->ops != &vrx_sdlgpu_ops) {
+		SDL_SetError("VRX renderer does not use SDL GPU");
+		return NULL;
+	}
+	return (vrx_sdlgpu_state_t *)r->backend.state;
+}
+
+SDL_GPUDevice *vrx_sdlgpu_device(vrx_renderer_t *r)
+{
+	vrx_sdlgpu_state_t *m = managed(r);
+	return m ? m->device : NULL;
+}
+
+bool vrx_sdlgpu_pipeline(vrx_renderer_t *r, const SDL_GPUGraphicsPipelineCreateInfo *info, vrx_pipeline_handle_t *out)
+{
+	vrx_sdlgpu_state_t *m = managed(r);
+	if (!m)
+		return false;
+	if (!info || !out)
+		return SDL_SetError("Invalid VRX pipeline arguments");
+	SDL_GPUGraphicsPipeline *p = SDL_CreateGPUGraphicsPipeline(m->device, info);
+	if (!p)
+		return false;
+	uint64_t id = vrx_pool_register(&r->bindings.pipelines, p);
+	if (!id) {
+		SDL_ReleaseGPUGraphicsPipeline(m->device, p);
+		return SDL_SetError("VRX pipeline allocation failed (%d slots)", VRX_BINDING_SLOTS);
+	}
+	m->tables->pipelines[vrx_binding_slot(id)] = p;
+	out->id                                    = id;
+	return true;
+}
+
+bool vrx_sdlgpu_material(vrx_renderer_t *r, const vrx_sdlgpu_material_t *desc, vrx_material_handle_t *out)
+{
+	vrx_sdlgpu_state_t *m = managed(r);
+	if (!m)
+		return false;
+	if (!desc || !out || (desc->fragment_sampler_count && !desc->fragment_samplers))
+		return SDL_SetError("Invalid VRX material arguments");
+	uint32_t                      n     = desc->fragment_sampler_count;
+	SDL_GPUTextureSamplerBinding *pairs = NULL;
+	if (n) {
+		pairs = calloc(n, sizeof(*pairs));
+		if (!pairs)
+			return SDL_SetError("VRX material allocation failed");
+		for (uint32_t i = 0; i < n; i++) {
+			pairs[i] = desc->fragment_samplers[i];
+			if (!pairs[i].texture || !pairs[i].sampler) {
+				free(pairs);
+				return SDL_SetError("Missing VRX texture or sampler");
+			}
+		}
+	}
+	uint64_t id = vrx_pool_register(&r->bindings.materials, pairs);
+	if (!id) {
+		free(pairs);
+		return SDL_SetError("VRX material allocation failed (%d slots)", VRX_BINDING_SLOTS);
+	}
+	m->tables->materials[vrx_binding_slot(id)] = (vrx_sdlgpu_material_t){pairs, n};
+	out->id                                    = id;
+	return true;
+}
+
+bool vrx_sdlgpu_import_buffer(vrx_renderer_t *r, SDL_GPUBuffer *native, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
+{
+	return vrx_sdlgpu_backend_import_buffer(&r->backend, native, desc, out);
+}

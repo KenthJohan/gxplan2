@@ -1,0 +1,268 @@
+#include "internal.h"
+#include <SDL3/SDL_timer.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bool offscreen(const vrx_backend_state_t *base)
+{
+	return ((const vrx_sdlgpu_state_t *)base)->views.offscreen_target != NULL;
+}
+
+static bool pipeline(const vrx_backend_state_t *base, uint32_t id, vrx_pipeline_inputs_t *inputs)
+{
+	*inputs                     = (vrx_pipeline_inputs_t){0};
+	const vrx_sdlgpu_views_t *v = &((const vrx_sdlgpu_state_t *)base)->views;
+	return v->pipelines && id < v->pipeline_count && v->pipelines[id];
+}
+
+static bool material_size(const void *context, uint32_t id, uint32_t *count)
+{
+	const vrx_sdlgpu_views_t *backend = context;
+	if (!backend->materials || id >= backend->material_count)
+		return false;
+	const vrx_sdlgpu_material_t *m = backend->materials + id;
+	*count                         = m->fragment_sampler_count;
+	return !*count || m->fragment_samplers;
+}
+
+static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t slot)
+{
+	const vrx_sdlgpu_views_t    *backend = context;
+	SDL_GPUTextureSamplerBinding binding = backend->materials[id].fragment_samplers[slot];
+	return (vrx_sampler_pair_t){(uintptr_t)binding.texture, (uintptr_t)binding.sampler};
+}
+
+static void *create_buffer(void *device, const vrx_buffer_desc_t *desc, vrx_resource_lifetime_t lifetime)
+{
+	(void)lifetime;
+	if (desc->memory == VRX_MEMORY_GPU) {
+		/* Native storage includes the last transfer word. Logical bounds stay exact. */
+		SDL_GPUBufferCreateInfo info = {.size = desc->byte_size <= UINT32_MAX - 3 ? vrx_transfer_bytes(desc->byte_size) : desc->byte_size};
+		switch (desc->usage) {
+		case VRX_BUFFER_VERTEX:
+			info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+			break;
+		case VRX_BUFFER_INDEX:
+			info.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+			break;
+		case VRX_BUFFER_STORAGE:
+			info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+			break;
+		default:
+			return NULL;
+		}
+		SDL_GPUBuffer *buffer = SDL_CreateGPUBuffer(device, &info);
+		if (buffer && desc->debug_name)
+			SDL_SetGPUBufferName(device, buffer, desc->debug_name);
+		return buffer;
+	}
+	SDL_GPUTransferBufferCreateInfo info = {
+	.usage = desc->memory == VRX_MEMORY_UPLOAD ? SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD : SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
+	.size  = desc->byte_size,
+	};
+	return SDL_CreateGPUTransferBuffer(device, &info);
+}
+
+static void destroy_buffer(void *device, vrx_memory_class_t memory, void *native)
+{
+	if (memory == VRX_MEMORY_GPU)
+		SDL_ReleaseGPUBuffer(device, native);
+	else
+		SDL_ReleaseGPUTransferBuffer(device, native);
+}
+
+static void destroy_pipeline(void *context, void *pipeline)
+{
+	SDL_ReleaseGPUGraphicsPipeline(((vrx_sdlgpu_state_t *)context)->device, pipeline);
+}
+
+static void destroy_material(void *context, void *pairs)
+{
+	(void)context;
+	free(pairs);
+}
+
+static vrx_initial_upload_t initialize_buffer(vrx_backend_state_t *base, void *dst, const void *data, uint32_t bytes)
+{
+	vrx_sdlgpu_state_t    *r      = (vrx_sdlgpu_state_t *)base;
+	SDL_GPUDevice         *device = r->device;
+	uint32_t               size   = vrx_transfer_bytes(bytes);
+	SDL_GPUTransferBuffer *src    = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.size = size, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD});
+	if (!src)
+		return VRX_UPLOAD_FAILED;
+	uint8_t *mapped = SDL_MapGPUTransferBuffer(device, src, false);
+	if (!mapped)
+		goto fail;
+	memcpy(mapped, data, bytes);
+	memset(mapped + bytes, 0, size - bytes);
+	SDL_UnmapGPUTransferBuffer(device, src);
+	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+	if (!cmd)
+		goto fail;
+	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
+	if (!pass) {
+		SDL_CancelGPUCommandBuffer(cmd);
+		goto fail;
+	}
+	SDL_UploadToGPUBuffer(pass, &(SDL_GPUTransferBufferLocation){src, 0}, &(SDL_GPUBufferRegion){dst, 0, size}, false);
+	SDL_EndGPUCopyPass(pass);
+	SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+	if (!fence || !SDL_WaitForGPUFences(device, true, &fence, 1)) {
+		r->pending_fence  = fence;
+		r->pending_upload = src;
+		return VRX_UPLOAD_PENDING;
+	}
+	SDL_ReleaseGPUFence(device, fence);
+	SDL_ReleaseGPUTransferBuffer(device, src);
+	return VRX_UPLOAD_COMPLETE;
+fail:
+	SDL_ReleaseGPUTransferBuffer(device, src);
+	return VRX_UPLOAD_FAILED;
+}
+
+static bool create_slots(vrx_backend_t *b)
+{
+	vrx_backend_state_t            *base  = b->state;
+	uint32_t                        bytes = b->ring.uploads->limits.staging_bytes;
+	vrx_sdlgpu_state_t             *s     = (vrx_sdlgpu_state_t *)base;
+	SDL_GPUTransferBufferCreateInfo info  = {.size = bytes, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
+		s->transfers[i] = SDL_CreateGPUTransferBuffer(s->device, &info);
+		if (!s->transfers[i])
+			return false;
+	}
+	return true;
+}
+
+static void *map(vrx_backend_state_t *base, uint32_t slot)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	return SDL_MapGPUTransferBuffer(s->device, s->transfers[slot], false);
+}
+
+static void unmap(vrx_backend_state_t *base, uint32_t slot)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	SDL_UnmapGPUTransferBuffer(s->device, s->transfers[slot]);
+}
+
+static bool wait_slot(vrx_backend_state_t *base, uint32_t slot)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	if (!SDL_WaitForGPUFences(s->device, true, &s->fences[slot], 1))
+		return false;
+	SDL_ReleaseGPUFence(s->device, s->fences[slot]);
+	s->fences[slot] = NULL;
+	return true;
+}
+
+static bool idle(vrx_backend_state_t *base)
+{
+	return SDL_WaitForGPUIdle(((vrx_sdlgpu_state_t *)base)->device);
+}
+
+static void close_device(vrx_backend_state_t *base)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	if (s->pending_fence)
+		SDL_ReleaseGPUFence(s->device, s->pending_fence);
+	if (s->pending_upload)
+		SDL_ReleaseGPUTransferBuffer(s->device, s->pending_upload);
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
+		if (s->transfers[i])
+			SDL_ReleaseGPUTransferBuffer(s->device, s->transfers[i]);
+	if (s->claimed)
+		SDL_ReleaseWindowFromGPUDevice(s->device, s->window);
+	if (s->owned && s->device)
+		SDL_DestroyGPUDevice(s->device);
+	free(s);
+}
+
+static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame_t *frame)
+{
+	vrx_sdlgpu_state_t   *s        = (vrx_sdlgpu_state_t *)b->state;
+	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(s->device);
+	if (!commands)
+		return VRX_NOT_SUBMITTED;
+	SDL_GPUTexture *target = s->views.offscreen_target;
+	if (!target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
+		SDL_CancelGPUCommandBuffer(commands);
+		return VRX_NOT_SUBMITTED;
+	}
+	bool ok                = !target || vrx_t2_sdlgpu_replay(b, commands, target, frame);
+	s->fences[frame->slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+	if (!s->fences[frame->slot])
+		return target ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
+	if (!target)
+		return VRX_SKIPPED;
+	return ok ? VRX_SUBMITTED : VRX_PARTIAL;
+}
+
+const vrx_backend_ops_t vrx_sdlgpu_ops = {
+.error            = SDL_SetError,
+.offscreen        = offscreen,
+.pipeline         = pipeline,
+.create_slots     = create_slots,
+.map              = map,
+.unmap            = unmap,
+.submit           = submit,
+.wait             = wait_slot,
+.idle             = idle,
+.initialize       = initialize_buffer,
+.destroy_pipeline = destroy_pipeline,
+.destroy_material = destroy_material,
+.close            = close_device};
+
+vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
+{
+	if (!d || !d->window || (!d->device && d->offscreen_target)) {
+		SDL_SetError("VRX requires a window and a supplied device for borrowed targets");
+		return NULL;
+	}
+	vrx_sdlgpu_state_t *s = calloc(1, sizeof(*s) + (managed ? sizeof(*s->tables) : 0));
+	if (!s) {
+		SDL_SetError("VRX SDL backend allocation failed");
+		return NULL;
+	}
+	s->window = d->window;
+	s->device = d->device;
+	s->owned  = !s->device;
+	if (s->owned) {
+		s->device = SDL_CreateGPUDevice(d->formats ? d->formats : SDL_GPU_SHADERFORMAT_SPIRV, d->debug, d->driver);
+		if (!s->device || !SDL_ClaimWindowForGPUDevice(s->device, s->window)) {
+			close_device(&s->base);
+			return NULL;
+		}
+		s->claimed = true;
+	}
+	s->base.ops     = &vrx_sdlgpu_ops;
+	s->base.caps    = (vrx_capabilities_t){true, true, UINT32_MAX};
+	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .material_size = material_size, .pair = pair};
+	s->base.buffers = (vrx_buffer_ops_t){s->device, create_buffer, destroy_buffer};
+	return s;
+}
+
+bool vrx_sdlgpu_init(vrx_backend_t *b, SDL_GPUDevice *device, SDL_Window *window, const vrx_frame_limits_t *limits)
+{
+	if (!b || !device)
+		return SDL_SetError("Invalid VRX backend or borrowed device");
+	*b                    = (vrx_backend_t){0};
+	vrx_sdlgpu_state_t *s = vrx_sdlgpu_open(&(vrx_sdlgpu_desc_t){.window = window, .device = device}, false);
+	return s && vrx_backend_open(b, &s->base, limits, 0);
+}
+
+vrx_sdlgpu_views_t *vrx_sdlgpu_views(vrx_backend_t *b)
+{
+	if (b->state->ops != &vrx_sdlgpu_ops) {
+		SDL_SetError("VRX backend does not use SDL GPU");
+		return NULL;
+	}
+	return &((vrx_sdlgpu_state_t *)b->state)->views;
+}
+
+bool vrx_sdlgpu_backend_import_buffer(vrx_backend_t *b, SDL_GPUBuffer *buffer, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
+{
+	if (!vrx_sdlgpu_views(b))
+		return false;
+	return vrx_registry_import(b->resources, buffer, NULL, desc, out) || SDL_SetError("VRX buffer import failed");
+}

@@ -1,5 +1,5 @@
 PROJECT_NAME           = "VRX"
-PROJECT_BRIEF          = "Threaded frame command recording and SDL GPU submission"
+PROJECT_BRIEF          = "Threaded frame recording, compilation and GPU execution"
 PROJECT_NUMBER         = "local"
 OUTPUT_DIRECTORY       = docs/vrx-doxygen
 CREATE_SUBDIRS         = NO

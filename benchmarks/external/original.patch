@@ -1,0 +1,7 @@
+--- a/backend/vulkan/device.c
++++ b/backend/vulkan/device.c
+@@ -253,3 +253,3 @@
+ 	bool                  host      = flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+-	VkMemoryPropertyFlags preferred = flags == VKX_HOST && (usage & VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
++	VkMemoryPropertyFlags preferred = 0;
+ 	if (!vkx_memory(s, req, flags, preferred, &b->memory) || !VKX(vkBindBufferMemory(s->device, b->handle, b->memory, 0)) ||

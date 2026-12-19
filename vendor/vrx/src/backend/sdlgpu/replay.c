@@ -1,0 +1,137 @@
+#include "internal.h"
+#include <string.h>
+
+static bool execute_op(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
+SDL_GPUColorTargetInfo *target, SDL_GPURenderPass **pass, vrx_t2op_t op,
+const uint8_t *data)
+{
+	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
+	switch (op) {
+	case VRX_T2OP_BEGIN_RENDER_PASS: {
+		vrx_t2cmd_render_pass_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		target->clear_color = (SDL_FColor){cmd.color.clear[0], cmd.color.clear[1], cmd.color.clear[2], cmd.color.clear[3]};
+		target->load_op     = cmd.color.load == VRX_CLEAR ? SDL_GPU_LOADOP_CLEAR :
+		                      cmd.color.load == VRX_LOAD  ? SDL_GPU_LOADOP_LOAD :
+		                                                    SDL_GPU_LOADOP_DONT_CARE;
+		target->store_op    = cmd.color.store == VRX_STORE ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+		*pass               = SDL_BeginGPURenderPass(commands, target, 1, NULL);
+		return *pass != NULL;
+	}
+	case VRX_T2OP_END_RENDER_PASS:
+		SDL_EndGPURenderPass(*pass);
+		*pass = NULL;
+		break;
+	case VRX_T2OP_BIND_PIPELINE: {
+		vrx_t2cmd_bind_handle_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_BindGPUGraphicsPipeline(*pass, views->pipelines[cmd.handle]);
+		break;
+	}
+	case VRX_T2OP_BIND_MATERIAL:
+		/* Logical selection was validated. Only explicit ranges bind SDL pairs. */
+		break;
+	case VRX_T2OP_BIND_SAMPLERS: {
+		vrx_t2cmd_samplers_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_BindGPUFragmentSamplers(*pass, cmd.first, views->materials[cmd.material].fragment_samplers + cmd.first, cmd.count);
+		break;
+	}
+	case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
+	case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
+		vrx_t2cmd_bind_storage_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_GPUBuffer *buffer = vrx_registry_native(backend->resources, cmd.buffer);
+		SDL_BindGPUVertexStorageBuffers(*pass, cmd.slot, &buffer, 1);
+		break;
+	}
+	case VRX_T2OP_BIND_VERTEX_BUFFER: {
+		vrx_t2cmd_bind_buffer_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_GPUBufferBinding binding = {vrx_registry_native(backend->resources, cmd.slice.buffer), cmd.slice.byte_offset};
+		SDL_BindGPUVertexBuffers(*pass, 0, &binding, 1);
+		break;
+	}
+	case VRX_T2OP_BIND_INDEX_BUFFER: {
+		vrx_t2cmd_bind_buffer_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_GPUBufferBinding binding = {vrx_registry_native(backend->resources, cmd.slice.buffer), cmd.slice.byte_offset};
+		SDL_BindGPUIndexBuffer(*pass, &binding, cmd.element_size == VRX_INDEX_U16 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		break;
+	}
+	case VRX_T2OP_PUSH_MODEL_MATRIX: {
+		vrx_t2cmd_model_matrix_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_PushGPUVertexUniformData(commands, 0, cmd.matrix, sizeof(cmd.matrix));
+		break;
+	}
+	case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
+	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET: {
+		vrx_t2cmd_instance_index_offset_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_PushGPUVertexUniformData(commands, 0, &cmd.index, sizeof(cmd.index));
+		break;
+	}
+	case VRX_T2OP_DRAW_INDEXED: {
+		vrx_t2cmd_draw_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0, 0);
+		break;
+	}
+	case VRX_T2OP_DRAW_ARRAY: {
+		vrx_t2cmd_draw_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		SDL_DrawGPUPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0);
+		break;
+	}
+	case VRX_T2OP_BEGIN_COPY_PASS:
+	case VRX_T2OP_UPLOAD_BUFFER:
+	case VRX_T2OP_END_COPY_PASS:
+		break;
+	}
+	return true;
+}
+
+bool vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
+SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
+{
+
+	SDL_GPUColorTargetInfo target = {
+	.texture = swapchain,
+	};
+	SDL_GPURenderPass      *pass   = NULL;
+	SDL_GPUCopyPass        *copy   = NULL;
+	const vrx_t2cmd_list_t *list   = frame->list;
+	size_t                  cursor = 0;
+	while (cursor < list->head) {
+		vrx_t2cmd_op_t op;
+		memcpy(&op, list->buffer + cursor, sizeof(op));
+		size_t         size = vrx_t2_op_size(op.op);
+		const uint8_t *data = list->buffer + cursor;
+		cursor += size;
+		switch (op.op) {
+		case VRX_T2OP_BEGIN_COPY_PASS:
+			copy = SDL_BeginGPUCopyPass(commands);
+			if (!copy)
+				return false;
+			break;
+		case VRX_T2OP_UPLOAD_BUFFER: {
+			vrx_t2cmd_upload_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			SDL_GPUTransferBufferLocation source = {((const vrx_sdlgpu_state_t *)backend->state)->transfers[frame->slot], cmd.source_offset};
+			SDL_GPUBufferRegion           dest   = {vrx_registry_native(backend->resources, cmd.destination.buffer), cmd.destination.byte_offset, cmd.destination.byte_size};
+			SDL_UploadToGPUBuffer(copy, &source, &dest, false);
+			break;
+		}
+		case VRX_T2OP_END_COPY_PASS:
+			SDL_EndGPUCopyPass(copy);
+			copy = NULL;
+			break;
+		default:
+			if (!execute_op(backend, commands, &target, &pass, (vrx_t2op_t)op.op, data))
+				return false;
+			break;
+		}
+	}
+	return true;
+}

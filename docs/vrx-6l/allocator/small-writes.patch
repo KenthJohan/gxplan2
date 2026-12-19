@@ -1,0 +1,10 @@
+--- a/benchmarks/vrx/cpu/vrx_baseline.c
++++ b/benchmarks/vrx/cpu/vrx_baseline.c
+@@ -142 +141,0 @@
+-	assert(argc == 1);
+@@ -144,2 +143,3 @@
+-		run(&scenes[i], VRX_COMPILE_REFERENCE, STANDARD);
+-		run(&scenes[i], VRX_COMPILE_OPTIMIZED, STANDARD);
++		if (!small_writes(scenes[i].kind)) continue;
++		run(&scenes[i], VRX_COMPILE_REFERENCE, EXTENDED_RUN);
++		run(&scenes[i], VRX_COMPILE_OPTIMIZED, EXTENDED_RUN);

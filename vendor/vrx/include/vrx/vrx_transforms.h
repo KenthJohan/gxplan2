@@ -11,7 +11,7 @@ enum { VRX_TRANSFORM_BYTES = sizeof(float[16]) };
 
 /** @brief Matrix allocation registry layered on a staging allocator. */
 typedef struct {
-	vrx_gring_allocator_t *ring; /**< Caller-owned shared allocator. */
+	vrx_gring_allocator_t *ring;      /**< Caller-owned shared allocator. */
 	uint8_t               *allocated; /**< One coverage byte per frame matrix slot. */
 	uint32_t               capacity;  /**< Matrix slots per frame. */
 } vrx_transforms_t;
@@ -19,8 +19,7 @@ typedef struct {
 /** @brief Initialize a transform registry and its coverage map.
  *
  *  @param[out] transforms Registry to initialize.
- *  @param[in] ring Initialized allocator whose capacity is divisible by
- *  @c VRX_TRANSFORM_BYTES. The registry does not own the ring.
+ *  @param[in] ring Initialized allocator with a storage partition. The registry does not own the ring.
  *  @return true on success, false for invalid state or allocation failure.
  *  @note Not a hot path. Coverage memory is allocated once and reused.
  */
@@ -55,9 +54,9 @@ bool vrx_transforms_begin(vrx_transforms_t *transforms, uint32_t frame_index, vo
  *
  *  @param[in,out] transforms Active registry.
  *  @param[in] count Number of contiguous matrices to reserve.
- *  @param[out] slice Reserved staging range.
+ *  @param[out] slice Mapped span and storage destination.
  *  @return true on success, false for invalid state or exhausted capacity.
- *  @note Hot path for transform producers. Keep this bounded to atomic ring
+ *  @note Hot path for transform producers. Keep this limited to ring
  *  reservation plus $O(count)$ coverage marking; it does not allocate heap
  *  memory.
  */

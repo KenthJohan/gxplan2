@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build=$(mktemp -d)
+trap 'rm -rf -- "$build"' EXIT
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
+sources=(src/*.c src/{recording,resources,compiler,backend}/*.c)
+cc "${flags[@]}" tests/portable.c "${sources[@]}" -o "$build/portable"
+"$build/portable"
+echo "portable backend passed"
+if [[ ${1:-} == --portable ]]; then exit 0; fi
+read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
+sources+=(src/backend/sdlgpu/*.c)
+if [[ ${1:-} != --placement ]]; then
+    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay; do
+        cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
+        "$build/$suite"
+        echo "$suite passed"
+    done
+fi
+if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
+    glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
+    glslc -mfmt=c -DARRAY tests/ids.vert -o "$build/array_spv.h"
+    glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
+    read -ra vk <<<"$(pkg-config --cflags --libs vulkan)"
+    sources+=(src/backend/vulkan/*.c)
+    run_validated() {
+        VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1 | tee "$build/validation.log"
+        if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$build/validation.log"; then
+            exit 1
+        fi
+    }
+    if [[ ${1:-} == --placement ]]; then
+        cc "${flags[@]}" -DVRX_TEST_PLACEMENT -DVRX_BENCH_CHECK_GENERATION -I"$build" tests/ids.c "${sources[@]}" \
+            "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkCreateBuffer,vkWaitForFences,vrx_gather_instances} -o "$build/placement"
+        run_validated "$build/placement"
+        echo "Eight Vulkan placements passed in both modes with shader IDs, images, slot readbacks, corruption and wait failures"
+        exit 0
+    fi
+    cc "${flags[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" -o "$build/ids"
+    run_validated "$build/ids"
+    echo "SDL and Vulkan shader IDs, sampler deltas and full images passed"
+    glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
+    wrappers=(-Wl,--wrap=vk{AllocateMemory,AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
+    cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"
+    run_validated "$build/vulkan"
+fi

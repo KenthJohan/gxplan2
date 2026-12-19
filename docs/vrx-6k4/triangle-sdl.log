@@ -1,0 +1,4 @@
+[0;32m[[0;49mrun[0;32m] package[0;49m vrx => 'vendor/vrx'[0;49m
+[0;32m[[0;49mrun[0;32m] application[0;49m triangle => 'examples/triangle'[0;49m
+$ [0;36m"/home/johan/Documents/FlecsProjects/gxplan2/examples/triangle/.bake/x64-Linux-debug/triangle"[0;49m [0;36m"--frames"[0;49m [0;36m"12"[0;49m
+[bake] started triangle (pid [0;32m133511[0;49m, env global) - run [0;36m'bake3 ps'[0;49m to see running processes

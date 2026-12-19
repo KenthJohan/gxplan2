@@ -1,0 +1,171 @@
+#include "backend/internal.h"
+#include "recording/packet.h"
+#include <stdlib.h>
+
+vrx_capabilities_t vrx_renderer_capabilities(const vrx_renderer_t *r)
+{
+	return vrx_backend_capabilities(&r->backend);
+}
+
+bool vrx_renderer_destroy(vrx_renderer_t *r)
+{
+	if (!r)
+		return true;
+	if (!vrx_backend_fini(&r->backend))
+		return false;
+	vrx_frame_fini(&r->frame);
+	vrx_t2cmd_list_free(&r->commands);
+	free(r);
+	return true;
+}
+
+vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_desc_t *d)
+{
+	if ((d->mode != VRX_COMPILE_OPTIMIZED && d->mode != VRX_COMPILE_REFERENCE) ||
+	    (d->executor && (!d->executor->workers || !d->executor->dispatch))) {
+		s->ops->error("Invalid VRX compile mode or executor");
+		s->ops->close(s);
+		return NULL;
+	}
+	vrx_renderer_t *r = calloc(1, sizeof(*r));
+	if (!r) {
+		s->ops->error("VRX renderer allocation failed");
+		s->ops->close(s);
+		return NULL;
+	}
+	vrx_t2cmd_list_init(&r->commands);
+	r->mode                   = d->mode;
+	r->executor               = d->executor;
+	vrx_frame_limits_t limits = d->limits;
+	if (!limits.staging_bytes)
+		limits.staging_bytes = 2048 * 1024;
+	if (!limits.vertex_bytes)
+		limits.vertex_bytes = 512 * 1024;
+	if (!limits.index_bytes)
+		limits.index_bytes = 256 * 1024;
+	if (!limits.storage_bytes)
+		limits.storage_bytes = 1280 * 1024;
+	if (!limits.max_uploads)
+		limits.max_uploads = 8192;
+	vrx_encoder_desc_t enc = d->encoders;
+	if (!enc.workers)
+		enc.workers = 1;
+	if (!enc.draws)
+		enc.draws = 4096;
+	if (!enc.payload_bytes)
+		enc.payload_bytes = 512 * 1024;
+
+	if (!vrx_backend_open(&r->backend, s, &limits, d->max_instances_per_draw)) {
+		free(r);
+		return NULL;
+	}
+	if (!vrx_frame_init(&r->frame, &enc)) {
+		s->ops->error("Invalid or unavailable VRX worker, packet or payload budget");
+		vrx_renderer_destroy(r);
+		return NULL;
+	}
+	vrx_pool_init(&r->bindings.pipelines, s->ops->destroy_pipeline, s);
+	vrx_pool_init(&r->bindings.materials, s->ops->destroy_material, s);
+	r->frame.recording->bindings = s->bindings = &r->bindings;
+	return r;
+}
+
+bool vrx_renderer_release_pipeline(vrx_renderer_t *r, vrx_pipeline_handle_t h)
+{
+	return vrx_pool_release(&r->bindings.pipelines, h.id);
+}
+
+bool vrx_renderer_release_material(vrx_renderer_t *r, vrx_material_handle_t h)
+{
+	return vrx_pool_release(&r->bindings.materials, h.id);
+}
+
+bool vrx_renderer_release_buffer(vrx_renderer_t *r, vrx_buffer_handle_t h)
+{
+	return vrx_buffer_release(r->backend.resources, h);
+}
+
+bool vrx_renderer_buffer(vrx_renderer_t *r, const vrx_buffer_desc_t *desc, const void *data, vrx_buffer_handle_t *out)
+{
+	vrx_resources_t     *resources = r->backend.resources;
+	vrx_backend_state_t *s         = r->backend.state;
+	if (!out || !desc || r->backend.ring.mapped_base || s->recovery != VRX_READY ||
+	    (data && (desc->memory != VRX_MEMORY_GPU || desc->byte_size > UINT32_MAX - 3)))
+		return s->ops->error("Invalid VRX persistent buffer or setup state");
+	vrx_buffer_handle_t h;
+	if (!vrx_buffer_create(resources, desc, &h))
+		return s->ops->error("VRX buffer creation failed (%d persistent slots, check usage and size)", VRX_BUFFER_SLOTS - VRX_FRAME_ARENAS);
+	if (data) {
+		vrx_initial_upload_t status = s->ops->initialize(s, vrx_registry_native(resources, h), data, desc->byte_size);
+		if (status != VRX_UPLOAD_COMPLETE) {
+			if (status == VRX_UPLOAD_PENDING)
+				s->recovery = VRX_WAIT_IDLE;
+			else
+				vrx_buffer_release(resources, h);
+			return false;
+		}
+	}
+	*out = h;
+	return true;
+}
+
+bool vrx_renderer_begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc)
+{
+	vrx_backend_t *b = &r->backend;
+	if (!vrx_backend_begin(b))
+		return false;
+	vrx_t2cmd_list_clear(&r->commands);
+	if (!vrx_frame_begin(&r->frame, b->resources, &b->transforms, desc)) {
+		vrx_backend_cancel(b);
+		return r->backend.state->ops->error("VRX pass declaration or allocation failed");
+	}
+	return true;
+}
+
+vrx_encoder_t vrx_renderer_encoder(vrx_renderer_t *r, size_t worker)
+{
+	return vrx_frame_encoder(&r->frame, worker);
+}
+
+bool vrx_renderer_alloc(vrx_renderer_t *r, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *out)
+{
+	return vrx_gring_alloc(&r->backend.ring, usage, bytes, alignment, out) ||
+	       r->backend.state->ops->error("VRX reservation failed for %u bytes (check recording, alignment, staging, destination and upload budgets)", bytes);
+}
+
+bool vrx_renderer_transforms(vrx_renderer_t *r, uint32_t count, vrx_gring_slice_t *out)
+{
+	return vrx_transforms_alloc(&r->backend.transforms, count, out) ||
+	       r->backend.state->ops->error("VRX reservation failed for %u matrices (check recording, storage, staging and upload budgets)", count);
+}
+
+bool vrx_renderer_compile(vrx_renderer_t *r)
+{
+	bool ok = r->executor ? vrx_frame_compile_parallel(&r->frame, &r->commands, r->mode, r->executor) :
+	                        vrx_frame_compile(&r->frame, &r->commands, r->mode);
+	return ok || r->backend.state->ops->error("VRX compilation failed (check draw ranges, max_instances_per_draw, executor, storage, staging and upload budgets)");
+}
+
+bool vrx_renderer_submit(vrx_renderer_t *r)
+{
+	return vrx_backend_submit(&r->backend, &r->commands);
+}
+
+bool vrx_renderer_cancel(vrx_renderer_t *r)
+{
+	return vrx_backend_cancel(&r->backend);
+}
+
+bool vrx_renderer_end(vrx_renderer_t *r)
+{
+	if (vrx_renderer_compile(r) && vrx_renderer_submit(r))
+		return true;
+	if (r->backend.ring.mapped_base)
+		vrx_renderer_cancel(r);
+	return false;
+}
+
+vrx_renderer_stats_t vrx_renderer_stats(vrx_renderer_t *r)
+{
+	return (vrx_renderer_stats_t){r->commands.stats, r->commands.head, r->backend.cpu_frame_ns};
+}

@@ -1,0 +1,255 @@
+#include "internal.h"
+#include <string.h>
+#include "../attachment.h"
+
+/* Inheritance is legal only across equal texture AND sampler identities.
+ * The previous count is zero at a pipeline or layout change. */
+typedef struct {
+	uint32_t previous, previous_count;
+	uint32_t current, count, next;
+} sampler_state_t;
+
+static bool inherited(const vrx_device_t *device, const sampler_state_t *state, uint32_t end)
+{
+	if (end == state->next)
+		return true;
+	if (end > state->previous_count)
+		return false;
+	for (uint32_t i = state->next; i < end; ++i) {
+		vrx_sampler_pair_t a = device->pair(device->context, state->previous, i);
+		vrx_sampler_pair_t b = device->pair(device->context, state->current, i);
+		if (a.texture != b.texture || a.sampler != b.sampler)
+			return false;
+	}
+	return true;
+}
+
+const char *vrx_validate_commands(const vrx_backend_t *backend, const vrx_t2cmd_list_t *list,
+vrx_validated_frame_t *validated)
+{
+	if (!list || !list->buffer || !list->head || list->head > list->capacity)
+		return "Invalid VRX Tier 2 command list";
+	const vrx_upload_plan_t *plan = backend->ring.uploads;
+	if (!backend->ring.mapped_base || backend->ring.frame_index != backend->state->slot ||
+	    !vrx_registry_active(backend->resources, list->ring, list->generation) ||
+	    plan->state != VRX_FROZEN || list->plan_revision != plan->revision || list->staging_size != plan->used.staging)
+		return "Stale VRX frame command list";
+	vrx_pipeline_inputs_t inputs = {0};
+	vrx_validated_frame_t result = {.list = list, .slot = backend->state->slot};
+	vrx_snapshot_t        snapshot;
+	vrx_registry_resolve(backend->resources, &snapshot);
+	const vrx_device_t     *device   = &snapshot.device;
+	const vrx_bindings_t   *bindings = backend->state->bindings;
+	sampler_state_t         samplers = {0};
+	uint32_t                layout   = 0;
+	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
+	bool                    copy = false, copied = false, stored = false;
+	uint32_t                next_upload = 0, next_table = plan->producers.count;
+	bool                    transform_table = false, index_table = false, instance_index_offset = false;
+	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
+	uint32_t                instance_index_base = 0;
+	size_t                  cursor              = 0;
+#ifdef VRX_BENCH_VALIDATION
+	vrx_validation_cost = (vrx_validation_cost_t){0};
+#endif
+	while (cursor < list->head) {
+#ifdef VRX_BENCH_VALIDATION
+		uint64_t start = device->clock_ns();
+#endif
+		vrx_t2cmd_op_t op;
+		if (list->head - cursor < sizeof(op))
+			goto invalid;
+		memcpy(&op, list->buffer + cursor, sizeof(op));
+		size_t size = vrx_t2_op_size(op.op);
+		if (!size || size > list->head - cursor)
+			goto invalid;
+		const uint8_t *data = list->buffer + cursor;
+		cursor += size;
+		switch (op.op) {
+		case VRX_T2OP_BEGIN_COPY_PASS:
+			if (copy || copied || pass || begun || !plan->used.count)
+				goto invalid;
+			copy = true;
+			break;
+		case VRX_T2OP_UPLOAD_BUFFER: {
+			vrx_t2cmd_upload_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (!copy || !vrx_uploads_match(&backend->ring, &next_upload, cmd.source_generation,
+			             cmd.source_offset, cmd.destination))
+				goto invalid;
+			break;
+		}
+		case VRX_T2OP_END_COPY_PASS:
+			if (!copy || next_upload != plan->used.count)
+				goto invalid;
+			copy   = false;
+			copied = true;
+			break;
+		case VRX_T2OP_BEGIN_RENDER_PASS: {
+			vrx_t2cmd_render_pass_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (pass || copy || (plan->used.count && !copied) || !vrx_color_valid(cmd.color, stored))
+				goto invalid;
+			stored = cmd.color.store == VRX_STORE;
+			pass = begun = true;
+			pipeline = material = vertex = matrix = index = false;
+			transform_table = index_table = instance_index_offset = false;
+			break;
+		}
+		case VRX_T2OP_END_RENDER_PASS:
+			if (!pass || (material && !inherited(device, &samplers, samplers.count)))
+				goto invalid;
+			pass = false;
+			break;
+		case VRX_T2OP_BIND_PIPELINE:
+		case VRX_T2OP_BIND_MATERIAL: {
+			vrx_t2cmd_bind_handle_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (!pass || cmd.handle > UINT16_MAX || (material && !inherited(device, &samplers, samplers.count)))
+				goto invalid;
+			if (op.op == VRX_T2OP_BIND_PIPELINE) {
+				if ((bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->pipelines, cmd.handle))) ||
+				    !backend->state->ops->pipeline(backend->state, cmd.handle, &inputs))
+					return "Invalid VRX pipeline or material";
+				pipeline = true;
+				samplers = (sampler_state_t){0};
+				layout   = 0;
+				material = vertex = matrix = index = false;
+				transform_table = index_table = instance_index_offset = false;
+			} else {
+				uint32_t count;
+				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
+				    !device->material_size(device->context, cmd.handle, &count))
+					return "Invalid VRX pipeline or material";
+				if (inputs.stride && inputs.samplers != count)
+					return "VRX material does not match pipeline";
+				if (count && cmd.handle >= result.material_span)
+					result.material_span = cmd.handle + 1;
+				samplers = (sampler_state_t){samplers.current, samplers.count, cmd.handle, count, 0};
+				material = true;
+			}
+			break;
+		}
+		case VRX_T2OP_BIND_SAMPLERS: {
+			vrx_t2cmd_samplers_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (!pass || !material || cmd.material != samplers.current ||
+			    !cmd.count || cmd.first < samplers.next ||
+			    cmd.first > samplers.count ||
+			    cmd.count > samplers.count - cmd.first || !inherited(device, &samplers, cmd.first))
+				goto invalid;
+			samplers.next = cmd.first + cmd.count;
+			for (uint32_t i = cmd.first; i < samplers.next; ++i) {
+				vrx_sampler_pair_t pair = device->pair(device->context, samplers.current, i);
+				if (!pair.texture || !pair.sampler)
+					goto invalid;
+			}
+			break;
+		}
+		case VRX_T2OP_BIND_VERTEX_BUFFER:
+		case VRX_T2OP_BIND_INDEX_BUFFER: {
+			vrx_t2cmd_bind_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (!pass || !pipeline)
+				goto invalid;
+			if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER) {
+				if ((inputs.stride && inputs.stride != cmd.element_size) || !vrx_registry_binding(&snapshot, cmd.slice, cmd.element_size, VRX_BUFFER_VERTEX))
+					return "Invalid VRX vertex buffer binding";
+				vertex_binding = cmd;
+				vertex         = true;
+			} else {
+				if (!vrx_registry_binding(&snapshot, cmd.slice, cmd.element_size, VRX_BUFFER_INDEX))
+					return "Invalid VRX index buffer binding";
+				index_binding = cmd;
+				index         = true;
+			}
+			break;
+		}
+		case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
+		case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
+			vrx_t2cmd_bind_storage_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			bool instances = op.op == VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER;
+			if (!pass || !pipeline || cmd.buffer.id != plan->buffers[VRX_FRAME_STORAGE].id ||
+			    cmd.slot != (uint32_t)instances)
+				return "Invalid VRX storage buffer binding";
+			if (instances)
+				index_table = true;
+			else
+				transform_table = true;
+			break;
+		}
+		case VRX_T2OP_PUSH_MODEL_MATRIX:
+			if (!pass || !pipeline || (layout && layout != op.op))
+				goto invalid;
+			layout = op.op;
+			++result.uniform_count;
+			matrix = true;
+			break;
+		case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
+		case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET: {
+			vrx_t2cmd_instance_index_offset_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (!pass || !index_table || (layout && layout != op.op))
+				goto invalid;
+			layout = op.op;
+			++result.uniform_count;
+			instance_index_offset = true;
+			instance_index_base   = cmd.index;
+			break;
+		}
+		case VRX_T2OP_DRAW_INDEXED:
+		case VRX_T2OP_DRAW_ARRAY: {
+			vrx_t2cmd_draw_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if ((inputs.stride && inputs.indexed != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
+			    (op.op == VRX_T2OP_DRAW_INDEXED ?
+			     (!index || !transform_table || !index_table || !instance_index_offset) :
+			     !matrix))
+				goto invalid;
+			vrx_t2cmd_bind_buffer_t binding = op.op == VRX_T2OP_DRAW_INDEXED ? index_binding : vertex_binding;
+			if (!inherited(device, &samplers, samplers.count))
+				goto invalid;
+			samplers.next = samplers.count;
+			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
+				return "Invalid VRX draw count";
+			if (op.op == VRX_T2OP_DRAW_INDEXED) {
+				/* Each indexed draw consumes its own compiler reservation.
+				 * Storage offsets cannot address the independent CPU mapping. */
+				if (next_table == plan->used.count)
+					return "Missing VRX instance-index table";
+				const vrx_upload_request_t *table = &plan->requests[next_table++];
+				if (table->arena != VRX_FRAME_STORAGE ||
+				    table->destination_offset != (uint64_t)instance_index_base * sizeof(vrx_instance_record_t) ||
+				    table->bytes != (uint64_t)cmd.instance_count * sizeof(vrx_instance_record_t))
+					return "Invalid VRX instance-index range";
+				const vrx_instance_record_t *indices = (const void *)vrx_record_address(&backend->ring, table->source_offset);
+				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
+					if (indices[i].reserved || (layout == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET && (indices[i].sequence || indices[i].local_id)))
+						goto invalid;
+					if (!vrx_matrix_owned(&backend->transforms, indices[i].index))
+						return "Invalid VRX transform index in instance list";
+				}
+			}
+			instance_index_offset = false;
+			break;
+		}
+		default:
+			goto invalid;
+		}
+#ifdef VRX_BENCH_VALIDATION
+		uint64_t elapsed = device->clock_ns() - start;
+		unsigned group   = op.op == VRX_T2OP_UPLOAD_BUFFER ? UPLOAD_COST : op.op <= VRX_T2OP_END_RENDER_PASS ? PASS_COST :
+		                                                                   op.op >= VRX_T2OP_DRAW_INDEXED    ? DRAW_COST :
+		                                                                                                       BIND_COST;
+		vrx_validation_cost.ns[group] += elapsed;
+		vrx_validation_cost.count[group]++;
+#endif
+	}
+	if (pass || copy || !begun || (plan->used.count && !copied) || next_table != plan->used.count)
+		goto invalid;
+	*validated = result;
+	return NULL;
+invalid:
+	return "Invalid VRX Tier 2 command list";
+}

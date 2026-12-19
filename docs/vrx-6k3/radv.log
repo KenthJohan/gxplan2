@@ -1,0 +1,9 @@
+triangle --vulkan --frames 12
+VRX demo failed: VRX Vulkan create swapchain failed (-3)
+exit=1
+triangle  --frames 12
+ERROR: vkCreateSwapchainKHR VK_ERROR_INITIALIZATION_FAILED
+VRX demo failed: vkCreateSwapchainKHR VK_ERROR_INITIALIZATION_FAILED
+exit=1
+[15:40:29.106823] {Display Queue} wl_display#1.error(nil, 7, "failed to import supplied dmabufs: Could not bind the given EGLImage to a CoglTexture2D")
+VRX demo failed: VRX Vulkan vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, s->surface, &count, NULL) failed (-1000000000)

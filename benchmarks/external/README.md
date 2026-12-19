@@ -1,0 +1,380 @@
+# External Vulkan comparison
+
+Each process owns one device and one scene. Prepare the 6G grid or run the
+6H Flecs update, extraction and projection before starting the renderer clock.
+All renderers receive the same visible slots and 20-byte vertices, local
+16-bit indices, 64-byte transforms and one 16-byte indirection per instance.
+The shader observes only the matrix, vertex color and sampled material.
+
+First use strict single-instance draws with three packed uploads. Then use
+resident geometry and allow instancing and opaque grouping. Preserve UI
+painter order. Compare full offscreen images against the strict VRX run.
+Require native indexed draws, instances, copy regions and transfer bytes to
+agree with the workload. Keep startup and readbacks outside warmed timing.
+Use three frame slots, one renderer thread and no presentation. Measure
+latency through device idle separately from continuous completion intervals.
+
+## Reproduction
+
+Run from the repository root on Linux x86-64 with GCC and G++, Python 3.10+,
+Bake, SDL3, Vulkan and X11 development files. The loader must support
+`VK_ADD_LAYER_PATH`. Use a timestamp-capable physical device and a display
+for SDL. Use the same GPU for all runs. The following pins the source
+revisions used for the [report](../../docs/benchmarks/external.md).
+The bgfx API and shader format depend on the revision.
+
+```sh
+deps=$(mktemp -d)
+fetch_revision() {
+    git init -q "$deps/$1"
+    git -C "$deps/$1" fetch --depth 1 "https://github.com/$2/$1.git" "$3"
+    git -C "$deps/$1" checkout --detach FETCH_HEAD
+}
+fetch_revision bx bkaradzic 7aa5c5952b9224b3d4ab8724c7929a033abc53c7
+fetch_revision bimg bkaradzic 8ac8ecf85671fb4923bf8e4ca53c1af38563298a
+fetch_revision bgfx bkaradzic 480b30456b652d39d5bff0e2cdba07755f3bb910
+fetch_revision flecs KenthJohan fa6554710d0ddf8b87282aadcad574202493f580
+export BGFX_DIR="$deps/bgfx" FLECS_DIR="$deps/flecs"
+make -C "$BGFX_DIR" .build/projects/gmake-linux-gcc
+make -C "$BGFX_DIR/.build/projects/gmake-linux-gcc" -j10 config=release64 bgfx bx bimg
+make -C "$BGFX_DIR" -j10 shaderc
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json bash benchmarks/external/run.sh "$deps/results"
+python3 -B benchmarks/external/test_samples.py
+python3 -B benchmarks/external/samples.py docs/vrx-6i | cmp - docs/vrx-6i/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6i/initial --initial | cmp - docs/vrx-6i/initial/summary.csv
+```
+
+Set `VK_DRIVER_FILES` to the target ICD on other systems. An existing sibling
+`../flecs` is the default when `FLECS_DIR` is unset. Verify the pinned
+`distr/flecs.c` SHA-256 against
+`98cec3e472e3e262a3391cd7297cbfbc1b45629e3f49186cc2b7ffcbd95f9335`.
+The [build](build.sh) compiles the shaders and links the measurement
+layer into the experiment only. The [runner](run.sh) requires a fresh
+directory and discards temporary images after verifying every comparison.
+
+## Reading the evidence
+
+Each block in `samples.log.gz` starts with mode, repeat, scene and API
+indices, then the adapter, three image CRCs and setup and retained memory.
+The [checker](samples.py) names the indices, pairs all CPU and GPU records
+by ordinal, checks the expected configuration order, output and native work,
+and prints nearest-rank percentiles. Use the raw log for paired analyses.
+The first GPU end interval has no predecessor. Use only frames 6–106 for
+throughput. Frames 107–207 measure isolated latency.
+
+| Mode | Work |
+|---|---|
+| 0 matched | One immutable order, one draw per object and three dynamic copies |
+| 2 automatic | VRX only, same packets and uploads with legal opaque sorting and batching enabled |
+| 1 resident | Reuse geometry. VRX groups consecutive slots and compiles. SDL and bgfx build draw spans directly |
+| 3 binned | VRX only, group the two opaque scenes with varying state before recording |
+
+[Scene generation and clocks](main.c) use the [shared input contract](scene.h).
+[SDL paths](sdl.c) use the grid assets and shared
+[direct draw operations](../support/gpu/direct_draw.h). [bgfx](bgfx.c)
+uses its own shaders and headless framebuffer. Reuse these inputs, physical
+work checks and reference images for future comparisons. Keep API-specific
+packing, binning, resource updates and submission inside the renderer clock.
+
+## Renderer ownership
+
+Use the same Flecs revision and GPU environment as above. The
+[ownership runner](ownership.sh) needs no bgfx checkout. Run twice into
+fresh directories to check repeatability.
+
+```sh
+out=$(mktemp -d)
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+bash benchmarks/external/ownership.sh "$out/first"
+bash benchmarks/external/ownership.sh "$out/repeat"
+bash benchmarks/external/ownership.sh "$out/rotation" --rotate
+bash benchmarks/external/ownership.sh "$out/paired" --paired
+python3 -B benchmarks/external/paired.py docs/vrx-6j/paired | cmp - docs/vrx-6j/paired/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6j/rotation --ownership --rotate | cmp - docs/vrx-6j/rotation/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6j --ownership | cmp - docs/vrx-6j/summary.csv
+python3 -B benchmarks/external/samples.py docs/vrx-6j/repeat --ownership | cmp - docs/vrx-6j/repeat/summary.csv
+```
+
+Each full series runs matched and resident scenes four times. The additional
+`--rotate` check runs unique meshes and materials in all six API orders. Reverse the order
+on even runs. API 0 retains the 6I low-level frame, caller-owned command
+list, tables and imported resident geometry. API 3 uses renderer handles and
+calls compile and submit separately. API 4 uses the same handles and calls
+end. The `--paired` check holds resident materials and renderer state fixed,
+alternating APIs 3 and 4 every frame. After a strict reference process,
+four processes start with 3, 4, 4 and 3. Five warm frames invert the
+starting order for the 1,500 continuous and 1,500 drained observations.
+[The paired checker](paired.py) splits them by parity.
+The renderer paths share device borrowing, offscreen target, budgets,
+setup copies and packet producers. All three report internal compile time
+and attribute the remaining time after recording to submission, including
+statistics access. The original 6I run times the outer compile call.
+
+GNU linker wrapping counts calls to malloc, calloc, realloc and
+posix_memalign by the linked executable inside setup and rendering.
+Warm-up and steady totals exclude scene preparation, readbacks and dynamic
+libraries. The checker also compares occupied T1, T2 and peak working bytes
+per frame between paths. See the [6J report](../../docs/benchmarks/ownership.md).
+
+## Direct Vulkan reference
+
+The [6K.1 runner](native.py) uses the same scene, clocks and instrumented
+Vulkan queue as the 6I controls. Build with the pinned dependencies above,
+glslangValidator and the Khronos validation layer. Select one hardware ICD
+and a display where SDL chooses BGRA8 UNORM.
+
+```sh
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+out=$(mktemp -d)
+bash benchmarks/external/build.sh "$out/build" --vulkan
+python3 -B benchmarks/external/native.py "$out/results" "$out/build"
+python3 -B benchmarks/external/native.py "$out/placement" "$out/build" --placement
+python3 -B benchmarks/external/native.py "$out/results" | cmp - "$out/results/summary.csv"
+```
+
+The independent [Vulkan renderer](vulkan.c) owns one graphics queue, three
+fenced slots, one offscreen target and resident local-index triangles.
+Direct paths keep matrices in input order and scatter only the index records.
+On asteroids, material order visits the same bins and preserves each bin's
+record offset. On unique meshes, address each packed buffer independently
+by binding its slice or passing an element offset to the draw.
+
+| Asteroid control | Change from mesh order with updated descriptors |
+|---|---|
+| material | Visit mesh bins by texture, then mesh |
+| cache-material | Reuse immutable texture sets |
+| cache-frame | Reuse storage and dynamic uniform sets per slot |
+| cached | Reuse both groups |
+| push | Replace the dynamic uniform with a four-byte vertex push constant |
+| shader | Use the two position components and translation column explicitly |
+| host-uniform | Move mapped uniforms from device-local to uncached host memory |
+| uncached-upload | Use uncached host memory for frame staging instead of host-cached |
+| local-upload | Stage directly in mapped device-local memory |
+| local-copy | Pack into ordinary host memory, then memcpy into local-upload staging |
+| slots | Give each slot a separate storage destination |
+| broad | Widen the storage barriers to all commands |
+
+The push case keeps four bound sets with an empty set 1. Its companion
+shader uses the same record arithmetic. The shader-only case keeps the
+uniform. Run audits, full-image comparisons and validation separately
+from warmed timing. The direct Vulkan path is a benchmark dependency only.
+
+Use Vulkan 1.1 or later with coherent host memory (cached and uncached)
+and coherent host-visible device-local memory. The runner requires loader
+layer diagnostics and synchronization validation. It checks all Vulkan
+and SDL variants under validation, then audits native bindings and
+readbacks in fresh processes. Only the time phase contributes percentiles.
+The separate `--placement` matrix includes the two local staging cases.
+Each case header gives phase, repeat, scene, API, mode and variant in that
+order. API 5 is direct Vulkan. Image ordinals start at one.
+
+Recheck the [published runs](../../docs/benchmarks/vulkan.md) and shader
+header digests with the same shader compilers and build directory.
+
+```sh
+saved=docs/vrx-6k1
+for d in "$saved" "$saved/repeat"; do
+    python3 -B benchmarks/external/native.py "$d" | cmp - "$d/summary.csv"
+done
+python3 -B benchmarks/external/native.py "$saved/placement" --placement | cmp - "$saved/placement/summary.csv"
+head -5 "$saved/shaders.sha256" | (cd "$out/build" && sha256sum -c -)
+tail -2 "$saved/shaders.sha256" | sha256sum -c -
+```
+
+## Integrated controls
+
+One primary command buffer holds every pass of a rendered frame. Setup and
+readback have no render passes. Pair one timestamp interval with each CPU
+ordinal and check the number of pass starts separately. Audit every buffer
+copy region in that recording by the complete source and destination memory
+property flags. Sum region counts and bytes independently of the copy totals.
+Compare every bucket with the selected device, workload and path baseline.
+Unobserved bindings or device baselines are unknown. Changed and unknown
+placements do not qualify as matches.
+
+VRX uses identical explicit producer code and compile settings on both
+backends. Slice binding is the control. First index changes only replay,
+binding at byte zero and selecting an element within the validated slice.
+Both controls keep base vertex and first instance zero. Check the effective
+byte addresses independently of the image for the resident unique workload.
+
+Use the dependency pins above, GNU patch, glslc, Vulkan 1.3 with dynamic
+rendering and the Khronos validation layer. Allow enough memory for three
+slots and a million independent draws. The selected RTX control requires
+an 80 MB instance stream per slot. Run groups serially on an idle machine.
+The [integrated runner](integrated.py) writes each group to a fresh path.
+
+```sh
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+out=$(mktemp -d)
+bash benchmarks/external/build.sh "$out/build" --vulkan
+bash benchmarks/external/ids.sh "$out/build"
+for group in modes variants core bins scale threads; do
+    python3 -B benchmarks/external/integrated.py "$group" "$out/$group" "$out/build"
+done
+for run in 1 2; do
+    sleep 2 | "$out/build/simulation" "$out/alone-$run.csv"
+    gzip -nc "$out/alone-$run.csv" > "$out/alone-$run.csv.gz"
+    gzip -dc "$out/alone-$run.csv.gz" | cmp - "$out/alone-$run.csv"
+done
+```
+
+The build keeps the library source intact and applies the
+[old allocation choice](original.patch), [first index](first.patch) and
+[combined instance base and draw](fused.patch) to separate copies.
+The ID check uses the library test on all four builds. The layer counts
+draws in `time`. In `light` it omits just that hook. Both retain timestamps
+and copies. The separate `audit` and four-frame `probe` processes also
+check T2 digests, native bindings and memory placement. The `validate`
+processes use synchronization validation. Only time and light supply
+performance observations.
+
+| Group | Coverage |
+|---|---|
+| modes | Strict validation across scenes, reference and optimized two-pass image and work checks |
+| variants | Full 207-frame audits, staging, addressing and private stream experiments, four runs per counter setting |
+| core | Five scenes, dynamic and resident paths, producer grouping, draw order and staging controls |
+| bins | Fixed asteroid bins, four runs per counter setting |
+| scale | Three resident geometry distributions from 1k through 1M inputs |
+| threads | Strict 50k scenes, one, two or five application threads with and without competing simulation |
+
+The case header lists phase, run, scene, input count, API, mode, binary,
+variant, extra workers, render thread and simulation. Scene 5 is mixed
+geometry. API 6 is native VRX. Even runs reverse trial order. Zero workers
+uses the coordinator. With workers, the coordinator dispatches and joins.
+For asynchronous bgfx include the dedicated render thread in the budget.
+`window_cpu` measures aggregate process CPU ns including preparation and
+the final drain across 101 continuous frames. Simulation samples use a
+separate process and only whole ticks inside the monotonic window count.
+
+Summary fields include per-run nearest-rank P50/P95/P99 in ns or bytes,
+setup, RSS, live Vulkan allocations and completed FPS. Zero stage times
+indicate an unused or uninstrumented stage. Each placement entry is
+`source/destination/regions/bytes`. A plus joins buckets in a frame and a
+vertical bar separates different observed frames. The RTX baseline is
+device-specific. Select a measured baseline before comparing results on
+another device. Preserve capacity notices in the log and omit those cases
+from timing tables. Other execution or allocation failures stop the run.
+
+Replay [the saved comparison](../../docs/benchmarks/backends.md) without
+a GPU or dependencies beyond Python. Omit the build argument to print a
+summary without writing to the archive.
+
+```sh
+set -eo pipefail
+python3 -B -m unittest discover -s benchmarks/external
+for group in modes variants core bins scale threads; do
+    saved=docs/vrx-6k4/$group
+    gzip -cdf "$saved"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$saved")
+done
+```
+
+## GPU intervals and upload placement
+
+Use the [integrated dependencies](#integrated-controls), including the exact
+shader and Flecs inputs. Select one supported ICD per process. The saved
+[6L comparison](../../docs/benchmarks/placement.md) used the RTX 5080
+and integrated RADV on the same host. Both exposed coherent mapped local
+memory, cached and uncached host sources and device-local buffers. The
+auditor checks the selected device baseline on both. Reject unsupported
+memory choices at creation and record the failing variant separately.
+Never substitute a different memory type for the requested experiment.
+
+Build the unchanged control from `edb9e76` in a separate checkout.
+Use an absolute path for `FLECS_DIR` if that checkout has no sibling Flecs.
+Use the 6L runner and checker for both builds to classify Radeon core results.
+
+```sh
+out=$(mktemp -d)
+# Use absolute dependency paths in each checkout.
+export FLECS_DIR=$(realpath "${FLECS_DIR:-../flecs}")
+export BGFX_DIR=$(realpath "$BGFX_DIR")
+# In the control checkout
+bash benchmarks/external/build.sh "$out/control" --vulkan
+# In the 6L checkout
+bash benchmarks/external/build.sh "$out/build" --vulkan
+# Reconstruct the original experiment before the CPU regression fix.
+mkdir "$out/sweep"
+tar --exclude=.bake -cf - benchmarks vendor support | tar -xf - -C "$out/sweep"
+patch -s -p1 -d "$out/sweep" < docs/vrx-6l/allocator/per-request.patch
+(cd "$out/sweep" && bash benchmarks/external/build.sh "$out/experiment" --vulkan)
+for driver in radeon nvidia; do
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json
+    mkdir "$out/$driver"
+    VK_ADD_LAYER_PATH="$out/control" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+        "$out/control/compare" 6 3 3 "$out/ref" 0 slices time 50000 0 0 > "$out/$driver/initial.log"
+    python3 -B benchmarks/external/integrated.py core "$out/$driver/core" "$out/control"
+    bash vendor/vrx/tests/run.sh --placement
+done
+for group in fixed resident dynamic; do
+    for driver in nvidia radeon; do
+        VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json \
+            python3 -B benchmarks/external/integrated.py "$group" "$out/$driver/$group" "$out/experiment"
+    done
+done
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
+    python3 -B benchmarks/external/integrated.py recheck "$out/radeon/recheck" "$out/experiment"
+for driver in nvidia radeon; do
+    VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json \
+        python3 -B benchmarks/external/integrated.py confirm "$out/$driver/confirm" "$out/build"
+    python3 -B benchmarks/external/placement.py "$out/$driver" > "$out/$driver/comparison.csv"
+done
+```
+
+The fixed group uses 1,000 material-ordered asteroid bins. The resident
+group covers the other four scenes. Dynamic uses strict matched draws for
+all five. Recheck repeats the matched asteroid group in isolation. Confirm
+repeats the four native contenders with writer mappings resolved at frame
+begin. For fresh comparisons use the same current build throughout and
+omit the archived patch. Each experiment has four-frame image and work probes, separate
+validation on the strict reference and Vulkan controls, and forward and
+reverse timing runs. Keep the 207-frame protocol in each timing process.
+The split layer adds a bottom-of-pipe timestamp immediately before the
+first render pass. `pre_ns` includes queue stalls, copies, barriers and
+any preceding target transition. `render_ns` runs through the final
+command including any last transition. Their sum must agree with the
+whole interval to within a tick conversion rounding error. Use `time`
+for decisions and compare with `split` to quantify perturbation.
+The `light` runs disable only draw counting on selected native cases.
+
+| Native VRX variant | Producer storage | Generated records |
+|---|---|---|
+| slices | Regular staging | Regular staging |
+| matrix-local | Local staging | Regular staging |
+| record-local | Regular staging | Local staging |
+| all-local | Local staging | Local staging |
+| bulk-local | Regular staging then local staging, including geometry | Same |
+| matrix-direct | Mapped destination | Regular staging |
+| all-direct | Mapped destination | Mapped destination |
+| bulk-direct | Regular staging then mapped destination | Same |
+
+The range binary restores the general range lookup per record. The
+generation binary also checks matrix ownership before storing each record.
+Every binary independently validates stored records at submission.
+Direct Vulkan `local-slices` keeps slice bindings and mapped local staging.
+Suffixes `shader`, `push` and `broad` change the vertex arithmetic, base
+binding or storage barrier stages individually. The packed direct Vulkan
+placement controls from 6K remain separate.
+
+In the checked CSV, `host_regions` and `host_B` count **additional**
+bulk host copies after packing. `direct_regions` and `direct_B` count
+mapped destination updates, including bulk writes. A bulk direct update
+contributes to both. Only `bytes + direct_B` gives total publication.
+The copy breakdown is empty when there are no device copies. For native
+VRX, staging and storage flags include the actual buffer bindings even
+when no copy touches them. Zeros on other paths mean uninstrumented.
+`vk_peak_B` is the maximum sum of live Vulkan allocation requests,
+including setup. RSS is a post-drain observation. Host writes within
+external libraries and physical bus traffic are outside the counters.
+
+```sh
+set -eo pipefail
+for driver in radeon nvidia; do
+    for group in core fixed resident dynamic confirm; do
+        path=docs/vrx-6l/$driver/$group
+        gzip -cdf "$path"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$path")
+    done
+    python3 -B benchmarks/external/placement.py "docs/vrx-6l/$driver" | cmp - "docs/vrx-6l/$driver/comparison.csv"
+done
+python3 -B benchmarks/external/integrated.py recheck docs/vrx-6l/radeon/recheck | cmp - docs/vrx-6l/radeon/recheck/summary.csv
+```

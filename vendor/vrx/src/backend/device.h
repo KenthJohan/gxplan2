@@ -1,0 +1,25 @@
+#pragma once
+#include "vrx/vrx_buffer.h"
+
+/* Opaque equality keys only. The compiler never dereferences native objects. */
+typedef struct {
+	uint64_t texture, sampler;
+} vrx_sampler_pair_t;
+
+/* Use the host's monotonic clock for all nested measurements. */
+typedef uint64_t (*vrx_clock_t)(void);
+
+typedef struct {
+	vrx_clock_t clock_ns;
+	void       *context;
+	uint32_t    max_instances;
+	bool (*material_size)(const void *context, uint32_t material, uint32_t *count);
+	vrx_sampler_pair_t (*pair)(const void *context, uint32_t material, uint32_t slot);
+} vrx_device_t;
+
+/* Backend allocation interface. Only the backend interprets native pointers. */
+typedef struct {
+	void *context;
+	void *(*create)(void *context, const vrx_buffer_desc_t *desc, vrx_resource_lifetime_t lifetime);
+	void (*destroy)(void *context, vrx_memory_class_t memory, void *native);
+} vrx_buffer_ops_t;

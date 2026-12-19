@@ -5,18 +5,18 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
-			"name": "Launch demo1",
+			"name": "Launch triangle",
 			"type": "cppdbg",
 			"request": "launch",
 			"stopAtEntry": false,
-			"cwd": "${workspaceFolder}/apps/demo1",
+			"cwd": "${workspaceFolder}/examples/triangle",
 			"environment": [
 				{
 					"name": "LD_LIBRARY_PATH",
 					"value": "${env:HOME}/bake3/x64-Linux/debug/lib/:/usr/local/lib/"
 				},
 			],
-			"program": "${workspaceFolder}/apps/demo1/.bake/x64-Linux-debug/demo1",
+			"program": "${workspaceFolder}/examples/triangle/.bake/x64-Linux-debug/triangle",
 			"args": [],
 			"osx": {
 				"MIMode": "lldb",
@@ -28,18 +28,41 @@
 			}
 		},
 		{
-			"name": "Launch flecs_demo1",
+			"name": "Launch flecs_instancing",
 			"type": "cppdbg",
 			"request": "launch",
 			"stopAtEntry": false,
-			"cwd": "${workspaceFolder}/apps/flecs_demo1",
+			"cwd": "${workspaceFolder}/examples/flecs_instancing",
 			"environment": [
 				{
 					"name": "LD_LIBRARY_PATH",
 					"value": "${env:HOME}/bake3/x64-Linux/debug/lib/:/usr/local/lib/"
 				},
 			],
-			"program": "${workspaceFolder}/apps/flecs_demo1/.bake/x64-Linux-debug/flecs_demo1",
+			"program": "${workspaceFolder}/examples/flecs_instancing/.bake/x64-Linux-debug/flecs_instancing",
+			"args": [],
+			"osx": {
+				"MIMode": "lldb",
+				"targetArchitecture": "arm64",
+				"externalConsole": false,
+			},
+			"linux": {
+				"externalConsole": false,
+			}
+		},
+		{
+			"name": "Launch vrx_flecs_benchmark",
+			"type": "cppdbg",
+			"request": "launch",
+			"stopAtEntry": false,
+			"cwd": "${workspaceFolder}/benchmarks/flecs",
+			"environment": [
+				{
+					"name": "LD_LIBRARY_PATH",
+					"value": "${env:HOME}/bake3/x64-Linux/debug/lib/:/usr/local/lib/"
+				},
+			],
+			"program": "${workspaceFolder}/benchmarks/flecs/.bake/x64-Linux-debug/vrx_flecs_benchmark",
 			"args": [],
 			"osx": {
 				"MIMode": "lldb",

@@ -1,91 +1,98 @@
 #pragma once
 
 /** @file
- *  @brief Concurrent frame-local allocation into mapped GPU staging storage.
- *
- *  The ring metadata does not own the mapped memory. A backend supplies one
- *  mapped transfer buffer per frame and uses the returned destination offsets
- *  for upload.
+ *  @brief Concurrent frame allocation with a fenced staging source and separate GPU destinations.
  */
 
-#include <stdint.h>
+#include "vrx/vrx_buffer.h"
 #include <stddef.h>
-#include <stdatomic.h>
-#include <stdbool.h>
 
-/** @brief Number of frame slots used by the VRX SDL GPU backend. */
+/** @brief Number of independently fenced frame slots. */
 #define VRX_FRAMES_IN_FLIGHT 3
 
-/** @brief A reserved byte range in the current mapped frame. */
+/** @brief Capacities per frame slot, including alignment and transfer padding. */
 typedef struct {
-	/** Byte offset in the destination buffer, including frame-slot partitioning. */
-	uint32_t byte_offset;
-	/** Writable pointer into the current frame's mapped transfer buffer. */
-	void    *cpu_ptr;
+	uint32_t staging_bytes; /**< Mapped source capacity. Partitions mirror GPU arenas when their sum fits. */
+	uint32_t vertex_bytes;  /**< Vertex partition capacity. */
+	uint32_t index_bytes;   /**< Index partition capacity. */
+	uint32_t storage_bytes; /**< Graphics storage partition capacity. */
+	uint32_t max_uploads;   /**< Reservation limit including generated instance tables. */
+} vrx_frame_limits_t;
+
+/** @brief Write destination.byte_size bytes at cpu_ptr before joining. */
+typedef struct {
+	void              *cpu_ptr;     /**< Mapped source span, valid until unmap. */
+	vrx_buffer_slice_t destination; /**< Frame-generation GPU slice excluding padding. */
 } vrx_gring_slice_t;
 
-/** @brief Frame-local concurrent bump allocator over externally owned storage. */
+/** @brief Equally spaced, individually tracked reservations. */
 typedef struct {
-	uint8_t    *mapped_base; /**< Current mapped transfer buffer base. */
-	uint32_t    slice_size;  /**< Capacity in bytes for each frame slot. */
-	uint32_t    frame_index; /**< Active destination slot. */
-	uint64_t    generation;  /**< Identity of the active frame. */
-	atomic_uint head;        /**< Atomic next byte in the active slot. */
+	vrx_gring_slice_t first;  /**< First element, excluding padding. */
+	uint32_t          stride; /**< Byte step in both source and destination. */
+} vrx_gring_block_t;
+
+/** @brief Private frame reservation and copy metadata. */
+typedef struct vrx_upload_plan vrx_upload_plan_t;
+
+/** @brief Frame allocator. Treat all fields as read-only outside VRX. */
+typedef struct {
+	uint8_t           *mapped_base; /**< Borrowed staging mapping, active frame only. */
+	uint32_t           frame_index; /**< Current fenced slot. */
+	uint64_t           generation;  /**< Identity shared by the staging source and destination slices. */
+	vrx_upload_plan_t *uploads;     /**< Owned reusable reservation storage. */
 } vrx_gring_allocator_t;
 
-/** @brief Initialize ring metadata without allocating staging storage.
- *
- *  @param[out] ring Allocator metadata to initialize.
- *  @param[in] bytes_per_frame Per-slot capacity. It must be nonzero, a multiple
- *  of 256, and small enough for all @ref VRX_FRAMES_IN_FLIGHT slots.
- *  @return true on success, false for an invalid object or capacity.
- *  @note Not a hot path. Initialize once; the SDL backend supplies the mapped
- *  storage at each @ref vrx_gring_begin.
+/** @brief Allocate reusable frame metadata at setup.
+ *  @param[out] ring Allocator to initialize.
+ *  @param[in] limits Positive request limit and nonzero byte capacities divisible by 256.
+ *  Each GPU capacity times VRX_FRAMES_IN_FLIGHT must fit in uint32_t.
+ *  @return False on invalid limits or allocation failure.
  */
-bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, uint32_t bytes_per_frame);
+bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limits_t *limits);
 
-/** @brief Select a reusable frame slot and reset its allocation head.
- *
- *  Call only after every user of this slot's prior frame has completed. No
- *  allocation, range read, or write may race with begin.
- *
+/** @brief Release frame metadata after all producers and consumers finish.
+ *  @param[in,out] ring Initialized allocator. The mapping remains caller-owned.
+ */
+void vrx_gring_allocator_fini(vrx_gring_allocator_t *ring);
+
+/** @brief Reset the allocation plan after joining workers and waiting for slot reuse.
  *  @param[in,out] ring Initialized allocator.
- *  @param[in] frame_index Slot in `[0, VRX_FRAMES_IN_FLIGHT)`.
- *  @param[in] mapped_base Valid aligned base of the slot's mapped CPU storage.
- *  @return true on success, false for invalid state or arguments.
- *  @note Frame-boundary operation. Fence waiting belongs to this lifecycle
- *  phase, not the producer allocation loop.
+ *  @param[in] frame_index Reusable slot below VRX_FRAMES_IN_FLIGHT.
+ *  @param[in] mapped_base Borrowed staging mapping for the slot.
+ *  @return False for invalid arguments or exhausted generations.
  */
 bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *mapped_base);
 
-/** @brief Atomically reserve aligned bytes from the active frame.
- *
- *  Concurrent callers are supported. The returned range is unique, but the
- *  allocator provides no publication barrier: writers must finish their
- *  non-atomic payload writes before the consumer validates or uploads them.
- *  @p alignment must be a power of two no greater than 256, and the mapped base
- *  must satisfy it.
- *
- *  @param[in,out] ring Active allocator.
- *  @param[in] bytes Positive byte count to reserve.
- *  @param[in] alignment Required power-of-two alignment.
- *  @param[out] slice Destination slice on success.
- *  @return true on success, false if invalid or if the frame is exhausted.
- *  @note Hot path for geometry and storage producers. It uses bounded atomic
- *  compare/exchange work and does not allocate; avoid per-allocation validation
- *  or synchronization wrappers here.
+/** @brief Atomically reserve a CPU span, GPU slice and ordered upload request.
+ *  @param[in,out] ring Active, unfrozen allocator.
+ *  @param[in] usage Exactly one of VRX_BUFFER_VERTEX, VRX_BUFFER_INDEX or VRX_BUFFER_STORAGE.
+ *  @param[in] bytes Positive useful length. Transfers round up to four with a zeroed tail.
+ *  @param[in] alignment Power of two through 256. Both spans use at least four-byte
+ *  alignment and the mapping must satisfy it.
+ *  @param[out] slice Writable span and destination on success.
+ *  @return False on invalid input or exhaustion without consuming capacity.
+ *  @note Hot path. Concurrent reservations require no heap allocation. Join all
+ *  writers before consuming their data. Compilation seals producer allocation.
  */
-bool vrx_gring_alloc(vrx_gring_allocator_t *ring, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice);
+bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice);
 
-/** @brief Report the destination range covering this frame's allocations.
- *
- *  The range starts at the frame partition and includes alignment padding.
- *  Call after all producers have joined; otherwise the observed end is only a
- *  snapshot of the atomic head and may grow immediately.
- *
- *  @param[in] ring Active allocator.
- *  @param[out] out_offset Start byte in the destination buffer.
- *  @param[out] out_size Number of used bytes in the current frame partition.
- *  @note Frame-boundary hot path. Constant time and allocation-free.
+/** @brief Reserve a block of equal slices atomically.
+ *  @param[in,out] ring Active, unfrozen allocator.
+ *  @param[in] usage Single destination usage as for vrx_gring_alloc.
+ *  @param[in] count Positive number of individual requests.
+ *  @param[in] bytes Useful bytes per element.
+ *  @param[in] alignment Per-element alignment as for vrx_gring_alloc.
+ *  @param[out] block First slice and byte stride, valid only on success.
+ *  @return False without consuming any capacity on invalid input or exhaustion.
+ *  @note Hot path. Element i starts at first plus i times stride in both
+ *  address spaces. Initialize every element and join all writers before compiling.
  */
-void vrx_gring_get_dirty_range(const vrx_gring_allocator_t *ring, uint32_t *out_offset, uint32_t *out_size);
+bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
+uint32_t bytes, uint32_t alignment, vrx_gring_block_t *block);
+
+/** @brief Read successful reservation counts and sizes after producers join.
+ *  @param[in] ring Active allocator.
+ *  @param[out] requests Allocation count including compiler allocations.
+ *  @param[out] useful_bytes Requested byte sum without gaps or padding.
+ */
+void vrx_gring_get_usage(const vrx_gring_allocator_t *ring, uint32_t *requests, uint64_t *useful_bytes);

@@ -1,0 +1,170 @@
+#include "internal.h"
+#include <string.h>
+
+static bool offscreen(const vrx_backend_state_t *base)
+{
+	return !((const vkx_t *)base)->window;
+}
+
+static bool pipeline(const vrx_backend_state_t *base, uint32_t id, vrx_pipeline_inputs_t *inputs)
+{
+	const vrx_vulkan_views_t *v = &((const vkx_t *)base)->views;
+	if (!v->pipelines || id >= v->pipeline_count)
+		return false;
+	const vrx_vulkan_pipeline_t *p = &v->pipelines[id];
+	*inputs                        = (vrx_pipeline_inputs_t){p->stride, p->samplers, p->indexed};
+	return p->pipeline && p->stride && p->samplers <= VKX_SAMPLERS;
+}
+
+static bool commands(vkx_t *s, vkx_slot_t *slot)
+{
+	VkCommandPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = s->context.gpu.family};
+	if (!VKX(vkCreateCommandPool(s->device, &pool, NULL, &slot->pool)))
+		return false;
+	VkCommandBufferAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = slot->pool, .commandBufferCount = 1};
+	VkFenceCreateInfo           fence = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+	return VKX(vkAllocateCommandBuffers(s->device, &alloc, &slot->cmd)) && VKX(vkCreateFence(s->device, &fence, NULL, &slot->fence));
+}
+
+static bool local_staging(vkx_route_t route)
+{
+	return route == VKX_LOCAL || route == VKX_COPY_LOCAL;
+}
+
+/* All producer and record addresses are relative to the storage partition.
+ * Bulk copies leave writers on the regular mapping through validation. */
+static uint8_t *writer(vkx_route_t route, vkx_slot_t *slot, vkx_buffer_t *dst, uint32_t offset, uint32_t start)
+{
+	if (route == VKX_LOCAL)
+		return (uint8_t *)slot->local.mapped + start;
+	if (route == VKX_DIRECT)
+		return (uint8_t *)dst->mapped + offset;
+	return NULL;
+}
+
+static bool create_slots(vrx_backend_t *b)
+{
+	vkx_t             *s    = (vkx_t *)b->state;
+	vrx_upload_plan_t *plan = b->ring.uploads;
+	vkx_placement_t    p    = s->placement;
+	if ((p.producers || p.records) && !plan->partitioned)
+		return SDL_SetError("Vulkan storage placement requires mirrored source partitions");
+	vkx_buffer_t *dst      = vrx_registry_frame(b->resources, VRX_FRAME_STORAGE);
+	uint32_t      bytes    = plan->limits.staging_bytes;
+	uint32_t      capacity = plan->limits.storage_bytes;
+	if (!commands(s, &s->setup))
+		return false;
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
+		vkx_slot_t *slot = &s->slots[i];
+		if (!commands(s, slot) || !vkx_buffer(s, &slot->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST))
+			return false;
+		if ((local_staging(p.producers) || local_staging(p.records)) &&
+		    !vkx_buffer(s, &slot->local, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_MAPPED_LOCAL))
+			return false;
+		plan->storage[i] = (vrx_storage_maps_t){
+		writer(p.producers, slot, dst, i * capacity, plan->source_base[VRX_FRAME_STORAGE]),
+		writer(p.records, slot, dst, i * capacity, plan->source_base[VRX_FRAME_STORAGE])};
+		if (s->window && !VKX(vkCreateSemaphore(s->device, &(VkSemaphoreCreateInfo){.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}, NULL, &slot->acquired)))
+			return false;
+	}
+	return true;
+}
+
+static void *map(vrx_backend_state_t *base, uint32_t slot)
+{
+	return ((vkx_t *)base)->slots[slot].staging.mapped;
+}
+
+static void unmap(vrx_backend_state_t *base, uint32_t slot)
+{
+	/* Host-coherent mappings stay resident. The shared lifecycle revokes access. */
+	(void)base;
+	(void)slot;
+}
+
+static bool wait_slot(vrx_backend_state_t *base, uint32_t slot)
+{
+	vkx_t *s = (vkx_t *)base;
+	return VKX(vkWaitForFences(s->device, 1, &s->slots[slot].fence, VK_TRUE, UINT64_MAX));
+}
+
+static bool begin(vkx_t *s, vkx_slot_t *slot)
+{
+	VkCommandBufferBeginInfo info = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+	return VKX(vkResetCommandPool(s->device, slot->pool, 0)) && VKX(vkResetFences(s->device, 1, &slot->fence)) &&
+	       VKX(vkBeginCommandBuffer(slot->cmd, &info));
+}
+
+static vrx_initial_upload_t initialize(vrx_backend_state_t *base, void *native, const void *data, uint32_t bytes)
+{
+	vkx_t        *s    = (vkx_t *)base;
+	vkx_slot_t   *slot = &s->setup;
+	vkx_buffer_t *dst  = native;
+	uint32_t      size = vrx_transfer_bytes(bytes);
+	if (!begin(s, slot) || !vkx_buffer(s, &slot->staging, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST))
+		return VRX_UPLOAD_FAILED;
+	memcpy(slot->staging.mapped, data, bytes);
+	memset((uint8_t *)slot->staging.mapped + bytes, 0, size - bytes);
+	vkCmdCopyBuffer(slot->cmd, slot->staging.handle, dst->handle, 1, &(VkBufferCopy){.size = size});
+	vkx_transfer_barrier(slot->cmd);
+	if (!VKX(vkEndCommandBuffer(slot->cmd))) {
+		vkx_free(s, &slot->staging);
+		return VRX_UPLOAD_FAILED;
+	}
+	VkSubmitInfo info = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &slot->cmd};
+	if (!VKX(vkQueueSubmit(s->queue, 1, &info, slot->fence)) ||
+	    !VKX(vkWaitForFences(s->device, 1, &slot->fence, VK_TRUE, UINT64_MAX)))
+		return VRX_UPLOAD_PENDING;
+	vkx_free(s, &slot->staging);
+	return VRX_UPLOAD_COMPLETE;
+}
+
+static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame_t *frame)
+{
+	vkx_t      *s    = (vkx_t *)b->state;
+	vkx_slot_t *slot = &s->slots[frame->slot];
+	if (!begin(s, slot) || !vkx_prepare(s, slot, frame))
+		return VRX_NOT_SUBMITTED;
+	vkx_image_t target = {0};
+	uint32_t    index  = 0;
+	if (!vkx_acquire(s, slot, &index, &target))
+		return VRX_NOT_SUBMITTED;
+	bool present = target.rendered != VK_NULL_HANDLE;
+	if ((target.image && !vkx_replay(b, frame, target)) || !VKX(vkEndCommandBuffer(slot->cmd))) {
+		/* Never reuse a signaled acquire semaphore after an abandoned recording. */
+		return present ? VRX_EMPTY_UNFENCED : VRX_NOT_SUBMITTED;
+	}
+	VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	VkSubmitInfo         info  = {
+	         .sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+	         .commandBufferCount   = 1,
+	         .pCommandBuffers      = &slot->cmd,
+	         .waitSemaphoreCount   = present,
+	         .pWaitSemaphores      = &slot->acquired,
+	         .pWaitDstStageMask    = &stage,
+	         .signalSemaphoreCount = present,
+	         .pSignalSemaphores    = &target.rendered};
+	if (!VKX(vkQueueSubmit(s->queue, 1, &info, slot->fence)))
+		return target.image ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
+	s->unconsumed_acquire = VK_NULL_HANDLE;
+	if (!target.image)
+		return VRX_SKIPPED;
+	if (present && !vkx_present(s, index))
+		return VRX_PARTIAL;
+	return VRX_SUBMITTED;
+}
+
+const vrx_backend_ops_t vkx_ops = {
+.error            = SDL_SetError,
+.offscreen        = offscreen,
+.pipeline         = pipeline,
+.create_slots     = create_slots,
+.map              = map,
+.unmap            = unmap,
+.submit           = submit,
+.wait             = wait_slot,
+.idle             = vkx_idle,
+.initialize       = initialize,
+.destroy_pipeline = vkx_destroy_pipeline,
+.destroy_material = vkx_destroy_material,
+.close            = vkx_close};

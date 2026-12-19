@@ -1,0 +1,437 @@
+# VRX architecture
+
+The [roadmap](../TODO.md) assigns each migration to a milestone. The [library README](../vendor/vrx/README.md) describes the current API.
+
+## Repository dependencies
+
+Arrows point to code used at build time. VRX and its tests can be built from
+the package alone. Examples use the public API. Only experiments that inspect
+internal state need private headers. Example pipeline setup and shader assets live
+in `support/rendering/` so neither examples nor benchmarks own the other.
+
+```mermaid
+flowchart TD
+    Examples[examples] --> API[VRX public API]
+    Examples --> Rendering[Shared rendering assets]
+    Tests[VRX tests] --> Fixtures[VRX test support]
+    Tests --> API
+    Tests --> Private[VRX private contracts]
+    Benchmarks[benchmarks] --> Fixtures
+    Benchmarks --> Rendering
+    Benchmarks --> API
+    Benchmarks --> Private
+    Benchmarks --> Probes[Benchmark support]
+```
+
+## Target layout
+
+The following tree shows the target layout under `vendor/vrx/`. File names illustrate where responsibilities belong. Introduce files when the implementation needs them.
+
+```text
+include/
+  vrx.h
+  vrx/
+    vrx_frame.h       vrx_encoder.h    vrx_pass.h      vrx_phase.h
+    vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h
+    vrx_renderer.h     vrx_backend.h    vrx_sdlgpu.h    vrx_vulkan.h    vrx_pipeline.h
+src/
+  recording/    encoder.c   stream.c     arena.c
+  compiler/     compile.c   schedule.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
+  resources/    registry.c  bindings.c  upload.c     frame_allocator.c      retirement.c   transient.c
+  graph/        graph.c     dependencies.c   lifetime.c
+  renderer.c
+  backend/      device.h    internal.h   submit.c    validate.c
+    sdlgpu/     renderer.c   submit.c     replay.c
+    vulkan/     device.c     target.c     renderer.c   descriptors.c   submit.c   replay.c
+  vrx_t2.h      t2.c
+```
+
+## Target system architecture
+
+Arrows show data and control flow. The explicit sequence and worker path are implemented. The graph path is a Milestone 7 target. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
+
+```mermaid
+flowchart TD
+    App[Application or ECS] --> Workers[Worker encoders]
+    App --> Sequence[Explicit pass sequence]
+    App -->|Optional synchronous executor| Compiler
+    App -.-> Graph[Optional T0 render graph]
+    App -.-> Requests[Persistent update requests]
+    Requests -.-> Selection[Choose updates and completed versions]
+    Resources -.->|Valid retained results| Selection
+    Selection -.->|Selected producers and inputs| Graph
+    Selection -.->|Work to record this frame| Workers
+    Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
+    Sequence --> Compiler
+    Graph -.->|Live passes and constraints| Compiler
+    Workers -->|Reserve individual slices or blocks| Resources[Resource manager]
+    Resources -->|Destination slices| Workers
+    Resources -->|Pinned snapshot and joined requests| Compiler
+    Backend -->|Device limits and material views| Compiler
+    Resources -->|Frozen coverage| Backend
+    Compiler -->|Ordered T2 commands| Backend[Shared validation and slot lifetime]
+    Backend -->|Validated T2| Native[Selected GPU backend]
+    Native --> GPU[GPU]
+    Native -->|Submission outcome and completion proof| Backend
+    Backend -->|Retire completed references| Resources
+```
+
+## Target temporal scheduling
+
+[Milestone 8C](../TODO.md#8c-evaluate-temporal-scheduling-and-frame-budgets) evaluates whether VRX can use application priorities to spread optional work across frames. The current renderer executes an explicit frame sequence. Its [phase policies](../vendor/vrx/README.md#ordering-and-reference-execution) only govern ordering within that frame.
+
+| Application permission | When the budget is tight |
+|---|---|
+| Required, the default | Schedule the work and every dependency needed by its readers. Report any budget overrun. |
+| Skippable contribution | Omit this frame's contribution if no required reader or effect depends on it. The request expires with the frame. |
+| Deferrable update | Keep the request pending. Each current reader must accept a valid retained version or receive a fresh result. |
+
+For example, the main view can sample a completed minimap texture while its refresh waits. The composition draw still runs each frame. Skipping that draw after clearing the target would remove the minimap.
+
+**Selection.** The application identifies a logical update and declares which newer requests can supersede it. A deadline limits how long the request may wait. Each reader independently bounds the age of its input, measured from the frame whose data produced it. Reuse and late completion do not reset age. A missing, invalidated or expired result forces a fresh producer for a required reader. If execution fails, report failure and leave the invalid result unavailable.
+
+Resolve these requirements across all readers before spending the remaining budget. Include the cost of prerequisites and count shared producers once. Priority only ranks legal choices. It cannot change painter order, cross a side effect or discard a required write. Use the selected versions to determine live work and verify the resulting accesses against recorded bindings. Compare estimated CPU and GPU demand separately because execution can overlap.
+
+**Ownership.** Retain logical descriptions, pending request identities and versioned outputs. Record fresh T1 packets and compile fresh T2 commands using the current frame's inputs, slots and pins. Only successful completion makes a produced version eligible for reuse in later frames. Reject obsolete completions after invalidation or replacement. Keep each allocation alive until its last in-flight reader or writer retires, even after a newer version becomes available. See the [current frame lifecycle](#current-frame-lifecycle).
+
+## Target module dependencies
+
+Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph dependency is a target. The emitter, shared validator and native reader use the same private opcodes and sizes. The managed renderer owns the list and publishes statistics. Low-level callers can own lists explicitly. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
+
+```mermaid
+flowchart LR
+    Renderer[Shared renderer] --> Recording
+    Renderer --> Compiler
+    Renderer --> Execution[Shared backend lifecycle and validation]
+    Execution --> Resources
+    Execution --> T2
+    Execution --> Ops[Native operations and submission outcomes]
+    Recording[recording] --> Packets[T1 packet definitions]
+    Recording --> Resources[resources]
+    Compiler[compiler] --> Packets
+    Compiler --> Resources
+    Compiler -.-> Graph[graph analysis API]
+    Compiler --> T2[Private T2 definitions]
+    Compiler --> Device[Device limits, material views, clock and allocation API]
+    Resources --> Device
+    SDL[backend/sdlgpu] --> T2
+    SDL -->|Setup| Renderer
+    SDL -->|implements| Ops
+    SDL -->|implements| Device
+    Vulkan[backend/vulkan] -->|Setup| Renderer
+    Vulkan -->|implements| Ops
+    Vulkan -->|implements| Device
+    Vulkan --> T2
+```
+
+## Target compilation pipeline
+
+Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. The current compiler uses the explicit sequence. Physical pass merging and graph scheduling remain future work.
+
+```mermaid
+flowchart TD
+    Gather[Gather keys and phase counts in worker order] --> Validate[Validate contiguous ranges against one pinned snapshot and join]
+    Validate --> Schedule[Schedule live passes]
+    Schedule --> Partition[Partition by phase and ordering boundary]
+    Partition --> Policy{Phase policy}
+    Policy -->|Strict| Keep[Preserve logical sequence]
+    Policy -->|Sorted| Sort[Sort by phase key]
+    Policy -->|Order independent| Bin[Group by compatible state]
+    Keep --> Batch[Batch compatible draws]
+    Sort --> Batch
+    Bin --> Batch
+    Batch --> Plan[Join phase jobs and reserve ordered table storage]
+    Plan --> GatherData[Fill disjoint instance ranges and join before freeze]
+    GatherData --> Copies[Coalesce dependency-safe copies]
+    Copies --> Emit[Encode ordered T2 inline or in disjoint byte ranges]
+```
+
+## Current recording and ordering
+
+The [frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequence of logical passes. Array position specifies order. IDs address declarations, including out-of-order IDs. A zero-initialized phase preserves painter order. The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution) defines depth, state and effect semantics.
+
+```mermaid
+flowchart TD
+    Begin[Claim generation and copy passes and phases] --> Pin[Check live identities and pin buffers and managed bindings]
+    Pin --> Workers[Write typed packets into exclusive arenas]
+    Workers --> Join[Application joins producers]
+    Join --> Seal[Compiler seals packets and producer reservations]
+    Seal --> Gather[Gather references, state keys, phase counts and layout facts in worker order]
+    Gather --> Resolve[Snapshot resources, device limits and typed coverage once]
+    Resolve --> Validate[Validate contiguous arena slices concurrently or inline]
+    Validate --> Reduce[Join and compare shared geometry proofs]
+    Reduce --> Spans[Prefix phase counts and scatter only if interleaved]
+    Spans --> Jobs[Assign disjoint phase spans to ordering jobs]
+    Jobs --> Seq{Sequence per phase}
+    Seq -->|Strictly increasing| Unique[Unique logical order]
+    Seq -->|Dense ranks| Place[Claim one scratch slot per ID]
+    Seq -->|Sparse| Radix[Stable radix on sequence and check adjacent IDs]
+    Place -->|Collision| Fail[Join outstanding jobs and roll back]
+    Radix -->|Duplicate| Fail
+    Place -->|Distinct| Unique
+    Radix -->|Distinct| Unique
+    Unique --> Split[Split before boundaries and around side effects]
+    Split --> Policy{Interval policy}
+    Policy -->|Strict or isolated| Keep[Keep sequence]
+    Policy -->|Front or back| Depth[Stable depth order]
+    Policy -->|Opaque| State[Stable pipeline then material then depth]
+    Policy -->|Unordered| Group[Stable pipeline then material]
+    Keep --> Ordered[Store interval ends and eligibility in spent scratch]
+    Depth --> Ordered
+    State --> Ordered
+    Group --> Ordered
+    Ordered --> Batch{Join ordering and batch by interval proof}
+    Batch -->|Optimized and eligible| Runs[Cut adjacent state runs at the instance limit]
+    Batch -->|Otherwise| Full[Check compatibility and plan individual or split draws]
+    Runs --> JoinPlans[Join batch jobs and consume plans in declared order]
+    Full --> JoinPlans
+    JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
+    Allocate --> Instances[Gather into disjoint table ranges]
+    Instances --> Copies[Join writers, freeze transfer order and plan physical copies]
+    Copies --> PolicyT2{Planned draws and workers}
+    PolicyT2 -->|Small| Inline[Encode once with checked growth]
+    PolicyT2 -->|Large| Cuts[Cut after draws and snapshot inherited bindings]
+    Cuts --> Size[Count exact bytes per range and join]
+    Size --> Prefix[Check prefix sums and reserve once]
+    Prefix --> Write[Write bounded disjoint ranges and join]
+    Write --> Publish[Publish ordered bytes and counts]
+    Inline --> Publish
+    Size -->|Failure| Fail
+    Write -->|Failure| Fail
+    Prefix -->|Overflow or exhaustion| Fail
+    Publish --> Check[Validate T2 and coverage while mapped]
+```
+
+| Current module under `vendor/vrx/src/` | Responsibility |
+|---|---|
+| `recording/encoder.c`, `recording/packet.h` | Copy pass and phase declarations, translate logical IDs to dense phase indices, pin resources and copy typed packets |
+| `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous ranges following the explicit sequence |
+| `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
+| `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
+| `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
+| `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
+| `compiler/instances.c` | Reserve all generated tables together, assign one logical request per indexed draw and fill disjoint records |
+| `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
+| `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
+| `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
+| `backend/device.h`, `backend/internal.h` | Expose device limits, the host clock, allocation operations, opaque material equality keys and the native execution contract |
+| `backend/submit.c`, `backend/validate.c` | Validate frozen T2, manage slots and retire references for both entry points |
+| `backend/sdlgpu/` | Own or borrow the SDL device, register native resources, map transfers, replay and report completion |
+| `backend/vulkan/` | Own or borrow the Vulkan device and offscreen image, manage swapchains, allocate buffers and descriptor sets, replay and fence work on one queue |
+
+```text
+Worker arena, repeated per draw
+  16 B header   sequence:u32 depth:u32 phase:u16 pipeline:u16 material:u16 tag:u8 flags:u8
+  payload       indexed:64 B or array:120 B
+  indexed       geometry:48 B | matrix offset, matrix bytes, instances, flags:u32
+Compiler reference on x86-64
+  16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
+                live key for state/depth, interval end and state proof in idle scratch
+Phase plan on x86-64
+  64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
+  20 B per draw first, end, skipped instances, emitted instances, request index:u32
+  16 B per instance in storage   matrix index | sequence or zero | local ID or zero | zero
+```
+
+Each plan references an ordered half-open packet range. Its first packet supplies immutable bindings. The skip and count select a subrange of the expanded instances. This lets a split start partway through a packet. [Shader permissions](../vendor/vrx/README.md#draw-contract) govern both splitting and combining. Only ordered assembly writes shared allocation heads or publishes the T2 list. A phase job writes exclusively to its own span and result vector. The [executor contract](../vendor/vrx/README.md#parallel-compilation) lets applications reuse joined producer threads. The [planning tests](../vendor/vrx/tests/planning.c) rotate assignments and delay a worker, including on failure. There is no process-global pool. The coordinator joins the entire dispatch before reading results or reclaiming reservations.
+
+Validation and instance jobs divide the packet count into up to eight contiguous slices. Validation reads the original arena order. Instance generation uses the same range arithmetic on the ordered phase spans after allocation. When all packets are indexed and have one validated instance, ordered packet rank gives the exact output rank. Jobs write from the first request of each nonempty phase and can cut through a long batch even with depth sorting or different meshes. Otherwise the job containing a batch’s first packet owns all its records, including splits. This can leave imbalance on variable-size inputs. The first owned general batch is found by binary search. No shared cursor advances during gathering.
+
+The [emitter](../vendor/vrx/src/compiler/emit.c) uses one encoding walk for inline growth, exact counting and bounded writes. The [measured policy](benchmarks/emission.md#parallel-emission) selects by planned draw count and worker budget. Each interior cut is immediately after a draw, before any following pass transitions. Its cursor points to the next batch in that phase, possibly one past the end. The previous packet and immutable sampler count fully describe the established bindings. A change of pipeline or layout invalidates the snapshot. The first range owns the copy prefix and first pass begin. The next range after a pass’s last draw owns that pass end and any following empty passes.
+
+Each sizing job counts exactly the same opcodes it will write. After the join, the coordinator computes checked exclusive byte offsets and reserves once. Writers have private counters and no authority to grow the list. Each must finish at its assigned end. The coordinator joins, reduces counts and publishes the length. Any failed dispatch joins all started jobs before rollback. The inline path can grow at any command and requires no counting pass.
+
+Ordering and batching stripe whole phases by declaration index. The [measured thresholds](benchmarks/parallelism.md#dispatch-thresholds) use packets outside the largest stripe as an estimate of work that can overlap. A batch job builds counters in a local copy of the plan and publishes the vector and its ownership even on failure. The scheduler, validation reduction and allocation heads stay on the calling thread.
+
+The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1.
+
+The compiler validates each gathered reference once in worker arena order. It computes the bulk coverage span once and shares it with all slices. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently reads each generated table from its assigned mapping. It checks every matrix index against the active slot and the corresponding ownership byte.
+
+Gathering also counts phases when there are several. It records whether the original order already follows the schedule. Validation always sees the unpermuted references. Interleaved inputs need one stable backward scatter using the prefix ends. Each phase owns two equal, disjoint slices of the reference arrays. The phase plan selects the live slice after placement and radix passes. A sorted subinterval must stay in the phase’s live slice.
+
+The low 32 bits of the gathered key establish unique sequence across all workers in a phase. A strict increase proves uniqueness immediately. Otherwise the compiler removes common low bits to compute an exact rank relative to the minimum ID. When the span fits exactly, a cleared slot per rank detects collisions. Sparse ranges use stable radix and adjacent comparisons. The upper 32 bits hold pipeline and material. With zero depth the compiler can use them directly. A boundary stays in effect even if its first draw moves.
+
+Optimized state runs require identical indexed geometry and batchable flags, one instance per packet and zero depth within the ordered interval. Validation proves geometry within each slice by tracking the last cache miss. Reduction compares the first geometry of each uniform slice. Gather supplies layout and depth facts. If the frame proof fails, a phase without cuts can check its own packets before sorting. With cuts, check the individual logical intervals after sequence ordering. Effects stay isolated even when the frame proof succeeds.
+
+Each ordered interval publishes its exclusive end and eligibility at its first offset in the unused span. Radix scratch for subsequent intervals starts at their own offsets. The batch job consumes these descriptors and compares adjacent state keys or the full packet fields up to each end. Both paths enforce the instance limit. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one declaration share its attachment operations. A later load requires a stored result.
+
+## Current upload path
+
+Uploads share one dependency interval before the first render pass. The [allocation contract](../vendor/vrx/README.md#frame-allocation) defines the byte budgets and alignment.
+
+```mermaid
+flowchart TD
+    Slot[Wait for slot fence and grant writer mappings] --> Layout{Staging covers all GPU partitions?}
+    Layout -->|Yes| Mirror[Mirror destination offsets per usage]
+    Layout -->|No| Shared[Use one shared source cursor]
+    Mirror --> Reserve[Reserve one slice or a strided block atomically]
+    Shared --> Reserve
+    Reserve --> Log[Log each element and initialize tails before caller writes]
+    Log --> Join[Join producers and seal reservations]
+    Join --> Validate[Validate against shared useful ranges and matrix ownership]
+    Validate --> Batch[Join validation, order phases and form batches]
+    Batch --> Tables[Check counts and bytes then reserve the aligned suffix once]
+    Tables --> LogTables[Log each indexed table in declared order]
+    LogTables --> Fill[Write records using assigned source spans]
+    Fill --> Writers[Join all instance writers]
+    Writers --> Mode{Upload policy}
+    Mode -->|Reference or shared source| Original[Keep reservation order]
+    Mode -->|Optimized with partitions| Group[Stable producer order by buffer then generated tables]
+    Original --> Freeze[Freeze transfer order and revision]
+    Group --> Freeze
+    Freeze -->|Reference| Separate[One copy per request]
+    Freeze -->|Optimized| Merge[Join contiguous producer ranges including initialized tails]
+    Merge --> Suffix[Use one span for the sealed table reservation and test adjacency to the last producer]
+    Separate --> Plan[Complete T2 upload plan]
+    Suffix --> Plan
+    Plan --> T2[Emit optional copy pass then rendering]
+    T2 --> Check[Validate T2 while mapped]
+    Freeze -->|Exact required coverage| Check
+    Check -->|Valid| Unmap[End writer access and acquire target]
+    Unmap -->|Target available| Resolve[Resolve each validated range by physical source]
+    Resolve -->|Staging| Copy[Record device copy]
+    Resolve -->|Bulk| Host[Copy exact bytes from cached mapping]
+    Host -->|Local staging| Copy
+    Host -->|Mapped destination| Direct[Destination ready for submission]
+    Resolve -->|Direct stores| Direct
+    Copy --> Barrier[Synchronize transfer writes with readers]
+    Barrier --> Replay[Submit draws and fence the slot]
+    Direct --> Replay
+```
+
+| Implemented code under `vendor/vrx/src/` | Responsibility |
+|---|---|
+| `resources/frame_allocator.c`, `resources/transforms.c` | Reserve aligned producer spans and the sealed table suffix, initialize transfer tails and mark allocated matrix slots |
+| `resources/upload.c`, `resources/registry.c` | Keep the original request log, freeze a stable producer permutation when needed, check ordered coverage and retire registrations |
+| `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads, scan forward within the interval and emit T2 |
+| `backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |
+| `backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
+| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfer writes with vertex, index and shader reads |
+
+The public backends use one transfer buffer per slot and one slot partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
+
+```text
+Byte offsets      Half-open ranges
+Staging vertex    [0,60) vertices
+Staging index     [1024,1030) indices  [1030,1032) zeros
+Staging storage   [1536,1600) matrix  [1600,1616) instance record
+Vertex GPU        [0,60) vertices
+Index GPU         [0,6) indices  [6,8) zeros
+Storage GPU       [0,64) matrix  [64,80) instance record
+```
+
+The [private Vulkan experiment](../vendor/vrx/README.md#native-vulkan) also supports different writer mappings for storage producers and the generated suffix. Setup requires mirrored source partitions and selects coherent memory for each mapped allocation. The resource plan records slot-relative pointers while Vulkan owns their buffers. Only frame storage can select a mapped GPU destination. Publication follows successful validation. A T2 upload crossing the producer high water splits there when the routes differ. No validated span crosses an unowned gap. Direct writes use the selected slot in the destination and finish before queue submission. Cancellation discards their logical contents. Slot fences cover every source and destination, including submissions with zero native copies.
+
+The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The producer lock assigns both heads and log indices. After sealing, only the coordinator can claim capacity. It checks the combined table count and byte extent before advancing either aligned head. The compiler records each table separately, advancing source and destination by whole 16-byte records. The optimized planner uses the first table offsets and the increase in useful bytes since sealing to describe this one contiguous reservation. This excludes the gap before the first record. The backend still consumes the whole logical log and checks each table against its draw. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix stays in declared draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
+
+## Current renderer ownership
+
+The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and selected backend. The application chooses SDL GPU or native Vulkan and supplies the target settings, pass order, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
+
+```mermaid
+flowchart TD
+    Setup[SDL GPU or Vulkan factory] --> Device{Supplied device?}
+    Device -->|Yes| Borrow[Borrow claimed SDL device or Vulkan graphics queue]
+    Device -->|No| Own[Create device for requested target]
+    Borrow --> Init[Shared capability checks, registry, slots and recording arenas]
+    Own --> Init
+    Init --> Ready[Ready for setup or recording]
+    Ready --> Copy[Copy persistent data with padded final word]
+    Copy -->|Setup fence completes| Ready
+    Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
+    Ready --> Begin[Acquire slot and copy declarations]
+    Begin --> Record[Record and join workers]
+    Record -->|End or explicit compile| Compile[Compile into owned list]
+    Compile -->|End or explicit submit| Validate[Shared T2 validation]
+    Validate --> Submit[Native replay and submission]
+    Submit --> Ready
+    Record -->|Cancel| Ready
+    Ready --> Drain[Cancel recording, drain presentation and wait for fences]
+    Idle --> Drain
+    Drain --> Free[Free registrations and storage]
+    Free --> Release[Release owned targets and device]
+```
+
+The [SDL factory](../vendor/vrx/src/backend/sdlgpu/renderer.c) or [Vulkan factory](../vendor/vrx/src/backend/vulkan/renderer.c) passes the owned or borrowed device to the [shared renderer](../vendor/vrx/src/renderer.c). The [slot owner](../vendor/vrx/src/backend/submit.c) releases acquired resources in dependency order, closing an owned device last even on partial setup. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
+
+### Native Vulkan target lifecycle
+
+The [Vulkan backend](../vendor/vrx/README.md#native-vulkan) keeps command pools, staging, dynamic uniforms and descriptor sets per slot. The [validator](../vendor/vrx/src/backend/validate.c) counts uniform writes and bounds material indices from the actual commands. The [descriptor pool](../vendor/vrx/src/backend/vulkan/descriptors.c) is reset only after slot completion. Each immutable material selects the layout for its sampler count. A pass transition orders earlier attachment writes before the next load.
+
+```mermaid
+flowchart TD
+    Ready[Validated slot] --> Surface{Window?}
+    Surface -->|No| Target[Owned or borrowed RGBA8 image]
+    Surface -->|Yes| Size{Drawable extent?}
+    Size -->|No| Skip[Fence empty submission]
+    Size -->|Yes| Change{Resize or stale swapchain?}
+    Change -->|Yes| Rebuild[Drain queue and replace swapchain and image semaphores]
+    Change -->|No| Acquire[Acquire with slot semaphore]
+    Rebuild --> Acquire
+    Acquire -->|Out of date| Skip
+    Acquire -->|Acquired| TargetImage[Use acquired image and its present semaphore]
+    Target --> Render[Publish uploads, render and transition]
+    TargetImage --> Render
+    Render --> Submit[Submit with slot fence]
+    Submit -->|Offscreen| Read[Transfer source layout]
+    Submit -->|Window| Present[Present waits for image semaphore]
+    Present -->|Stale or failed| Dirty[Recreate on next drawable frame]
+    Submit -->|Failed| Block[Block reuse and drain at teardown]
+```
+
+## Current frame lifecycle
+
+Each state describes one frame slot. A new recording generation begins after the previous submission for that slot completes. The [backend contract](../vendor/vrx/README.md#frame-lifecycle) covers failure handling and finalization.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Available
+    Available --> Mapped : Wait for fence and map staging
+    Mapped --> Recording : Claim generation and copy declarations
+    Mapped --> Available : Cancel
+    Recording --> Available : Join and cancel
+    Recording --> Sealed : Join and start compilation
+    Sealed --> Sealed : Join jobs and roll back on failure
+    Sealed --> Available : Cancel
+    Sealed --> Frozen : Assign tables, join writers and freeze transfer order
+    Frozen --> Sealed : Join failed emission and roll back tables and transfer order
+    Frozen --> Frozen : Join writers and publish ordered commands
+    Frozen --> Sealed : Recompile identical producer inputs
+    Frozen --> Frozen : Validation fails while mapped
+    Frozen --> Available : Cancel
+    Frozen --> Validated : Check coverage and bindings then revoke writer access
+    Validated --> Available : Acquisition fails
+    Validated --> InFlight : Fence successful or partial replay and retain pins
+    Validated --> InFlight : Fence skipped presentation and drop pins
+    InFlight --> Available : Wait for fence and retire references
+    Validated --> Blocked : No completion token after submission
+    Blocked --> [*] : Finalize after device idle
+```
+
+Sealing rejects new packets and producer allocations even after a failed compile. Compiler reservations are legal only while sealed. Recompilation replaces only the generated requests and gives the plan a new revision. A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay and failed presentation after submission retain references through the slot fence. A successful present can still be waiting on its semaphore after that fence signals. See the [native target lifecycle](#native-vulkan-target-lifecycle).
+
+## Current buffer lifecycle
+
+This diagram applies to persistent buffers, imported buffers and managed bindings. The [binding pools](../vendor/vrx/src/resources/bindings.c) each hold 256 live identities. Recording checks full identities before compacting pipeline and material indices into T1. The immutable backend views remain available for pinned slots and submission checks the pin bits. Each submitted slot retains the actual pipeline and copied material bindings. Texture and sampler objects remain borrowed. Release immediately invalidates the handle for new recordings. A slot can be reused with a new generation while an older submission still holds the original allocation.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Registered : Create or import
+    Registered --> Registered : Record and pin for the frame
+    Registered --> Pinned : Clear live identity and keep pinned allocation
+    Registered --> Detached : Clear live identity without recording pins
+    Pinned --> Detached : Submit or drop recording pins
+    Detached --> Retained : Outstanding submission references
+    Detached --> Retired : No outstanding references
+    Retained --> Retired : Last referencing fence completes
+    Retired --> [*] : Free owned storage or forget borrowed objects
+```
+
+The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
+
+## Dependency and header rules
+
+- Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
+- Recording produces packets without calling the scheduler or backend. The compiler reads sealed packets and consumes graph results through data contracts. Graph analysis accepts schedule data without depending on compiler internals.
+- Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL and Vulkan types out of portable modules.
+- The compiler emits T2 using declared backend capabilities. Replay reads the same command definitions without importing compiler algorithms. This keeps ordering decisions testable without GPU execution.

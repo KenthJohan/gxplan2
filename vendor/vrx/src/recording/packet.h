@@ -1,0 +1,58 @@
+#pragma once
+
+#include "vrx/vrx_frame.h"
+#include "../resources/bindings.h"
+
+/* In an encoder arena each header is immediately followed by exactly one
+ * typed payload. Both sizes preserve payload alignment for the next pair. */
+typedef enum { VRX_INDEXED,
+	VRX_ARRAY } vrx_packet_type_t;
+typedef struct {
+	uint32_t sequence, depth;
+	uint16_t phase, pipeline, material;
+	uint8_t  tag, flags;
+} vrx_packet_t;
+
+/* The encoder authenticates the only legal storage handle before dropping
+ * it. All other slices retain their complete generational identity. */
+typedef struct {
+	vrx_geometry_t geometry;
+	uint32_t       matrix_offset, matrix_bytes, instance_count, flags;
+} vrx_indexed_packet_t;
+_Static_assert(sizeof(vrx_indexed_packet_t) == 64, "indexed T1 payload budget");
+_Static_assert(sizeof(vrx_packet_t) == 16, "T1 header budget");
+_Static_assert(sizeof(vrx_packet_t) % _Alignof(vrx_indexed_packet_t) == 0 &&
+               sizeof(vrx_packet_t) % _Alignof(vrx_gcmd_array_t) == 0 &&
+               sizeof(vrx_indexed_packet_t) % _Alignof(vrx_gcmd_array_t) == 0 &&
+               sizeof(vrx_gcmd_array_t) % _Alignof(vrx_indexed_packet_t) == 0,
+"packet alignment");
+
+static inline const void *vrx_payload(const vrx_packet_t *packet)
+{
+	return packet + 1;
+}
+
+typedef struct vrx_worker {
+	struct vrx_recording *owner;
+	uint8_t              *arena;
+	size_t                bytes;
+	uint32_t              count;
+} __attribute__((aligned(64))) vrx_worker_t;
+
+typedef struct {
+	vrx_color_attachment_t color;
+	uint32_t               first_phase, phase_count;
+} vrx_pass_t;
+
+typedef struct vrx_recording {
+	vrx_bindings_t    *bindings;
+	vrx_resources_t   *resources;
+	vrx_transforms_t  *transforms;
+	uint64_t           generation;
+	vrx_encoder_desc_t limits;
+	vrx_worker_t      *workers;
+	uint16_t           lookup[256];
+	vrx_pass_t         passes[256];
+	vrx_phase_desc_t  *phases;
+	uint32_t           pass_count, phase_count, phase_capacity;
+} vrx_recording_t;

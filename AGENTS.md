@@ -41,11 +41,13 @@ Before proposing any edit, state your reasoning explicitly in this order:
 bake
 ```
 
-- Rebuild recursively from the repository root with `bake rebuild -r`.
+- Rebuild recursively from the repository root with `bake rebuild -r`. Bake skips `examples/` during recursive discovery, so rebuild both example projects explicitly for integration checks.
 - Example:
 
 ```sh
 bake rebuild -r
+bake rebuild examples/triangle
+bake rebuild examples/flecs_instancing
 ```
 
 - For package/library compile checks only, use `bake rebuild` to quickly verify the library code builds.
@@ -53,7 +55,7 @@ bake rebuild -r
 - Example:
 
 ```sh
-bake rebuild apps/example
+bake rebuild examples/triangle
 ```
 
 - If public headers (for example `vendor/draw/include/draw.h`) change, run `bake rebuild` so the generated headers under `bake3/include/` are refreshed; otherwise stale headers can cause editor/type-check mismatches.
@@ -71,6 +73,53 @@ bake run
 - Example:
 
 ```sh
-bake run apps/example
+bake run examples/triangle
 ```
 
+
+## Repository ownership
+
+- Keep `examples/` focused on examples using public APIs. Shared SDL pipelines and shaders live in `support/rendering/`.
+- Keep library correctness checks in `vendor/vrx/tests/`. Run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
+- Keep performance workloads and probes in `benchmarks/`. Follow the [runner instructions](benchmarks/README.md) and [Flecs controls](benchmarks/flecs/README.md). Run `bake rebuild benchmarks/flecs` explicitly when verifying that target.
+- Keep historical reports and raw data under `docs/`. Reproduction commands run from the repository root unless specified.
+
+## VRX session templates
+
+Use the template matching the requested session. Resolve progress from the roadmap and archive each time.
+
+- [Architecture](docs/sessions/architecture.md) for design, research and roadmap review.
+- [Implementation](docs/sessions/implementation.md) for delivering a named milestone or subsection.
+- [Evaluation](docs/sessions/evaluation.md) for an independent review of completed work.
+
+## VRX roadmap workflow
+
+When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
+
+1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished milestone whose dependencies are satisfied. Preserve existing milestone numbers and give new milestones unused numbers.
+2. Keep unfinished work, dependencies, parent completion criteria and shared checks in TODO.md. Check a task only after implementation and verification. Record partial or blocked work beside its unchecked item.
+3. Before closing a milestone or independently verifiable subsection, confirm each acceptance criterion, run applicable shared checks and update vendor/vrx/README.md for changed contracts. Record failed or unavailable checks and leave the work open if required verification is missing.
+4. In the same change, replace the completed checklist with a concise entry in TODO-DONE.md. Preserve the number, title, verification date, acceptance criteria, outcome, limitations and evidence links. Include a revision when available. Keep unfinished parents active with a link to verified subsections. Close the parent only after its own criteria and shared checks pass.
+5. Keep each detailed task in one place. Update links and progress summaries, report blockers and add follow-ups beside their dependencies without rewriting historical results. Keep design references in [docs/research.md](docs/research.md).
+
+## VRX benchmark retention
+
+- Keep reference baselines, regression fixtures, measurement methods, summaries and reproduction tools in Git. Link each subject report from the [benchmark index](docs/benchmarks.md). Preserve original samples, controls and repeats needed for open comparisons, including later milestones. Write fresh runs to a separate directory.
+- Store CSV snapshots of 100 KiB or more as deterministic `.csv.gz` files. Keep smaller tables readable. Check consumers before conversion, verify decompressed bytes against the original and update links. Record hardware, build, timing boundaries, sample counts and limitations with the results.
+- Review superseded sweeps after integrated comparisons. Before removing unique samples from Git, verify a durable archive by restoring it and checking its SHA-256 digest. Record the archive location, digest and retrieval instructions in the subject report. Keep evidence in Git until that is possible. Discard temporary duplicates only after confirming coverage.
+
+## VRX engineering findings
+
+- Read [engineering findings](docs/engineering-findings.md) when starting an architecture session, evaluating a milestone or revisiting a design decision. Check the linked evidence and current contracts before applying a conclusion to a new workload.
+- Architecture sessions maintain the guide after significant milestone reviews and before handoffs. Update it when verified evidence changes a conclusion, including when another session produced the evidence. Keep startup assessments, independent evaluations and explicitly read-only requests read-only. In those cases, report any proposed revisions.
+- Revise existing conclusions in place and remove duplication. Keep useful reasons for rejecting alternatives and identify what could justify reconsideration. Avoid session logs and routine status entries.
+- When verified results change a decision, assumption or open question, revise the relevant finding in the same change as the benchmark or contract documentation. Include significant submilestones while their parent remains active. Advance the coverage marker after reviewing the evidence.
+- State the workload, measurement boundary, tradeoff and limits. Link to the supporting section. Distinguish retained behavior, deferred experiments and target designs. If newer evidence supersedes a finding, explain why and preserve the historical measurements.
+- Keep the guide concise. Link raw results from the subject reports under docs/benchmarks/. Keep contracts in vendor/vrx/README.md and task status in TODO.md and TODO-DONE.md. Verify changed links and anchors.
+
+## VRX documentation conventions
+
+- Read [the architecture](docs/architecture.md) before changing module boundaries or execution contracts. Label implemented behavior and target designs separately.
+- Use Mermaid for architecture, dependencies, execution flow and state transitions. Keep each diagram in one place and link to it from other documents.
+- Use Markdown tables for responsibilities and comparisons, and fenced text blocks for directory trees and memory layouts.
+- Update affected diagrams alongside contract changes. Check that they render and that links still resolve after changing headings.
