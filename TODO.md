@@ -39,7 +39,9 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ### 7C. Compiler integration
 
+- [ ] Associate recorded packets with logical work groups independently of execution position. Check bindings, ranges and effects against declarations. Resolve joined producer inputs without requiring a previous T2 compilation. Recompile the same sealed inputs in both modes and reject stale generated table versions.
 - [ ] Feed live work and constraints into the existing scheduler. Assign physical phase positions after scheduling. Resolve attachment preservation from the selected version. Preserve strict order, phase cuts and batching permissions.
+- [ ] Test an intervening operation between groups of one phase, a fully culled graph and a live clear-only pass. Verify the selected attachment contents and release of recording pins in each case.
 - [ ] Compare explicit frames with the existing oracle. Test two views sharing published data through the last reader, with independent visibility and ordering and fence-protected GPU references.
 
 ### 7D. Scheduled copies
@@ -55,6 +57,22 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ### 7F. Integrated verification
 
+#### 7F.1 Graph construction and storage
+
+After 7E, capture the unchanged implementation as the control. Vary one factor at a time. Keep CPU workloads in `benchmarks/` and extend the [7B graph checks](docs/benchmarks/graph.md#graph-checks) for correctness.
+
+- [ ] Run a repeated-read workload on 7B (`d80e692`) and the control. Have one compute group produce a 60-byte vertex range and one observable render group read it in 1, 1k, 10k and 100k draws. Expect two live groups and one published dependency. Count expanded accesses, [internal edges](vendor/vrx/src/graph/dependencies.c), unique pairs and reserved edge bytes.
+- [ ] At fixed draw count, vary group count, fan-in, fan-out and shared storage. Include small graphs, long chains, graphs with no duplicate edges and dense reuse.
+- [ ] Compare [deduplication at publication](vendor/vrx/src/graph/graph.c) with combining edges as they are built. Test whether one stored edge per ordered pair suffices. Preserve exact range and stage information for validation and synchronization. Check combined dependency reasons, order across culled groups, disjoint and overlapping ranges, cycles and missing producers.
+- [ ] Hold edge construction fixed. Compare current allocations, reusable arrays and a linear arena for CPU scratch. Measure cold growth, warmed reuse and retained capacity after a peak. Test reset after failure and retry. Keep published results valid through their last CPU reader and GPU references through completion.
+- [ ] Compare indexed adjacency lists with compressed sparse row storage and selective bitsets for dense graphs. Include construction and rebuild costs. Separately test splitting frequently scanned fields into arrays against the current arrays of structs.
+- [ ] Replay identical shuffled inputs in both run orders using the [extended CPU sampling protocol](benchmarks/README.md#cpu-baseline). Check live groups, dependency reasons, deterministic schedules and rejection diagnostics outside timing. Measure declaration expansion, dependency construction, culling, scheduling, publication and total wall time. Report P50/P95/P99, heap calls and peak used and reserved bytes in the [graph report](docs/benchmarks/graph.md).
+
+**Done when** each comparison identifies a repeatable time or memory benefit and its tradeoffs, or documents why the control stays. Carry candidates into [7F.2](#7f2-integrated-execution) for end-to-end verification.
+
+#### 7F.2 Integrated execution
+
+- [ ] Compare each candidate from [7F.1](#7f1-graph-construction-and-storage) with its unchanged control at equal work. Verify synchronization, images and retirement on both backends. Decide which changes to retain from repeated measurements of frame time, aggregate CPU and memory.
 - [ ] Compare explicit execution with an all-live graph at equal physical work on both backends. Then vary dead branches and shared producers across views independently. Measure scheduling time and memory, work removed and graph-free overhead against 6L at equal placement. Retain the 6K control to isolate placement changes. Verify outputs and retirement. Run the permanent comparisons and shared checks.
 
 **Done when** recording a draw before its culling dispatch and uploads produces a valid schedule. Test independent branches, partial overlaps, multiple versions, side effects, cycles and dead outputs.
