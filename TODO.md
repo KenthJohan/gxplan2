@@ -4,12 +4,13 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7A. Logical work and resources](#7a-logical-work-and-resources).**
+**Next → [6L. GPU execution efficiency and upload placement](#6l-gpu-execution-efficiency-and-upload-placement).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
-| 1–6 | Complete | [Completed milestones](TODO-DONE.md) |
-| 7–9 | 7A ready · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
+| 6L | Ready | [6K.4 upload placement](docs/benchmarks/backends.md#upload-placement) |
+| 7–9 | 7A follows 6L · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
 
 ## Architecture and module boundaries
@@ -28,9 +29,21 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
 
+## 6L. GPU execution efficiency and upload placement
+
+**Requires completed [6K](TODO-DONE.md#6k-add-a-permanent-native-vulkan-backend).** Run before 7A to inform resource declarations and allocation planning. In the [6K.4 RTX 5080 runs](docs/vrx-6k4/core/summary.csv), bgfx recorded lower median GPU time than VRX Vulkan in all five matched and resident scenes. Resident asteroids took 58 vs 178 µs including uploads. [Direct Vulkan](docs/benchmarks/backends.md#upload-placement) reached 45 µs with mapped device-local staging, but CPU writes cost more and VRX also reads instance records during validation.
+
+- [ ] Repeat the [five-path core matrix](#permanent-external-comparisons) on discrete and integrated GPUs. Separate matched and resident runs. Start with fixed bins for 50k asteroids, 1,000 draws and 4 MB of uploads. Keep the 6K.4 cached coherent VRX path and [direct Vulkan placement variants](docs/benchmarks/vulkan.md#staging-placement) as controls.
+- [ ] Separate GPU upload and rendering intervals with timestamps. Isolate synchronization effects with paired, dependency-safe controls. Check probe overhead against whole-command-buffer timings. Measure CPU packing, validation, replay and submission, aggregate CPU, completed FPS, drained latency and tails.
+- [ ] Vary native VRX placement independently for matrices (3.2 MB) and instance records (0.8 MB). Test mapped device-local staging for matrices with cached records, then for both. Compare bulk copies from cached host memory into mapped local staging and direct CPU writes to mapped GPU destinations where supported. Audit actual memory flags, host and GPU copy counts and bytes, and peak memory. Record unavailable variants per device.
+- [ ] Test which checks can run during instance generation while preserving independent [submission validation](vendor/vrx/src/backend/validate.c). Verify rejection of corrupt records and invalid ranges, exact upload coverage, untouched gaps, shader IDs, full images, cancellation and fence-protected reuse in both compile modes. Account for direct writes separately from GPU copies.
+- [ ] Quantify the remaining GPU gap per scene against direct Vulkan and bgfx after matching placement and useful work. Vary shader, binding and synchronization choices one at a time where possible. Document unmatched conditions and unresolved costs. Repeat candidate policies in both run orders and run the [shared checks](#implementation-and-verification-checklist).
+
+**Done when** each workload has a measured placement decision for both GPU classes, with correctness, CPU cost, GPU time, memory and end-to-end results documented. Change defaults only for repeatable end-to-end gains. Carry verified range, mapping and lifetime requirements into 7A and 8.
+
 ## 7. Add dependency-driven scheduling and the render graph
 
-**Requires completed [6K](TODO-DONE.md#6k-add-a-permanent-native-vulkan-backend).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
+**Follows [6L](#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
 
 ### 7A. Logical work and resources
 
@@ -65,7 +78,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ### 7F. Integrated verification
 
-- [ ] Compare graph and explicit execution at equal live work on both backends. Measure scheduling cost, work removed and graph-free overhead relative to 6K. Verify outputs and retirement. Run the permanent comparisons and shared checks.
+- [ ] Compare graph and explicit execution at equal live work on both backends. Measure scheduling cost, work removed and graph-free overhead against 6L at equal placement. Retain the 6K control to isolate placement changes. Verify outputs and retirement. Run the permanent comparisons and shared checks.
 
 **Done when** recording a draw before its culling dispatch and uploads produces a valid schedule. Test independent branches, partial overlaps, multiple versions, side effects, cycles and dead outputs.
 
