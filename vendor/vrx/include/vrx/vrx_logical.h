@@ -185,7 +185,7 @@ typedef struct {
 	uint32_t                   phase_count; /**< Number of phases. */
 } vrx_logical_pass_t;
 
-/** @brief Required sequencing independent of resource hazards. */
+/** @brief Required sequencing. Does not by itself make work observable. */
 typedef struct {
 	vrx_work_id_t before; /**< Predecessor. */
 	vrx_work_id_t after;  /**< Successor. */
@@ -198,7 +198,7 @@ typedef enum {
 	VRX_ROOT_READBACK /**< Host readback. */
 } vrx_root_kind_t;
 
-/** @brief Explicit version root. Observable operations are roots in their own right. */
+/** @brief External read of a complete version at exit. Observable operations are also roots. */
 typedef struct {
 	vrx_root_kind_t  kind;    /**< External use. */
 	vrx_version_id_t version; /**< Selected output. */
@@ -245,6 +245,11 @@ vrx_logical_t *vrx_logical_build(const vrx_logical_desc_t *desc);
  * @param logical Result of vrx_logical_build or NULL.
  */
 void vrx_logical_free(vrx_logical_t *logical);
+
+/** @brief Inspect a failed declaration or graph build on this thread.
+ * @return Diagnostic text valid until the next build on this thread.
+ */
+const char *vrx_logical_error(void);
 
 /** @brief Test whether two concrete ranges share backing bytes or subresources.
  * @param a First resolved range.

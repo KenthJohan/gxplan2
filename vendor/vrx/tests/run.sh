@@ -4,13 +4,16 @@ cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
-sources=(src/*.c src/{recording,resources,compiler,backend}/*.c)
+sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
 cc "${flags[@]}" tests/portable.c "${sources[@]}" -o "$build/portable"
 "$build/portable"
 echo "portable backend passed"
 cc "${flags[@]}" tests/logical.c "${sources[@]}" -o "$build/logical"
 "$build/logical"
 echo "logical declarations passed"
+cc "${flags[@]}" tests/graph.c "${sources[@]}" -o "$build/graph"
+"$build/graph"
+echo "graph dependencies and liveness passed"
 if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)

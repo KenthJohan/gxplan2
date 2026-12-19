@@ -201,7 +201,7 @@ the same API to unregister it. External GPU work is outside this accounting.
 
 ## Frame representations
 
-- **T0** can describe versioned work independently of recording. Execution
+- **T0** can describe and schedule versioned work independently of recording. Execution
   still takes an explicit pass sequence. All explicit uploads precede rendering.
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
@@ -214,9 +214,9 @@ the same API to unregister it. External GPU work is outside this accounting.
 ## Logical work and resources
 
 Use `vrx_logical_build` to validate and expand portable declarations before
-recording. This is a description, with no scheduling, culling, allocation of
-GPU resources or execution. Managed and low-level submission still use the
-explicit pass sequence.
+recording. Optionally pass the result to `vrx_graph_build` for dependency
+analysis and scheduling.
+Managed and low-level submission still use the explicit pass sequence.
 The application chooses nonzero IDs unique within each namespace (including
 phases across passes). A work ID identifies one operation, regardless of
 whether it eventually issues zero, one or many commands. Declaration order
@@ -285,6 +285,48 @@ All frame writes in one description must come from the same frozen plan.
 These descriptions expire on recompilation, submission or cancellation.
 Submission independently checks the exact frozen coverage and stored records
 on the active slot before replay.
+
+## Dependencies and liveness
+
+`vrx_graph_build` takes an immutable result from `vrx_logical_build`. It
+borrows that result through `vrx_graph_free`. Free both before any input
+expires. Either build can fail. Read `vrx_logical_error()` on the calling
+thread for the reason, work labels and IDs and relevant version IDs.
+An undeclared version, missing binding selection or out-of-extent read fails
+during expansion. Additional shader accesses remain the caller's responsibility.
+
+Analysis validates every declared read, including dead branches. A produced
+version permits disjoint writers. Each byte or mip, layer and aspect must
+have exactly one guaranteed writer wherever read. A potential write
+participates in hazards but supplies no coverage. A bounded write supplies
+only its matching guarded reader. Initialized imports and current frozen
+writes are available at entry. No binding, declaration position or numeric
+ID implies a newer version.
+
+Presentation, export and readback consume the **whole** selected version
+at exit. Observable work is also live. Follow read-after-write dependencies
+backwards to retain just the necessary producers. Explicit edges and the
+ordered groups across a pass's phases constrain order, including across
+culled groups. Ordering alone never makes a group live. Cycles in declared
+order or data flow fail even when unreachable.
+
+Use the same backing identity for every version sharing an allocation.
+Unbacked versions have independent storage until assigned. Rebuild analysis
+when the assignment changes. For overlapping live writes to different
+versions the graph requires a proven order from dependencies, explicit
+sequencing or terminal output ownership. Otherwise the writes are ambiguous.
+Each overwrite waits for the earlier writer and all readers of the portion
+it replaces, including readers of entry values. A group may consume the old
+version and replace it in one operation. It must preserve that internal
+order. Incompatible terminal results and cyclic reuse fail. Read pairs and
+disjoint regions impose no hazards.
+
+The schedule lists live groups once each with their pass and phase IDs.
+The smallest ready work ID wins each tie. Groups are scheduling boundaries,
+so another operation can intervene between groups of a pass. Dependencies
+are unique live work pairs sorted by predecessor then successor ID with
+combined reasons. Empty schedules are valid. Analysis allocates CPU scratch
+and result storage only. It issues no commands and changes no frame state.
 
 ## Frame allocation
 
@@ -700,7 +742,9 @@ Run `bash vendor/vrx/tests/run.sh --portable` from the repository root to
 compile and link the common modules with a test device and no native SDK.
 It exercises capability rejection, range validation, reuse and completion retry.
 The portable run also builds [logical declarations](tests/logical.c) using
-only public headers. It includes a [consumer-first visibility fixture](tests/support/variable_work.h).
+only public headers. The [graph suite](tests/graph.c) checks dependency
+diagnostics, coverage, liveness, storage reuse and shuffled schedules,
+including the [consumer-first visibility fixture](tests/support/variable_work.h).
 
 With SDL3 development files, pkg-config, pthreads and a GNU C11 compiler,
 run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`

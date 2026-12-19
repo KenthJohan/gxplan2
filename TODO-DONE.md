@@ -4,13 +4,21 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7B. Dependencies and liveness
+
+Verified 2026-12-19 on `adb70f8` plus this change. [Contracts](vendor/vrx/README.md#dependencies-and-liveness) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/graph.md) · [Samples](docs/vrx-7b/)
+
+Acceptance required named failures for missing producers, ambiguous writes, undeclared reads and cycles, exact read and write hazards across reused storage, independent reads and disjoint ranges, observable roots, culling, deterministic topological order and unchanged explicit execution. [Portable tests](vendor/vrx/tests/graph.c) verified all four root types, partial buffer and image writes, multiple versions and identical live groups, dependencies and schedules across 128 permutations. Declaring the draw before culling and its camera upload produced the required order.
+
+Shared checks passed on both backends. All 32 explicit rows preserved work and storage counts. Graph analysis uses declared backing assignments and consumes no frame state. [7C](TODO.md#7c-compiler-integration) will feed the schedule into compilation. Scheduled copies, synchronization and integrated performance remain open.
+
 ## 7A. Logical work and resources
 
 Verified 2026-12-19 on `a8756be` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/logical.md) · [Samples](docs/vrx-7a/)
 
 Acceptance required stable pass, phase, work and version IDs, forward references, edges, roots and explicit initialized imports. [Declaration tests](vendor/vrx/tests/logical.c) verified a load before its writer, two views sharing an input, copy and compute stages, derived geometry, material and attachment ranges, effect boundaries and subresource overlap. [Publication and extraction joins](docs/benchmarks/flecs.md#inputs-to-the-graph-design) stay with the application. The [variable-output fixture](vendor/vrx/tests/support/variable_work.h) separates potential accesses, guaranteed count, bounded prefix, observable overflow, ordering, scratch and capabilities from physical commands. Execution remains in 9.
 
-The [slot tests](vendor/vrx/tests/support/placement.h) verified versioned host and generated writes, readers, initialized tails, gaps and the record suffix across all eight Vulkan placements on both devices in both modes. Submission independently checked records and coverage. Shared checks passed with unchanged explicit work counts. [7B](TODO.md#7b-dependencies-and-liveness) begins dependency and liveness analysis. Compiler integration and scheduled execution remain open.
+The [slot tests](vendor/vrx/tests/support/placement.h) verified versioned host and generated writes, readers, initialized tails, gaps and the record suffix across all eight Vulkan placements on both devices in both modes. Submission independently checked records and coverage. Shared checks passed with unchanged explicit work counts. [7B](#7b-dependencies-and-liveness) begins dependency and liveness analysis. Compiler integration and scheduled execution remain open.
 
 ## 6L. GPU execution efficiency and upload placement
 

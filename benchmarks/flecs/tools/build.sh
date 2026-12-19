@@ -22,5 +22,5 @@ for root in "$build/control" .; do
     if [[ $root != . ]]; then binary=$build/control/vrx_flecs_benchmark; fi
     cc "${flags[@]}" -pthread -Ivendor/vrx/include -DVRX_FLECS_AUDIT -DFLECS_NDEBUG -I"$flecs" \
         "$root/$app"/src/*.c "$root/benchmarks/flecs/tools/vrx_flecs_audit.c" "$build/flecs.o" vendor/vrx/src/*.c \
-        vendor/vrx/src/{recording,resources,compiler,backend,backend/sdlgpu}/*.c "${sdl[@]}" -lm -o "$binary"
+        vendor/vrx/src/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c "${sdl[@]}" -lm -o "$binary"
 done

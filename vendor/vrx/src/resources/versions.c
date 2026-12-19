@@ -54,20 +54,34 @@ bool vrx_region_resolve(vrx_region_t extent, vrx_region_t *range)
 	       contains(a.first_layer, a.layer_count, b.first_layer, b.layer_count);
 }
 
-static bool intersects(uint32_t a, uint32_t n, uint32_t b, uint32_t m)
+static uint32_t intersection(uint32_t a, uint32_t n, uint32_t b, uint32_t m, uint32_t *start)
 {
-	return a < b + m && b < a + n;
+	*start       = a > b ? a : b;
+	uint32_t end = a + n < b + m ? a + n : b + m;
+	return end > *start ? end - *start : 0;
+}
+
+vrx_region_t vrx_region_intersection(vrx_region_t a, vrx_region_t b)
+{
+	if (a.kind == VRX_BUFFER_RANGE) {
+		vrx_buffer_slice_t *x = &a.buffer, y = b.buffer;
+		x->byte_size = intersection(x->byte_offset, x->byte_size, y.byte_offset, y.byte_size, &x->byte_offset);
+		if (x->byte_size)
+			return a;
+	} else {
+		vrx_texture_view_t *x = &a.texture, y = b.texture;
+		x->aspects &= y.aspects;
+		x->mip_count   = intersection(x->first_mip, x->mip_count, y.first_mip, y.mip_count, &x->first_mip);
+		x->layer_count = intersection(x->first_layer, x->layer_count, y.first_layer, y.layer_count, &x->first_layer);
+		if (x->aspects && x->mip_count && x->layer_count)
+			return a;
+	}
+	return (vrx_region_t){0};
 }
 
 bool vrx_regions_overlap(vrx_region_t a, vrx_region_t b)
 {
 	if (a.kind != b.kind || !vrx_region_valid(a) || !vrx_region_valid(b))
 		return false;
-	if (a.kind == VRX_BUFFER_RANGE)
-		return a.buffer.buffer.id && a.buffer.buffer.id == b.buffer.buffer.id &&
-		       intersects(a.buffer.byte_offset, a.buffer.byte_size, b.buffer.byte_offset, b.buffer.byte_size);
-	vrx_texture_view_t x = a.texture, y = b.texture;
-	return x.texture.id && x.texture.id == y.texture.id && (x.aspects & y.aspects) &&
-	       intersects(x.first_mip, x.mip_count, y.first_mip, y.mip_count) &&
-	       intersects(x.first_layer, x.layer_count, y.first_layer, y.layer_count);
+	return vrx_region_backing(a) && vrx_region_backing(a) == vrx_region_backing(b) && vrx_region_intersection(a, b).kind;
 }

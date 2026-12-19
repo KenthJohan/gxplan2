@@ -32,7 +32,7 @@ include/
   vrx.h
   vrx/
     vrx_frame.h       vrx_encoder.h    vrx_pass.h      vrx_phase.h
-    vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h   vrx_logical.h
+    vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h   vrx_logical.h   vrx_graph.h
     vrx_renderer.h     vrx_backend.h    vrx_sdlgpu.h    vrx_vulkan.h    vrx_pipeline.h
 src/
   recording/    encoder.c   logical.c   stream.c     arena.c
@@ -48,7 +48,7 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. The explicit sequence, worker path and [logical declarations](#current-logical-declarations) are implemented. Graph analysis and scheduled execution remain Milestone 7 targets. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
+Arrows show data and control flow. The explicit sequence, worker path and [logical declarations and graph analysis](#current-logical-declarations) are implemented. Scheduled execution remains a Milestone 7 target. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
 
 ```mermaid
 flowchart TD
@@ -56,7 +56,7 @@ flowchart TD
     App --> Sequence[Explicit pass sequence]
     App -->|Optional synchronous executor| Compiler
     App --> Logical[Versioned T0 declarations]
-    Logical -.-> Graph[Optional render graph analysis]
+    Logical --> Graph[Optional render graph analysis]
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
     Resources -.->|Valid retained results| Selection
@@ -97,7 +97,7 @@ Resolve these requirements across all readers before spending the remaining budg
 
 ## Target module dependencies
 
-Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph dependency is a target. The emitter, shared validator and native reader use the same private opcodes and sizes. The managed renderer owns the list and publishes statistics. Low-level callers can own lists explicitly. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
+Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The compiler's use of the graph is a target. The emitter, shared validator and native reader use the same private opcodes and sizes. The managed renderer owns the list and publishes statistics. Low-level callers can own lists explicitly. Graph analysis accepts expanded declarations independently of compiler internals.
 
 ```mermaid
 flowchart LR
@@ -116,7 +116,8 @@ flowchart LR
     Compiler --> Device[Device limits, material views, clock and allocation API]
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
-    Graph -.-> Logical
+    Graph --> Logical
+    Graph --> Resources
     SDL[backend/sdlgpu] --> T2
     SDL -->|Setup| Renderer
     SDL -->|implements| Ops
@@ -129,7 +130,7 @@ flowchart LR
 
 ## Target compilation pipeline
 
-Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. The current compiler uses the explicit sequence. Physical pass merging and graph scheduling remain future work.
+Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. The current compiler uses the explicit sequence. Consuming the graph schedule and merging physical passes remain future work.
 
 ```mermaid
 flowchart TD
@@ -164,17 +165,28 @@ flowchart TD
     Views[Geometry, portable material views and attachments] --> Uses
     Prefix[Capacity, count and overflow contract] --> Uses
     Uses --> Result[Logical groups, edges and roots]
-    Result -.-> Future[Future dependency and liveness analysis]
+    Result --> Coverage[Check disjoint producers and exact read coverage]
+    Coverage --> Data[Add producer edges and required order]
+    Data --> Validate[Check the entire logical graph for cycles]
+    Validate --> Live[Follow producer edges backwards from outputs and effects]
+    Live --> Sequence[Preserve order across culled groups]
+    Sequence --> Storage[Constrain live writers and readers of shared storage]
+    Storage --> Schedule[Schedule the smallest ready work ID or report a cycle]
+    Schedule -.-> Future[Future compiler integration]
 ```
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
 | [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
+| [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Prove coverage per version, identify roots and order overlapping uses of a backing allocation |
+| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Validate cycles, retain required producers, preserve group order and publish deterministic live schedules and constraints |
 | [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
 | [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
 | [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a host or generated request in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
 
-Two accesses to one version can name the same data before allocation. Different versions can also share physical storage. Overlap of backed views uses the image identity, intersecting mip and layer intervals and a common aspect. The [visibility fixture](../vendor/vrx/tests/support/variable_work.h) declares its consumer before the producer. Declaration validation checks the count guard and overflow root. It does not yet prove producer coverage, select live work or feed the compiler.
+The [graph API](../vendor/vrx/README.md#dependencies-and-liveness) first matches accesses by version, even before allocation. Disjoint producers let the graph sum their intersections with each read. A complete image read requires coverage of the mip and layer rectangle for each selected aspect. The [visibility fixture](../vendor/vrx/tests/support/variable_work.h) selects both a count and a guarded prefix. Their producer stays live even without a draw because the overflow flag is observable.
+
+Different versions can share backing storage. The graph compares live uses by allocation and subrange after culling. An earlier writer and each reader of the overwritten region must precede reuse. An initialized input is available at entry and a rooted output must survive through exit. Ambiguous overwrites fail. A second topological traversal includes the storage constraints. The result retains logical pass, phase and group identities. The [explicit compiler](#current-recording-and-ordering) remains independent of this analysis.
 
 ## Current recording and ordering
 
@@ -462,6 +474,6 @@ The slot becomes reusable at **Detached**. Sealing and recompiling leave frame p
 ## Dependency and header rules
 
 - Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
-- Recording produces packets without calling the scheduler or backend. The compiler reads sealed packets and consumes graph results through data contracts. Graph analysis accepts schedule data without depending on compiler internals.
+- Recording produces packets without calling the scheduler or backend. Graph analysis accepts expanded declarations without depending on compiler internals. Compiler integration will consume its live groups and constraints alongside sealed packets.
 - Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL and Vulkan types out of portable modules.
 - The compiler emits T2 using declared backend capabilities. Replay reads the same command definitions without importing compiler algorithms. This keeps ordering decisions testable without GPU execution.

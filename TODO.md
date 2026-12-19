@@ -4,13 +4,13 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7B. Dependencies and liveness](#7b-dependencies-and-liveness).**
+**Next → [7C. Compiler integration](#7c-compiler-integration).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
-| 7–8B | [7A complete](TODO-DONE.md#7a-logical-work-and-resources) · 7B ready | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7–8B | [7A](TODO-DONE.md#7a-logical-work-and-resources) and [7B](TODO-DONE.md#7b-dependencies-and-liveness) complete · 7C ready | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -35,14 +35,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 **Follows [6L](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
 
-[7A. Logical work and resources](TODO-DONE.md#7a-logical-work-and-resources) is verified. Use the [version and access contracts](vendor/vrx/README.md#logical-work-and-resources) and [declaration controls](docs/benchmarks/logical.md) for graph analysis. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
-
-### 7B. Dependencies and liveness
-
-- [ ] Introduce `graph/` for dependency analysis. Reject missing producers, ambiguous writes, undeclared reads and cycles with named diagnostics.
-- [ ] Build dependencies for overlapping read-after-write, write-after-read and write-after-write hazards on shared storage. Allow independent compatible reads and disjoint ranges. Account for physical reuse when assigning versions to storage.
-- [ ] Mark presentation, exports, readbacks and observable side effects as roots. Cull unreachable work, then topologically schedule live passes with deterministic ties. Preserve explicit sequencing for applications without a graph.
-- [ ] Verify deterministic live sets and schedules under shuffled recording, including independent branches, partial writes and multiple versions.
+[7A. Logical work and resources](TODO-DONE.md#7a-logical-work-and-resources) and [7B. Dependencies and liveness](TODO-DONE.md#7b-dependencies-and-liveness) are verified. Use the [version and access contracts](vendor/vrx/README.md#logical-work-and-resources), [live schedule](vendor/vrx/README.md#dependencies-and-liveness) and [graph controls](docs/benchmarks/graph.md) for compiler integration. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
 
 ### 7C. Compiler integration
 
@@ -188,6 +181,7 @@ For each milestone, update the library README and types first, then implementati
 |---|---|
 | Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_renderer.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_frame.h`, `vendor/vrx/include/vrx/vrx_encoder.h`, `vendor/vrx/include/vrx/vrx_pass.h`, `vendor/vrx/include/vrx/vrx_phase.h` |
 | Logical work and versions | `vendor/vrx/include/vrx/{vrx_logical,vrx_texture}.h`, `vendor/vrx/src/recording/logical.c`, `vendor/vrx/src/resources/versions.{c,h}`, `vendor/vrx/src/resources/geometry.h`, [portable tests](vendor/vrx/tests/logical.c) and [visibility fixture](vendor/vrx/tests/support/variable_work.h) |
+| Dependencies and liveness | [Graph API](vendor/vrx/include/vrx/vrx_graph.h), `vendor/vrx/src/logical.h`, `vendor/vrx/src/graph/{internal.h,dependencies.c,graph.c}` and [graph tests](vendor/vrx/tests/graph.c) |
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
 | Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c`, `vendor/vrx/src/resources/bindings.{h,c}` |
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |

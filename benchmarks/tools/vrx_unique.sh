@@ -12,7 +12,7 @@ for version in control current; do
             cd "$build"
             workload=(tests/vrx_baseline.c tests/vrx_test_gpu.c)
         else
-            workload=(vendor/vrx/src/backend/*.c -Ivendor/vrx/tests/support benchmarks/vrx/cpu/vrx_baseline.c vendor/vrx/tests/support/test_gpu.c)
+            workload=(vendor/vrx/src/backend/*.c vendor/vrx/src/graph/*.c -Ivendor/vrx/tests/support benchmarks/vrx/cpu/vrx_baseline.c vendor/vrx/tests/support/test_gpu.c)
         fi
         cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include \
             "${workload[@]}" vendor/vrx/src/*.c \

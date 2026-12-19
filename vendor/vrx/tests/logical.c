@@ -102,6 +102,11 @@ static void two_views(void)
 		assert(x[4].role == VRX_ACCESS_STORAGE && !vrx_regions_overlap(x[4].range, y[3].range));
 		assert(x[5].role == VRX_ACCESS_SAMPLED && x[5].version == shared && y[4].version == shared);
 		assert(vrx_regions_overlap(x[5].range, y[4].range));
+		vrx_graph_t *graph = vrx_graph_build(l);
+		assert(graph && graph->live_count == 2 && graph->dependency_count == 1);
+		assert(graph->schedule[0] == producer && graph->schedule[1] == consumer);
+		assert(graph->dependencies[0].reasons == (VRX_DEP_RAW | VRX_DEP_WAW));
+		vrx_graph_free(graph);
 		vrx_logical_free(l);
 		vrx_work_t swap         = work[0];
 		work[0]                 = work[1];

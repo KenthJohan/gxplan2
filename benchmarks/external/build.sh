@@ -45,7 +45,7 @@ build_renderer() {
     if [[ $vulkan == --vulkan ]]; then native=("$lib"/backend/vulkan/*.c); fi
     cc "${flags[@]}" -DNDEBUG -DFLECS_NDEBUG -pthread -Ivendor/vrx/include -I"$flecs" -I"$out" \
         -I"$bgfx/include" -I"$bgfx/../bx/include" "${paths[@]}" benchmarks/flecs/src/{Vrx,pool}.c \
-        "$lib"/*.c "$lib"/{recording,resources,compiler,backend,backend/sdlgpu}/*.c "${native[@]}" \
+        "$lib"/*.c "$lib"/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c "${native[@]}" \
         "$out/flecs.o" "$bgfx"/.build/linux64_gcc/bin/lib{bgfx,bimg,bx}Release.a \
         -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so "${sdl[@]}" -lstdc++ -lX11 -ldl -lm -o "$out/$name"
 }

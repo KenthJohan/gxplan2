@@ -13,7 +13,7 @@ trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources=(vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c
-         vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/*.c vendor/vrx/src/backend/sdlgpu/*.c)
+         vendor/vrx/src/graph/*.c vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/*.c vendor/vrx/src/backend/sdlgpu/*.c)
 compile_workload() {
     cc "${flags[@]}" -pthread -Ivendor/vrx/include -Ivendor/vrx/tests/support "$@" "${sources[@]}" "${sdl[@]}"
 }

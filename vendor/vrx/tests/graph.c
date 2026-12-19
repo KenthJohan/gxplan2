@@ -1,0 +1,350 @@
+/* Only the installed, portable API. Expected live schedules and dependency
+ * pairs are independent of declaration and access array positions. */
+#include "variable_work.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+static vrx_region_t bytes(uint64_t backing, uint32_t first, uint32_t count)
+{
+	return (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = {{backing}, first, count}};
+}
+
+static vrx_access_t storage(vrx_version_id_t id, vrx_intent_t intent, vrx_region_t range)
+{
+	return (vrx_access_t){.version = id, .role = VRX_ACCESS_STORAGE, .stage = VRX_STAGE_COMPUTE, .intent = intent, .range = range};
+}
+
+static void verify(const vrx_logical_desc_t *d, const vrx_work_id_t *order, size_t count,
+const vrx_dependency_t *deps, size_t pairs)
+{
+	vrx_logical_t *l = vrx_logical_build(d);
+	vrx_graph_t   *g = l ? vrx_graph_build(l) : NULL;
+	if (!g)
+		fprintf(stderr, "%s\n", vrx_logical_error());
+	assert(g && g->live_count == count && g->dependency_count == pairs);
+	for (size_t i = 0; i < count; ++i)
+		assert(g->schedule[i]->work->id == order[i]);
+	for (size_t i = 0; i < pairs; ++i) {
+		vrx_dependency_t edge = g->dependencies[i];
+		assert(edge.before == deps[i].before && edge.after == deps[i].after && edge.reasons == deps[i].reasons);
+	}
+	vrx_graph_free(g);
+	vrx_logical_free(l);
+}
+
+static void reject(const vrx_logical_desc_t *d, const char *reason, const char *a, const char *b)
+{
+	vrx_logical_t *l = vrx_logical_build(d);
+	assert(l && !vrx_graph_build(l));
+	vrx_logical_free(l);
+	const char *error = vrx_logical_error();
+	assert(strstr(error, reason) && strstr(error, a) && strstr(error, b));
+}
+
+static void variable(void)
+{
+	vrx_version_t      v[4];
+	vrx_logical_desc_t d      = visibility_desc(v, (vrx_buffer_slice_t){{999}, 64, 64});
+	vrx_work_t         work[] = {visibility_work[0], visibility_work[1]};
+	d.work                    = work;
+	/* Both the count and the guarded read depend on one producer. */
+	verify(&d, (vrx_work_id_t[]){CULL, DRAW_VISIBLE}, 2, &(vrx_dependency_t){CULL, DRAW_VISIBLE, VRX_DEP_RAW}, 1);
+	work[0].observable = false;
+	verify(&d, (vrx_work_id_t[]){CULL}, 1, NULL, 0);
+	d.roots      = (vrx_root_t[]){overflow_readback, {VRX_ROOT_EXPORT, VISIBLE}};
+	d.root_count = 2;
+	reject(&d, "missing producer for root", "version 41", "Cull");
+
+	/* A camera upload named after both consumers moves first. */
+	d.root_count         = 1;
+	work[0].observable   = true;
+	v[3].origin          = VRX_PRODUCED;
+	vrx_version_t all[]  = {v[0], v[1], v[2], v[3], {.id = 103, .origin = VRX_IMPORTED_INITIALIZED, .extent = bytes(4, 0, 64)}};
+	vrx_access_t  copy[] = {
+    {.version = 103, .role = VRX_ACCESS_TRANSFER, .stage = VRX_STAGE_TRANSFER},
+    {.version = CAMERA, .role = VRX_ACCESS_TRANSFER, .stage = VRX_STAGE_TRANSFER, .intent = VRX_WRITE}};
+	d.versions              = all;
+	d.version_count         = COUNT(all);
+	d.work                  = (vrx_work_t[]){work[0], work[1], {.id = 200, .name = "Upload", .kind = VRX_WORK_COPY, .accesses = copy, .access_count = 2}};
+	d.work_count            = 3;
+	vrx_dependency_t deps[] = {{CULL, DRAW_VISIBLE, VRX_DEP_RAW}, {200, CULL, VRX_DEP_RAW}};
+	verify(&d, (vrx_work_id_t[]){200, CULL, DRAW_VISIBLE}, 3, deps, COUNT(deps));
+	d.edges      = &(vrx_edge_t){DRAW_VISIBLE, CULL};
+	d.edge_count = 1;
+	reject(&d, "cycle", "Cull", "Draw visible");
+	d.edge_count           = 0;
+	vrx_work_t duplicate[] = {work[0], work[1], work[1]};
+	duplicate[2].id        = 101;
+	duplicate[2].name      = "Duplicate";
+	d.work                 = duplicate;
+	assert(!vrx_logical_build(&d) && strstr(vrx_logical_error(), "ambiguous writes") &&
+	       strstr(vrx_logical_error(), "Cull") && strstr(vrx_logical_error(), "Duplicate"));
+}
+
+static void shuffle(void *data, size_t count, size_t size, uint32_t *state)
+{
+	unsigned char *items = data;
+	while (count > 1) {
+		*state   = *state * 1664525u + 1013904223u;
+		size_t j = *state % count;
+		--count;
+		for (size_t k = 0; k < size; ++k) {
+			unsigned char tmp       = items[count * size + k];
+			items[count * size + k] = items[j * size + k];
+			items[j * size + k]     = tmp;
+		}
+	}
+}
+
+#define SHUFFLE(items) shuffle(items, COUNT(items), sizeof(*(items)), &seed)
+
+static void branches(void)
+{
+	vrx_version_id_t   shared     = (UINT64_C(1) << 40) + 3;
+	vrx_texture_view_t color      = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_version_t      versions[] = {
+    {.id = shared, .extent = bytes(90, 0, 64)}, {.id = 3, .extent = bytes(90, 16, 16)},
+    {.id = 5, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}}, {.id = 6, .extent = bytes(0, 0, 4)},
+    {.id = 7, .extent = bytes(0, 0, 4)}, {.id = 8, .extent = bytes(90, 0, 64)}};
+	vrx_access_t writes[] = {
+	storage(shared, VRX_WRITE, bytes(0, 0, 32)), storage(shared, VRX_WRITE, bytes(0, 32, 16)),
+	storage(shared, VRX_WRITE, bytes(0, 48, 16)), storage(3, VRX_WRITE, (vrx_region_t){0}),
+	storage(6, VRX_WRITE, (vrx_region_t){0}), storage(8, VRX_WRITE, (vrx_region_t){0})};
+	vrx_access_t       read   = storage(shared, VRX_READ, bytes(0, 0, 12));
+	vrx_access_t       unused = storage(shared, VRX_READ, bytes(0, 48, 16));
+	vrx_access_t       effect = {.version = 7, .intent = VRX_MAY_WRITE, .stage = VRX_STAGE_FRAGMENT, .role = VRX_ACCESS_STORAGE};
+	vrx_logical_draw_t draw   = {.vertices = shared, .geometry = {.vertices = {{90}, 4, 16}, .vertex_stride = 4, .count = 4}, .flags = VRX_SIDE_EFFECT};
+	vrx_access_t       view[] = {
+    {.version = shared, .role = VRX_ACCESS_STORAGE, .stage = VRX_STAGE_VERTEX, .range = bytes(0, 16, 24)},
+    {.version = shared, .role = VRX_ACCESS_STORAGE, .stage = VRX_STAGE_FRAGMENT, .range = bytes(0, 24, 8)}};
+	vrx_attachment_t clear  = {.view = color, .load = VRX_CLEAR, .output = 5};
+	vrx_work_t       work[] = {
+    {.id = 20, .name = "Present", .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){&clear, 1, NULL, 0}, .accesses = view, .access_count = 2},
+    {.id = 40, .name = "Effect", .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){NULL, 0, &draw, 1}, .accesses = &effect, .access_count = 1},
+    {.id = 90, .name = "Disjoint", .kind = VRX_WORK_COMPUTE, .accesses = &read, .access_count = 1, .observable = true},
+    {.id = 80, .kind = VRX_WORK_COMPUTE, .accesses = writes, .access_count = 1},
+    {.id = 60, .kind = VRX_WORK_COMPUTE, .accesses = writes + 1, .access_count = 1},
+    {.id = 11, .name = "Dead tail", .kind = VRX_WORK_COMPUTE, .accesses = writes + 2, .access_count = 1},
+    {.id = 2, .name = "Reuse", .kind = VRX_WORK_COMPUTE, .accesses = writes + 3, .access_count = 1},
+    {.id = 10, .name = "Readback", .kind = VRX_WORK_COMPUTE, .accesses = writes + 4, .access_count = 1},
+    {.id = 1, .name = "Dead alias", .kind = VRX_WORK_COMPUTE, .accesses = writes + 5, .access_count = 1},
+    {.id = 4, .name = "Dead reader", .kind = VRX_WORK_COMPUTE, .accesses = &unused, .access_count = 1}};
+	vrx_logical_phase_t phases[] = {{57, VRX_PHASE_STRICT, (vrx_work_id_t[]){20}, 1}, {6, VRX_PHASE_OPAQUE, (vrx_work_id_t[]){40}, 1}};
+	vrx_logical_pass_t  passes[] = {{17, phases, 1}, {3, phases + 1, 1}};
+	vrx_root_t          roots[]  = {{VRX_ROOT_PRESENT, 5}, {VRX_ROOT_EXPORT, 3}, {VRX_ROOT_READBACK, 6}};
+	vrx_edge_t          edges[]  = {{60, 20}, {11, 40}, {60, 20}};
+	vrx_logical_desc_t  d        = {versions, COUNT(versions), passes, COUNT(passes), work, COUNT(work), edges, COUNT(edges), roots, COUNT(roots)};
+	/* Two independent views must finish before reuse, the disjoint reader
+	 * can run later. Neither a dead alias nor its ordering pins dead work. */
+	vrx_work_id_t    expected[] = {10, 60, 80, 20, 40, 2, 90};
+	vrx_dependency_t deps[]     = {
+    {20, 2, VRX_DEP_WAR}, {40, 2, VRX_DEP_WAR}, {60, 20, VRX_DEP_ORDER | VRX_DEP_RAW},
+    {80, 2, VRX_DEP_WAW}, {80, 20, VRX_DEP_RAW}, {80, 40, VRX_DEP_RAW}, {80, 90, VRX_DEP_RAW}};
+	uint32_t seed = 12;
+	for (unsigned i = 0; i < 128; ++i) {
+		SHUFFLE(work);
+		SHUFFLE(versions);
+		SHUFFLE(passes);
+		SHUFFLE(roots);
+		SHUFFLE(edges);
+		SHUFFLE(view);
+		verify(&d, expected, COUNT(expected), deps, COUNT(deps));
+	}
+	clear.store = VRX_STORE_DISCARD;
+	reject(&d, "missing producer for root", "Present", "version 5");
+}
+
+static void coverage(void)
+{
+	vrx_version_t v      = {.id = 100, .extent = bytes(0, 5, 16)};
+	vrx_access_t  uses[] = {storage(100, VRX_READ, bytes(0, 7, 9)), storage(100, VRX_WRITE, bytes(0, 5, 8)),
+	 storage(100, VRX_WRITE, bytes(0, 13, 7))};
+	vrx_work_t    work[] = {
+    {.id = 5, .name = "Reader", .kind = VRX_WORK_COMPUTE, .accesses = uses, .access_count = 1, .observable = true},
+    {.id = 9, .name = "Left", .kind = VRX_WORK_COMPUTE, .accesses = uses + 1, .access_count = 1},
+    {.id = 1, .name = "Right", .kind = VRX_WORK_COMPUTE, .accesses = uses + 2, .access_count = 1}};
+	vrx_logical_desc_t d      = {.versions = &v, .version_count = 1, .work = work, .work_count = 3};
+	vrx_dependency_t   deps[] = {{1, 5, VRX_DEP_RAW}, {9, 5, VRX_DEP_RAW}};
+	verify(&d, (vrx_work_id_t[]){1, 9, 5}, 3, deps, 2);
+	d.roots      = &(vrx_root_t){VRX_ROOT_EXPORT, 100};
+	d.root_count = 1;
+	reject(&d, "missing producer for root", "version 100", "Right");
+	d.root_count  = 0;
+	uses[2].range = bytes(0, 14, 7);
+	reject(&d, "missing producer", "Reader", "100");
+	uses[2].range = bytes(0, 12, 8);
+	reject(&d, "ambiguous writes", "Left", "Right");
+	uses[2].range  = bytes(0, 13, 8);
+	uses[2].intent = VRX_MAY_WRITE;
+	reject(&d, "missing producer", "Reader", "100");
+	work[0].observable = false;
+	d.work_count       = 1;
+	reject(&d, "missing producer", "Reader", "100");
+	uses[0].version = 123456;
+	assert(!vrx_logical_build(&d) && strstr(vrx_logical_error(), "undeclared") &&
+	       strstr(vrx_logical_error(), "Reader") && strstr(vrx_logical_error(), "123456"));
+	uses[0].version = 100;
+	uses[0].range   = bytes(0, 5, 17);
+	assert(!vrx_logical_build(&d) && strstr(vrx_logical_error(), "Reader"));
+}
+
+static void reuse(void)
+{
+	vrx_version_t v[]    = {{.id = 87, .extent = bytes(15, 8, 8)}, {.id = 1, .extent = bytes(15, 12, 8)}};
+	vrx_access_t  uses[] = {storage(87, VRX_WRITE, (vrx_region_t){0}), storage(87, VRX_READ, (vrx_region_t){0}),
+	 storage(1, VRX_WRITE, (vrx_region_t){0})};
+	vrx_work_t    work[] = {
+    {.id = 8, .name = "Old", .kind = VRX_WORK_COMPUTE, .accesses = uses, .access_count = 1},
+    {.id = 9, .name = "Inspect", .kind = VRX_WORK_COMPUTE, .accesses = uses + 1, .access_count = 1, .observable = true},
+    {.id = 2, .name = "Replace", .kind = VRX_WORK_COMPUTE, .accesses = uses + 2, .access_count = 1, .observable = true}};
+	vrx_edge_t         edges[] = {{8, 2}, {2, 9}};
+	vrx_logical_desc_t d       = {.versions = v, .version_count = 2, .work = work, .work_count = 3, .edges = edges};
+	verify(&(vrx_logical_desc_t){0}, NULL, 0, NULL, 0);
+	reject(&d, "ambiguous writes", "Old", "Replace");
+	d.edge_count            = 1;
+	vrx_dependency_t deps[] = {{8, 2, VRX_DEP_ORDER | VRX_DEP_WAW}, {8, 9, VRX_DEP_RAW}, {9, 2, VRX_DEP_WAR}};
+	verify(&d, (vrx_work_id_t[]){8, 9, 2}, 3, deps, 3);
+	d.edge_count = 2;
+	reject(&d, "cycle", "Inspect", "Replace");
+	d.edge_count = 0;
+	d.roots      = (vrx_root_t[]){{VRX_ROOT_EXPORT, 87}, {VRX_ROOT_READBACK, 1}};
+	d.root_count = 2;
+	reject(&d, "ambiguous writes", "Old", "Replace");
+	d.root_count                   = 0;
+	v[1].extent.buffer.byte_offset = 16;
+	verify(&d, (vrx_work_id_t[]){2, 8, 9}, 3, &deps[1], 1);
+	v[1].extent.buffer.byte_offset = 12;
+	v[1].extent.buffer.buffer.id   = 16;
+	verify(&d, (vrx_work_id_t[]){2, 8, 9}, 3, &deps[1], 1);
+
+	/* Initial values precede every writer. A potential write is still
+	 * destructive, even though it cannot satisfy a read. */
+	v[1].extent.buffer.buffer.id = 15;
+	v[0].origin                  = VRX_IMPORTED_INITIALIZED;
+	work[0].access_count         = 0;
+	uses[2].intent               = VRX_MAY_WRITE;
+	verify(&d, (vrx_work_id_t[]){9, 2}, 2, &deps[2], 1);
+	d.root_count = 1;
+	reject(&d, "initialized root", "Replace", "87");
+	work[1].observable = work[2].observable = false;
+	verify(&d, NULL, 0, NULL, 0);
+}
+
+/* Two sets of reused bytes. The old reader must precede replacement of
+ * the second set, which proves the order of writes to the first set. */
+static void linked_reuse(void)
+{
+	vrx_version_t versions[] = {
+	{.id = 1, .extent = bytes(10, 0, 4)}, {.id = 2, .extent = bytes(10, 0, 4)},
+	{.id = 3, .extent = bytes(20, 0, 4)}, {.id = 4, .extent = bytes(20, 0, 4)}};
+	vrx_region_t whole  = {0};
+	vrx_access_t uses[] = {
+	storage(3, VRX_WRITE, whole), storage(3, VRX_READ, whole), storage(1, VRX_WRITE, whole),
+	storage(4, VRX_WRITE, whole), storage(2, VRX_WRITE, whole)};
+	vrx_work_t work[] = {
+	{.id = 7, .name = "Source", .kind = VRX_WORK_COMPUTE, .accesses = uses, .access_count = 1},
+	{.id = 5, .name = "Read old", .kind = VRX_WORK_COMPUTE, .accesses = uses + 1, .access_count = 2, .observable = true},
+	{.id = 3, .name = "Overwrite", .kind = VRX_WORK_COMPUTE, .accesses = uses + 3, .access_count = 2}};
+	vrx_logical_desc_t d      = {.versions = versions, .version_count = COUNT(versions), .work = work, .work_count = COUNT(work), .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 4}, .root_count = 1};
+	vrx_dependency_t   deps[] = {{5, 3, VRX_DEP_WAR | VRX_DEP_WAW}, {7, 3, VRX_DEP_WAW}, {7, 5, VRX_DEP_RAW}};
+	verify(&d, (vrx_work_id_t[]){7, 5, 3}, 3, deps, COUNT(deps));
+
+	/* A reader cannot simultaneously observe the old and new bytes. */
+	uses[2] = storage(4, VRX_READ, whole);
+	reject(&d, "cycle", "Read old", "Overwrite");
+	/* Cycle purely through selected versions, even with no roots. */
+	d.root_count            = 0;
+	work[1].observable      = false;
+	uses[4]                 = storage(3, VRX_READ, whole);
+	vrx_access_t producer[] = {uses[0], storage(4, VRX_READ, whole)};
+	work[0].accesses        = producer;
+	work[0].access_count    = 2;
+	reject(&d, "cycle", "Source", "Overwrite");
+}
+
+static vrx_region_t image(uint32_t mip, uint32_t mips, uint32_t layer, uint32_t layers, uint32_t aspect)
+{
+	return (vrx_region_t){.kind = VRX_TEXTURE_RANGE, .texture = {{22}, mip, mips, layer, layers, aspect}};
+}
+
+static void subresources(void)
+{
+	vrx_version_t v[] = {
+	{.id = 6, .extent = image(1, 2, 3, 4, VRX_ASPECT_DEPTH | VRX_ASPECT_STENCIL)},
+	{.id = 7, .extent = image(2, 1, 4, 2, VRX_ASPECT_DEPTH)}};
+	vrx_access_t uses[] = {
+	storage(6, VRX_WRITE, image(1, 1, 3, 4, VRX_ASPECT_DEPTH)),
+	storage(6, VRX_WRITE, image(2, 1, 3, 2, VRX_ASPECT_DEPTH)),
+	storage(6, VRX_WRITE, image(2, 1, 5, 2, VRX_ASPECT_DEPTH)),
+	storage(6, VRX_WRITE, image(1, 2, 3, 4, VRX_ASPECT_STENCIL)),
+	storage(6, VRX_READ, (vrx_region_t){0}), storage(7, VRX_WRITE, (vrx_region_t){0})};
+	vrx_work_t work[COUNT(uses)];
+	for (unsigned i = 0; i < COUNT(uses); ++i)
+		work[i] = (vrx_work_t){.id = 1 + i, .kind = VRX_WORK_COMPUTE, .accesses = &uses[i], .access_count = 1};
+	work[4].observable        = true;
+	work[4].name              = "Sample";
+	vrx_logical_desc_t d      = {.versions = v, .version_count = 2, .work = work, .work_count = COUNT(work), .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 7}, .root_count = 1};
+	vrx_dependency_t   deps[] = {{1, 5, VRX_DEP_RAW}, {2, 5, VRX_DEP_RAW}, {2, 6, VRX_DEP_WAW}, {3, 5, VRX_DEP_RAW},
+	  {3, 6, VRX_DEP_WAW}, {4, 5, VRX_DEP_RAW}, {5, 6, VRX_DEP_WAR}};
+	verify(&d, (vrx_work_id_t[]){1, 2, 3, 4, 5, 6}, 6, deps, COUNT(deps));
+	uses[3].range.texture.layer_count = 3;
+	reject(&d, "missing producer", "Sample", "version 6");
+	uses[3].range.texture.layer_count = 4;
+	uses[1].range.texture.layer_count = 1;
+	reject(&d, "missing producer", "Sample", "version 6");
+	uses[1].range.texture.layer_count = 3;
+	reject(&d, "ambiguous writes", "#2", "#3");
+}
+
+static void sequencing(void)
+{
+	vrx_render_group_t render = {0};
+	vrx_work_t         work[] = {
+    {.id = 1, .name = "Downstream", .kind = VRX_WORK_RENDER, .render = &render, .observable = true},
+    {.id = 3, .name = "Middle", .kind = VRX_WORK_RENDER, .render = &render},
+    {.id = 9, .name = "First", .kind = VRX_WORK_RENDER, .render = &render, .observable = true}};
+	vrx_work_id_t       ids[]    = {9, 3, 1};
+	vrx_logical_phase_t phases[] = {{4, VRX_PHASE_STRICT, ids, 2}, {2, VRX_PHASE_STRICT, ids + 2, 1}};
+	vrx_logical_desc_t  d        = {.work = work, .work_count = 3, .passes = &(vrx_logical_pass_t){20, phases, 2}, .pass_count = 1};
+	verify(&d, (vrx_work_id_t[]){9, 1}, 2, &(vrx_dependency_t){9, 1, VRX_DEP_ORDER}, 1);
+	work[0].observable = work[2].observable = false;
+	verify(&d, NULL, 0, NULL, 0);
+	d.edges      = &(vrx_edge_t){3, 9};
+	d.edge_count = 1;
+	reject(&d, "cycle", "Middle", "First");
+}
+
+/* No recursion limit or fixed pass table. A reversed chain includes
+ * long runs of dead operations between two required effects. */
+static void chain(void)
+{
+	enum { N = 8192 };
+	vrx_work_t *work  = calloc(N, sizeof(*work));
+	vrx_edge_t *edges = calloc(N - 1, sizeof(*edges));
+	assert(work && edges);
+	for (uint32_t i = 0; i < N; ++i) {
+		work[i] = (vrx_work_t){.id = i + 1, .kind = VRX_WORK_COMPUTE, .observable = !i || i == N - 1};
+		if (i)
+			edges[i - 1] = (vrx_edge_t){i + 1, i};
+	}
+	vrx_logical_desc_t d = {.work = work, .work_count = N, .edges = edges, .edge_count = N - 1};
+	verify(&d, (vrx_work_id_t[]){N, 1}, 2, &(vrx_dependency_t){N, 1, VRX_DEP_ORDER}, 1);
+	free(edges);
+	free(work);
+}
+
+int main(void)
+{
+	variable();
+	branches();
+	coverage();
+	reuse();
+	linked_reuse();
+	subresources();
+	sequencing();
+	chain();
+}

@@ -8,7 +8,7 @@ trap 'rm -rf -- "$build"' EXIT
 here=benchmarks/flecs/tools
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -I"$build" -Ivendor/vrx/tests/support)
-sources=(vendor/vrx/src/*.c vendor/vrx/src/{recording,resources,compiler,backend,backend/sdlgpu}/*.c)
+sources=(vendor/vrx/src/*.c vendor/vrx/src/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c)
 cc "${flags[@]}" "$here/grid.c" "${sources[@]}" "${sdl[@]}" -o "$build/grid"
 "$build/grid" > "$out/grid.csv"
 # The first include directory selects the historical or current pool.

@@ -96,14 +96,19 @@ static void check_writes(vrx_renderer_t *r, unsigned frame, vrx_compile_mode_t m
 		}
 	}
 	vrx_work_t work[] = {
-	{.id = 41, .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){0}, .accesses = reads, .access_count = 1 + tables},
-	{.id = 55, .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){0}, .accesses = reads, .access_count = 1}};
+	{.id = 41, .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){0}, .accesses = reads, .access_count = 1 + tables, .observable = true},
+	{.id = 55, .kind = VRX_WORK_RENDER, .render = &(vrx_render_group_t){0}, .accesses = reads, .access_count = 1, .observable = true}};
 	vrx_logical_phase_t phase   = {19, VRX_PHASE_STRICT, (vrx_work_id_t[]){41, 55}, 2};
 	vrx_logical_pass_t  pass    = {1, &phase, 1};
 	vrx_logical_desc_t  desc    = {.versions = versions, .version_count = 3 + tables, .work = work, .work_count = 2, .passes = &pass, .pass_count = 1};
 	vrx_logical_t      *logical = vrx_logical_build(&desc);
 	assert(logical && logical->groups[1].accesses[0].version == logical->groups[0].accesses[0].version);
 	assert(logical->groups[0].accesses[1].range.buffer.byte_offset == base + 208);
+	vrx_graph_t *graph = vrx_graph_build(logical);
+	assert(graph && graph->live_count == 2 && graph->dependency_count == 1);
+	assert(graph->schedule[0]->work->id == 41 && graph->schedule[1]->work->id == 55);
+	assert(graph->dependencies[0].reasons == VRX_DEP_ORDER);
+	vrx_graph_free(graph);
 	vrx_logical_free(logical);
 	versions[0].extent.buffer.byte_size = 4;
 	assert(!vrx_logical_build(&desc));
