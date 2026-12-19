@@ -10,6 +10,6 @@
         "c-standard": "gnu99",
         "export-symbols": true,
         "static": true,
-        "lib": ["SDL3", "m"]
+        "lib": ["SDL3", "vulkan", "m"]
     }
 }

@@ -8,8 +8,9 @@ static bool offscreen(const vrx_backend_state_t *base)
 	return ((const vrx_sdlgpu_state_t *)base)->views.offscreen_target != NULL;
 }
 
-static bool pipeline(const vrx_backend_state_t *base, uint32_t id)
+static bool pipeline(const vrx_backend_state_t *base, uint32_t id, vrx_pipeline_inputs_t *inputs)
 {
+	*inputs                     = (vrx_pipeline_inputs_t){0};
 	const vrx_sdlgpu_views_t *v = &((const vrx_sdlgpu_state_t *)base)->views;
 	return v->pipelines && id < v->pipeline_count && v->pipelines[id];
 }
@@ -28,7 +29,7 @@ static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t slot)
 {
 	const vrx_sdlgpu_views_t    *backend = context;
 	SDL_GPUTextureSamplerBinding binding = backend->materials[id].fragment_samplers[slot];
-	return (vrx_sampler_pair_t){binding.texture, binding.sampler};
+	return (vrx_sampler_pair_t){(uintptr_t)binding.texture, (uintptr_t)binding.sampler};
 }
 
 static void *create_buffer(void *device, const vrx_buffer_desc_t *desc)
@@ -260,5 +261,5 @@ bool vrx_sdlgpu_backend_import_buffer(vrx_backend_t *b, SDL_GPUBuffer *buffer, c
 {
 	if (!vrx_sdlgpu_views(b))
 		return false;
-	return vrx_registry_import(b->resources, buffer, desc, out) || SDL_SetError("VRX buffer import failed");
+	return vrx_registry_import(b->resources, buffer, NULL, desc, out) || SDL_SetError("VRX buffer import failed");
 }

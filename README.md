@@ -1,21 +1,23 @@
 # VRX
 
 VRX is a C rendering library for recording draws on multiple workers,
-compiling them in a declared order and submitting them through SDL GPU.
+compiling them in a declared order and submitting them through SDL GPU or native Vulkan.
 
 ## Run an example
 
-Use Bake from the repository root with SDL3 development files and a Vulkan
-driver supporting SPIR-V. The second example also needs Flecs available to Bake.
+Use Bake from the repository root with SDL3 and Vulkan development files.
+The native path requires Vulkan 1.3 and dynamic rendering. The second example also needs Flecs available to Bake.
 
 ```sh
 bake run examples/triangle
 bake run examples/flecs_instancing
+bake run examples/triangle -- --vulkan
+bake run examples/flecs_instancing -- --vulkan
 ```
 
 Start with [the triangle and particles](examples/triangle/) for the frame lifecycle.
 [The rotating ring](examples/flecs_instancing/) shows how to extract Flecs components
-into an instanced draw. Both use [shared SDL assets](support/rendering/).
+into an instanced draw. Both use [shared rendering assets](support/rendering/).
 
 ## Build and verify
 
@@ -23,7 +25,7 @@ into an instanced draw. Both use [shared SDL assets](support/rendering/).
 bake rebuild
 bake rebuild examples/triangle
 bake rebuild examples/flecs_instancing
-bash vendor/vrx/tests/run.sh
+bash vendor/vrx/tests/run.sh --gpu
 bash format.sh --check
 ```
 

@@ -20,7 +20,19 @@ if [[ ${1:-} == --gpu ]]; then
     glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
     glslc -mfmt=c -DARRAY tests/ids.vert -o "$build/array_spv.h"
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
-    cc "${flags[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" -o "$build/ids"
-    "$build/ids"
-    echo "shader IDs passed"
+    read -ra vk <<<"$(pkg-config --cflags --libs vulkan)"
+    sources+=(src/backend/vulkan/*.c)
+    run_validated() {
+        VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1 | tee "$build/validation.log"
+        if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$build/validation.log"; then
+            exit 1
+        fi
+    }
+    cc "${flags[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" -o "$build/ids"
+    run_validated "$build/ids"
+    echo "SDL and Vulkan shader IDs, sampler deltas and full images passed"
+    glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
+    wrappers=(-Wl,--wrap=vk{AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
+    cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"
+    run_validated "$build/vulkan"
 fi

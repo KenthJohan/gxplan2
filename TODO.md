@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6K.3 Native Vulkan execution](#6k3-native-vulkan-execution).** Complete 6K before starting any part of 7.
+**Next → [6K.4 Integrated comparison and regression coverage](#6k4-integrated-comparison-and-regression-coverage).** Complete 6K before starting any part of 7.
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -14,7 +14,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
 | 6I | Verified · [Follow-ups included in 6K.1](TODO-DONE.md#6k1-direct-vulkan-reference) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
 | 6J | Verified | [Renderer ownership](TODO-DONE.md#6j-renderer-ownership-and-public-api-ergonomics) |
-| 6K | Verified through 6K.2 · required before 7 | [Native Vulkan and SDL GPU](#6k-add-a-permanent-native-vulkan-backend) |
+| 6K | Verified through 6K.3 · required before 7 | [Native Vulkan and SDL GPU](#6k-add-a-permanent-native-vulkan-backend) |
 | 7–9 | Pending · depends on 6K | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
@@ -45,13 +45,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 [6K.2 Shared renderer and backend contracts verified](TODO-DONE.md#6k2-shared-renderer-and-backend-contracts). Use the [shared lifecycle](docs/architecture.md#current-renderer-ownership) and keep the [audited T2 baseline](docs/benchmarks/contracts.md#private-t2-decisions) for native execution.
 
-### 6K.3 Native Vulkan execution
-
-- [ ] Implement `vendor/vrx/src/backend/vulkan/` with device and queue setup, offscreen targets, swapchain presentation and recreation, owned and borrowed resources, staging, pipelines, descriptors and command buffers. Start with one queue.
-- [ ] Validate and replay the full graph-free T2 contract in reference and optimized modes. Cover uploads, attachment load and store behavior, binding changes, array and indexed draws, instancing, required barriers and fence retirement.
-- [ ] Test stale handles, cancellation, retry, skipped presentation, partial failures, in-flight slot reuse, teardown and borrowed lifetimes. Exercise actual Vulkan execution with validation enabled separately from timed runs.
-
-**Done when** both supported backends pass the same output and lifetime checks, both public examples run on each backend, and validation reports no unresolved errors.
+[6K.3 Native Vulkan execution verified](TODO-DONE.md#6k3-native-vulkan-execution). Keep both [native paths](vendor/vrx/README.md#backend-selection-and-capabilities) on the shared T2 and retirement contract. Both examples passed on the RTX 5080. Recheck secondary GPU presentation when a Radeon-driven display is available. The [forced RADV run](docs/benchmarks/native-execution.md#reproduction-and-limits) passed offscreen but the desktop rejected presentation on both paths.
 
 ### 6K.4 Integrated comparison and regression coverage
 
@@ -179,17 +173,17 @@ For each milestone, update the library README and types first, then implementati
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
-| Native Vulkan backend and controls | Planned `vendor/vrx/src/backend/vulkan/`, [direct reference](benchmarks/external/vulkan.c), [runner and checker](benchmarks/external/native.py) and [native audit](benchmarks/support/gpu/external_audit.h) |
+| Native Vulkan backend and controls | `vendor/vrx/include/vrx/vrx_vulkan.h`, `vendor/vrx/src/backend/vulkan/internal.h`, `vendor/vrx/src/backend/vulkan/{device,target,renderer,descriptors,submit,replay}.c`, [direct reference](benchmarks/external/vulkan.c), [runner and checker](benchmarks/external/native.py) and [native audit](benchmarks/support/gpu/external_audit.h) |
 | Shared renderer and execution | `vendor/vrx/include/vrx/vrx_backend.h`, `vendor/vrx/src/renderer.c`, `vendor/vrx/src/backend/{device.h,internal.h,submit.c,validate.c}` |
 | SDL backend | `vendor/vrx/include/vrx/vrx_sdlgpu.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{renderer,submit,replay}.c` |
 | Flecs experiments | [Application and file map](benchmarks/flecs/README.md#experiment-code), [runner](benchmarks/flecs/tools/run.sh), [replay checks](benchmarks/flecs/tools/vrx_flecs_audit.c), [simulation kernel](benchmarks/support/simulation/vrx_simulation.h), [shared grid assets](benchmarks/support/gpu/vrx_gpu_assets.h) and [timestamp layer manifest](benchmarks/support/gpu/vrx_timing.json) |
 | External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [ownership comparison](benchmarks/external/ownership.sh), [sample checks](benchmarks/external/samples.py), [paired checks](benchmarks/external/paired.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
-| Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c), [static mesh](support/rendering/triangle.h) and [shared pipelines](support/rendering/pipelines.h) |
+| Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c), [static mesh](support/rendering/triangle.h), [backend selection](support/rendering/example.h) and [shared pipelines](support/rendering/pipelines.h) |
 | Correctness | [Suite runner](vendor/vrx/tests/run.sh), [test sources](vendor/vrx/tests/) and [fixtures and replay oracle](vendor/vrx/tests/support/) |
 | Performance | [Instructions](benchmarks/README.md), [runner](benchmarks/run.sh), [CPU](benchmarks/vrx/cpu/), [GPU](benchmarks/vrx/gpu/), [instrumentation](benchmarks/support/) and [analysis](benchmarks/tools/) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
-- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, phase planning, backend, resource, upload, coalescing and replay suites with warnings as errors, including the portable device and `--gpu` shader ID tests, plus new graph tests when available.
+- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, phase planning, backend, resource, upload, coalescing and replay suites with warnings as errors, including the portable device and `--gpu` image and Vulkan lifetime tests, plus new graph tests when available.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for recursive builds. Rebuild both [examples explicitly](AGENTS.md#compile) for full integration. Run configured lint and type checks and smoke-test both examples on SDL GPU and native Vulkan from 6K onward. Run `bash benchmarks/run.sh --gpu` for the CPU baseline, image comparison and timestamps.
 - Complete the [performance comparison](#performance-and-regression-tracking), document unresolved regressions and link follow-up tasks. Remove superseded contracts and update examples before closing each milestone.

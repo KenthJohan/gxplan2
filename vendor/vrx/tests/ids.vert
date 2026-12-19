@@ -19,6 +19,11 @@ void main() {
     uvec4 record = records[base + instance];
     mat4 model = models[record.x];
     uvec3 expected = vertex.y == 1 ? uvec3(41,instance,0) : uvec3(0);
+    if (vertex.y == 1 && record.y >= 42) {
+        // This pair can be batched. Only the logical ID determines placement.
+        instance = record.y - 42;
+        expected = uvec3(record.y,0,0);
+    }
     ok = ok && record.yzw == expected && model[0].x == float(instance + 1);
 #endif
     valid = ok && model[1].y == 1 ? 1 : 0;

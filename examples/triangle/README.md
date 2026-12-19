@@ -1,7 +1,8 @@
 # Triangle and particles
 
 Run `bake run examples/triangle` from the repository root with SDL3 and a Vulkan
-driver supporting SPIR-V. Close the window to exit or use
+driver supporting SPIR-V. SDL GPU is the default. Add `--vulkan` after
+`--` for [native Vulkan](../../vendor/vrx/README.md#native-vulkan). Close the window to exit or use
 `bake run examples/triangle -- --frames 12` to exercise frame slot reuse.
 
 Follow [main.c](src/main.c) from device setup to teardown.

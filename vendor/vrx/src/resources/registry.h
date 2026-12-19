@@ -23,7 +23,7 @@ void        vrx_registry_resolve(const vrx_resources_t *resources, vrx_snapshot_
 
 vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_allocator_t *ring);
 void             vrx_registry_destroy(vrx_resources_t *resources);
-bool             vrx_registry_import(vrx_resources_t *resources, void *native, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
+bool             vrx_registry_import(vrx_resources_t *resources, void *native, void (*forget)(void *), const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
 
 /* One recording at a time, multiple independent submitted frame slots. */
 uint64_t vrx_next_generation(void);

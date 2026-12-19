@@ -1,7 +1,8 @@
 # A rotating ring with Flecs and VRX
 
 With Flecs available to Bake, run `bake run examples/flecs_instancing` from the
-repository root. The example uses SDL3 GPU and Vulkan. Close the window
+repository root. The default is SDL GPU. Pass `-- --vulkan --frames 12` to
+exercise [native Vulkan](../../vendor/vrx/README.md#native-vulkan). Close the window
 to exit or pass `-- --frames 12` for a short run.
 
 [main.c](src/main.c) imports the [Vrx module](src/Vrx.c), registers Rotate

@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6K.3 Native Vulkan execution
+
+Verified 2026-12-19 on `8df321c` plus this change. [API](vendor/vrx/README.md#native-vulkan) · [Execution and controls](docs/benchmarks/native-execution.md) · [Evidence](docs/vrx-6k3/) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)
+
+Acceptance required one-queue Vulkan execution of the full graph-free T2 contract in both modes, equivalent output and lifetime checks on SDL GPU and Vulkan, both examples on both backends, clean validation and the shared checks. Native managed and explicit execution now support offscreen and swapchain targets, recreation, owned and borrowed resources, uploads, descriptors, attachment operations, array and indexed instancing and fenced retirement. All 12 image readbacks matched. Cancellation, stale identities, retries, skipped presentation, partial failures, reuse and teardown passed. Both examples ran on the RTX 5080 and validation reported no errors.
+
+The additional forced RADV test passed offscreen but this desktop rejected presentation on both backends. Comparative backend performance remains in 6K.4.
+
 ## 6K.2 Shared renderer and backend contracts
 
 Verified 2026-12-19 on `c5954ef` plus this change. [Contracts](vendor/vrx/README.md#backend-selection-and-capabilities) · [API review and T2 audit](docs/benchmarks/contracts.md) · [Raw evidence](docs/vrx-6k2/) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)

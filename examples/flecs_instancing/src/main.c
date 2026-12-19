@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../../../support/rendering/triangle.h"
+#include "../../../support/rendering/example.h"
 
 enum { INITIAL_COUNT = 12 };
 
@@ -20,12 +20,12 @@ enum { WIDTH = 800,
 
 int main(int argc, char **argv)
 {
-	int             frame_limit = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
-	int             result      = 1;
-	uint64_t        frames      = 0;
-	SDL_Window     *window      = NULL;
-	vrx_renderer_t *renderer    = NULL;
-	ecs_world_t    *world       = ecs_init();
+	example_options_t options  = {0};
+	int               result   = 1;
+	uint64_t          frames   = 0;
+	SDL_Window       *window   = NULL;
+	vrx_renderer_t   *renderer = NULL;
+	ecs_world_t      *world    = ecs_init();
 	ECS_IMPORT(world, Vrx);
 
 	ecs_system_init(world,
@@ -41,16 +41,16 @@ int main(int argc, char **argv)
 		ecs_add(world, entity, Renderable);
 	}
 
-	if (!SDL_Init(SDL_INIT_VIDEO))
+	if (!example_options(argc, argv, &options) || !SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
-	window = SDL_CreateWindow("Flecs + VRX", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE);
+	window = SDL_CreateWindow("Flecs + VRX", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE | (options.vulkan ? SDL_WINDOW_VULKAN : 0));
 	if (!window)
 		goto cleanup;
-	renderer          = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .debug = true});
+	renderer          = example_renderer(window, options.vulkan);
 	RenderContext ctx = {.renderer = renderer};
 	if (!renderer || !triangle_mesh(renderer, &ctx.geometry) ||
-	    !triangle_pipeline(renderer, window, false, triangle_frag, sizeof(triangle_frag), 0, &ctx.pipeline) ||
-	    !vrx_sdlgpu_material(renderer, &(vrx_sdlgpu_material_t){0}, &ctx.material))
+	    !example_pipeline(renderer, window, options.vulkan, false, &ctx.pipeline) ||
+	    !example_material(renderer, options.vulkan, &ctx.material))
 		goto cleanup;
 	ecs_singleton_set_ptr(world, RenderContext, &ctx);
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}};
@@ -88,7 +88,7 @@ int main(int argc, char **argv)
 			goto cleanup;
 
 		++frames;
-		if (frame_limit > 0 && frames >= (uint64_t)frame_limit)
+		if (options.frames > 0 && frames >= (uint64_t)options.frames)
 			break;
 	}
 	result = 0;

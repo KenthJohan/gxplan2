@@ -7,7 +7,13 @@
 
 enum { SIDE = 64,
 	BYTES   = SIDE * SIDE * 4 };
-static const uint32_t indexed_code[] =
+#include "vulkan_images.h"
+
+static test_images_t   images;
+static SDL_GPUTexture *red, *blue;
+static SDL_GPUSampler *sampler;
+static uint8_t         expected[BYTES];
+static const uint32_t  indexed_code[] =
 #include "indexed_spv.h"
 ;
 static const uint32_t array_code[] =
@@ -17,25 +23,31 @@ static const uint32_t fragment_code[] =
 #include "fragment_spv.h"
 ;
 
-static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array)
+static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native)
 {
+	vrx_pipeline_handle_t h;
+	if (native) {
+		VkVertexInputAttributeDescription attr = {.format = VK_FORMAT_R32G32_SFLOAT};
+		assert(vrx_vulkan_pipeline(r, &(vrx_vulkan_pipeline_desc_t){.vertex = array ? array_code : indexed_code, .vertex_bytes = array ? sizeof(array_code) : sizeof(indexed_code), .fragment = fragment_code, .fragment_bytes = sizeof(fragment_code), .stride = 8, .attributes = &attr, .attribute_count = 1, .samplers = 2, .indexed = !array}, &h));
+		return h;
+	}
 	SDL_GPUDevice *d  = vrx_sdlgpu_device(r);
 	SDL_GPUShader *vs = SDL_CreateGPUShader(d, &(SDL_GPUShaderCreateInfo){
 	                                           .code = (const Uint8 *)(array ? array_code : indexed_code), .code_size = array ? sizeof(array_code) : sizeof(indexed_code), .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .num_storage_buffers = array ? 0 : 2, .num_uniform_buffers = 1});
 	SDL_GPUShader *fs = SDL_CreateGPUShader(d, &(SDL_GPUShaderCreateInfo){
-	                                           .code = (const Uint8 *)fragment_code, .code_size = sizeof(fragment_code), .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT});
+	                                           .code = (const Uint8 *)fragment_code, .code_size = sizeof(fragment_code), .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = 2});
 	assert(vs && fs);
 	SDL_GPUVertexBufferDescription buffer = {.pitch = 8};
 	SDL_GPUVertexAttribute         attr   = {.format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2};
 	SDL_GPUColorTargetDescription  color  = {.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
-	vrx_pipeline_handle_t          h;
+
 	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .vertex_input_state = {.vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1, .vertex_attributes = &attr, .num_vertex_attributes = 1}, .target_info = {.color_target_descriptions = &color, .num_color_targets = 1}}, &h));
 	SDL_ReleaseGPUShader(d, vs);
 	SDL_ReleaseGPUShader(d, fs);
 	return h;
 }
 
-static void check_pixels(SDL_GPUDevice *d, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
+static void download_sdl(SDL_GPUDevice *d, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, uint8_t *dst)
 {
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(d);
 	assert(cmd);
@@ -46,24 +58,62 @@ static void check_pixels(SDL_GPUDevice *d, SDL_GPUTexture *target, SDL_GPUTransf
 	SDL_EndGPUCopyPass(pass);
 	assert(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(d));
 	const uint8_t *pixels = SDL_MapGPUTransferBuffer(d, download, false);
-	assert(pixels && pixels[1] == 0);
-	for (unsigned y = 12; y < SIDE; y += 20)
-		for (unsigned x = 16; x < SIDE; x += 32)
-			assert(pixels[4 * (y * SIDE + x) + 1] == 255);
+	assert(pixels);
+	memcpy(dst, pixels, BYTES);
 	SDL_UnmapGPUTransferBuffer(d, download);
+}
+
+static SDL_GPUTexture *solid(SDL_GPUDevice *d, SDL_FColor color)
+{
+	SDL_GPUTexture       *texture = SDL_CreateGPUTexture(d, &(SDL_GPUTextureCreateInfo){
+	                                                        .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = 1, .height = 1, .layer_count_or_depth = 1, .num_levels = 1});
+	SDL_GPUCommandBuffer *cmd     = SDL_AcquireGPUCommandBuffer(d);
+	assert(texture && cmd);
+	SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(cmd, &(SDL_GPUColorTargetInfo){.texture = texture, .clear_color = color, .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE}, 1, NULL);
+	assert(pass);
+	SDL_EndGPURenderPass(pass);
+	assert(SDL_SubmitGPUCommandBuffer(cmd));
+	return texture;
+}
+
+static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alternate)
+{
+	vrx_material_handle_t h;
+	if (native) {
+		vrx_vulkan_pair_t pairs[] = {{images.red.view, images.sampler}, {alternate ? images.blue.view : images.red.view, images.sampler}};
+		assert(vrx_vulkan_material(r, &(vrx_vulkan_material_t){pairs, 2}, &h));
+	} else {
+		SDL_GPUTextureSamplerBinding pairs[] = {{red, sampler}, {alternate ? blue : red, sampler}};
+		assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){pairs, 2}, &h));
+	}
+	return h;
 }
 
 static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode)
 {
-	vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .device = device, .offscreen_target = target, .renderer.mode = mode});
+	bool            native = !device;
+	vrx_renderer_t *r      = native ? vrx_vulkan_create(&(vrx_vulkan_desc_t){
+	                                  .context = images.context, .renderer.mode = mode}) :
+	                                  vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){
+	                                  .window           = window,
+	                                  .device           = device,
+	                                  .offscreen_target = target,
+	                                  .renderer.mode    = mode});
 	assert(r && vrx_renderer_capabilities(r).offscreen);
-	vrx_render_draw_t     draw  = {.pipeline = pipeline(r, false)};
-	vrx_pipeline_handle_t array = pipeline(r, true);
-	assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){0}, &draw.material));
-	vrx_phase_desc_t phase = {VRX_PHASE_STRICT};
-	vrx_pass_desc_t  pass  = {.color = {.load = VRX_CLEAR, .store = VRX_STORE}, .phases = &phase, .phase_count = 1};
-	for (unsigned frame = 0; frame < 4; ++frame) {
-		assert(vrx_renderer_begin(r, &(vrx_frame_desc_t){&pass, 1}));
+	vrx_render_draw_t     draw      = {.pipeline = pipeline(r, false, native), .material = material(r, native, false)};
+	vrx_pipeline_handle_t array     = pipeline(r, true, native);
+	vrx_material_handle_t alternate = material(r, native, true);
+	vrx_phase_desc_t      phase     = {VRX_PHASE_STRICT};
+	vrx_pass_desc_t       passes[]  = {
+    {.id = 2, .color = {.load = VRX_LOAD_DISCARD, .store = VRX_STORE_DISCARD}, .phases = &phase, .phase_count = 1},
+    {.id = 0, .color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 1, 1}}, .phases = &phase, .phase_count = 1},
+    {.id = 1, .color = {.load = VRX_LOAD, .store = VRX_STORE}, .phases = &phase, .phase_count = 1}};
+	vrx_frame_desc_t desc = {passes, 3};
+	assert(vrx_renderer_begin(r, &desc));
+	vrx_encoder_t expired = vrx_renderer_encoder(r, 0);
+	assert(vrx_renderer_cancel(r));
+	for (unsigned frame = 0; frame < 6; frame++) {
+		assert(vrx_renderer_begin(r, &desc));
 		vrx_encoder_t     e = vrx_renderer_encoder(r, 0);
 		vrx_gring_slice_t v, i, m;
 		assert(vrx_renderer_alloc(r, VRX_BUFFER_VERTEX, 100, 4, &v));
@@ -85,21 +135,69 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 			g.vertices.byte_size = 24;
 			draw.sequence        = 40 + row;
 			if (row == 2) {
-				vrx_render_draw_t last = draw;
-				last.pipeline          = array;
-				assert(vrx_render_array(e, last, &(vrx_gcmd_array_t){.geometry = g, .instance_count = 2, .model_matrix = {[5] = 1}}));
+				vrx_render_draw_t last     = draw;
+				last.pipeline              = array;
+				last.pass                  = 1;
+				vrx_gcmd_array_t particles = {.geometry = g, .instance_count = 2, .model_matrix = {[5] = 1}};
+				assert(!vrx_render_array(expired, last, &particles));
+				assert(vrx_render_array(e, last, &particles));
+				last.material = alternate;
+				last.sequence++;
+				assert(vrx_render_array(e, last, &particles));
+				if (frame == 5) {
+					assert(vrx_renderer_release_pipeline(r, array));
+					assert(!vrx_render_array(e, last, &particles));
+					assert(vrx_renderer_release_material(r, alternate));
+					assert(!vrx_renderer_release_material(r, alternate));
+				}
 			} else {
 				g.indices = i.destination;
 				g.indices.byte_offset += row ? 16 : 2;
 				g.index_format      = row ? VRX_INDEX_U32 : VRX_INDEX_U16;
 				g.indices.byte_size = 3 * g.index_format;
-				assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 2, .transforms = m.destination, .flags = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0}));
+				if (row && frame % 2) {
+					/* Two logical draws share geometry and select consecutive matrices.
+					 * Only optimized compilation may issue a single hardware draw. */
+					for (unsigned j = 0; j < 2; j++) {
+						vrx_buffer_slice_t one = m.destination;
+						one.byte_offset += 64 * j;
+						one.byte_size = 64;
+						draw.sequence = 42 + j;
+						assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 1, .transforms = one, .flags = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE}));
+					}
+				} else
+					assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 2, .transforms = m.destination, .flags = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0}));
 			}
 		}
-		assert(vrx_renderer_end(r));
+		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
+		assert(vrx_renderer_submit(r));
 		vrx_compile_stats_t stats = vrx_renderer_stats(r).compile;
-		assert(stats.pipeline_changes == 3 && stats.material_changes == 3 && stats.buffer_changes == 9);
-		check_pixels(device, target, download);
+		assert(stats.batches == (frame % 2 && mode == VRX_COMPILE_OPTIMIZED));
+		assert(stats.emitted_draws == 4 + (frame % 2 && mode == VRX_COMPILE_REFERENCE ? 1u : 0u));
+		assert(stats.pipeline_changes == 3 && stats.material_changes == 4 && stats.buffer_changes == 9 && stats.sampler_changes == 7);
+		if (frame == 2) {
+			/* Swap the compact material indices while earlier slots retain both sets. */
+			assert(vrx_renderer_release_material(r, draw.material) && vrx_renderer_release_material(r, alternate));
+			alternate     = material(r, native, true);
+			draw.material = material(r, native, false);
+		}
+		if (frame == 0 || frame >= 4) {
+			uint8_t pixels[BYTES];
+			if (native)
+				test_download(&images, pixels);
+			else
+				download_sdl(device, target, download, pixels);
+			assert(!pixels[0] && !pixels[1] && pixels[2] == 255 && pixels[3] == 255);
+			for (unsigned y = 12; y < SIDE; y += 20)
+				for (unsigned x = 16; x < SIDE; x += 32) {
+					const uint8_t *p = pixels + 4 * (y * SIDE + x);
+					assert(p[0] == 255 && p[1] == 255 && p[2] == (y == 12 ? 255 : 0) && p[3] == 255);
+				}
+			if (!native && mode == VRX_COMPILE_REFERENCE && !frame)
+				memcpy(expected, pixels, BYTES);
+			else
+				assert(!memcmp(expected, pixels, BYTES));
+		}
 	}
 	assert(vrx_renderer_destroy(r));
 }
@@ -114,13 +212,26 @@ int main(void)
 	                                                          .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = SIDE, .height = SIDE, .layer_count_or_depth = 1, .num_levels = 1});
 	SDL_GPUTransferBuffer *download = SDL_CreateGPUTransferBuffer(d, &(SDL_GPUTransferBufferCreateInfo){
 	                                                                 .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = BYTES});
-	assert(target && download);
+	red                             = solid(d, (SDL_FColor){1, 0, 0, 1});
+	blue                            = solid(d, (SDL_FColor){0, 0, 1, 1});
+	sampler                         = SDL_CreateGPUSampler(d, &(SDL_GPUSamplerCreateInfo){0});
+	assert(target && download && sampler);
 	run(d, window, target, download, VRX_COMPILE_REFERENCE);
 	run(d, window, target, download, VRX_COMPILE_OPTIMIZED);
+	SDL_ReleaseGPUSampler(d, sampler);
+	SDL_ReleaseGPUTexture(d, red);
+	SDL_ReleaseGPUTexture(d, blue);
 	SDL_ReleaseGPUTransferBuffer(d, download);
 	SDL_ReleaseGPUTexture(d, target);
 	SDL_ReleaseWindowFromGPUDevice(d, window);
 	SDL_DestroyGPUDevice(d);
 	SDL_DestroyWindow(window);
+	vrx_renderer_t *owner = vrx_vulkan_create(&(vrx_vulkan_desc_t){.context.target.extent = {SIDE, SIDE}, .debug = true});
+	assert(owner);
+	test_images_init(&images, *vrx_vulkan_context(owner));
+	run(NULL, NULL, NULL, NULL, VRX_COMPILE_REFERENCE);
+	run(NULL, NULL, NULL, NULL, VRX_COMPILE_OPTIMIZED);
+	test_images_fini(&images);
+	assert(vrx_renderer_destroy(owner));
 	SDL_Quit();
 }

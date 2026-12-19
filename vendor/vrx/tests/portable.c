@@ -86,8 +86,9 @@ static void close_device(vrx_backend_state_t *s)
 	++closed;
 }
 
-static bool pipeline(const vrx_backend_state_t *s, uint32_t id)
+static bool pipeline(const vrx_backend_state_t *s, uint32_t id, vrx_pipeline_inputs_t *inputs)
 {
+	*inputs = (vrx_pipeline_inputs_t){.stride = 8};
 	return s && id == 0;
 }
 

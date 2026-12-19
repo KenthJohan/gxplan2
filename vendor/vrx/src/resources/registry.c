@@ -13,8 +13,9 @@ typedef struct {
 	vrx_buffer_desc_t       desc;
 	vrx_resource_lifetime_t lifetime;
 	void                   *native;
-	unsigned                references;
-	char                    name[];
+	void (*forget)(void *); /* Imported handle metadata only. */
+	unsigned references;
+	char     name[];
 } allocation_t;
 
 typedef struct {
@@ -111,6 +112,8 @@ static void drop(vrx_resources_t *r, allocation_t *a)
 		return;
 	if (a->lifetime != VRX_LIFETIME_IMPORTED)
 		r->ops.destroy(r->ops.context, a->desc.memory, a->native);
+	else if (a->forget)
+		a->forget(a->native);
 	free(a);
 }
 
@@ -169,10 +172,12 @@ void *native, vrx_buffer_handle_t *out)
 	return true;
 }
 
-bool vrx_registry_import(vrx_resources_t *r, void *native, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
+bool vrx_registry_import(vrx_resources_t *r, void *native, void (*forget)(void *), const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
 {
-	return native && desc && desc->memory == VRX_MEMORY_GPU &&
-	       register_buffer(r, desc, VRX_LIFETIME_IMPORTED, native, out);
+	if (!native || !desc || desc->memory != VRX_MEMORY_GPU || !register_buffer(r, desc, VRX_LIFETIME_IMPORTED, native, out))
+		return false;
+	r->slots[slot_of(*out)]->forget = forget;
+	return true;
 }
 
 bool vrx_buffer_create(vrx_resources_t *r, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)

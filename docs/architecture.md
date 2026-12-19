@@ -6,13 +6,13 @@ The [roadmap](../TODO.md) assigns each migration to a milestone. The [library RE
 
 Arrows point to code used at build time. VRX and its tests can be built from
 the package alone. Examples use the public API. Only experiments that inspect
-internal state need private headers. SDL pipeline setup and shader assets live
+internal state need private headers. Example pipeline setup and shader assets live
 in `support/rendering/` so neither examples nor benchmarks own the other.
 
 ```mermaid
 flowchart TD
     Examples[examples] --> API[VRX public API]
-    Examples --> Rendering[Shared SDL rendering assets]
+    Examples --> Rendering[Shared rendering assets]
     Tests[VRX tests] --> Fixtures[VRX test support]
     Tests --> API
     Tests --> Private[VRX private contracts]
@@ -33,7 +33,7 @@ include/
   vrx/
     vrx_frame.h       vrx_encoder.h    vrx_pass.h      vrx_phase.h
     vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h
-    vrx_renderer.h     vrx_backend.h    vrx_sdlgpu.h    vrx_pipeline.h
+    vrx_renderer.h     vrx_backend.h    vrx_sdlgpu.h    vrx_vulkan.h    vrx_pipeline.h
 src/
   recording/    encoder.c   stream.c     arena.c
   compiler/     compile.c   schedule.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
@@ -42,7 +42,7 @@ src/
   renderer.c
   backend/      device.h    internal.h   submit.c    validate.c
     sdlgpu/     renderer.c   submit.c     replay.c
-    vulkan/     (planned)
+    vulkan/     device.c     target.c     renderer.c   descriptors.c   submit.c   replay.c
   vrx_t2.h      t2.c
 ```
 
@@ -73,7 +73,7 @@ flowchart TD
 
 ## Target module dependencies
 
-Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph and native Vulkan dependencies are targets. The emitter, shared validator and native reader use the same private opcodes and sizes. The managed renderer owns the list and publishes statistics. Low-level callers can own lists explicitly. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
+Each arrow points from a consumer to a contract it uses. Solid arrows show implemented contracts. The graph dependency is a target. The emitter, shared validator and native reader use the same private opcodes and sizes. The managed renderer owns the list and publishes statistics. Low-level callers can own lists explicitly. Graph analysis receives schedule data through its own interface. This keeps it independent of compiler internals.
 
 ```mermaid
 flowchart LR
@@ -95,9 +95,10 @@ flowchart LR
     SDL -->|Setup| Renderer
     SDL -->|implements| Ops
     SDL -->|implements| Device
-    Vulkan[backend/vulkan] -.-> Ops
-    Vulkan -.-> Device
-    Vulkan -.-> T2
+    Vulkan[backend/vulkan] -->|Setup| Renderer
+    Vulkan -->|implements| Ops
+    Vulkan -->|implements| Device
+    Vulkan --> T2
 ```
 
 ## Target compilation pipeline
@@ -193,6 +194,7 @@ flowchart TD
 | `backend/device.h`, `backend/internal.h` | Expose device limits, the host clock, allocation operations, opaque material equality keys and the native execution contract |
 | `backend/submit.c`, `backend/validate.c` | Validate frozen T2, manage slots and retire references for both entry points |
 | `backend/sdlgpu/` | Own or borrow the SDL device, register native resources, map transfers, replay and report completion |
+| `backend/vulkan/` | Own or borrow the Vulkan device and offscreen image, manage swapchains, allocate buffers and descriptor sets, replay and fence work on one queue |
 
 ```text
 Worker arena, repeated per draw
@@ -262,7 +264,7 @@ flowchart TD
     Plan --> T2[Emit optional copy pass then rendering]
     T2 --> Check[Validate T2 while mapped]
     Freeze -->|Exact required coverage| Check
-    Check -->|Valid| Unmap[Unmap and acquire target]
+    Check -->|Valid| Unmap[End CPU access and acquire target]
     Unmap -->|Target available| Replay[Replay copies then draws and fence]
 ```
 
@@ -273,6 +275,7 @@ flowchart TD
 | `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads, scan forward within the interval and emit T2 |
 | `backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |
 | `backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
+| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfer writes with vertex, index and shader reads |
 
 The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
 
@@ -290,13 +293,13 @@ The staging high water in this example is 1,616 B. Occupied staging is 148 B. Un
 
 ## Current renderer ownership
 
-The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and selected backend. Only SDL GPU is implemented. The application supplies the window, pass order, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
+The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and selected backend. The application chooses SDL GPU or native Vulkan and supplies the target settings, pass order, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
 
 ```mermaid
 flowchart TD
-    Window[SDL setup with application window] --> Device{Existing claimed device?}
-    Device -->|Yes| Borrow[Borrow device and claim]
-    Device -->|No| Own[Create device and claim window]
+    Setup[SDL GPU or Vulkan factory] --> Device{Supplied device?}
+    Device -->|Yes| Borrow[Borrow claimed SDL device or Vulkan graphics queue]
+    Device -->|No| Own[Create device for requested target]
     Borrow --> Init[Shared capability checks, registry, slots and recording arenas]
     Own --> Init
     Init --> Ready[Ready for setup or recording]
@@ -310,13 +313,38 @@ flowchart TD
     Validate --> Submit[Native replay and submission]
     Submit --> Ready
     Record -->|Cancel| Ready
-    Ready --> Drain[Destroy after cancellation and fence waits]
+    Ready --> Drain[Cancel recording, drain presentation and wait for fences]
     Idle --> Drain
     Drain --> Free[Free registrations and storage]
-    Free --> Release[Release claim and device only if owned]
+    Free --> Release[Release owned targets and device]
 ```
 
-The [SDL factory](../vendor/vrx/src/backend/sdlgpu/renderer.c) passes the owned or borrowed device to the [shared renderer](../vendor/vrx/src/renderer.c). The [slot owner](../vendor/vrx/src/backend/submit.c) releases acquired resources in dependency order, closing an owned device last even on partial setup. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
+The [SDL factory](../vendor/vrx/src/backend/sdlgpu/renderer.c) or [Vulkan factory](../vendor/vrx/src/backend/vulkan/renderer.c) passes the owned or borrowed device to the [shared renderer](../vendor/vrx/src/renderer.c). The [slot owner](../vendor/vrx/src/backend/submit.c) releases acquired resources in dependency order, closing an owned device last even on partial setup. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
+
+### Native Vulkan target lifecycle
+
+The [Vulkan backend](../vendor/vrx/README.md#native-vulkan) keeps command pools, staging, dynamic uniforms and descriptor sets per slot. The [validator](../vendor/vrx/src/backend/validate.c) counts uniform writes and bounds material indices from the actual commands. The [descriptor pool](../vendor/vrx/src/backend/vulkan/descriptors.c) is reset only after slot completion. Each immutable material selects the layout for its sampler count. A pass transition orders earlier attachment writes before the next load.
+
+```mermaid
+flowchart TD
+    Ready[Validated slot] --> Surface{Window?}
+    Surface -->|No| Target[Owned or borrowed RGBA8 image]
+    Surface -->|Yes| Size{Drawable extent?}
+    Size -->|No| Skip[Fence empty submission]
+    Size -->|Yes| Change{Resize or stale swapchain?}
+    Change -->|Yes| Rebuild[Drain queue and replace swapchain and image semaphores]
+    Change -->|No| Acquire[Acquire with slot semaphore]
+    Rebuild --> Acquire
+    Acquire -->|Out of date| Skip
+    Acquire -->|Acquired| TargetImage[Use acquired image and its present semaphore]
+    Target --> Render[Copy, barrier, render and transition]
+    TargetImage --> Render
+    Render --> Submit[Submit with slot fence]
+    Submit -->|Offscreen| Read[Transfer source layout]
+    Submit -->|Window| Present[Present waits for image semaphore]
+    Present -->|Stale or failed| Dirty[Recreate on next drawable frame]
+    Submit -->|Failed| Block[Block reuse and drain at teardown]
+```
 
 ## Current frame lifecycle
 
@@ -338,7 +366,7 @@ stateDiagram-v2
     Frozen --> Sealed : Recompile identical producer inputs
     Frozen --> Frozen : Validation fails while mapped
     Frozen --> Available : Cancel
-    Frozen --> Validated : Check coverage and bindings then unmap
+    Frozen --> Validated : Check coverage and bindings then end CPU access
     Validated --> Available : Acquisition fails
     Validated --> InFlight : Fence successful or partial replay and retain pins
     Validated --> InFlight : Fence skipped presentation and drop pins
@@ -347,7 +375,7 @@ stateDiagram-v2
     Blocked --> [*] : Finalize after device idle
 ```
 
-Sealing rejects new packets and producer allocations even after a failed compile. Compiler reservations are legal only while sealed. Recompilation replaces only the generated requests and gives the plan a new revision. A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay retains its references through that fence.
+Sealing rejects new packets and producer allocations even after a failed compile. Compiler reservations are legal only while sealed. Recompilation replaces only the generated requests and gives the plan a new revision. A missing swapchain texture skips replay and drops recording pins immediately. The empty submission still carries a fence. Partial replay and failed presentation after submission retain references through the slot fence. A successful present can still be waiting on its semaphore after that fence signals. See the [native target lifecycle](#native-vulkan-target-lifecycle).
 
 ## Current buffer lifecycle
 
@@ -370,7 +398,7 @@ The slot becomes reusable at **Detached**. Sealing and recompiling leave frame p
 
 ## Dependency and header rules
 
-- Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
+- Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
 - Recording produces packets without calling the scheduler or backend. The compiler reads sealed packets and consumes graph results through data contracts. Graph analysis accepts schedule data without depending on compiler internals.
-- Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL types out of portable modules.
+- Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL and Vulkan types out of portable modules.
 - The compiler emits T2 using declared backend capabilities. Replay reads the same command definitions without importing compiler algorithms. This keeps ordering decisions testable without GPU execution.

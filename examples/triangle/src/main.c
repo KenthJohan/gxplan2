@@ -1,11 +1,10 @@
 #include <SDL3/SDL.h>
 #include <vrx.h>
-#include <vrx/vrx_sdlgpu.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../../../support/rendering/triangle.h"
+#include "../../../support/rendering/example.h"
 
 typedef struct {
 	vrx_geometry_t        geometry;
@@ -44,22 +43,22 @@ enum { WIDTH = 800,
 
 int main(int argc, char **argv)
 {
-	int             frame_limit = argc == 3 && strcmp(argv[1], "--frames") == 0 ? atoi(argv[2]) : 0;
-	int             result      = 1;
-	uint64_t        frames      = 0;
-	SDL_Window     *window      = NULL;
-	vrx_renderer_t *renderer    = NULL;
-	if (!SDL_Init(SDL_INIT_VIDEO))
+	example_options_t options  = {0};
+	int               result   = 1;
+	uint64_t          frames   = 0;
+	SDL_Window       *window   = NULL;
+	vrx_renderer_t   *renderer = NULL;
+	if (!example_options(argc, argv, &options) || !SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
-	window = SDL_CreateWindow("VRX particles", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE);
+	window = SDL_CreateWindow("VRX particles", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE | (options.vulkan ? SDL_WINDOW_VULKAN : 0));
 	if (!window)
 		goto cleanup;
-	renderer = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .debug = true});
+	renderer = example_renderer(window, options.vulkan);
 	Scene scene;
 	if (!renderer || !triangle_mesh(renderer, &scene.geometry) ||
-	    !triangle_pipeline(renderer, window, false, triangle_frag, sizeof(triangle_frag), 0, &scene.triangle) ||
-	    !triangle_pipeline(renderer, window, true, triangle_frag, sizeof(triangle_frag), 0, &scene.particles) ||
-	    !vrx_sdlgpu_material(renderer, &(vrx_sdlgpu_material_t){0}, &scene.material))
+	    !example_pipeline(renderer, window, options.vulkan, false, &scene.triangle) ||
+	    !example_pipeline(renderer, window, options.vulkan, true, &scene.particles) ||
+	    !example_material(renderer, options.vulkan, &scene.material))
 		goto cleanup;
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
 	const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0.05f, 0.06f, 0.09f, 1}},
@@ -86,7 +85,7 @@ int main(int argc, char **argv)
 			goto cleanup;
 
 		++frames;
-		if (frame_limit > 0 && frames >= (uint64_t)frame_limit)
+		if (options.frames > 0 && frames >= (uint64_t)options.frames)
 			break;
 	}
 	result = 0;

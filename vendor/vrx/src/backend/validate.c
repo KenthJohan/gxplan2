@@ -34,7 +34,9 @@ vrx_validated_frame_t *validated)
 	    !vrx_registry_active(backend->resources, list->ring, list->generation) ||
 	    plan->state != VRX_FROZEN || list->plan_revision != plan->revision || list->staging_size != plan->used.staging)
 		return "Stale VRX frame command list";
-	vrx_snapshot_t snapshot;
+	vrx_pipeline_inputs_t inputs = {0};
+	vrx_validated_frame_t result = {.list = list, .slot = backend->state->slot};
+	vrx_snapshot_t        snapshot;
 	vrx_registry_resolve(backend->resources, &snapshot);
 	const vrx_device_t     *device   = &snapshot.device;
 	const vrx_bindings_t   *bindings = backend->state->bindings;
@@ -95,7 +97,7 @@ vrx_validated_frame_t *validated)
 			break;
 		}
 		case VRX_T2OP_END_RENDER_PASS:
-			if (!pass)
+			if (!pass || (material && !inherited(device, &samplers, samplers.count)))
 				goto invalid;
 			pass = false;
 			break;
@@ -103,11 +105,11 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_BIND_MATERIAL: {
 			vrx_t2cmd_bind_handle_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (!pass)
+			if (!pass || cmd.handle > UINT16_MAX || (material && !inherited(device, &samplers, samplers.count)))
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_PIPELINE) {
 				if ((bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->pipelines, cmd.handle))) ||
-				    !backend->state->ops->pipeline(backend->state, cmd.handle))
+				    !backend->state->ops->pipeline(backend->state, cmd.handle, &inputs))
 					return "Invalid VRX pipeline or material";
 				pipeline = true;
 				samplers = (sampler_state_t){0};
@@ -119,8 +121,10 @@ vrx_validated_frame_t *validated)
 				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
 				    !device->material_size(device->context, cmd.handle, &count))
 					return "Invalid VRX pipeline or material";
-				if (material && !inherited(device, &samplers, samplers.count))
-					goto invalid;
+				if (inputs.stride && inputs.samplers != count)
+					return "VRX material does not match pipeline";
+				if (count && cmd.handle >= result.material_span)
+					result.material_span = cmd.handle + 1;
 				samplers = (sampler_state_t){samplers.current, samplers.count, cmd.handle, count, 0};
 				material = true;
 			}
@@ -149,7 +153,7 @@ vrx_validated_frame_t *validated)
 			if (!pass || !pipeline)
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_VERTEX_BUFFER) {
-				if (!vrx_registry_binding(&snapshot, cmd.slice, cmd.element_size, VRX_BUFFER_VERTEX))
+				if ((inputs.stride && inputs.stride != cmd.element_size) || !vrx_registry_binding(&snapshot, cmd.slice, cmd.element_size, VRX_BUFFER_VERTEX))
 					return "Invalid VRX vertex buffer binding";
 				vertex_binding = cmd;
 				vertex         = true;
@@ -179,6 +183,7 @@ vrx_validated_frame_t *validated)
 			if (!pass || !pipeline || (layout && layout != op.op))
 				goto invalid;
 			layout = op.op;
+			++result.uniform_count;
 			matrix = true;
 			break;
 		case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
@@ -187,7 +192,8 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if (!pass || !index_table || (layout && layout != op.op))
 				goto invalid;
-			layout                = op.op;
+			layout = op.op;
+			++result.uniform_count;
 			instance_index_offset = true;
 			instance_index_base   = cmd.index;
 			break;
@@ -196,7 +202,7 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_DRAW_ARRAY: {
 			vrx_t2cmd_draw_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (!pass || !pipeline || !material || !vertex ||
+			if ((inputs.stride && inputs.indexed != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
 			    (op.op == VRX_T2OP_DRAW_INDEXED ?
 			     (!index || !transform_table || !index_table || !instance_index_offset) :
 			     !matrix))
@@ -242,7 +248,7 @@ vrx_validated_frame_t *validated)
 	}
 	if (pass || copy || !begun || (plan->used.count && !copied) || next_table != plan->used.count)
 		goto invalid;
-	*validated = (vrx_validated_frame_t){list, backend->state->slot};
+	*validated = result;
 	return NULL;
 invalid:
 	return "Invalid VRX Tier 2 command list";

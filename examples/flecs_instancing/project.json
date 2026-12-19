@@ -17,6 +17,7 @@
 		"lib": [
 			"flecs",
 			"SDL3",
+			"vulkan",
 			"stdc++",
 			"m"
 		],

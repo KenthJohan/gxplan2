@@ -1,0 +1,8 @@
+nvidia
+Image comparisons passed
+Vulkan lifetime and recovery passed (4 swapchains, 11 present calls)
+lvp
+Image comparisons passed
+Vulkan lifetime and recovery passed (4 swapchains, 11 present calls)
+radeon
+Image comparisons passed

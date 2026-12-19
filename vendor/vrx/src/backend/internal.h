@@ -7,7 +7,15 @@
 typedef struct {
 	const vrx_t2cmd_list_t *list;
 	uint32_t                slot;
+	size_t                  uniform_count;
+	uint32_t                material_span;
 } vrx_validated_frame_t;
+
+/* A zero stride denotes an opaque native pipeline with caller-checked inputs. */
+typedef struct {
+	uint32_t stride, samplers;
+	bool     indexed;
+} vrx_pipeline_inputs_t;
 
 typedef struct vrx_backend_state vrx_backend_state_t;
 
@@ -31,7 +39,7 @@ typedef enum {
 typedef struct {
 	bool (*error)(const char *format, ...);
 	bool (*offscreen)(const vrx_backend_state_t *);
-	bool (*pipeline)(const vrx_backend_state_t *, uint32_t);
+	bool (*pipeline)(const vrx_backend_state_t *, uint32_t, vrx_pipeline_inputs_t *);
 	bool (*create_slots)(vrx_backend_state_t *, uint32_t bytes);
 	void *(*map)(vrx_backend_state_t *, uint32_t slot);
 	void (*unmap)(vrx_backend_state_t *, uint32_t slot);
@@ -55,6 +63,7 @@ struct vrx_backend_state {
 	vrx_device_t             device;
 	vrx_bindings_t          *bindings;
 	uint32_t                 slot;
+	bool                     presentation_pending; /* A render fence alone does not drain presentation. */
 	bool                     pending[VRX_FRAMES_IN_FLIGHT];
 	/* Only an unfenced frame with native references needs slot retirement
 	 * after idle. A setup upload owns its destination in the registry. */

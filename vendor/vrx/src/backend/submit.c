@@ -116,7 +116,7 @@ bool vrx_backend_fini(vrx_backend_t *b)
 	vrx_backend_state_t *s = b->state;
 	if (b->ring.mapped_base)
 		vrx_backend_cancel(b);
-	if (s->recovery != VRX_READY && !s->ops->idle(s))
+	if ((s->recovery != VRX_READY || s->presentation_pending) && !s->ops->idle(s))
 		return false;
 	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
 		if (!complete_slot(b, i))

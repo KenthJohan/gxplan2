@@ -5,8 +5,7 @@
 Include `<vrx.h>` for portable recording, compilation, resources and frame
 execution. Include `<vrx/vrx_sdlgpu.h>` at SDL setup and import sites.
 The backend factory selects the device independently of compile mode,
-encoder count and executor. SDL GPU is implemented. Native Vulkan execution
-is planned for 6K.3. There is no implicit backend substitution.
+encoder count and executor. Use `<vrx/vrx_vulkan.h>` for native Vulkan. There is no implicit backend substitution.
 
 | Contract | Owner |
 |---|---|
@@ -22,20 +21,63 @@ or API instance ceiling. Zero managed draw limit selects that ceiling.
 An explicit limit must be positive and cannot exceed it. Unsupported targets
 or limits fail at setup or explicit begin before mapping. The backend reports
 the unsupported capability through its error channel (`SDL_GetError()` for
-SDL). An indivisible oversized draw fails compilation. No mode or worker
+both backends). An indivisible oversized draw fails compilation. No mode or worker
 setting relaxes these checks.
 
 The backend borrows explicit pipeline and material tables. Set
-`*vrx_sdlgpu_views(&backend)` before begin. Keep views immutable through
+`*vrx_sdlgpu_views(&backend)` or `*vrx_vulkan_views(&backend)` before begin. Keep views immutable through
 submission and native objects alive through completion. Compact indices are
 local to those tables or to pinned managed registrations. A material slot
 matches only when both texture and sampler identities match. Native caches
 must include layout and resource lifetime, never just a reusable index.
 
+## Native Vulkan
+
+Use `vrx_vulkan_create` with a resizable `SDL_WINDOW_VULKAN` window or a
+positive offscreen extent. With no window VRX creates an RGBA8 UNORM image
+with color attachment and transfer source usage. A supplied image/view pair
+borrows the same format, extent and usage on a supplied device. Each frame
+discards prior contents and ends in transfer source layout. Serialize outside
+access on the same queue and finish external work before destruction.
+`vrx_vulkan_context` exposes borrowed device handles and the offscreen target.
+Window targets use FIFO, one graphics/present queue and a stable format.
+A minimized window, zero drawable size and out-of-date acquisition skip with a fenced empty
+submission. Resize or suboptimal presentation schedules recreation. A failed
+present after submission retains all pins. Present semaphores belong to images,
+acquire semaphores to slots. Recreation and finalization drain the queue.
+If an acquired image cannot be submitted, teardown consumes its semaphore
+before draining. Retry failed teardown with the same renderer.
+
+New devices require Vulkan 1.3 with dynamic rendering. Set `debug` to request
+Khronos validation. Offscreen callers can lend a device with this feature
+enabled and queue zero of its graphics family. The caller owns validation
+on borrowed devices. Keep the device, imported buffers, sampled views and
+samplers alive through completion. Host buffers use coherent mapped memory.
+The entire three-slot storage buffer must fit maxStorageBufferRange.
+
+Register triangle-list pipelines with `vrx_vulkan_pipeline` using SPIR-V
+entry point main, one vertex binding, and the same shader interfaces as SDL.
+Set 0 bindings 0 and 1 address the two indexed storage tables. Set 1 binding
+0 is a dynamic vertex uniform. Set 2 has one combined image sampler per
+fragment slot starting at binding 0 (up to 16). Supply shader-readable
+images in `VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL`. The application matches shader
+interfaces to its declarations. Submission checks stride, draw kind and
+sampler count before unmapping. Material registration copies the pairs.
+Each slot owns its uniform storage and descriptor sets until its fence signals.
+Descriptor reuse is confined to a single immutable submission.
+
+For explicit use, `vrx_vulkan_init` takes the same target and device settings,
+explicit limits and an optional draw ceiling. The caller owns frame, compiler
+settings and T2. Use `vrx_vulkan_build_pipeline` for the borrowed table and
+destroy those pipelines with vkDestroyPipeline after completion and before
+destroying their device. Borrow a device when retaining assets past backend
+teardown. Use `vrx_vulkan_backend_import_buffer` or `vrx_vulkan_import_buffer`
+for already initialized, graphics-readable buffers.
+
 ## Managed renderer
 
-Create a window and pass it to `vrx_sdlgpu_create`. The renderer owns the
-recording arenas, command list, registry, mappings and fences. A null device
+Both renderers own the recording arenas, command list, registry, mappings and
+fences. For SDL GPU, pass a window to `vrx_sdlgpu_create`. A null device
 selects a new SDL device (default SPIR-V) and claims the window. A supplied
 device requires an already claimed window. VRX releases the claim and destroys
 the device only in the first case, including on partial initialization.
@@ -89,7 +131,7 @@ mapping on failure. Calling those steps separately permits retry of sealed
 inputs and inspection of compilation statistics. Both use the configured
 mode and optional synchronous executor. Read `vrx_renderer_stats` after success.
 The explicit low-level API below also supports caller-owned recording and T2
-storage, borrowed immutable SDL binding tables and a claimed window. Its raw
+storage, borrowed immutable binding tables and a native target. Its raw
 indices cannot be used with managed encoders.
 
 ## Resource identity and ownership
@@ -111,7 +153,7 @@ copy-source and copy-destination usage respectively and cannot be drawn.
 size and usage and retain it until every referencing submission completes.
 VRX never frees imports. Use imports for prefilled static geometry. Frame uploads target
 three registry-owned GPU buffers, each partitioned by frame slot and
-created for one SDL usage. Their private identities occupy three of the
+created for one GPU usage. Their private identities occupy three of the
 32 slots. Transient lifetime is reserved for graph planning.
 
 ```c
@@ -435,7 +477,7 @@ Material samplers start at fragment slot 0 and must match the pipeline.
 ## Ordering and reference execution
 
 Declare 1–256 passes in execution order with distinct IDs 0–255. Each
-declares one frame color target (swapchain or borrowed offscreen), load
+declares one frame color target (swapchain or offscreen), load
 (clear, preserve or discard), store (store or discard) and RGBA clear value.
 Preservation requires a preceding stored result. Each logical pass currently
 opens one physical pass, even with no draws. Phases share that pass.
@@ -564,12 +606,16 @@ upload, coalescing, managed renderer and replay tests with warnings as errors. S
 geometry, order, expanded instances and uploaded bytes against independently
 constructed expectations for both compilation modes.
 
-Add `--gpu` to the full runner for the offscreen shader ID check. This
-requires glslc, a display and SDL GPU with Vulkan and SPIR-V support.
-The test checks known pixels across all slots and reuse in both modes.
+Add `--gpu` to the full runner for both native paths. This requires glslc,
+Vulkan headers and loader, the Khronos validation layer, a display with a
+resizable surface, SDL GPU with SPIR-V and a linker supporting GNU --wrap.
+The tests compare full images across backends and modes, check shader IDs,
+pass loads, sampler changes, batching and slot reuse, then exercise native
+resize, borrowing and injected failures with synchronization validation.
+Run timing experiments separately with validation disabled.
 
 The external renderer comparison in `benchmarks/external/README.md`
 uses this public frame contract with a borrowed offscreen target. Its direct
 SDL, Vulkan and bgfx controls own independent command streams and resource
 lifetimes. The [direct Vulkan reference](../../benchmarks/external/README.md#direct-vulkan-reference)
-is an experiment. VRX execution still uses SDL GPU.
+remains independent of both VRX backends.

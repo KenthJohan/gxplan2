@@ -1,0 +1,296 @@
+#include "internal.h"
+#include <SDL3/SDL_vulkan.h>
+#include <SDL3/SDL_timer.h>
+
+static bool select_device(vkx_t *s, VkPhysicalDevice physical)
+{
+	VkPhysicalDeviceProperties props;
+	vkGetPhysicalDeviceProperties(physical, &props);
+	if (props.apiVersion < VK_API_VERSION_1_3)
+		return false;
+	VkPhysicalDeviceDynamicRenderingFeatures rendering = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES};
+	VkPhysicalDeviceFeatures2                features  = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &rendering};
+	vkGetPhysicalDeviceFeatures2(physical, &features);
+	if (!rendering.dynamicRendering)
+		return false;
+	uint32_t count = 0;
+	vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, NULL);
+	VkQueueFamilyProperties *families = calloc(count, sizeof(*families));
+	if (!families)
+		return false;
+	vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families);
+	vrx_vulkan_device_t *gpu = &s->context.gpu;
+	for (uint32_t i = 0; i < count; i++) {
+		if (!(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+			continue;
+		if (gpu->device && gpu->family != i)
+			continue;
+		VkBool32 supported;
+		if (s->surface && (vkGetPhysicalDeviceSurfaceSupportKHR(physical, i, s->surface, &supported) != VK_SUCCESS || !supported))
+			continue;
+		gpu->physical = physical;
+		gpu->family   = i;
+		s->limits     = props.limits;
+		free(families);
+		return true;
+	}
+	free(families);
+	return false;
+}
+
+static bool create_device(vkx_t *s, bool debug)
+{
+	uint32_t           extension_count = 0;
+	const char *const *extensions      = NULL;
+	if (s->window) {
+		extensions = SDL_Vulkan_GetInstanceExtensions(&extension_count);
+		if (!extensions)
+			return false;
+	}
+	const char          *layer = "VK_LAYER_KHRONOS_validation";
+	VkApplicationInfo    app   = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "VRX", .apiVersion = VK_API_VERSION_1_3};
+	VkInstanceCreateInfo info  = {
+	 .sType                   = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+	 .pApplicationInfo        = &app,
+	 .enabledExtensionCount   = extension_count,
+	 .ppEnabledExtensionNames = extensions,
+	 .enabledLayerCount       = debug,
+	 .ppEnabledLayerNames     = &layer};
+	if (!VKX(vkCreateInstance(&info, NULL, &s->instance)))
+		return false;
+	if (s->window && !SDL_Vulkan_CreateSurface(s->window, s->instance, NULL, &s->surface))
+		return false;
+	uint32_t count = 0;
+	if (!VKX(vkEnumeratePhysicalDevices(s->instance, &count, NULL)))
+		return false;
+	VkPhysicalDevice *devices = calloc(count, sizeof(*devices));
+	if (!devices)
+		return SDL_OutOfMemory();
+	bool ok = VKX(vkEnumeratePhysicalDevices(s->instance, &count, devices));
+	if (ok)
+		for (uint32_t i = 0; i < count; i++)
+			if (select_device(s, devices[i]))
+				break;
+	free(devices);
+	vrx_vulkan_device_t *gpu = &s->context.gpu;
+	if (!ok)
+		return false;
+	if (!gpu->physical)
+		return SDL_SetError("VRX requires Vulkan 1.3, dynamic rendering and a compatible graphics queue");
+	float                   priority = 1;
+	VkDeviceQueueCreateInfo queue    = {
+	   .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+	   .queueFamilyIndex = gpu->family,
+	   .queueCount       = 1,
+	   .pQueuePriorities = &priority};
+	VkPhysicalDeviceDynamicRenderingFeatures rendering = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES, .dynamicRendering = VK_TRUE};
+	const char                              *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+	VkDeviceCreateInfo                       device    = {
+	                         .sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+	                         .pNext                   = &rendering,
+	                         .queueCreateInfoCount    = 1,
+	                         .pQueueCreateInfos       = &queue,
+	                         .enabledExtensionCount   = s->window != NULL,
+	                         .ppEnabledExtensionNames = &swapchain};
+	return VKX(vkCreateDevice(gpu->physical, &device, NULL, &gpu->device));
+}
+
+static bool material_size(const void *context, uint32_t id, uint32_t *count)
+{
+	const vrx_vulkan_views_t *v = context;
+	if (!v->materials || id >= v->material_count)
+		return false;
+	const vrx_vulkan_material_t *m = &v->materials[id];
+	*count                         = m->count;
+	return *count <= VKX_SAMPLERS && (!*count || m->pairs);
+}
+
+static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t index)
+{
+	const vrx_vulkan_views_t *v = context;
+	vrx_vulkan_pair_t         p = v->materials[id].pairs[index];
+	return (vrx_sampler_pair_t){(uint64_t)p.view, (uint64_t)p.sampler};
+}
+
+vkx_t *vkx_open(const vrx_vulkan_desc_t *d, bool managed)
+{
+	if (!d) {
+		SDL_SetError("Missing VRX Vulkan settings");
+		return NULL;
+	}
+	vrx_vulkan_device_t gpu = d->context.gpu;
+	vrx_vulkan_target_t t   = d->context.target;
+	if (!!gpu.device != !!gpu.physical || !!t.image != !!t.view || (t.image && !gpu.device) ||
+	    (d->window ? (gpu.device || t.image || t.extent.width || t.extent.height || !(SDL_GetWindowFlags(d->window) & SDL_WINDOW_VULKAN)) :
+	                 (!t.extent.width || !t.extent.height))) {
+		SDL_SetError("VRX requires a Vulkan window or a valid offscreen target and device");
+		return NULL;
+	}
+	vkx_t *s = calloc(1, sizeof(*s) + (managed ? sizeof(*s->tables) : 0));
+	if (!s) {
+		SDL_OutOfMemory();
+		return NULL;
+	}
+	s->base.ops = &vkx_ops;
+	s->context  = d->context;
+	s->window   = d->window;
+	if (gpu.device) {
+		if (!select_device(s, gpu.physical)) {
+			SDL_SetError("Incompatible borrowed VRX Vulkan device or queue family");
+			goto fail;
+		}
+	} else if (!create_device(s, d->debug))
+		goto fail;
+	gpu       = s->context.gpu;
+	s->device = gpu.device;
+	vkGetDeviceQueue(s->device, gpu.family, 0, &s->queue);
+	vkGetPhysicalDeviceMemoryProperties(gpu.physical, &s->memory);
+	s->alignment = s->limits.minUniformBufferOffsetAlignment;
+	if (s->alignment < 64)
+		s->alignment = 64;
+	if (!vkx_target(s) || !vkx_layouts(s))
+		goto fail;
+	if (managed)
+		s->views = (vrx_vulkan_views_t){s->tables->pipelines, VRX_BINDING_SLOTS, s->tables->materials, VRX_BINDING_SLOTS};
+	s->base.caps    = (vrx_capabilities_t){s->window != NULL, true, UINT32_MAX};
+	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .material_size = material_size, .pair = pair};
+	s->base.buffers = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer};
+	return s;
+fail:
+	vkx_close(&s->base);
+	return NULL;
+}
+
+bool vkx_idle(vrx_backend_state_t *base)
+{
+	vkx_t *s = (vkx_t *)base;
+	/* An acquired image can be abandoned before the queue has waited on
+	 * its semaphore. Enqueue that wait exactly once, even across idle retries. */
+	if (s->unconsumed_acquire) {
+		VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+		VkSubmitInfo         wait  = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &s->unconsumed_acquire, .pWaitDstStageMask = &stage};
+		if (!VKX(vkQueueSubmit(s->queue, 1, &wait, VK_NULL_HANDLE)))
+			return false;
+		s->unconsumed_acquire = VK_NULL_HANDLE;
+	}
+	if (!VKX(vkQueueWaitIdle(s->queue)))
+		return false;
+	base->presentation_pending = false;
+	return true;
+}
+
+static void release_slot(vkx_t *s, vkx_slot_t *slot)
+{
+	vkDestroyCommandPool(s->device, slot->pool, NULL);
+	vkDestroyDescriptorPool(s->device, slot->descriptors, NULL);
+	vkDestroySemaphore(s->device, slot->acquired, NULL);
+	vkDestroyFence(s->device, slot->fence, NULL);
+	vkx_free(s, &slot->staging);
+	vkx_free(s, &slot->uniforms);
+	free(slot->materials);
+}
+
+void vkx_close(vrx_backend_state_t *base)
+{
+	vkx_t *s = (vkx_t *)base;
+	if (s->device) {
+		release_slot(s, &s->setup);
+		for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
+			release_slot(s, &s->slots[i]);
+		for (unsigned i = 0; i <= VKX_SAMPLERS; i++) {
+			vkDestroyPipelineLayout(s->device, s->layouts[i], NULL);
+			vkDestroyDescriptorSetLayout(s->device, s->materials[i], NULL);
+		}
+		vkDestroyDescriptorSetLayout(s->device, s->storage, NULL);
+		vkDestroyDescriptorSetLayout(s->device, s->uniform, NULL);
+		vkx_release_target(s);
+		if (s->instance)
+			vkDestroyDevice(s->device, NULL);
+	}
+	if (s->surface)
+		SDL_Vulkan_DestroySurface(s->instance, s->surface, NULL);
+	if (s->instance)
+		vkDestroyInstance(s->instance, NULL);
+	free(s);
+}
+
+bool vkx_memory(vkx_t *s, VkMemoryRequirements req, VkMemoryPropertyFlags flags, VkDeviceMemory *memory)
+{
+	for (uint32_t i = 0; i < s->memory.memoryTypeCount; i++) {
+		if (!(req.memoryTypeBits & (1u << i)) || (s->memory.memoryTypes[i].propertyFlags & flags) != flags)
+			continue;
+		VkMemoryAllocateInfo info = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = i};
+		return VKX(vkAllocateMemory(s->device, &info, NULL, memory));
+	}
+	return SDL_SetError("No compatible Vulkan memory type for flags %u", flags);
+}
+
+void vkx_free(vkx_t *s, vkx_buffer_t *b)
+{
+	if (b->mapped)
+		vkUnmapMemory(s->device, b->memory);
+	vkDestroyBuffer(s->device, b->handle, NULL);
+	vkFreeMemory(s->device, b->memory, NULL);
+	*b = (vkx_buffer_t){0};
+}
+
+bool vkx_buffer(vkx_t *s, vkx_buffer_t *b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host)
+{
+	VkBufferCreateInfo info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = bytes, .usage = usage};
+	if (!VKX(vkCreateBuffer(s->device, &info, NULL, &b->handle)))
+		return false;
+	VkMemoryRequirements req;
+	vkGetBufferMemoryRequirements(s->device, b->handle, &req);
+	VkMemoryPropertyFlags flags = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+	if (!vkx_memory(s, req, flags, &b->memory) || !VKX(vkBindBufferMemory(s->device, b->handle, b->memory, 0)) ||
+	    (host && !VKX(vkMapMemory(s->device, b->memory, 0, VK_WHOLE_SIZE, 0, &b->mapped)))) {
+		vkx_free(s, b);
+		return false;
+	}
+	return true;
+}
+
+void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d)
+{
+	vkx_t             *s     = context;
+	VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	switch (d->usage) {
+	case VRX_BUFFER_VERTEX:
+		flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+		break;
+	case VRX_BUFFER_INDEX:
+		flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+		break;
+	case VRX_BUFFER_STORAGE:
+		if (d->byte_size > s->limits.maxStorageBufferRange) {
+			SDL_SetError("VRX storage exceeds maxStorageBufferRange");
+			return NULL;
+		}
+		flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		break;
+	case VRX_BUFFER_COPY_SRC:
+		flags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+		break;
+	case VRX_BUFFER_COPY_DST:
+		break;
+	default:
+		return NULL;
+	}
+	vkx_buffer_t *b = calloc(1, sizeof(*b));
+	if (!b) {
+		SDL_OutOfMemory();
+		return NULL;
+	}
+	if (!vkx_buffer(s, b, ((VkDeviceSize)d->byte_size + 3) & ~(VkDeviceSize)3, flags, d->memory != VRX_MEMORY_GPU)) {
+		free(b);
+		return NULL;
+	}
+	return b;
+}
+
+void vkx_destroy_buffer(void *context, vrx_memory_class_t memory, void *native)
+{
+	(void)memory;
+	vkx_free(context, native);
+	free(native);
+}

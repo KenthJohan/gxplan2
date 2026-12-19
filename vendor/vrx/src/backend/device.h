@@ -3,7 +3,7 @@
 
 /* Opaque equality keys only. The compiler never dereferences native objects. */
 typedef struct {
-	const void *texture, *sampler;
+	uint64_t texture, sampler;
 } vrx_sampler_pair_t;
 
 /* Use the host's monotonic clock for all nested measurements. */
