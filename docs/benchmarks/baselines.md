@@ -89,7 +89,7 @@ First-run stage medians in microseconds. The old build has no partition stage. L
 | phases | 4 | 28.89 | 885.90 | 181.03 | 177.27 | 928.56 | 4,440.98 | 4,114.65 |
 | phases | 8 | 28.84 | 899.48 | 181.13 | 175.37 | 927.33 | 4,107.43 | 3,755.93 |
 
-The new local order stage alone took about 913 µs at eight workers for identical draws, up from 684 µs. For four phases it took 927 µs versus 899 µs, plus 175 µs of partitioning. The faster total time therefore does not imply a cheaper sort. [Milestone 6](../../TODO.md#6-measure-cpu-optimizations-independently) tracks gathering, ordering and the remaining short-frame and cumulative regressions.
+The new local order stage alone took about 913 µs at eight workers for identical draws, up from 684 µs. For four phases it took 927 µs versus 899 µs, plus 175 µs of partitioning. The faster total time therefore does not imply a cheaper sort. [Milestone 6](../../TODO-DONE.md#6-measure-cpu-optimizations-independently) tracks gathering, ordering and the remaining short-frame and cumulative regressions.
 
 ## Upload and memory costs
 
@@ -124,7 +124,7 @@ Optimized begin-through-compile times in ns, median CPU trial of five after one 
 | uploads | 1 | 27,691 | 61,164 | 67,697 | +10.7% | +144.5% |
 | mixed_16MiB | 1 | — | 135,324 | 139,621 | +3.2% | — |
 
-One-worker identical recording rose from 14.00 to 17.97 ns per draw and compilation changed from 25.45 to 25.39 ns per draw. Random materials took 17.39 and 42.01 ns respectively, up from 14.86 and 40.80. The unique-mesh case improved by 5.3% over M4. Empty and one-draw frames cost 311 and 220 ns more. The new stage clocks and phase setup are included even on short frames. These runs cannot isolate their individual costs. [Milestone 6](../../TODO.md#6-measure-cpu-optimizations-independently) tracks the short-frame, recording, ordering, small-write and cumulative regressions.
+One-worker identical recording rose from 14.00 to 17.97 ns per draw and compilation changed from 25.45 to 25.39 ns per draw. Random materials took 17.39 and 42.01 ns respectively, up from 14.86 and 40.80. The unique-mesh case improved by 5.3% over M4. Empty and one-draw frames cost 311 and 220 ns more. The new stage clocks and phase setup are included even on short frames. These runs cannot isolate their individual costs. [Milestone 6](../../TODO-DONE.md#6-measure-cpu-optimizations-independently) tracks the short-frame, recording, ordering, small-write and cumulative regressions.
 
 ### Compiler timing and trust boundaries
 

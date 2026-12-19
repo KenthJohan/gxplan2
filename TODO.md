@@ -8,13 +8,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 
 | Scope | Progress | Evidence |
 |---|---|---|
-| 1–5 | Graph-free compiler complete | [Milestones](TODO-DONE.md#5-separate-batching-allocation-planning-and-t2-emission) |
-| 6A–6F | CPU controls and optimizations verified | [CPU experiments](TODO-DONE.md#6a-benchmark-controls-and-hardware-profiling) |
-| 6G | Verified through 6G.6 | [Integrated evaluation](TODO-DONE.md#6g6-integrated-regression-evaluation) |
-| 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
-| 6I | Verified · [Follow-ups included in 6K.1](TODO-DONE.md#6k1-direct-vulkan-reference) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
-| 6J | Verified | [Renderer ownership](TODO-DONE.md#6j-renderer-ownership-and-public-api-ergonomics) |
-| 6K | Verified through 6K.4 | [Native Vulkan and SDL GPU](TODO-DONE.md#6k-add-a-permanent-native-vulkan-backend) |
+| 1–6 | Complete | [Completed milestones](TODO-DONE.md) |
 | 7–9 | 7A ready · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
@@ -32,10 +26,6 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 | `backend/` | Shared capabilities, validation and retirement with separate native synchronization and GPU execution |
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
-
-## 6. Measure CPU optimizations independently
-
-[6A–6J verified](TODO-DONE.md#6-measure-cpu-optimizations-independently). The [6I follow-ups](docs/benchmarks/vulkan.md#draw-order-and-wraparound) are integrated into the direct Vulkan comparison.
 
 ## 7. Add dependency-driven scheduling and the render graph
 

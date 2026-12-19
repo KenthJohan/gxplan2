@@ -33,7 +33,7 @@ Optimized begin-through-compile nanoseconds. Compare the [first run](../vrx-6a/s
 
 M1 included gathering in sorting and timed compilation separately. Backend and stream begin entered the interval in M2. M4 moved gathering and ordering into compilation. M5 added stage clocks. Single-worker standard runs execute inline, and parallel standard totals include thread creation and join. Compare whole standard totals across those boundaries with caution. M1 has no equivalent persistent-worker series or reliable tail measurements.
 
-One-worker identical and materials remain about 32% and 49% above M1 in the repeat. Small writes still cost 2.46× M1 despite transferring a third as many bytes. The one-draw 1,804 ns trial fell to 872 ns on repeat. Five trials give little evidence for a new regression. See [6B–6F](../../TODO.md#6-measure-cpu-optimizations-independently) for the open recording, ordering, emission and upload investigations.
+One-worker identical and materials remain about 32% and 49% above M1 in the repeat. Small writes still cost 2.46× M1 despite transferring a third as many bytes. The one-draw 1,804 ns trial fell to 872 ns on repeat. Five trials give little evidence for a new regression. See [6B–6F](../../TODO-DONE.md#6-measure-cpu-optimizations-independently) for the open recording, ordering, emission and upload investigations.
 
 ### Persistent elapsed time
 
