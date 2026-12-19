@@ -104,7 +104,7 @@ On 2026-12-18, a [full repeat](../vrx-6i/evaluation/summary.csv) at `b2c1d33` us
 
 Material order reduced bgfx renderer wall time by **8.7%** using unrounded medians. Completed FPS varied in both directions for each API. This experiment changes draw order only. [Scattering VRX matrices](#grouping-before-recording) also changes packing cost.
 
-**Wraparound coverage.** Frames 1, 106 and 207 all fall in the 1,000-draw part of the asteroid cycle for automatic and consecutive VRX. A separate correctness run checked frames 49, 50, 99, 100, 150 and 199 across eight paths. All 48 readbacks agreed, including the 1,001-draw cases. [Follow-ups](../../TODO.md#6i-external-renderer-follow-ups) track integration into the benchmark runner.
+**Wraparound coverage.** Frames 1, 106 and 207 all fall in the 1,000-draw part of the asteroid cycle for automatic and consecutive VRX. A separate correctness run checked frames 49, 50, 99, 100, 150 and 199 across eight paths. All 48 readbacks agreed, including the 1,001-draw cases. The [6K.1 runner](vulkan.md#draw-order-and-wraparound) now includes the order comparison and four transition frames.
 
 ## Shared checks
 

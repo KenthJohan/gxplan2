@@ -517,5 +517,6 @@ constructed expectations for both compilation modes.
 
 The external renderer comparison in `benchmarks/external/README.md`
 uses this public frame contract with a borrowed offscreen target. Its direct
-SDL and bgfx controls own independent command streams and resource lifetimes.
-Neither renderer is a library dependency.
+SDL, Vulkan and bgfx controls own independent command streams and resource
+lifetimes. The [direct Vulkan reference](../../benchmarks/external/README.md#direct-vulkan-reference)
+is an experiment. VRX execution still uses SDL GPU.

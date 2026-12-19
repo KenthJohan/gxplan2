@@ -3,6 +3,7 @@ import gzip
 import unittest
 from pathlib import Path
 
+from native import report
 from paired import summary as paired_summary
 from samples import summary
 
@@ -34,6 +35,33 @@ class Comparison(unittest.TestCase):
             self.assertNotEqual(data, damaged)
             with self.assertRaises(ValueError):
                 list(summary(iter(damaged.splitlines()), ownership=True))
+
+    def test_direct_vulkan(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k1"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        self.assertEqual(report(data), (root / "summary.csv").read_text())
+        for old, new in [
+            (b"image=49 ", b"image=48 "),
+            (b"image=100 ", b"image=99 "),
+            (b"native_draws=1001 ", b"native_draws=1000 "),
+            (b"addresses=10000 ", b"addresses=9999 "),
+            (b"vk_vertex=10000 ", b"vk_vertex=1 "),
+            (b"material_writes=1000 ", b"material_writes=10 "),
+            (b"pushes=1000 ", b"pushes=0 "),
+            (b"case=time-2-", b"case=time-1-"),
+        ]:
+            with self.subTest(field=old):
+                damaged = data.replace(old, new, 1)
+                self.assertNotEqual(data, damaged)
+                with self.assertRaises(ValueError):
+                    report(damaged)
+
+    def test_placement(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k1/placement"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        self.assertEqual(report(data, placement=True), (root / "summary.csv").read_text())
+        with self.assertRaisesRegex(ValueError, "upload placement"):
+            report(data.replace(b"src_flags=7 ", b"src_flags=6 "), placement=True)
 
     def test_paired(self) -> None:
         root = Path(__file__).resolve().parents[2] / "docs/vrx-6j/paired"

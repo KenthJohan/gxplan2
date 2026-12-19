@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6K. Add a permanent native Vulkan backend](#6k-add-a-permanent-native-vulkan-backend).** Start with the direct Vulkan reference. Complete 6K before starting any part of 7.
+**Next → [6K.2 Shared renderer and backend contracts](#6k2-shared-renderer-and-backend-contracts).** Complete 6K before starting any part of 7.
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -12,9 +12,9 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6A–6F | CPU controls and optimizations verified | [CPU experiments](TODO-DONE.md#6a-benchmark-controls-and-hardware-profiling) |
 | 6G | Verified through 6G.6 | [Integrated evaluation](TODO-DONE.md#6g6-integrated-regression-evaluation) |
 | 6H | Verified | [Flecs integration](TODO-DONE.md#6h-flecs-and-vrx-integration-experiments) |
-| 6I | Controls verified · [Two follow-ups](#6i-external-renderer-follow-ups) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
+| 6I | Verified · [Follow-ups included in 6K.1](TODO-DONE.md#6k1-direct-vulkan-reference) | [External renderer comparisons](TODO-DONE.md#6i-external-renderer-comparisons) |
 | 6J | Verified | [Renderer ownership](TODO-DONE.md#6j-renderer-ownership-and-public-api-ergonomics) |
-| 6K | Pending · required before 7 | [Native Vulkan and SDL GPU](#6k-add-a-permanent-native-vulkan-backend) |
+| 6K | Verified through 6K.1 · required before 7 | [Native Vulkan and SDL GPU](#6k-add-a-permanent-native-vulkan-backend) |
 | 7–9 | Pending · depends on 6K | [Target architecture](docs/architecture.md#target-system-architecture) |
 
 ## Architecture and module boundaries
@@ -35,30 +35,13 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 6. Measure CPU optimizations independently
 
-[6A–6J verified](TODO-DONE.md#6-measure-cpu-optimizations-independently). Keep the independent 6I follow-ups below separate from graph work.
-
-### 6I. External renderer follow-ups
-
-The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls needed for 6J. Both follow-ups remain ready.
-
-- [ ] Add material ordering alongside mesh ordering for resident asteroid bins in direct SDL and bgfx. Alternate run order with identical instance storage. Verify matching images, 1,000 draws, 50,000 instances and one 4 MB upload per frame. Compare recording, total renderer time, GPU time and completed FPS across repeats before selecting a strategy.
-- [ ] Add a separate correctness run for asteroid frames 49, 50, 99 and 100. Compare full images against strict VRX across all eight paths and check the 1,000 → 1,001 → 1,000 draw transition in automatic and consecutive VRX. Keep readbacks outside the throughput series.
+[6A–6J verified](TODO-DONE.md#6-measure-cpu-optimizations-independently). The [6I follow-ups](docs/benchmarks/vulkan.md#draw-order-and-wraparound) are integrated into the direct Vulkan comparison.
 
 ## 6K. Add a permanent native Vulkan backend
 
 **Depends on 6J. Blocks all of 7, including 7A.** Maintain native Vulkan and SDL GPU as supported backends for the same VRX renderer. Benchmark results guide optimization priorities. Backend support is unconditional.
 
-The [resident asteroid comparison](docs/benchmarks/external.md#equivalent-images-with-resident-geometry) measured 180 µs of GPU time through VRX and SDL, 179 µs through direct SDL and 58 µs through bgfx in the first run. Shader, descriptor, storage and synchronization differences leave the cause open. Use unique geometry as a separate CPU submission control.
-
-### 6K.1 Direct Vulkan reference
-
-- [ ] Add an independent offscreen Vulkan path under `benchmarks/external/`. Start with one queue, three frames in flight and the same scene inputs, shader math, target, clear, resource contents and draw order as direct SDL. Match SPIR-V, binding layout, offsets and transfer regions where possible. Record every unavoidable difference.
-- [ ] Start with the existing mesh-ordered resident asteroid bins. Compare 1,000 draws, 50,000 instances and one 4 MB upload. Keep the separate 6I material-order experiment at fixed matrix placement and the wraparound readbacks for frames 49, 50, 99 and 100. Apply each strategy's expected draw count, including the consecutive VRX transition.
-- [ ] Repeat with 10k unique meshes on direct SDL and Vulkan. Hold residency, uploads and draw order fixed. Compare per-draw slice bindings with [packed geometry](docs/benchmarks/policies.md#vertex-and-index-rebinding). Test first index alone, base vertex alone and both together. Audit native binds and offsets separately from timing.
-- [ ] On resident asteroids, compare descriptor updates with cached material and frame descriptor sets, varying each independently. Separately compare the per-draw instance record base in a uniform buffer versus a Vulkan push constant. Keep lookup math and instance placement fixed. Record required shader and pipeline layout differences.
-- [ ] Vary other shader code, buffer placement and synchronization individually where controllable. Preserve required barriers. Check full images against strict VRX and run validation outside timed runs. Leave confounded results explicitly unresolved.
-
-**Exit criterion.** A reproducible comparison shows which changes affect renderer wall time, GPU time and completed FPS, or bounds what remains unexplained. Publish timings and controls even if Vulkan offers no advantage.
+[6K.1 Direct Vulkan reference verified](TODO-DONE.md#6k1-direct-vulkan-reference). Retain the [staging controls](docs/benchmarks/vulkan.md#staging-placement) and [independent draw offsets](docs/benchmarks/vulkan.md#geometry-addressing) when comparing backends. The reference lives under `benchmarks/external/`.
 
 ### 6K.2 Shared renderer and backend contracts
 
@@ -152,7 +135,7 @@ The [resident asteroid comparison](docs/benchmarks/external.md#equivalent-images
 - [ ] Add indirect draw support to T2 and backend capability reporting. Verify CPU-generated arguments against direct and instanced rendering first.
 - [ ] Add compute frustum culling and argument generation, then evaluate occlusion culling. Declare compute-write to indirect-read and shader-read dependencies. Test empty visibility, capacity limits and visibility changes.
 - [ ] Select direct, instanced or indirect execution using capabilities and workload measurements. Evaluate bindless resources and meshlets separately on supporting backends.
-- [ ] Extend the [6K direct Vulkan reference](#6k1-direct-vulkan-reference) and permanent comparisons with multi-draw indirect where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes.
+- [ ] Extend the [6K direct Vulkan reference](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with multi-draw indirect where supported. Compare GPU visibility against the [6H CPU controls](docs/benchmarks/flecs.md#visibility-and-reuse) on the same scenes.
 
 **Done when** GPU-generated work matches the reference scene and improves measured frame time on the target workload.
 
@@ -201,7 +184,7 @@ For each milestone, update the library README and types first, then implementati
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
-| Native Vulkan backend and controls | Planned `vendor/vrx/src/backend/vulkan/`, shared `vendor/vrx/src/backend/device.h`, `benchmarks/external/` and `benchmarks/support/gpu/` |
+| Native Vulkan backend and controls | Planned `vendor/vrx/src/backend/vulkan/`, shared `vendor/vrx/src/backend/device.h`, [direct reference](benchmarks/external/vulkan.c), [runner and checker](benchmarks/external/native.py) and [native audit](benchmarks/support/gpu/external_audit.h) |
 | SDL backend | `vendor/vrx/include/vrx/vrx_t2_sdlgpu.h`, `vendor/vrx/src/backend/device.h`, `vendor/vrx/src/backend/sdlgpu/internal.h`, `vendor/vrx/src/backend/sdlgpu/{renderer,submit,validate,replay}.c` |
 | Flecs experiments | [Application and file map](benchmarks/flecs/README.md#experiment-code), [runner](benchmarks/flecs/tools/run.sh), [replay checks](benchmarks/flecs/tools/vrx_flecs_audit.c), [simulation kernel](benchmarks/support/simulation/vrx_simulation.h), [shared grid assets](benchmarks/support/gpu/vrx_gpu_assets.h) and [timestamp layer manifest](benchmarks/support/gpu/vrx_timing.json) |
 | External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [ownership comparison](benchmarks/external/ownership.sh), [sample checks](benchmarks/external/samples.py), [paired checks](benchmarks/external/paired.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |

@@ -115,3 +115,68 @@ posix_memalign by the linked executable inside setup and rendering.
 Warm-up and steady totals exclude scene preparation, readbacks and dynamic
 libraries. The checker also compares occupied T1, T2 and peak working bytes
 per frame between paths. See the [6J report](../../docs/benchmarks/ownership.md).
+
+## Direct Vulkan reference
+
+The [6K.1 runner](native.py) uses the same scene, clocks and instrumented
+Vulkan queue as the 6I controls. Build with the pinned dependencies above,
+glslangValidator and the Khronos validation layer. Select one hardware ICD
+and a display where SDL chooses BGRA8 UNORM.
+
+```sh
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+out=$(mktemp -d)
+bash benchmarks/external/build.sh "$out/build" --vulkan
+python3 -B benchmarks/external/native.py "$out/results" "$out/build"
+python3 -B benchmarks/external/native.py "$out/placement" "$out/build" --placement
+python3 -B benchmarks/external/native.py "$out/results" | cmp - "$out/results/summary.csv"
+```
+
+The independent [Vulkan renderer](vulkan.c) owns one graphics queue, three
+fenced slots, one offscreen target and resident local-index triangles.
+Direct paths keep matrices in input order and scatter only the index records.
+On asteroids, material order visits the same bins and preserves each bin's
+record offset. On unique meshes, address each packed buffer independently
+by binding its slice or passing an element offset to the draw.
+
+| Asteroid control | Change from mesh order with updated descriptors |
+|---|---|
+| material | Visit mesh bins by texture, then mesh |
+| cache-material | Reuse immutable texture sets |
+| cache-frame | Reuse storage and dynamic uniform sets per slot |
+| cached | Reuse both groups |
+| push | Replace the dynamic uniform with a four-byte vertex push constant |
+| shader | Use the two position components and translation column explicitly |
+| host-uniform | Move mapped uniforms from device-local to uncached host memory |
+| uncached-upload | Use uncached host memory for frame staging instead of host-cached |
+| local-upload | Stage directly in mapped device-local memory |
+| local-copy | Pack into ordinary host memory, then memcpy into local-upload staging |
+| slots | Give each slot a separate storage destination |
+| broad | Widen the storage barriers to all commands |
+
+The push case keeps four bound sets with an empty set 1. Its companion
+shader uses the same record arithmetic. The shader-only case keeps the
+uniform. Run audits, full-image comparisons and validation separately
+from warmed timing. The direct Vulkan path is a benchmark dependency only.
+
+Use Vulkan 1.1 or later with coherent host memory (cached and uncached)
+and coherent host-visible device-local memory. The runner requires loader
+layer diagnostics and synchronization validation. It checks all Vulkan
+and SDL variants under validation, then audits native bindings and
+readbacks in fresh processes. Only the time phase contributes percentiles.
+The separate `--placement` matrix includes the two local staging cases.
+Each case header gives phase, repeat, scene, API, mode and variant in that
+order. API 5 is direct Vulkan. Image ordinals start at one.
+
+Recheck the [published runs](../../docs/benchmarks/vulkan.md) and shader
+header digests with the same shader compilers and build directory.
+
+```sh
+saved=docs/vrx-6k1
+for d in "$saved" "$saved/repeat"; do
+    python3 -B benchmarks/external/native.py "$d" | cmp - "$d/summary.csv"
+done
+python3 -B benchmarks/external/native.py "$saved/placement" --placement | cmp - "$saved/placement/summary.csv"
+head -5 "$saved/shaders.sha256" | (cd "$out/build" && sha256sum -c -)
+tail -2 "$saved/shaders.sha256" | sha256sum -c -
+```

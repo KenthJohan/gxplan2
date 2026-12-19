@@ -15,12 +15,21 @@ struct InstanceIndex {
 layout(set = 0, binding = 1, std140) readonly buffer InstanceIndexTable {
     InstanceIndex indices[];
 };
+#ifdef PUSH_BASE
+layout(push_constant) uniform TransformIndex {
+#else
 layout(set = 1, binding = 0, std140) uniform TransformIndex {
+#endif
     uint index;
 } transform;
 
 void main() {
     uint modelIndex = indices[transform.index + uint(gl_InstanceIndex)].index;
+#ifdef AFFINE_XY
+    mat4 m = models[modelIndex];
+    gl_Position = m[0] * position.x + m[1] * position.y + m[3];
+#else
     gl_Position = models[modelIndex] * vec4(position, 0.0, 1.0);
+#endif
     vertex_color = color;
 }

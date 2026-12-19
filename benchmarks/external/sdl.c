@@ -26,7 +26,11 @@ static void init_graphics(bool managed)
 	device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
 	REQUIRE(window && device && SDL_ClaimWindowForGPUDevice(device, window));
 	SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(device, window);
+#ifdef VRX_DIRECT_VULKAN
+	REQUIRE(format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM);
+#else
 	REQUIRE(format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+#endif
 	target   = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){.type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1});
 	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = PIXELS * 4});
 	REQUIRE(target && download);
@@ -329,12 +333,14 @@ static void render_direct(const SceneInput *s, Observation *o)
 	SDL_GPURenderPass     *pass  = SDL_BeginGPURenderPass(cmd, &color, 1, NULL);
 	CHECK(pass);
 	for (unsigned j = 0; j < o->draws; j++) {
-		Draw d        = draws[j];
-		bool bind     = !s->resident && (!j || d.mesh != draws[j - 1].mesh);
-		bool material = !j || d.material != draws[j - 1].material;
-		direct_draw(cmd, pass, buffers, pipeline, material ? pairs + d.material : NULL, !j, bind, bind,
-		bind ? d.mesh * 60 : 0, bind ? d.mesh * 6 : 0,
-		s->resident ? 3 * d.mesh : 0, s->resident ? (int32_t)(3 * d.mesh) : 0, 4 * s->count + d.first, d.count);
+		Draw d           = draws[j];
+		bool changed     = !j || d.mesh != draws[j - 1].mesh;
+		bool first_index = s->controls.addressing & FIRST_INDEX;
+		bool base_vertex = s->controls.addressing & BASE_VERTEX;
+		bool material    = !j || d.material != draws[j - 1].material;
+		direct_draw(cmd, pass, buffers, pipeline, material ? pairs + d.material : NULL, !j, changed && !base_vertex, changed && !first_index,
+		base_vertex ? 0 : d.mesh * 60, first_index ? 0 : d.mesh * 6,
+		first_index ? 3 * d.mesh : 0, base_vertex ? (int32_t)(3 * d.mesh) : 0, 4 * s->count + d.first, d.count);
 	}
 	SDL_EndGPURenderPass(pass);
 	uint64_t recorded = SDL_GetTicksNS();

@@ -40,7 +40,7 @@ In a [six-order rotation](../vrx-6j/rotation/samples.log.gz) each API took each 
 
 The [paired test](../vrx-6j/paired/samples.log.gz) kept the renderer, producer and resident materials fixed, switching end calls every frame and reversing starting parity twice. Four processes each supplied 750 continuous and 750 drained observations per path after warm-up. The [run summaries](../vrx-6j/paired/summary.csv) give wall P50 / P95 / P99 of 339.8 / 370.9 / 405.8 µs with explicit calls and 340.1 / 365.7 / 407.6 µs with managed end. The compile-through-submit interval itself had P99 of 239.4 vs 233.1 µs. Drained latency P99 was 722 vs 780 µs, changing direction with starting parity. These checks do not reproduce a steady-state regression attributable to frame management. They give no guarantee about individual stalls, other hardware or multithreaded production.
 
-Across the four series, 79,609 timestamped frames matched expected native draws, instances, regions and bytes. All 951 readbacks passed. Resident paths used one copy, matched paths three. The 50k asteroid workload retained the 1,000 / 1,001 draw variation in the resident path. Readbacks sample three frames per process, so the separate [6I wraparound check](../../TODO.md#6i-external-renderer-follow-ups) remains useful.
+Across the four series, 79,609 timestamped frames matched expected native draws, instances, regions and bytes. All 951 readbacks passed. Resident paths used one copy, matched paths three. The 50k asteroid workload retained the 1,000 / 1,001 draw variation in the resident path. Readbacks sample three frames per process, so the separate [6I wraparound check](vulkan.md#draw-order-and-wraparound) remains useful.
 
 ## Setup and storage
 

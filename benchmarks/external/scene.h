@@ -7,7 +7,23 @@ typedef enum { REPEATED,
 	VARIED,
 	ROCKS,
 	PAINTER } Workload;
+typedef enum {
+	SLICES      = 0,
+	FIRST_INDEX = 1,
+	BASE_VERTEX = 2,
+	PACKED      = FIRST_INDEX | BASE_VERTEX
+} Addressing;
+typedef enum { HOST_CACHED,
+	HOST_UNCACHED,
+	DEVICE_MAPPED,
+	DEVICE_COPY } Staging;
 typedef struct {
+	Addressing addressing;
+	Staging    staging;
+	bool       material_order, cache_material, cache_frame, push, shader, slots, broad, host_uniform;
+} Controls;
+typedef struct {
+	Controls  controls;
 	Workload  kind;
 	bool      resident, batch, binned;
 	unsigned  count, meshes, vertices_B, indices_B;
@@ -33,7 +49,7 @@ typedef struct {
 	void (*fini)(void);
 } Renderer;
 
-extern const Renderer managed_renderer, explicit_renderer, vrx_renderer, direct_renderer, bgfx_renderer;
+extern const Renderer managed_renderer, explicit_renderer, vrx_renderer, direct_renderer, bgfx_renderer, vulkan_renderer;
 unsigned              bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatter_matrices);
 unsigned              plan_draws(const SceneInput *s, Draw *draws, void *storage);
 void                  wait_device(void);

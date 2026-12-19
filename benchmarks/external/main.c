@@ -35,8 +35,11 @@ unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatte
 	for (unsigned i = 0; i < (rocks ? MESHES : MATERIALS); i++) {
 		if (!counts[i])
 			continue;
-		cursor[i]     = offset;
-		draws[used++] = (Draw){rocks ? i : 0, rocks ? i % TEXTURES : i, offset, counts[i]};
+		cursor[i] = offset;
+		/* Record offsets follow mesh order even when draws visit texture runs. */
+		unsigned rank = s->controls.material_order ? (i % TEXTURES) * (MESHES / TEXTURES) + i / TEXTURES : used;
+		used++;
+		draws[rank] = (Draw){rocks ? i : 0, rocks ? i % TEXTURES : i, offset, counts[i]};
 		offset += counts[i];
 	}
 	for (unsigned j = 0; j < n; j++) {
@@ -47,6 +50,8 @@ unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatte
 		else
 			memcpy((uint32_t *)storage + 16 * n + 4 * dest, (uint32_t[]){j, 0, 0, 0}, 16);
 	}
+	if (s->controls.material_order)
+		REQUIRE(used == MESHES && MESHES % TEXTURES == 0);
 	return used;
 }
 
@@ -144,14 +149,75 @@ int __wrap_posix_memalign(void **ptr, size_t align, size_t bytes)
 }
 #endif
 
+#ifdef VRX_DIRECT_VULKAN
+static Controls experiment(const char *name, Workload scene, int api, bool resident)
+{
+	Controls c = {.addressing = resident ? PACKED : SLICES};
+	if (!strcmp(name, "default"))
+		return c;
+	REQUIRE(resident);
+	if (scene == UNIQUE_MESH) {
+		REQUIRE(api == 1 || api == 5);
+		if (!strcmp(name, "first-index"))
+			c.addressing = FIRST_INDEX;
+		else if (!strcmp(name, "base-vertex"))
+			c.addressing = BASE_VERTEX;
+		else {
+			REQUIRE(!strcmp(name, "slices"));
+			c.addressing = SLICES;
+		}
+	} else {
+		REQUIRE(scene == ROCKS);
+		if (!strcmp(name, "material")) {
+			REQUIRE(api == 1 || api == 2 || api == 5);
+			c.material_order = true;
+		} else {
+			REQUIRE(api == 5);
+			c.cache_frame    = !strcmp(name, "cache-frame") || !strcmp(name, "cached");
+			c.cache_material = !strcmp(name, "cache-material") || !strcmp(name, "cached");
+			c.push           = !strcmp(name, "push");
+			c.shader         = !strcmp(name, "shader");
+			c.slots          = !strcmp(name, "slots");
+			c.broad          = !strcmp(name, "broad");
+			c.host_uniform   = !strcmp(name, "host-uniform");
+			if (!strcmp(name, "uncached-upload"))
+				c.staging = HOST_UNCACHED;
+			if (!strcmp(name, "local-upload"))
+				c.staging = DEVICE_MAPPED;
+			if (!strcmp(name, "local-copy"))
+				c.staging = DEVICE_COPY;
+			REQUIRE(c.cache_frame || c.cache_material || c.push || c.shader || c.slots || c.broad || c.host_uniform || c.staging != HOST_CACHED);
+		}
+	}
+	return c;
+}
+#endif
+
 int main(int argc, char **argv)
 {
+	bool     timed = false, audit = false;
+	unsigned total = TOTAL;
+#ifdef VRX_DIRECT_VULKAN
+	REQUIRE(argc == 8);
+	timed = !strcmp(argv[7], "time");
+	audit = !strcmp(argv[7], "audit");
+	if (!timed && !audit) {
+		REQUIRE(!strcmp(argv[7], "validate"));
+		total = VRX_FRAMES_IN_FLIGHT + 1;
+	}
+#else
 	REQUIRE(argc == 6);
+#endif
 	int which = atoi(argv[1]);
 #ifdef VRX_OWNERSHIP
 	REQUIRE(which == 0 || which == 3 || which == 4);
 	const Renderer *r = which == 0 ? &vrx_renderer : which == 3 ? &explicit_renderer :
 	                                                              &managed_renderer;
+#elif defined(VRX_DIRECT_VULKAN)
+	REQUIRE(which == 0 || which == 1 || which == 2 || which == 5);
+	const Renderer *r = which == 5 ? &vulkan_renderer : which == 2 ? &bgfx_renderer :
+	                                                    which == 1 ? &direct_renderer :
+	                                                                 &vrx_renderer;
 #else
 	REQUIRE(which >= 0 && which < 3);
 	const Renderer *r = ((const Renderer *[]){&vrx_renderer, &direct_renderer, &bgfx_renderer})[which];
@@ -165,6 +231,11 @@ int main(int argc, char **argv)
 	REQUIRE(which == 0 || mode == MATCHED || mode == RESIDENT);
 	SceneInput s = {.kind = atoi(argv[2]), .resident = mode == RESIDENT || mode == BINNED, .batch = mode != MATCHED, .binned = mode == BINNED};
 	REQUIRE(s.kind <= PAINTER);
+	s.controls.addressing = s.resident ? PACKED : SLICES;
+#ifdef VRX_DIRECT_VULKAN
+	REQUIRE(which != 5 || (s.resident && (s.kind == ROCKS || s.kind == UNIQUE_MESH)));
+	s.controls = experiment(argv[6], s.kind, which, s.resident);
+#endif
 	REQUIRE(!atoi(argv[5]) || (!which && mode == MATCHED));
 	World world;
 	Frame f = {0};
@@ -199,7 +270,7 @@ int main(int argc, char **argv)
 	unsigned setup_calls = allocations, warm_calls = 0, steady_calls = 0;
 #endif
 	Observation samples[TOTAL] = {0};
-	for (unsigned k = 0; k < TOTAL; k++) {
+	for (unsigned k = 0; k < total; k++) {
 		Observation *o = samples + k;
 		if (k == WARM + SAMPLES)
 			wait_device();
@@ -226,11 +297,15 @@ int main(int argc, char **argv)
 			wait_device();
 			o->latency = SDL_GetTicksNS() - start;
 		}
-		if (k == 0 || k == WARM + SAMPLES - 1 || k == TOTAL - 1) {
+		bool wrap = audit && s.kind == ROCKS && (k == 48 || k == 49 || k == 98 || k == 99);
+		if (!timed && (wrap || k == 0 || k == WARM + SAMPLES - 1 || k == total - 1)) {
 			if (f.world)
 				check_world(f.world);
 			char path[4096];
 			REQUIRE(snprintf(path, sizeof path, "%s-%u", argv[4], k) < (int)sizeof path);
+#ifdef VRX_DIRECT_VULKAN
+			printf("image=%u ", k + 1);
+#endif
 			verify(&s, r, path, atoi(argv[5]));
 		}
 	}
@@ -239,7 +314,7 @@ int main(int argc, char **argv)
 	printf("setup_calls=%u warm_calls=%u steady_calls=%u ", setup_calls, warm_calls, steady_calls);
 #endif
 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
-	for (unsigned k = 0; k < TOTAL; k++) {
+	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];
 		printf("frame=%u prepare_ns=%" PRIu64 " prepare_cpu_ns=%" PRIu64 " begin_ns=%" PRIu64 " pack_ns=%" PRIu64 " record_ns=%" PRIu64 " compile_ns=%" PRIu64 " submit_ns=%" PRIu64 " wall_ns=%" PRIu64 " cpu_ns=%" PRIu64 " latency_ns=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%" PRIu64 " peak_B=%" PRIu64 " draws=%u\n",
 		k + 1, o.prepare, o.prepare_cpu, o.begin, o.pack, o.record, o.compile, o.submit, o.wall, o.cpu, o.latency, o.t1, o.t2, o.peak, o.draws);

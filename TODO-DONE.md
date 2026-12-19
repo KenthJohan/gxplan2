@@ -4,9 +4,17 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6K.1 Direct Vulkan reference
+
+Verified 2026-12-19 on `e2927f7` plus this change. [Results](docs/benchmarks/vulkan.md) · [Raw samples](docs/vrx-6k1/) · [Reproduction](benchmarks/external/README.md#direct-vulkan-reference) · [Open parent](TODO.md#6k-add-a-permanent-native-vulkan-backend)
+
+Acceptance required an independent one-queue, three-slot offscreen reference, full strict VRX images, native work and offset audits, separate validation and reproducible wall, GPU and completed FPS comparisons. Resident asteroids isolated material and frame caching, uniform vs push base, shader math, placement and synchronization. Resident 10k unique meshes varied first index and base vertex independently on SDL and Vulkan. Both 6I follow-ups passed with fixed-placement order comparisons and frames 49, 50, 99 and 100 across the original eight strategies, including the 1,000 → 1,001 → 1,000 draw transition.
+
+The shared checks, 57,133 paired frames and 501 readbacks passed. On one RTX 5080, mapped device-local staging cut asteroid GPU time from 179 to 45 µs while increasing renderer wall from 284 to 346 µs. A 13 µs difference from bgfx remains confounded. Both offsets helped in every unique-mesh pair for this shader. VRX execution and example support remain SDL-only pending 6K.2–6K.3.
+
 ## 6. Measure CPU optimizations independently
 
-Verified 2026-12-18 through 6J. Acceptance required verified 6A–6J, measured benefits and documented tradeoffs for retained optimizations and the shared checks. See the [benchmark history](docs/benchmarks.md), [integrated evaluation](docs/benchmarks/integrated.md) and [engineering decisions](docs/engineering-findings.md). The [two independent 6I follow-ups](TODO.md#6i-external-renderer-follow-ups) remain active.
+Verified 2026-12-18 through 6J. Acceptance required verified 6A–6J, measured benefits and documented tradeoffs for retained optimizations and the shared checks. See the [benchmark history](docs/benchmarks.md), [integrated evaluation](docs/benchmarks/integrated.md) and [engineering decisions](docs/engineering-findings.md). The [two independent 6I follow-ups](#6k1-direct-vulkan-reference) were verified with 6K.1.
 
 ## 6J. Renderer ownership and public API ergonomics
 
@@ -24,7 +32,7 @@ Acceptance covered equal physical work and equivalent images across VRX, indepen
 
 On one RTX 5080, direct SDL led matched renderer CPU. VRX batching helped repeated, material and asteroid workloads. Grouping by material before recording helped again. Keep consecutive asteroid runs as a control because the binning ranking varied. Strict UI and unique geometry retained all draws. Results cover specific single-threaded Vulkan paths with different resource policies and shader binaries.
 
-The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls for 6J and 9. Material ordering improved bgfx renderer time, leaving the best resident asteroid strategy open. Additional wraparound images matched. Integrating both experiments into the runner remains [open](TODO.md#6i-external-renderer-follow-ups).
+The [independent evaluation](docs/benchmarks/external.md#independent-evaluation) confirmed the controls for 6J and 9. Material ordering improved bgfx renderer time, leaving the best resident asteroid strategy open. Additional wraparound images matched. Both experiments are now part of [6K.1](#6k1-direct-vulkan-reference).
 
 ## 6H. Flecs and VRX integration experiments
 

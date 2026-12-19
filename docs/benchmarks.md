@@ -21,6 +21,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 6H | [Flecs integration](benchmarks/flecs.md) | Extraction, grouping, layout, visibility, simulation overlap and clustered or scattered updates |
 | 6I | [External renderers](benchmarks/external.md) | Matched and resident VRX, direct SDL and bgfx, automatic batching and producer grouping |
 | 6J | [Renderer ownership](benchmarks/ownership.md) | Explicit and managed frames, residency, setup and lifetime costs |
+| 6K.1 | [Direct Vulkan](benchmarks/vulkan.md) | Staging memory, geometry offsets, descriptor caching, instance base and asteroid order |
 
 ## Using saved samples
 
@@ -56,6 +57,7 @@ python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.cs
 | [Milestone 6H](vrx-6h/after.csv) | Same inline regression suite alongside [Flecs extraction](benchmarks/flecs.md) | 32 |
 | [Milestone 6I](vrx-6i/after.csv) | Same inline regression suite alongside [external renderers](benchmarks/external.md) |
 | [Milestone 6J](vrx-6j/after.csv) | Same inline regression suite alongside [renderer ownership](benchmarks/ownership.md) | 32 |
+| [Milestone 6K.1](vrx-6k1/after.csv) | Same inline regression suite alongside [direct Vulkan](benchmarks/vulkan.md) | 32 |
 
 The [completion records](../TODO-DONE.md) summarize verification. All standard CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
 

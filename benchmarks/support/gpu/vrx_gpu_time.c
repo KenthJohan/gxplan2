@@ -34,6 +34,14 @@ static uint64_t        mask;
 static uint32_t        recordings;
 static bool            rendered[MAX_RECORDINGS];
 
+#define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
+#define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
+
+#if defined(VRX_BENCH_EXTERNAL) && defined(VRX_BENCH_AUDIT)
+#define EXTERNAL_AUDIT
+#include "external_audit.h"
+#endif
+
 #ifdef VRX_BENCH_SCALING
 #if defined(VRX_BENCH_POLICIES) && defined(VRX_BENCH_AUDIT)
 static VkBuffer     vertex_buffer, index_buffer;
@@ -61,6 +69,9 @@ uint32_t first, int32_t base, uint32_t instance_base)
 #else
 	assert(!first && !base);
 #endif
+#ifdef EXTERNAL_AUDIT
+	audit_draw(draws[recordings], first, base);
+#endif
 	++draws[recordings];
 	instances[recordings] += count;
 	next_draw(cmd, indices, count, first, base, instance_base);
@@ -69,9 +80,6 @@ uint32_t first, int32_t base, uint32_t instance_base)
 
 static uint32_t regions[MAX_RECORDINGS];
 static uint64_t transferred[MAX_RECORDINGS];
-
-#define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
-#define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
 
 #ifdef VRX_BENCH_AUDIT
 /* Count native state only in the untimed audit process. */
@@ -85,6 +93,13 @@ static void VKAPI_CALL bind_pipeline(VkCommandBuffer cmd, VkPipelineBindPoint po
 }
 static void VKAPI_CALL bind_sets(VkCommandBuffer cmd, VkPipelineBindPoint point, VkPipelineLayout layout, uint32_t first, uint32_t count, const VkDescriptorSet *bindings, uint32_t offsets, const uint32_t *dynamic)
 {
+#ifdef EXTERNAL_AUDIT
+	if (audit.enabled) {
+		assert(!first && count == 4 && offsets == !audit.push);
+		if (!audit.push)
+			assert(*dynamic == (draws[recordings] % audit.per_page) * audit.stride);
+	}
+#endif
 	sets[recordings] += count;
 	DEVICE_FN(CmdBindDescriptorSets)
 	(cmd, point, layout, first, count, bindings, offsets, dynamic);
@@ -95,6 +110,12 @@ static void VKAPI_CALL bind_vertices(VkCommandBuffer cmd, uint32_t first, uint32
 	assert(first == 0 && count == 1 && buffers[0] == vertex_buffer);
 	vertex_offset = offsets[0];
 #endif
+#ifdef EXTERNAL_AUDIT
+	if (audit.enabled) {
+		assert(!first && count == 1 && *buffers == audit.vertices);
+		audit.vertex = *offsets;
+	}
+#endif
 	vertices[recordings] += count;
 	DEVICE_FN(CmdBindVertexBuffers)
 	(cmd, first, count, buffers, offsets);
@@ -104,6 +125,12 @@ static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDevi
 #ifdef VRX_BENCH_POLICIES
 	assert(type == VK_INDEX_TYPE_UINT16 && buffer == index_buffer);
 	index_offset = offset;
+#endif
+#ifdef EXTERNAL_AUDIT
+	if (audit.enabled) {
+		assert(type == VK_INDEX_TYPE_UINT16 && buffer == audit.indices);
+		audit.index = offset;
+	}
 #endif
 	++indices[recordings];
 	DEVICE_FN(CmdBindIndexBuffer)
@@ -156,6 +183,11 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 #ifdef VRX_BENCH_SCALING
 	assert(props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU || props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
 #endif
+#ifdef EXTERNAL_AUDIT
+	audit_init(&props.limits);
+	INSTANCE_FN(GetPhysicalDeviceMemoryProperties)
+	(physical, &audit.memory);
+#endif
 	ns_per_tick = props.limits.timestampPeriod;
 	uint32_t n  = 0;
 	INSTANCE_FN(GetPhysicalDeviceQueueFamilyProperties)
@@ -187,8 +219,27 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 static struct {
 	VkDeviceMemory handle;
 	VkDeviceSize   size;
+#ifdef EXTERNAL_AUDIT
+	uint32_t type;
+#endif
 } allocations[4096];
 static unsigned allocation_count;
+
+#ifdef EXTERNAL_AUDIT
+static VkResult VKAPI_CALL bind_memory(VkDevice dev, VkBuffer buffer, VkDeviceMemory allocation, VkDeviceSize offset)
+{
+	VkResult result = DEVICE_FN(BindBufferMemory)(dev, buffer, allocation, offset);
+	if (result == VK_SUCCESS) {
+		unsigned i = 0;
+		while (i < allocation_count && allocations[i].handle != allocation)
+			++i;
+		assert(i < allocation_count && audit.used < 4096);
+		audit.bindings[audit.used].buffer  = buffer;
+		audit.bindings[audit.used++].flags = audit.memory.memoryTypes[allocations[i].type].propertyFlags;
+	}
+	return result;
+}
+#endif
 
 static VkResult VKAPI_CALL allocate_memory(VkDevice dev, const VkMemoryAllocateInfo *info,
 const VkAllocationCallbacks *allocator, VkDeviceMemory *out)
@@ -196,6 +247,9 @@ const VkAllocationCallbacks *allocator, VkDeviceMemory *out)
 	VkResult result = DEVICE_FN(AllocateMemory)(dev, info, allocator, out);
 	if (result == VK_SUCCESS) {
 		assert(allocation_count < 4096);
+#ifdef EXTERNAL_AUDIT
+		allocations[allocation_count].type = info->memoryTypeIndex;
+#endif
 		allocations[allocation_count].handle = *out;
 		allocations[allocation_count++].size = info->allocationSize;
 	}
@@ -307,6 +361,9 @@ static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer d
 		first_index  = copies[0].dstOffset;
 	}
 #endif
+#ifdef EXTERNAL_AUDIT
+	audit_copy(src, dst, count, copies);
+#endif
 	regions[recordings] += count;
 	for (uint32_t i = 0; i < count; ++i)
 		transferred[recordings] += copies[i].size;
@@ -361,6 +418,10 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		uint64_t interval = (uint64_t)(((ticks[1] - previous_end) & mask) * ns_per_tick);
 		previous_end      = ticks[1];
 #ifdef VRX_BENCH_AUDIT
+#ifdef EXTERNAL_AUDIT
+		printf(" src_flags=%u dst_flags=%u", audit.source[i], audit.destination[i]);
+		printf(" addresses=%u storage_writes=%u uniform_writes=%u material_writes=%u pushes=%u per_page=%u", audit.checks[i], audit.writes[i], audit.uniforms[i], audit.images[i], audit.pushes[i], audit.per_page);
+#endif
 		printf(" vk_pipeline=%u vk_sets=%u vk_vertex=%u vk_index=%u", pipelines[i], sets[i], vertices[i], indices[i]);
 #endif
 		printf(" native_draws=%u native_instances=%" PRIu64 " end_interval_ns=%" PRIu64, draws[i], instances[i], interval);
@@ -403,6 +464,11 @@ static PFN_vkVoidFunction intercept(const char *name)
 #ifdef VRX_BENCH_SCALING
 	HOOK(CmdDrawIndexed, draw_indexed);
 #ifdef VRX_BENCH_AUDIT
+#ifdef EXTERNAL_AUDIT
+	HOOK(BindBufferMemory, bind_memory);
+	HOOK(UpdateDescriptorSets, update_sets);
+	HOOK(CmdPushConstants, push_constants);
+#endif
 	HOOK(CmdBindPipeline, bind_pipeline);
 	HOOK(CmdBindDescriptorSets, bind_sets);
 	HOOK(CmdBindVertexBuffers, bind_vertices);
