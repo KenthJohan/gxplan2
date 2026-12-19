@@ -48,7 +48,7 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. The explicit sequence and worker path are implemented. The graph path remains a Milestone 7 target.
+Arrows show data and control flow. The explicit sequence and worker path are implemented. The graph path is a Milestone 7 target. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
 
 ```mermaid
 flowchart TD
@@ -56,6 +56,11 @@ flowchart TD
     App --> Sequence[Explicit pass sequence]
     App -->|Optional synchronous executor| Compiler
     App -.-> Graph[Optional T0 render graph]
+    App -.-> Requests[Persistent update requests]
+    Requests -.-> Selection[Choose updates and completed versions]
+    Resources -.->|Valid retained results| Selection
+    Selection -.->|Selected producers and inputs| Graph
+    Selection -.->|Work to record this frame| Workers
     Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
     Sequence --> Compiler
     Graph -.->|Live passes and constraints| Compiler
@@ -70,6 +75,24 @@ flowchart TD
     Native -->|Submission outcome and completion proof| Backend
     Backend -->|Retire completed references| Resources
 ```
+
+## Target temporal scheduling
+
+[Milestone 8C](../TODO.md#8c-evaluate-temporal-scheduling-and-frame-budgets) evaluates whether VRX can use application priorities to spread optional work across frames. The current renderer executes an explicit frame sequence. Its [phase policies](../vendor/vrx/README.md#ordering-and-reference-execution) only govern ordering within that frame.
+
+| Application permission | When the budget is tight |
+|---|---|
+| Required, the default | Schedule the work and every dependency needed by its readers. Report any budget overrun. |
+| Skippable contribution | Omit this frame's contribution if no required reader or effect depends on it. The request expires with the frame. |
+| Deferrable update | Keep the request pending. Each current reader must accept a valid retained version or receive a fresh result. |
+
+For example, the main view can sample a completed minimap texture while its refresh waits. The composition draw still runs each frame. Skipping that draw after clearing the target would remove the minimap.
+
+**Selection.** The application identifies a logical update and declares which newer requests can supersede it. A deadline limits how long the request may wait. Each reader independently bounds the age of its input, measured from the frame whose data produced it. Reuse and late completion do not reset age. A missing, invalidated or expired result forces a fresh producer for a required reader. If execution fails, report failure and leave the invalid result unavailable.
+
+Resolve these requirements across all readers before spending the remaining budget. Include the cost of prerequisites and count shared producers once. Priority only ranks legal choices. It cannot change painter order, cross a side effect or discard a required write. Use the selected versions to determine live work and verify the resulting accesses against recorded bindings. Compare estimated CPU and GPU demand separately because execution can overlap.
+
+**Ownership.** Retain logical descriptions, pending request identities and versioned outputs. Record fresh T1 packets and compile fresh T2 commands using the current frame's inputs, slots and pins. Only successful completion makes a produced version eligible for reuse in later frames. Reject obsolete completions after invalidation or replacement. Keep each allocation alive until its last in-flight reader or writer retires, even after a newer version becomes available. See the [current frame lifecycle](#current-frame-lifecycle).
 
 ## Target module dependencies
 

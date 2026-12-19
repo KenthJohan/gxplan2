@@ -112,6 +112,22 @@ For every scene, [the comparison](../../benchmarks/external/placement.py) pairs 
 
 For the fixed bins, VRX, direct and bgfx spent 11.6, 12.1 and 14.1 µs before rendering on RTX and 126.6, 125.1 and 127.0 µs on Radeon. Render intervals were 32.4, 34.4 and 43.1 µs on RTX and 231.8, 181.5 and 197.7 µs on Radeon. Matching the transfer properties more than closed the original RTX gap. The Radeon difference remains concentrated in rendering. The fixed-bin audit counted 1,011, 4,000 and 1,000 bound sets respectively. All three bound vertex slices 1,000 times. bgfx bound indices once, the other two 1,000 times. Storage and uniform layouts, destination reuse, command streams, barriers, target transitions and shader implementations still differ. The measurements do not identify a single remaining cause.
 
+## Native VRX and bgfx
+
+This comparison uses the [archived runs](#method-and-coverage) for the ten workloads above. Select `phase=time`, `binary=compare` from fixed, resident and dynamic. Compare `vrx-vulkan` with `bgfx` using `slices` for both, except for bgfx's `ordered-slices` in fixed bins. For matched local staging select VRX `bulk-local`. For the final allocator substitute VRX `slices` from [RTX confirm](../vrx-6l/nvidia/confirm/summary.csv.gz) or [Radeon confirm](../vrx-6l/radeon/confirm/summary.csv.gz). That sweep reran only native VRX contenders, so its comparison with bgfx spans separate sweeps. Treat small differences as inconclusive.
+
+Each cell gives RTX / Radeon. Take the median of the two orders for each workload and path, compute `100 × (VRX / bgfx − 1)`, then take the median across workloads with equal weight. Use completed FPS, process CPU per frame and P50 times. Positive FPS and negative times favor VRX.
+
+| VRX route | Completed FPS | CPU/frame | Renderer wall | Drained latency | Whole GPU |
+|---|---:|---:|---:|---:|---:|
+| Cached, main sweep | +20.3% / +16.3% | −16.2% / −13.2% | −27.4% / −25.9% | −19.1% / −17.2% | +16.3% / −6.4% |
+| Cached, final allocator | +19.3% / +17.9% | −15.3% / −14.2% | −27.8% / −26.7% | −18.9% / −15.4% | +16.3% / −6.4% |
+| Bulk local, main sweep | +19.8% / +16.6% | −15.8% / −13.3% | −17.6% / −14.8% | −22.4% / −8.8% | −15.7% / −8.2% |
+
+With cached staging in the main sweep, VRX had higher FPS in both orders for six RTX and nine Radeon workloads. With [equal transfer flags](#gpu-gap-at-equal-placement) VRX used less GPU time in both orders for ten RTX and eight Radeon workloads. Its extra host copy cost CPU time. In the final RTX fixed bins, direct matrices reduced drained P50 in both orders, but P99 moved from 740 to 834 µs and from 780 to 621 µs. Preparation also changed. Longer runs with fixed inputs would isolate the effect on tails.
+
+**Resident materials.** The unchanged [RTX core](../vrx-6l/nvidia/core/summary.csv) and [Radeon core](../vrx-6l/radeon/core/summary.csv) include ordinary and [producer-binned](external.md#grouping-before-recording) VRX on the same build. Both submitted 10k instances, 256 draws and 800,000 upload bytes. Grouping before recording reduced T1 from 800,000 to 20,480 B. Completed FPS rose from 2,373 to 5,335 on RTX and 2,447 to 4,378 on Radeon. The respective bgfx controls reached 4,307 and 3,548 FPS. These runs precede the validation and allocator changes. The final confirmation covered ordinary resident materials only.
+
 ## Shader, binding and synchronization controls
 
 Signed whole-GPU change from direct Vulkan local slices, in µs on RTX / Radeon. The first control selects the [affine XY vertex calculation](../../support/rendering/shaders/triangle.vert). The second replaces the dynamic uniform base with a four-byte vertex push constant. It necessarily changes the associated layout, uniform traffic and shader load too. The third widens the two storage barrier stage masks to all commands, retaining the read and transfer-write accesses. Geometry barriers stay unchanged. No control drops a dependency.
