@@ -57,9 +57,10 @@ static size_t first_batch(const vrx_phase_plan_t *phase, uint32_t first)
 	return lo;
 }
 
-static void fill(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end)
+static bool fill(const vrx_phase_plan_t *phase, const vrx_transforms_t *transforms, uint32_t first, uint32_t end)
 {
-	size_t start = first ? first_batch(phase, first) : 0;
+	const vrx_gring_allocator_t *ring  = transforms->ring;
+	size_t                       start = first ? first_batch(phase, first) : 0;
 	for (size_t i = start; i < phase->used; ++i) {
 		const vrx_batch_t *b = phase->batches + i;
 		if (b->first >= end)
@@ -67,7 +68,7 @@ static void fill(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *rin
 		if (b->request == UINT32_MAX)
 			continue;
 		const vrx_upload_request_t *table     = &ring->uploads->requests[b->request];
-		vrx_instance_record_t      *out       = (void *)(ring->mapped_base + table->source_offset);
+		vrx_instance_record_t      *out       = (void *)vrx_record_address(ring, table->source_offset);
 		uint32_t                    remaining = b->instances;
 		for (uint32_t j = b->first; j < b->end; ++j) {
 			const vrx_packet_t         *packet = phase->entries[j].packet;
@@ -83,30 +84,43 @@ static void fill(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *rin
 					record.sequence = packet->sequence;
 					record.local_id = local + k;
 				}
+#ifdef VRX_BENCH_CHECK_GENERATION
+				if (!vrx_matrix_owned(transforms, record.index))
+					return false;
+#endif
 				*out++ = record;
 			}
 			remaining -= count;
 		}
+		if (remaining)
+			return false;
 	}
+	return true;
 }
 
 /* The sealed suffix is dense. When validation and gathering prove
  * one record per packet, its expanded rank is its ordered packet rank
  * regardless of geometry, phase, depth, cut or draw limit. */
-static void single(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end)
+static bool single(const vrx_phase_plan_t *phase, const vrx_transforms_t *transforms, uint32_t first, uint32_t end)
 {
-	const vrx_upload_request_t *table = &ring->uploads->requests[phase->batches[0].request];
-	vrx_instance_record_t      *out   = (void *)(ring->mapped_base + table->source_offset);
+	const vrx_gring_allocator_t *ring  = transforms->ring;
+	const vrx_upload_request_t  *table = &ring->uploads->requests[phase->batches[0].request];
+	vrx_instance_record_t       *out   = (void *)vrx_record_address(ring, table->source_offset);
 	for (uint32_t i = first; i < end; i++) {
 		const vrx_packet_t         *packet   = phase->entries[i].packet;
 		const vrx_indexed_packet_t *draw     = vrx_payload(packet);
 		uint32_t                    index    = draw->matrix_offset / VRX_TRANSFORM_BYTES;
 		uint32_t                    sequence = (draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS) ? packet->sequence : 0;
-		out[i]                               = (vrx_instance_record_t){.index = index, .sequence = sequence};
+#ifdef VRX_BENCH_CHECK_GENERATION
+		if (!vrx_matrix_owned(transforms, index))
+			return false;
+#endif
+		out[i] = (vrx_instance_record_t){.index = index, .sequence = sequence};
 	}
+	return true;
 }
 
-void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end)
+bool vrx_gather_instances(const vrx_workspace_t *w, const vrx_transforms_t *transforms, uint32_t first, uint32_t end)
 {
 	const vrx_schedule_t *s = &w->schedule;
 	for (uint32_t p = 0; p < s->phase_count && s->offsets[p] < end; ++p) {
@@ -115,9 +129,10 @@ void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t 
 			continue;
 		uint32_t begin = first > offset ? first - offset : 0;
 		uint32_t stop  = (end < next ? end : next) - offset;
-		if (s->single_indexed)
-			single(w->phases + p, ring, begin, stop);
-		else
-			fill(w->phases + p, ring, begin, stop);
+		bool     ok    = s->single_indexed ? single(w->phases + p, transforms, begin, stop) :
+		                                     fill(w->phases + p, transforms, begin, stop);
+		if (!ok)
+			return false;
 	}
+	return true;
 }

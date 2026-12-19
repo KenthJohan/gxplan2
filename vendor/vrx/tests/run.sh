@@ -11,12 +11,14 @@ echo "portable backend passed"
 if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)
-for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay; do
-    cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
-    "$build/$suite"
-    echo "$suite passed"
-done
-if [[ ${1:-} == --gpu ]]; then
+if [[ ${1:-} != --placement ]]; then
+    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay; do
+        cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
+        "$build/$suite"
+        echo "$suite passed"
+    done
+fi
+if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
     glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
     glslc -mfmt=c -DARRAY tests/ids.vert -o "$build/array_spv.h"
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
@@ -28,6 +30,13 @@ if [[ ${1:-} == --gpu ]]; then
             exit 1
         fi
     }
+    if [[ ${1:-} == --placement ]]; then
+        cc "${flags[@]}" -DVRX_TEST_PLACEMENT -DVRX_BENCH_CHECK_GENERATION -I"$build" tests/ids.c "${sources[@]}" \
+            "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkCreateBuffer,vkWaitForFences,vrx_gather_instances} -o "$build/placement"
+        run_validated "$build/placement"
+        echo "Eight Vulkan placements passed in both modes with shader IDs, images, slot readbacks, corruption and wait failures"
+        exit 0
+    fi
     cc "${flags[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" -o "$build/ids"
     run_validated "$build/ids"
     echo "SDL and Vulkan shader IDs, sampler deltas and full images passed"

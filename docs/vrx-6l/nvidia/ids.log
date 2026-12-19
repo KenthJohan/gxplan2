@@ -1,0 +1,2 @@
+portable backend passed
+Eight Vulkan placements passed in both modes with shader IDs, images, slot readbacks, corruption and wait failures

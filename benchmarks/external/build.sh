@@ -27,6 +27,10 @@ if [[ ${2:-} == --vulkan ]]; then
     glslangValidator -V -DAFFINE_XY --vn affine_vert -o "$out/affine_vert.h" "$shader"
     flags+=(-DVRX_DIRECT_VULKAN)
     paths+=("$src"/{vulkan,probes}.c -lvulkan -Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
+    mkdir -p "$out/split"
+    cp "$out/vrx_timing.json" "$out/split"
+    cc "${flags[@]}" -DVRX_BENCH_SCALING -DVRX_BENCH_EXTERNAL -DVRX_BENCH_SPLIT -fPIC -shared \
+        benchmarks/support/gpu/vrx_gpu_time.c -o "$out/split/timing.so"
     mkdir -p "$out/light"
     cp "$out/vrx_timing.json" "$out/light"
     cc "${flags[@]}" -DVRX_BENCH_SCALING -DVRX_BENCH_EXTERNAL -DVRX_BENCH_NO_DRAW_COUNTER -fPIC -shared \
@@ -49,7 +53,10 @@ vulkan=${2:-}
 build_renderer vendor/vrx/src compare
 if [[ $vulkan == --vulkan ]]; then
     cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -DFLECS_NDEBUG -I"$flecs" benchmarks/support/simulation/vrx_simulation.c "$out/flecs.o" -lm -o "$out/simulation"
-    for variant in original first fused; do
+    flags+=(-DVRX_BENCH_CHECK_GENERATION)
+    build_renderer vendor/vrx/src generation
+    unset 'flags[-1]'
+    for variant in original first fused range; do
         tree="$out/src-$variant"
         mkdir "$tree"
         cp -R vendor/vrx/src/. "$tree/"

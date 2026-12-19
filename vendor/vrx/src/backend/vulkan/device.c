@@ -186,6 +186,7 @@ static void release_slot(vkx_t *s, vkx_slot_t *slot)
 	vkDestroySemaphore(s->device, slot->acquired, NULL);
 	vkDestroyFence(s->device, slot->fence, NULL);
 	vkx_free(s, &slot->staging);
+	vkx_free(s, &slot->local);
 	vkx_free(s, &slot->uniforms);
 	free(slot->materials);
 }
@@ -242,15 +243,15 @@ void vkx_free(vkx_t *s, vkx_buffer_t *b)
 	*b = (vkx_buffer_t){0};
 }
 
-bool vkx_buffer(vkx_t *s, vkx_buffer_t *b, VkDeviceSize bytes, VkBufferUsageFlags usage, bool host)
+bool vkx_buffer(vkx_t *s, vkx_buffer_t *b, VkDeviceSize bytes, VkBufferUsageFlags usage, VkMemoryPropertyFlags flags)
 {
 	VkBufferCreateInfo info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = bytes, .usage = usage};
 	if (!VKX(vkCreateBuffer(s->device, &info, NULL, &b->handle)))
 		return false;
 	VkMemoryRequirements req;
 	vkGetBufferMemoryRequirements(s->device, b->handle, &req);
-	VkMemoryPropertyFlags flags     = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-	VkMemoryPropertyFlags preferred = host && (usage & VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
+	bool                  host      = flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+	VkMemoryPropertyFlags preferred = flags == VKX_HOST && (usage & VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
 	if (!vkx_memory(s, req, flags, preferred, &b->memory) || !VKX(vkBindBufferMemory(s->device, b->handle, b->memory, 0)) ||
 	    (host && !VKX(vkMapMemory(s->device, b->memory, 0, VK_WHOLE_SIZE, 0, &b->mapped)))) {
 		vkx_free(s, b);
@@ -259,7 +260,7 @@ bool vkx_buffer(vkx_t *s, vkx_buffer_t *b, VkDeviceSize bytes, VkBufferUsageFlag
 	return true;
 }
 
-void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d)
+void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d, vrx_resource_lifetime_t lifetime)
 {
 	vkx_t             *s     = context;
 	VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -290,7 +291,11 @@ void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d)
 		SDL_OutOfMemory();
 		return NULL;
 	}
-	if (!vkx_buffer(s, b, ((VkDeviceSize)d->byte_size + 3) & ~(VkDeviceSize)3, flags, d->memory != VRX_MEMORY_GPU)) {
+	VkMemoryPropertyFlags memory = d->memory == VRX_MEMORY_GPU ? VKX_DEVICE : VKX_HOST;
+	if (lifetime == VRX_LIFETIME_FRAME && d->usage == VRX_BUFFER_STORAGE &&
+	    (vkx_direct(s->placement.producers) || vkx_direct(s->placement.records)))
+		memory = VKX_MAPPED_LOCAL;
+	if (!vkx_buffer(s, b, ((VkDeviceSize)d->byte_size + 3) & ~(VkDeviceSize)3, flags, memory)) {
 		free(b);
 		return NULL;
 	}

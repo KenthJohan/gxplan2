@@ -1,4 +1,7 @@
 #pragma once
+#ifdef VRX_DIRECT_VULKAN
+#include "../../vendor/vrx/src/backend/vulkan/internal.h"
+#endif
 #include "../flecs/src/Vrx.h"
 #include "../support/gpu/grid.h"
 
@@ -19,6 +22,9 @@ typedef enum { HOST_CACHED,
 	DEVICE_MAPPED,
 	DEVICE_COPY } Staging;
 typedef struct {
+#ifdef VRX_DIRECT_VULKAN
+	vkx_placement_t placement;
+#endif
 	Addressing addressing;
 	Staging    staging;
 	bool       multipass, reference, threaded, audit;
@@ -44,6 +50,11 @@ typedef struct {
 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;
+#ifdef VRX_DIRECT_VULKAN
+	uint64_t           instance;
+	vkx_upload_stats_t uploads;
+	unsigned           storage_flags, staging_flags;
+#endif
 } Observation;
 
 typedef struct {
@@ -60,6 +71,8 @@ void                  wait_device(void);
 uint64_t              retained_device_bytes(void);
 
 #ifdef VRX_DIRECT_VULKAN
+uint64_t            peak_device_bytes(void);
+unsigned            buffer_flags(VkBuffer buffer);
 void                bgfx_flush(void);
 void                native_setup(const SceneInput *, vrx_backend_t *, vrx_frame_limits_t, vrx_buffer_slice_t *);
 void                native_read(uint32_t *);

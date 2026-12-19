@@ -4,6 +4,12 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 6L. GPU execution efficiency and upload placement
+
+Verified 2026-12-19 on `edb9e76` plus this change. [Report](docs/benchmarks/placement.md) · [Raw evidence](docs/vrx-6l/) · [Reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement)
+
+Acceptance required unchanged five-path matched and resident controls on discrete and integrated GPUs, fixed asteroid bins, whole and split timestamps, CPU stages, memory, throughput and tails, independent matrix and record placement, actual memory and copy audits, corruption, range, image, shader ID, cancellation and reuse tests in both modes, paired shader, binding and synchronization controls, two orders, per-workload decisions and [shared checks](TODO.md#implementation-and-verification-checklist). All passed on the RTX 5080 and integrated Radeon offscreen. Keep independent single-index validation and resolve producer mappings once per slot. Direct matrices with cached records helped fixed bins on both devices. Cached coherent staging remains the public preference. The Radeon matched asteroid timing anomaly and small-write overhead remain documented. [7A](TODO.md#7a-logical-work-and-resources) and [8](TODO.md#8-optimize-physical-passes-and-transient-memory) carry forward coverage and lifetime requirements.
+
 ## 6K. Add a permanent native Vulkan backend
 
 Verified 2026-12-19 on `15d40fd` plus this change. Acceptance required [6K.1](#6k1-direct-vulkan-reference), [6K.2](#6k2-shared-renderer-and-backend-contracts), [6K.3](#6k3-native-vulkan-execution), [6K.4](#6k4-integrated-comparison-and-regression-coverage), the [shared checks](TODO.md#implementation-and-verification-checklist), two documented and maintained backends and a reproducible [five-path comparison](benchmarks/external/README.md#integrated-controls). Both [SDL GPU and Vulkan](vendor/vrx/README.md#backend-selection-and-capabilities) use the same graph-free T2, validation and retirement contracts. Backend support is unconditional. The [remaining hardware and performance questions](TODO.md#follow-ups-from-6k) do not block 7A.

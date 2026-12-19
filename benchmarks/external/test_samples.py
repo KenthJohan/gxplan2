@@ -4,8 +4,9 @@ import re
 import unittest
 from pathlib import Path
 
-from integrated import Checks, Trial, placement, report as integrated_report
-from native import RTX, UNKNOWN, breakdown, placement_status, report
+from integrated import (NATIVE, RADEON, Checks, Trial, check_bindings, check_routes, placement,
+                        report as integrated_report, transfers)
+from native import RTX, UNIQUE, UNKNOWN, VULKAN, breakdown, placement_status, report
 from paired import summary as paired_summary
 from samples import summary
 
@@ -133,6 +134,53 @@ class Comparison(unittest.TestCase):
             self.assertNotEqual(damaged, block)
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "plan changed|T2 mismatch"):
                 checks.check("probe", 0, case, damaged)
+
+    def test_route_counts(self) -> None:
+        case = Trial(3, 50000, NATIVE, 3, variant="matrix-local")
+        split = {(7, 1): (1, 3200000), (14, 1): (1, 800000)}
+        self.assertEqual(transfers(case), split)
+        for gpu in (RTX, RADEON):
+            self.assertEqual(placement(gpu, case, split), "matched")
+            self.assertEqual(placement(gpu, case._replace(variant="record-local"), split), "changed")
+            self.assertEqual(placement(gpu, case, {(14, 1): (1, 4000000)}), "changed")
+        direct = case._replace(variant="matrix-direct")
+        self.assertEqual(transfers(direct), {(14, 7): (1, 800000)})
+        self.assertEqual(transfers(case._replace(variant="bulk-direct")), {})
+        self.assertEqual(transfers(direct._replace(mode=0)),
+                         {(14, 1): (2, 66000), (14, 7): (1, 800000)})
+
+    def test_direct_and_host_coverage(self) -> None:
+        c = Trial(0, 10000, NATIVE, variant="bulk-direct")
+        f = dict(direct_B=800000, direct_regions=1, host_B=800000, host_regions=1,
+                 bytes=0, staging_flags=14, storage_flags=7)
+        check_routes(c, f, "probe")
+        for key in f:
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                check_routes(c, dict(f, **{key: f[key] + 1}), "probe")
+        with self.assertRaises(ValueError):
+            check_routes(c._replace(variant="all-direct"), f, "probe")
+
+    def test_split_clock(self) -> None:
+        c = Trial(0, 10000, NATIVE)
+        f = dict(direct_B=0, direct_regions=0, host_B=0, host_regions=0,
+                 bytes=800000, gpu_ns=120, pre_ns=90, render_ns=30)
+        check_routes(c, f, "split")
+        for change in (dict(pre_ns=91), dict(render_ns=28), dict(gpu_ns=90)):
+            with self.assertRaises(ValueError):
+                check_routes(c, dict(f, **change), "split")
+        with self.assertRaises(ValueError):
+            check_routes(c, f, "time")
+
+    def test_push_preserves_slice_addresses(self) -> None:
+        case = Trial(UNIQUE, 10000, VULKAN, variant="local-slices-push")
+        frame = dict(draws=10000, vk_pipeline=1, vk_sets=40000, vk_index=10000,
+                     vk_vertex=10000, addresses=10000, pushes=10000)
+        check_bindings(case, frame)
+        for change in (dict(pushes=9999), dict(addresses=9999), dict(vk_index=1)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_bindings(case, dict(frame, **change))
+        with self.assertRaises(ValueError):
+            check_bindings(case._replace(variant="local-slices"), frame)
 
     def test_paired(self) -> None:
         root = Path(__file__).resolve().parents[2] / "docs/vrx-6j/paired"

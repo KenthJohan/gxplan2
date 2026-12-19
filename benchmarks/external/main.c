@@ -171,6 +171,35 @@ int __wrap_posix_memalign(void **ptr, size_t align, size_t bytes)
 static Controls experiment(const char *name, Workload scene, int api, bool resident)
 {
 	Controls c = {.addressing = resident ? PACKED : SLICES};
+	if (api == 6) {
+		static const struct {
+			const char     *name;
+			vkx_placement_t placement;
+		} policies[] = {
+		{"matrix-local", {VKX_LOCAL, VKX_STAGING}},
+		{"record-local", {VKX_STAGING, VKX_LOCAL}},
+		{"all-local", {VKX_LOCAL, VKX_LOCAL}},
+		{"bulk-local", {VKX_COPY_LOCAL, VKX_COPY_LOCAL}},
+		{"matrix-direct", {VKX_DIRECT, VKX_STAGING}},
+		{"all-direct", {VKX_DIRECT, VKX_DIRECT}},
+		{"bulk-direct", {VKX_COPY_DIRECT, VKX_COPY_DIRECT}},
+		};
+		for (unsigned i = 0; i < SDL_arraysize(policies); ++i)
+			if (!strcmp(name, policies[i].name)) {
+				c.placement = policies[i].placement;
+				return c;
+			}
+	}
+	if (api == 5 && !strncmp(name, "local-slices", 12)) {
+		c.addressing     = SLICES;
+		c.material_order = scene == ROCKS && resident;
+		c.staging        = DEVICE_MAPPED;
+		c.broad          = !strcmp(name, "local-slices-broad");
+		c.shader         = !strcmp(name, "local-slices-shader");
+		c.push           = !strcmp(name, "local-slices-push");
+		REQUIRE(!strcmp(name, "local-slices") || c.broad || c.shader || c.push);
+		return c;
+	}
 	if (!strcmp(name, "slices") || !strcmp(name, "first-index")) {
 		c.addressing = !strcmp(name, "slices") ? SLICES : FIRST_INDEX;
 		return c;
@@ -380,7 +409,7 @@ int main(int argc, char **argv)
 #endif
 #ifdef VRX_DIRECT_VULKAN
 	if (argc == 11)
-		printf("window_start=%" PRIu64 " window_end=%" PRIu64 " window_cpu=%" PRIu64 " ", window_start, window_end, window_cpu);
+		printf("vk_peak_B=%" PRIu64 " window_start=%" PRIu64 " window_end=%" PRIu64 " window_cpu=%" PRIu64 " ", peak_device_bytes(), window_start, window_end, window_cpu);
 #else
 	(void)window_start;
 	(void)window_end;
@@ -389,6 +418,8 @@ int main(int argc, char **argv)
 	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];
 #ifdef VRX_DIRECT_VULKAN
+		printf("instance_ns=%" PRIu64 " host_regions=%u host_B=%u direct_regions=%u direct_B=%u staging_flags=%u storage_flags=%u ",
+		o.instance, o.uploads.host_regions, o.uploads.host_bytes, o.uploads.direct_regions, o.uploads.direct_bytes, o.staging_flags, o.storage_flags);
 		printf("emit_ns=%" PRIu64 " validation_ns=%" PRIu64 " replay_ns=%" PRIu64 " wait_ns=%" PRIu64 " digest=%" PRIu64 " ", o.emit, o.validate, o.replay, o.wait, o.digest);
 #endif
 		printf("frame=%u prepare_ns=%" PRIu64 " prepare_cpu_ns=%" PRIu64 " begin_ns=%" PRIu64 " pack_ns=%" PRIu64 " record_ns=%" PRIu64 " compile_ns=%" PRIu64 " submit_ns=%" PRIu64 " wall_ns=%" PRIu64 " cpu_ns=%" PRIu64 " latency_ns=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%" PRIu64 " peak_B=%" PRIu64 " draws=%u\n",

@@ -4,13 +4,13 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [6L. GPU execution efficiency and upload placement](#6l-gpu-execution-efficiency-and-upload-placement).**
+**Next → [7A. Logical work and resources](#7a-logical-work-and-resources).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
-| 6L | Ready | [6K.4 upload placement](docs/benchmarks/backends.md#upload-placement) |
-| 7–9 | 7A follows 6L · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
+| 7–9 | 7A ready · later work pending | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
 
 ## Architecture and module boundaries
@@ -29,26 +29,15 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
 
-## 6L. GPU execution efficiency and upload placement
-
-**Requires completed [6K](TODO-DONE.md#6k-add-a-permanent-native-vulkan-backend).** Run before 7A to inform resource declarations and allocation planning. In the [6K.4 RTX 5080 runs](docs/vrx-6k4/core/summary.csv), bgfx recorded lower median GPU time than VRX Vulkan in all five matched and resident scenes. Resident asteroids took 58 vs 178 µs including uploads. [Direct Vulkan](docs/benchmarks/backends.md#upload-placement) reached 45 µs with mapped device-local staging, but CPU writes cost more and VRX also reads instance records during validation.
-
-- [ ] Repeat the [five-path core matrix](#permanent-external-comparisons) on discrete and integrated GPUs. Separate matched and resident runs. Start with fixed bins for 50k asteroids, 1,000 draws and 4 MB of uploads. Keep the 6K.4 cached coherent VRX path and [direct Vulkan placement variants](docs/benchmarks/vulkan.md#staging-placement) as controls.
-- [ ] Separate GPU upload and rendering intervals with timestamps. Isolate synchronization effects with paired, dependency-safe controls. Check probe overhead against whole-command-buffer timings. Measure CPU packing, validation, replay and submission, aggregate CPU, completed FPS, drained latency and tails.
-- [ ] Vary native VRX placement independently for matrices (3.2 MB) and instance records (0.8 MB). Test mapped device-local staging for matrices with cached records, then for both. Compare bulk copies from cached host memory into mapped local staging and direct CPU writes to mapped GPU destinations where supported. Audit actual memory flags, host and GPU copy counts and bytes, and peak memory. Record unavailable variants per device.
-- [ ] Test which checks can run during instance generation while preserving independent [submission validation](vendor/vrx/src/backend/validate.c). Verify rejection of corrupt records and invalid ranges, exact upload coverage, untouched gaps, shader IDs, full images, cancellation and fence-protected reuse in both compile modes. Account for direct writes separately from GPU copies.
-- [ ] Quantify the remaining GPU gap per scene against direct Vulkan and bgfx after matching placement and useful work. Vary shader, binding and synchronization choices one at a time where possible. Document unmatched conditions and unresolved costs. Repeat candidate policies in both run orders and run the [shared checks](#implementation-and-verification-checklist).
-
-**Done when** each workload has a measured placement decision for both GPU classes, with correctness, CPU cost, GPU time, memory and end-to-end results documented. Change defaults only for repeatable end-to-end gains. Carry verified range, mapping and lifetime requirements into 7A and 8.
-
 ## 7. Add dependency-driven scheduling and the render graph
 
-**Follows [6L](#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
+**Follows [6L](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
 
 ### 7A. Logical work and resources
 
 - [ ] Define stable logical pass, phase, work and resource version IDs independent of declaration and execution positions. Allow consumers to name producers before recording. Define explicit edges and observable roots. Use the [6H graph inputs](docs/benchmarks/flecs.md#inputs-to-the-graph-design) for ownership, multi-view readers and simulation overlap. Keep publication and extraction joins outside VRX.
 - [ ] Add logical copy and compute work alongside render passes. Declare buffer ranges and texture mip, layer and aspect ranges with stage and access intent. Cover vertex, index, uniform, storage, indirect, sampled, attachment and transfer access.
+- [ ] Describe [host and generated writes](docs/benchmarks/placement.md#where-the-bytes-go) by version, slot, range and reader. Preserve initialized tails, gaps and the generated record suffix even when replay needs zero copies or splits a span across mappings. Validate the stored records and exact coverage independently at submission.
 - [ ] Derive common accesses from geometry, materials and phase attachments. Require additional shader side effects to be declared. Track dependencies per pass or work group, splitting at necessary boundaries.
 - [ ] Allow one logical operation to produce zero, one or many GPU commands. Declare all potential reads and writes, guaranteed outputs, ordering, effects, capacity, scratch requirements and required capabilities independently of the physical command count. Define which data remains valid when fewer records are written. Keep native command layouts and Work Graph node types out of the logical API.
 - [ ] Test the declarations with a consumer named before a variable-length producer. Express an always-written count, a valid prefix bounded by capacity and observable overflow. Reuse this fixture in 9 to verify execution.
@@ -87,6 +76,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 - [ ] Use the final compiler schedule for lifetime analysis in `graph/`. Plan physical passes in `compiler/` and assign reusable allocations in `resources/`.
 - [ ] Merge compatible logical render passes after scheduling. Check attachments, clears, loads, stores, resolves, sampling, side effects and synchronization. Preserve intermediate results where required.
 - [ ] Compute first and last use after culling and scheduling. Include all queues and in-flight references. Keep frame allocations distinct from shorter-lived graph resources.
+- [ ] Plan [upload placement](docs/benchmarks/placement.md#fixed-asteroids) by producer and CPU read requirements. Verify compatible memory flags, mirrored offsets, alignment, host publication and completion before reuse. Budget additional staging, host copies and directly written bytes separately from GPU transfers. Exercise cancellation and partial writes across slots.
 - [ ] Use known upload sizes after graph culling and scheduling to compare [adaptive staging quotas](docs/benchmarks/staging.md#changing-source-budgets) with fixed partitions at equal capacity. Measure planning cost, unused bytes, partition rejections, actual allocation failures and frame-time tails separately. Preserve the existing path for unknown demand.
 - [ ] Pool compatible transient buffers and textures on SDL GPU and Vulkan. Compare output and peak memory with reuse enabled and disabled on each backend. Add physical memory aliasing only on backends that expose it and only when execution guarantees nonoverlapping lifetimes. Emit required reuse barriers.
 - [ ] Report logical and physical pass counts, peak transient bytes, pool reuse and attachment traffic.
@@ -135,7 +125,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## Permanent external comparisons
 
-Use the [five-path runner and checker](benchmarks/external/README.md#integrated-controls) and the [6K.4 controls](docs/benchmarks/backends.md). Run the core matrix, threading and scaling experiments at 7, 8, 8B and 9. Repeat after changes affecting replay, synchronization or draw strategy. Retain direct Vulkan throughout. From 9 onward, compare GPU-generated work against matched compute and indirect controls on the same device. Verify useful work separately from physical command counts.
+Use the [five-path runner and checker](benchmarks/external/README.md#integrated-controls), [6K.4 controls](docs/benchmarks/backends.md) and [6L device baselines](docs/benchmarks/placement.md). Run the core matrix, threading and scaling experiments at 7, 8, 8B and 9. Repeat after changes affecting replay, synchronization or draw strategy. Retain direct Vulkan throughout. From 9 onward, compare GPU-generated work against matched compute and indirect controls on the same device. Verify useful work separately from physical command counts.
 
 | Path | Question |
 |---|---|
@@ -158,6 +148,11 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 - [ ] Before enabling [first index or changing the indexed draw](docs/benchmarks/backends.md#addressing-and-t2), isolate the asteroid wall-time variation with fixed bins, alternating handles and widths, dynamic slices and both counter settings. Preserve the current slice control.
 - [ ] On the next [large-scale comparison](docs/benchmarks/backends.md#scaling), measure SDL buffer tracking and collect clock telemetry for the long GPU intervals. Keep the 80 MB bgfx placement change separate.
 - [ ] Recheck [secondary GPU presentation](docs/benchmarks/native-execution.md#reproduction-and-limits) when a Radeon-driven display is available. Both backends passed offscreen and failed presentation on the NVIDIA desktop with forced RADV.
+
+### Follow-ups from 6L
+
+- [ ] Before selecting a native push-constant path, repeat the [binding controls](docs/benchmarks/placement.md#shader-binding-and-synchronization-controls) in VRX on both devices. Capture clocks and isolate the Radeon 50k-draw timestamp sensitivity before attributing changes to shaders or barriers.
+- [ ] At the next allocator comparison, repeat [small individual writes](docs/benchmarks/placement.md#cpu-regression-investigation) against slot-resolved bases and bulk reservations. Separate recording from thread startup and replay. Recheck the four-worker transparent reference with persistent workers.
 
 ## Performance and regression tracking
 
@@ -185,6 +180,7 @@ For each milestone, update the library README and types first, then implementati
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}` |
+| Upload placement | [Experiments and reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement), [paired measurements](benchmarks/external/placement.py) and [slot readback tests](vendor/vrx/tests/support/placement.h) |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | Native Vulkan backend and controls | `vendor/vrx/include/vrx/vrx_vulkan.h`, `vendor/vrx/src/backend/vulkan/internal.h`, `vendor/vrx/src/backend/vulkan/{device,target,renderer,descriptors,submit,replay}.c`, [direct reference](benchmarks/external/vulkan.c), [runner and checker](benchmarks/external/native.py) and [native audit](benchmarks/support/gpu/external_audit.h) |
 | Shared renderer and execution | `vendor/vrx/include/vrx/vrx_backend.h`, `vendor/vrx/src/renderer.c`, `vendor/vrx/src/backend/{device.h,internal.h,submit.c,validate.c}` |
@@ -198,6 +194,6 @@ For each milestone, update the library README and types first, then implementati
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
-- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, phase planning, backend, resource, upload, coalescing and replay suites with warnings as errors, including the portable device and `--gpu` image and Vulkan lifetime tests, plus new graph tests when available.
+- Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, phase planning, backend, resource, upload, coalescing and replay suites with warnings as errors, including the portable device, `--gpu` image and Vulkan lifetime tests, `--placement` on compatible devices and new graph tests when available.
 - From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for recursive builds. Rebuild both [examples explicitly](AGENTS.md#compile) for full integration. Run configured lint and type checks and smoke-test both examples on SDL GPU and native Vulkan from 6K onward. Run `bash benchmarks/run.sh --gpu` for the CPU baseline, image comparison and timestamps.
 - Complete the [performance comparison](#performance-and-regression-tracking), document unresolved regressions and link follow-up tasks. Remove superseded contracts and update examples before closing each milestone.

@@ -20,6 +20,6 @@ typedef struct {
 /* Backend allocation interface. Only the backend interprets native pointers. */
 typedef struct {
 	void *context;
-	void *(*create)(void *context, const vrx_buffer_desc_t *desc);
+	void *(*create)(void *context, const vrx_buffer_desc_t *desc, vrx_resource_lifetime_t lifetime);
 	void (*destroy)(void *context, vrx_memory_class_t memory, void *native);
 } vrx_buffer_ops_t;

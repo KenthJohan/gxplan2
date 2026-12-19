@@ -9,7 +9,10 @@ enum { SIDE = 64,
 	BYTES   = SIDE * SIDE * 4 };
 #include "vulkan_images.h"
 
-static test_images_t   images;
+static test_images_t images;
+#ifdef VRX_TEST_PLACEMENT
+#include "placement.h"
+#endif
 static SDL_GPUTexture *red, *blue;
 static SDL_GPUSampler *sampler;
 static uint8_t         expected[BYTES];
@@ -92,13 +95,19 @@ static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alter
 static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode)
 {
 	bool            native = !device;
-	vrx_renderer_t *r      = native ? vrx_vulkan_create(&(vrx_vulkan_desc_t){
-	                                  .context = images.context, .renderer.mode = mode}) :
-	                                  vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){
-	                                  .window           = window,
-	                                  .device           = device,
-	                                  .offscreen_target = target,
-	                                  .renderer.mode    = mode});
+	vrx_renderer_t *r;
+	if (native) {
+#ifdef VRX_TEST_PLACEMENT
+		r = placement_renderer(mode);
+#else
+		r = vrx_vulkan_create(&(vrx_vulkan_desc_t){.context = images.context, .renderer.mode = mode});
+#endif
+	} else
+		r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){
+		.window           = window,
+		.device           = device,
+		.offscreen_target = target,
+		.renderer.mode    = mode});
 	assert(r && vrx_renderer_capabilities(r).offscreen);
 	vrx_render_draw_t     draw      = {.pipeline = pipeline(r, false, native), .material = material(r, native, false)};
 	vrx_pipeline_handle_t array     = pipeline(r, true, native);
@@ -111,14 +120,35 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	vrx_frame_desc_t desc = {passes, 3};
 	assert(vrx_renderer_begin(r, &desc));
 	vrx_encoder_t expired = vrx_renderer_encoder(r, 0);
+#ifdef VRX_TEST_PLACEMENT
+	if (native) {
+		marker(r, 77);
+		assert(vrx_renderer_compile(r));
+	}
+#endif
 	assert(vrx_renderer_cancel(r));
 	for (unsigned frame = 0; frame < 6; frame++) {
+#ifdef VRX_TEST_PLACEMENT
+		if (native && frame == VRX_FRAMES_IN_FLIGHT) {
+			fail_wait = true;
+			assert(!vrx_renderer_begin(r, &desc) && !r->backend.ring.mapped_base);
+			fail_wait = false;
+		}
+#endif
 		assert(vrx_renderer_begin(r, &desc));
 		vrx_encoder_t     e = vrx_renderer_encoder(r, 0);
 		vrx_gring_slice_t v, i, m;
 		assert(vrx_renderer_alloc(r, VRX_BUFFER_VERTEX, 100, 4, &v));
 		assert(vrx_renderer_alloc(r, VRX_BUFFER_INDEX, 28, 4, &i));
+#ifdef VRX_TEST_PLACEMENT
+		if (native)
+			marker(r, frame);
+#endif
 		assert(vrx_renderer_transforms(r, 2, &m));
+#ifdef VRX_TEST_PLACEMENT
+		if (native)
+			marker(r, frame + 16);
+#endif
 		memset(v.cpu_ptr, 0, 100);
 		memset(i.cpu_ptr, 0, 28);
 		memset(m.cpu_ptr, 0, 128);
@@ -169,8 +199,23 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 					assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 2, .transforms = m.destination, .flags = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0}));
 			}
 		}
+#ifdef VRX_TEST_PLACEMENT
+		if (native) {
+			corrupt_generation = true;
+			assert(!vrx_renderer_compile(r));
+			corrupt_generation = false;
+		}
+#endif
 		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
+#ifdef VRX_TEST_PLACEMENT
+		if (native)
+			reject_corruption(r);
+#endif
 		assert(vrx_renderer_submit(r));
+#ifdef VRX_TEST_PLACEMENT
+		if (native)
+			check_publication(r, frame, mode);
+#endif
 		vrx_compile_stats_t stats = vrx_renderer_stats(r).compile;
 		assert(stats.batches == (frame % 2 && mode == VRX_COMPILE_OPTIMIZED));
 		assert(stats.emitted_draws == 4 + (frame % 2 && mode == VRX_COMPILE_REFERENCE ? 1u : 0u));
@@ -199,6 +244,10 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 				assert(!memcmp(expected, pixels, BYTES));
 		}
 	}
+#ifdef VRX_TEST_PLACEMENT
+	if (native)
+		check_partitions(r);
+#endif
 	assert(vrx_renderer_destroy(r));
 }
 
@@ -229,8 +278,23 @@ int main(void)
 	vrx_renderer_t *owner = vrx_vulkan_create(&(vrx_vulkan_desc_t){.context.target.extent = {SIDE, SIDE}, .debug = true});
 	assert(owner);
 	test_images_init(&images, *vrx_vulkan_context(owner));
-	run(NULL, NULL, NULL, NULL, VRX_COMPILE_REFERENCE);
-	run(NULL, NULL, NULL, NULL, VRX_COMPILE_OPTIMIZED);
+#ifdef VRX_TEST_PLACEMENT
+	vrx_vulkan_desc_t shared = {.context = images.context, .renderer.limits = {768, 256, 256, PARTITION, 16}};
+	vkx_t            *state  = vkx_open(&shared, true);
+	assert(state);
+	state->placement.producers = VKX_LOCAL;
+	assert(!vrx_renderer_open(&state->base, &shared.renderer));
+	assert(strstr(SDL_GetError(), "mirrored"));
+	const vkx_placement_t policies[] = {{0}, {VKX_LOCAL, VKX_STAGING}, {VKX_STAGING, VKX_LOCAL}, {VKX_LOCAL, VKX_LOCAL},
+	{VKX_COPY_LOCAL, VKX_COPY_LOCAL}, {VKX_DIRECT, VKX_STAGING}, {VKX_DIRECT, VKX_DIRECT}, {VKX_COPY_DIRECT, VKX_COPY_DIRECT}};
+	for (unsigned i = 0; i < SDL_arraysize(policies); ++i) {
+		placement = policies[i];
+#endif
+		run(NULL, NULL, NULL, NULL, VRX_COMPILE_REFERENCE);
+		run(NULL, NULL, NULL, NULL, VRX_COMPILE_OPTIMIZED);
+#ifdef VRX_TEST_PLACEMENT
+	}
+#endif
 	test_images_fini(&images);
 	assert(vrx_renderer_destroy(owner));
 	SDL_Quit();

@@ -32,8 +32,9 @@ static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t slot)
 	return (vrx_sampler_pair_t){(uintptr_t)binding.texture, (uintptr_t)binding.sampler};
 }
 
-static void *create_buffer(void *device, const vrx_buffer_desc_t *desc)
+static void *create_buffer(void *device, const vrx_buffer_desc_t *desc, vrx_resource_lifetime_t lifetime)
 {
+	(void)lifetime;
 	if (desc->memory == VRX_MEMORY_GPU) {
 		/* Native storage includes the last transfer word. Logical bounds stay exact. */
 		SDL_GPUBufferCreateInfo info = {.size = desc->byte_size <= UINT32_MAX - 3 ? vrx_transfer_bytes(desc->byte_size) : desc->byte_size};
@@ -119,10 +120,12 @@ fail:
 	return VRX_UPLOAD_FAILED;
 }
 
-static bool create_slots(vrx_backend_state_t *base, uint32_t bytes)
+static bool create_slots(vrx_backend_t *b)
 {
-	vrx_sdlgpu_state_t             *s    = (vrx_sdlgpu_state_t *)base;
-	SDL_GPUTransferBufferCreateInfo info = {.size = bytes, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
+	vrx_backend_state_t            *base  = b->state;
+	uint32_t                        bytes = b->ring.uploads->limits.staging_bytes;
+	vrx_sdlgpu_state_t             *s     = (vrx_sdlgpu_state_t *)base;
+	SDL_GPUTransferBufferCreateInfo info  = {.size = bytes, .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
 	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		s->transfers[i] = SDL_CreateGPUTransferBuffer(s->device, &info);
 		if (!s->transfers[i])

@@ -38,4 +38,5 @@ bool  vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vr
 bool  vrx_registry_binding(const vrx_snapshot_t *snapshot, vrx_buffer_slice_t slice,
  uint32_t element_size, vrx_buffer_usage_t usage);
 bool  vrx_registry_geometry(const vrx_snapshot_t *snapshot, const vrx_geometry_t *geometry, bool indexed);
+void *vrx_registry_frame(const vrx_resources_t *resources, vrx_frame_arena_t arena);
 void *vrx_registry_native(const vrx_resources_t *resources, vrx_buffer_handle_t buffer);

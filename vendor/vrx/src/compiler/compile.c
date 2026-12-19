@@ -132,8 +132,7 @@ static bool instances(void *context, uint32_t i)
 {
 	jobs_t  *jobs = context;
 	uint32_t n    = jobs->workspace->schedule.count;
-	vrx_gather_instances(jobs->workspace, jobs->validation.transforms->ring, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
-	return true;
+	return vrx_gather_instances(jobs->workspace, jobs->validation.transforms, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
 }
 
 /* Phases are indivisible and striped across jobs. Only the work off

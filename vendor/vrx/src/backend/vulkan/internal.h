@@ -6,6 +6,33 @@
 
 enum { VKX_SAMPLERS = 16 };
 
+/* Private, selected before opening the registry. Only storage placement
+ * varies. Cached bulk sources are read after successful validation. */
+typedef enum {
+	VKX_STAGING,
+	VKX_LOCAL,
+	VKX_DIRECT,
+	VKX_COPY_LOCAL,
+	VKX_COPY_DIRECT
+} vkx_route_t;
+typedef struct {
+	vkx_route_t producers, records;
+} vkx_placement_t;
+typedef struct {
+	uint32_t host_regions, host_bytes, direct_regions, direct_bytes;
+} vkx_upload_stats_t;
+
+enum {
+	VKX_DEVICE       = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+	VKX_HOST         = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+	VKX_MAPPED_LOCAL = VKX_HOST | VKX_DEVICE
+};
+
+static inline bool vkx_direct(vkx_route_t route)
+{
+	return route == VKX_DIRECT || route == VKX_COPY_DIRECT;
+}
+
 typedef struct {
 	VkBuffer       handle;
 	VkDeviceMemory memory;
@@ -13,14 +40,15 @@ typedef struct {
 } vkx_buffer_t;
 
 typedef struct {
-	VkCommandPool    pool;
-	VkCommandBuffer  cmd;
-	VkFence          fence;
-	VkSemaphore      acquired;
-	vkx_buffer_t     staging, uniforms;
-	uint32_t         uniform_capacity, material_capacity;
-	VkDescriptorPool descriptors;
-	VkDescriptorSet  storage_set, uniform_set, *materials;
+	VkCommandPool      pool;
+	VkCommandBuffer    cmd;
+	VkFence            fence;
+	VkSemaphore        acquired;
+	vkx_buffer_t       staging, local, uniforms;
+	vkx_upload_stats_t uploads;
+	uint32_t           uniform_capacity, material_capacity;
+	VkDescriptorPool   descriptors;
+	VkDescriptorSet    storage_set, uniform_set, *materials;
 } vkx_slot_t;
 
 typedef struct {
@@ -61,6 +89,7 @@ typedef struct {
 	VkDescriptorSetLayout            storage, uniform, materials[VKX_SAMPLERS + 1];
 	VkPipelineLayout                 layouts[VKX_SAMPLERS + 1];
 	uint32_t                         alignment;
+	vkx_placement_t                  placement;
 	vkx_slot_t                       slots[VRX_FRAMES_IN_FLIGHT], setup;
 	vkx_tables_t                     tables[];
 } vkx_t;
@@ -80,9 +109,9 @@ void                           vkx_release_target(vkx_t *);
 bool                           vkx_acquire(vkx_t *, vkx_slot_t *, uint32_t *, vkx_image_t *);
 bool                           vkx_present(vkx_t *, uint32_t);
 bool                           vkx_memory(vkx_t *, VkMemoryRequirements, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred, VkDeviceMemory *);
-bool                           vkx_buffer(vkx_t *, vkx_buffer_t *, VkDeviceSize, VkBufferUsageFlags, bool);
+bool                           vkx_buffer(vkx_t *, vkx_buffer_t *, VkDeviceSize, VkBufferUsageFlags, VkMemoryPropertyFlags);
 void                           vkx_free(vkx_t *, vkx_buffer_t *);
-void                          *vkx_create_buffer(void *, const vrx_buffer_desc_t *);
+void                          *vkx_create_buffer(void *, const vrx_buffer_desc_t *, vrx_resource_lifetime_t);
 void                           vkx_destroy_buffer(void *, vrx_memory_class_t, void *);
 bool                           vkx_layouts(vkx_t *);
 void                           vkx_destroy_pipeline(void *, void *);

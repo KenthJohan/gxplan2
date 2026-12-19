@@ -33,8 +33,9 @@ static bool offscreen(const vrx_backend_state_t *s)
 	return target;
 }
 
-static void *create(void *context, const vrx_buffer_desc_t *desc)
+static void *create(void *context, const vrx_buffer_desc_t *desc, vrx_resource_lifetime_t lifetime)
 {
+	assert(lifetime == VRX_LIFETIME_FRAME || lifetime == VRX_LIFETIME_PERSISTENT);
 	assert(desc->memory == VRX_MEMORY_GPU);
 	++buffers;
 	return context;
@@ -46,9 +47,9 @@ static void destroy(void *context, vrx_memory_class_t memory, void *native)
 	--buffers;
 }
 
-static bool create_slots(vrx_backend_state_t *s, uint32_t bytes)
+static bool create_slots(vrx_backend_t *b)
 {
-	assert(s && bytes == sizeof(staging[0]));
+	assert(b->state && b->ring.uploads->limits.staging_bytes == sizeof(staging[0]));
 	return true;
 }
 

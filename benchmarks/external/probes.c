@@ -19,9 +19,14 @@ const char *__wrap_vrx_validate_commands(const vrx_backend_t *b, const vrx_t2cmd
 
 bool __wrap_vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_image_t target)
 {
-	uint64_t start    = SDL_GetTicksNS();
-	bool     ok       = __real_vkx_replay(b, frame, target);
-	measuring->replay = SDL_GetTicksNS() - start;
+	uint64_t start              = SDL_GetTicksNS();
+	bool     ok                 = __real_vkx_replay(b, frame, target);
+	measuring->replay           = SDL_GetTicksNS() - start;
+	const vkx_slot_t *slot      = &((vkx_t *)b->state)->slots[frame->slot];
+	measuring->uploads          = slot->uploads;
+	const vkx_buffer_t *storage = vrx_registry_frame(b->resources, VRX_FRAME_STORAGE);
+	measuring->storage_flags    = buffer_flags(storage->handle);
+	measuring->staging_flags    = buffer_flags(slot->staging.handle);
 	return ok;
 }
 

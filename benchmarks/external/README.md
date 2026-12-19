@@ -268,3 +268,113 @@ for group in modes variants core bins scale threads; do
     gzip -cdf "$saved"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$saved")
 done
 ```
+
+## GPU intervals and upload placement
+
+Use the [integrated dependencies](#integrated-controls), including the exact
+shader and Flecs inputs. Select one supported ICD per process. The saved
+[6L comparison](../../docs/benchmarks/placement.md) used the RTX 5080
+and integrated RADV on the same host. Both exposed coherent mapped local
+memory, cached and uncached host sources and device-local buffers. The
+auditor checks the selected device baseline on both. Reject unsupported
+memory choices at creation and record the failing variant separately.
+Never substitute a different memory type for the requested experiment.
+
+Build the unchanged control from `edb9e76` in a separate checkout.
+Use an absolute path for `FLECS_DIR` if that checkout has no sibling Flecs.
+Use the 6L runner and checker for both builds to classify Radeon core results.
+
+```sh
+out=$(mktemp -d)
+# Use absolute dependency paths in each checkout.
+export FLECS_DIR=$(realpath "${FLECS_DIR:-../flecs}")
+export BGFX_DIR=$(realpath "$BGFX_DIR")
+# In the control checkout
+bash benchmarks/external/build.sh "$out/control" --vulkan
+# In the 6L checkout
+bash benchmarks/external/build.sh "$out/build" --vulkan
+# Reconstruct the original experiment before the CPU regression fix.
+mkdir "$out/sweep"
+tar --exclude=.bake -cf - benchmarks vendor support | tar -xf - -C "$out/sweep"
+patch -s -p1 -d "$out/sweep" < docs/vrx-6l/allocator/per-request.patch
+(cd "$out/sweep" && bash benchmarks/external/build.sh "$out/experiment" --vulkan)
+for driver in radeon nvidia; do
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json
+    mkdir "$out/$driver"
+    VK_ADD_LAYER_PATH="$out/control" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
+        "$out/control/compare" 6 3 3 "$out/ref" 0 slices time 50000 0 0 > "$out/$driver/initial.log"
+    python3 -B benchmarks/external/integrated.py core "$out/$driver/core" "$out/control"
+    bash vendor/vrx/tests/run.sh --placement
+done
+for group in fixed resident dynamic; do
+    for driver in nvidia radeon; do
+        VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json \
+            python3 -B benchmarks/external/integrated.py "$group" "$out/$driver/$group" "$out/experiment"
+    done
+done
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
+    python3 -B benchmarks/external/integrated.py recheck "$out/radeon/recheck" "$out/experiment"
+for driver in nvidia radeon; do
+    VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json \
+        python3 -B benchmarks/external/integrated.py confirm "$out/$driver/confirm" "$out/build"
+    python3 -B benchmarks/external/placement.py "$out/$driver" > "$out/$driver/comparison.csv"
+done
+```
+
+The fixed group uses 1,000 material-ordered asteroid bins. The resident
+group covers the other four scenes. Dynamic uses strict matched draws for
+all five. Recheck repeats the matched asteroid group in isolation. Confirm
+repeats the four native contenders with writer mappings resolved at frame
+begin. For fresh comparisons use the same current build throughout and
+omit the archived patch. Each experiment has four-frame image and work probes, separate
+validation on the strict reference and Vulkan controls, and forward and
+reverse timing runs. Keep the 207-frame protocol in each timing process.
+The split layer adds a bottom-of-pipe timestamp immediately before the
+first render pass. `pre_ns` includes queue stalls, copies, barriers and
+any preceding target transition. `render_ns` runs through the final
+command including any last transition. Their sum must agree with the
+whole interval to within a tick conversion rounding error. Use `time`
+for decisions and compare with `split` to quantify perturbation.
+The `light` runs disable only draw counting on selected native cases.
+
+| Native VRX variant | Producer storage | Generated records |
+|---|---|---|
+| slices | Regular staging | Regular staging |
+| matrix-local | Local staging | Regular staging |
+| record-local | Regular staging | Local staging |
+| all-local | Local staging | Local staging |
+| bulk-local | Regular staging then local staging, including geometry | Same |
+| matrix-direct | Mapped destination | Regular staging |
+| all-direct | Mapped destination | Mapped destination |
+| bulk-direct | Regular staging then mapped destination | Same |
+
+The range binary restores the general range lookup per record. The
+generation binary also checks matrix ownership before storing each record.
+Every binary independently validates stored records at submission.
+Direct Vulkan `local-slices` keeps slice bindings and mapped local staging.
+Suffixes `shader`, `push` and `broad` change the vertex arithmetic, base
+binding or storage barrier stages individually. The packed direct Vulkan
+placement controls from 6K remain separate.
+
+In the checked CSV, `host_regions` and `host_B` count **additional**
+bulk host copies after packing. `direct_regions` and `direct_B` count
+mapped destination updates, including bulk writes. A bulk direct update
+contributes to both. Only `bytes + direct_B` gives total publication.
+The copy breakdown is empty when there are no device copies. For native
+VRX, staging and storage flags include the actual buffer bindings even
+when no copy touches them. Zeros on other paths mean uninstrumented.
+`vk_peak_B` is the maximum sum of live Vulkan allocation requests,
+including setup. RSS is a post-drain observation. Host writes within
+external libraries and physical bus traffic are outside the counters.
+
+```sh
+set -eo pipefail
+for driver in radeon nvidia; do
+    for group in core fixed resident dynamic confirm; do
+        path=docs/vrx-6l/$driver/$group
+        gzip -cdf "$path"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$path")
+    done
+    python3 -B benchmarks/external/placement.py "docs/vrx-6l/$driver" | cmp - "docs/vrx-6l/$driver/comparison.csv"
+done
+python3 -B benchmarks/external/integrated.py recheck docs/vrx-6l/radeon/recheck | cmp - docs/vrx-6l/radeon/recheck/summary.csv
+```

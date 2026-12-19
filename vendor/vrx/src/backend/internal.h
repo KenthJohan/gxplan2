@@ -40,7 +40,7 @@ typedef struct {
 	bool (*error)(const char *format, ...);
 	bool (*offscreen)(const vrx_backend_state_t *);
 	bool (*pipeline)(const vrx_backend_state_t *, uint32_t, vrx_pipeline_inputs_t *);
-	bool (*create_slots)(vrx_backend_state_t *, uint32_t bytes);
+	bool (*create_slots)(vrx_backend_t *);
 	void *(*map)(vrx_backend_state_t *, uint32_t slot);
 	void (*unmap)(vrx_backend_state_t *, uint32_t slot);
 	vrx_submission_t (*submit)(const vrx_backend_t *, const vrx_validated_frame_t *);

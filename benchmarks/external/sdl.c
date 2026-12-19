@@ -312,10 +312,13 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	o->begin  = begun - start;
 	o->pack   = packed - begun;
 	o->record = recorded - packed;
-	o->emit   = stats.emit_ns;
-	o->draws  = stats.emitted_draws;
-	o->t1     = stats.t1_bytes;
-	o->peak   = stats.peak_bytes;
+#ifdef VRX_DIRECT_VULKAN
+	o->instance = stats.instance_ns;
+#endif
+	o->emit  = stats.emit_ns;
+	o->draws = stats.emitted_draws;
+	o->t1    = stats.t1_bytes;
+	o->peak  = stats.peak_bytes;
 }
 
 static void fini_vrx(void)

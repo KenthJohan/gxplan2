@@ -36,11 +36,12 @@ static void audit_init(const VkPhysicalDeviceLimits *limits)
 		name = getenv("VRX_AUDIT_UNIQUE");
 	if (!name)
 		return;
+	bool slices          = !strcmp(name, "slices") || !strcmp(name, "local-slices-push");
 	audit.enabled        = true;
-	audit.first          = strcmp(name, "slices") && strcmp(name, "base-vertex");
-	audit.base           = strcmp(name, "slices") && strcmp(name, "first-index");
+	audit.first          = !slices && strcmp(name, "base-vertex");
+	audit.base           = !slices && strcmp(name, "first-index");
 	audit.material_order = !strcmp(name, "material");
-	audit.push           = !strcmp(name, "push");
+	audit.push           = !strcmp(name, "push") || !strcmp(name, "local-slices-push");
 	audit.stride         = limits->minUniformBufferOffsetAlignment;
 	if (audit.stride < 4)
 		audit.stride = 4;

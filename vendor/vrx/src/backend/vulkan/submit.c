@@ -26,15 +26,44 @@ static bool commands(vkx_t *s, vkx_slot_t *slot)
 	return VKX(vkAllocateCommandBuffers(s->device, &alloc, &slot->cmd)) && VKX(vkCreateFence(s->device, &fence, NULL, &slot->fence));
 }
 
-static bool create_slots(vrx_backend_state_t *base, uint32_t bytes)
+static bool local_staging(vkx_route_t route)
 {
-	vkx_t *s = (vkx_t *)base;
+	return route == VKX_LOCAL || route == VKX_COPY_LOCAL;
+}
+
+/* All producer and record addresses are relative to the storage partition.
+ * Bulk copies leave writers on the regular mapping through validation. */
+static uint8_t *writer(vkx_route_t route, vkx_slot_t *slot, vkx_buffer_t *dst, uint32_t offset, uint32_t start)
+{
+	if (route == VKX_LOCAL)
+		return (uint8_t *)slot->local.mapped + start;
+	if (route == VKX_DIRECT)
+		return (uint8_t *)dst->mapped + offset;
+	return NULL;
+}
+
+static bool create_slots(vrx_backend_t *b)
+{
+	vkx_t             *s    = (vkx_t *)b->state;
+	vrx_upload_plan_t *plan = b->ring.uploads;
+	vkx_placement_t    p    = s->placement;
+	if ((p.producers || p.records) && !plan->partitioned)
+		return SDL_SetError("Vulkan storage placement requires mirrored source partitions");
+	vkx_buffer_t *dst      = vrx_registry_frame(b->resources, VRX_FRAME_STORAGE);
+	uint32_t      bytes    = plan->limits.staging_bytes;
+	uint32_t      capacity = plan->limits.storage_bytes;
 	if (!commands(s, &s->setup))
 		return false;
 	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		vkx_slot_t *slot = &s->slots[i];
-		if (!commands(s, slot) || !vkx_buffer(s, &slot->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true))
+		if (!commands(s, slot) || !vkx_buffer(s, &slot->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST))
 			return false;
+		if ((local_staging(p.producers) || local_staging(p.records)) &&
+		    !vkx_buffer(s, &slot->local, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_MAPPED_LOCAL))
+			return false;
+		plan->storage[i] = (vrx_storage_maps_t){
+		writer(p.producers, slot, dst, i * capacity, plan->source_base[VRX_FRAME_STORAGE]),
+		writer(p.records, slot, dst, i * capacity, plan->source_base[VRX_FRAME_STORAGE])};
 		if (s->window && !VKX(vkCreateSemaphore(s->device, &(VkSemaphoreCreateInfo){.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}, NULL, &slot->acquired)))
 			return false;
 	}
@@ -72,7 +101,7 @@ static vrx_initial_upload_t initialize(vrx_backend_state_t *base, void *native, 
 	vkx_slot_t   *slot = &s->setup;
 	vkx_buffer_t *dst  = native;
 	uint32_t      size = vrx_transfer_bytes(bytes);
-	if (!begin(s, slot) || !vkx_buffer(s, &slot->staging, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true))
+	if (!begin(s, slot) || !vkx_buffer(s, &slot->staging, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST))
 		return VRX_UPLOAD_FAILED;
 	memcpy(slot->staging.mapped, data, bytes);
 	memset((uint8_t *)slot->staging.mapped + bytes, 0, size - bytes);

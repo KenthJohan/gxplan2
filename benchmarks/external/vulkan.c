@@ -434,8 +434,11 @@ static void render_scene(const SceneInput *s, Observation *o)
 	for (unsigned j = 0; j < s->count; j++)
 		models[j] = s->items[j].model;
 	o->draws = plan_draws(s, draws, models);
-	if (scratch)
-		memcpy(slot->upload.mapped, scratch, 80 * s->count);
+	if (scratch) {
+		memcpy(mapped, scratch, 80 * s->count);
+		o->uploads.host_regions = 1;
+		o->uploads.host_bytes   = 80 * s->count;
+	}
 	uint64_t packed = SDL_GetTicksNS();
 
 	Controls c    = s->controls;
@@ -516,7 +519,11 @@ static void read_image(uint32_t *pixels) { read_target(pixels, false); }
  * every frame submission, pipeline layout, descriptor and target. */
 void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limits, vrx_buffer_slice_t *geometry)
 {
-	REQUIRE(vrx_vulkan_init(b, &(vrx_vulkan_desc_t){.context.target.extent = {WIDTH, HEIGHT}, .renderer.limits = limits}));
+	vrx_vulkan_desc_t desc  = {.context.target.extent = {WIDTH, HEIGHT}, .renderer.limits = limits};
+	vkx_t            *state = vkx_open(&desc, false);
+	REQUIRE(state);
+	state->placement = s->controls.placement;
+	REQUIRE(vrx_backend_open(b, &state->base, &limits, 0));
 	const vrx_vulkan_context_t *context = vrx_vulkan_backend_context(b);
 	device                              = context->gpu.device;
 	vkGetPhysicalDeviceMemoryProperties(context->gpu.physical, &memory);

@@ -222,7 +222,7 @@ Ordering and batching stripe whole phases by declaration index. The [measured th
 
 The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1.
 
-The compiler validates each gathered reference once in worker arena order. It computes the bulk coverage span once and shares it with all slices. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently checks each generated table using its source offset while staging is mapped.
+The compiler validates each gathered reference once in worker arena order. It computes the bulk coverage span once and shares it with all slices. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently reads each generated table from its assigned mapping. It checks every matrix index against the active slot and the corresponding ownership byte.
 
 Gathering also counts phases when there are several. It records whether the original order already follows the schedule. Validation always sees the unpermuted references. Interleaved inputs need one stable backward scatter using the prefix ends. Each phase owns two equal, disjoint slices of the reference arrays. The phase plan selects the live slice after placement and radix passes. A sorted subinterval must stay in the phase’s live slice.
 
@@ -238,7 +238,7 @@ Uploads share one dependency interval before the first render pass. The [allocat
 
 ```mermaid
 flowchart TD
-    Slot[Wait for slot fence and map staging] --> Layout{Staging covers all GPU partitions?}
+    Slot[Wait for slot fence and grant writer mappings] --> Layout{Staging covers all GPU partitions?}
     Layout -->|Yes| Mirror[Mirror destination offsets per usage]
     Layout -->|No| Shared[Use one shared source cursor]
     Mirror --> Reserve[Reserve one slice or a strided block atomically]
@@ -259,13 +259,21 @@ flowchart TD
     Freeze -->|Reference| Separate[One copy per request]
     Freeze -->|Optimized| Merge[Join contiguous producer ranges including initialized tails]
     Merge --> Suffix[Use one span for the sealed table reservation and test adjacency to the last producer]
-    Separate --> Plan[Complete physical copy plan]
+    Separate --> Plan[Complete T2 upload plan]
     Suffix --> Plan
     Plan --> T2[Emit optional copy pass then rendering]
     T2 --> Check[Validate T2 while mapped]
     Freeze -->|Exact required coverage| Check
-    Check -->|Valid| Unmap[End CPU access and acquire target]
-    Unmap -->|Target available| Replay[Replay copies then draws and fence]
+    Check -->|Valid| Unmap[End writer access and acquire target]
+    Unmap -->|Target available| Resolve[Resolve each validated range by physical source]
+    Resolve -->|Staging| Copy[Record device copy]
+    Resolve -->|Bulk| Host[Copy exact bytes from cached mapping]
+    Host -->|Local staging| Copy
+    Host -->|Mapped destination| Direct[Destination ready for submission]
+    Resolve -->|Direct stores| Direct
+    Copy --> Barrier[Synchronize transfer writes with readers]
+    Barrier --> Replay[Submit draws and fence the slot]
+    Direct --> Replay
 ```
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
@@ -277,7 +285,7 @@ flowchart TD
 | `backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
 | `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfer writes with vertex, index and shader reads |
 
-The slot owns one transfer buffer and one partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
+The public backends use one transfer buffer per slot and one slot partition in each single-usage GPU buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
 
 ```text
 Byte offsets      Half-open ranges
@@ -288,6 +296,8 @@ Vertex GPU        [0,60) vertices
 Index GPU         [0,6) indices  [6,8) zeros
 Storage GPU       [0,64) matrix  [64,80) instance record
 ```
+
+The [private Vulkan experiment](../vendor/vrx/README.md#native-vulkan) also supports different writer mappings for storage producers and the generated suffix. Setup requires mirrored source partitions and selects coherent memory for each mapped allocation. The resource plan records slot-relative pointers while Vulkan owns their buffers. Only frame storage can select a mapped GPU destination. Publication follows successful validation. A T2 upload crossing the producer high water splits there when the routes differ. No validated span crosses an unowned gap. Direct writes use the selected slot in the destination and finish before queue submission. Cancellation discards their logical contents. Slot fences cover every source and destination, including submissions with zero native copies.
 
 The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The producer lock assigns both heads and log indices. After sealing, only the coordinator can claim capacity. It checks the combined table count and byte extent before advancing either aligned head. The compiler records each table separately, advancing source and destination by whole 16-byte records. The optimized planner uses the first table offsets and the increase in useful bytes since sealing to describe this one contiguous reservation. This excludes the gap before the first record. The backend still consumes the whole logical log and checks each table against its draw. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix stays in declared draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
 
@@ -337,7 +347,7 @@ flowchart TD
     Rebuild --> Acquire
     Acquire -->|Out of date| Skip
     Acquire -->|Acquired| TargetImage[Use acquired image and its present semaphore]
-    Target --> Render[Copy, barrier, render and transition]
+    Target --> Render[Publish uploads, render and transition]
     TargetImage --> Render
     Render --> Submit[Submit with slot fence]
     Submit -->|Offscreen| Read[Transfer source layout]
@@ -366,7 +376,7 @@ stateDiagram-v2
     Frozen --> Sealed : Recompile identical producer inputs
     Frozen --> Frozen : Validation fails while mapped
     Frozen --> Available : Cancel
-    Frozen --> Validated : Check coverage and bindings then end CPU access
+    Frozen --> Validated : Check coverage and bindings then revoke writer access
     Validated --> Available : Acquisition fails
     Validated --> InFlight : Fence successful or partial replay and retain pins
     Validated --> InFlight : Fence skipped presentation and drop pins

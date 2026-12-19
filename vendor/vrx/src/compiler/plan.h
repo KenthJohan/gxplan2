@@ -60,7 +60,7 @@ bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_allocate_tables(vrx_workspace_t *workspace, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats);
 /* Packet range in declared phase order. A single indexed record per packet permits arbitrary cuts. */
-void vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, uint32_t first, uint32_t end);
+bool vrx_gather_instances(const vrx_workspace_t *w, const vrx_transforms_t *transforms, uint32_t first, uint32_t end);
 bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, const vrx_executor_t *executor);
 
 /* Prefix offsets and growable writes share the same size domain. */

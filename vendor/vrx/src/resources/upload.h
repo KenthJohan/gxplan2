@@ -1,6 +1,6 @@
 #pragma once
 
-#include "vrx/vrx_gring.h"
+#include "vrx/vrx_transforms.h"
 #include <stdatomic.h>
 
 #ifdef VRX_BENCH_CONTENTION
@@ -15,7 +15,7 @@ typedef enum {
 	VRX_FRAME_ARENAS
 } vrx_frame_arena_t;
 
-/* A single mapping and one generation per plan. Arena plus generation
+/* One logical source space and generation per plan. Arena plus generation
  * resolves the destination handle. Store useful lengths, including for
  * requests whose physical transfers need a zero tail. */
 typedef struct {
@@ -45,7 +45,14 @@ typedef enum {
 	VRX_FROZEN
 } vrx_frame_state_t;
 
+/* For mirrored partitions only. Each optional mapping starts at storage
+ * byte zero of this slot. Otherwise the source is the regular mapping. */
+typedef struct {
+	uint8_t *producers, *records;
+} vrx_storage_maps_t;
+
 struct vrx_upload_plan {
+	vrx_storage_maps_t  storage[VRX_FRAMES_IN_FLIGHT];
 	vrx_frame_limits_t  limits;
 	vrx_buffer_handle_t buffers[VRX_FRAME_ARENAS];
 	/* Full budgets mirror destination offsets in disjoint source partitions. */
@@ -62,7 +69,24 @@ struct vrx_upload_plan {
 	uint32_t            range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
 	uint64_t            revision;
 	vrx_frame_state_t   state;
+	/* Active producer mappings at the corresponding source_base. */
+	uint8_t *writers[VRX_FRAME_ARENAS];
 };
+
+/* For joined producers in an active slot. The frame partition fits in
+ * 32 bits in bytes, so an index below its base wraps beyond capacity. */
+static inline bool vrx_matrix_owned(const vrx_transforms_t *t, uint32_t index)
+{
+	uint32_t relative = index - t->ring->frame_index * t->capacity;
+	return relative < t->capacity && t->allocated[relative];
+}
+
+static inline uint8_t *vrx_record_address(const vrx_gring_allocator_t *ring, uint32_t source)
+{
+	const vrx_upload_plan_t *plan    = ring->uploads;
+	uint8_t                 *records = plan->storage[ring->frame_index].records;
+	return records ? records + (source - plan->source_base[VRX_FRAME_STORAGE]) : ring->mapped_base + source;
+}
 
 static inline uint32_t vrx_transfer_bytes(uint32_t bytes)
 {

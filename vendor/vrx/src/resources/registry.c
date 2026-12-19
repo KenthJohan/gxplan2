@@ -98,7 +98,7 @@ vrx_resource_lifetime_t lifetime, void *native)
 	}
 	a->lifetime   = lifetime;
 	a->references = 1;
-	a->native     = lifetime == VRX_LIFETIME_IMPORTED ? native : r->ops.create(r->ops.context, &a->desc);
+	a->native     = lifetime == VRX_LIFETIME_IMPORTED ? native : r->ops.create(r->ops.context, &a->desc, lifetime);
 	if (!a->native) {
 		free(a);
 		return NULL;
@@ -320,6 +320,11 @@ bool vrx_registry_geometry(const vrx_snapshot_t *r, const vrx_geometry_t *g, boo
 		       !g->indices.byte_offset && (uint64_t)g->count * g->vertex_stride <= g->vertices.byte_size;
 	return vrx_registry_binding(r, g->indices, g->index_format, VRX_BUFFER_INDEX) &&
 	       (uint64_t)g->count * g->index_format <= g->indices.byte_size;
+}
+
+void *vrx_registry_frame(const vrx_resources_t *r, vrx_frame_arena_t arena)
+{
+	return r->slots[arena]->native;
 }
 
 void *vrx_registry_native(const vrx_resources_t *r, vrx_buffer_handle_t buffer)

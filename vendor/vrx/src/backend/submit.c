@@ -29,7 +29,7 @@ bool vrx_backend_open(vrx_backend_t *b, vrx_backend_state_t *s, const vrx_frame_
 		s->ops->error("VRX frame buffer creation failed");
 		goto fail;
 	}
-	if (!s->ops->create_slots(s, limits->staging_bytes))
+	if (!s->ops->create_slots(b))
 		goto fail;
 	return true;
 fail:

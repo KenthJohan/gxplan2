@@ -63,6 +63,57 @@ static VkBuffer buffer(const vrx_backend_t *b, vrx_buffer_handle_t handle)
 	return native->handle;
 }
 
+/* A validated logical span can cover adjacent producer and generated
+ * ranges. Resolve physical addresses only inside the selected slot. */
+static bool publish(vkx_slot_t *slot, vkx_buffer_t *dst, VkBufferCopy region, vkx_route_t route)
+{
+	if (route == VKX_STAGING) {
+		vkCmdCopyBuffer(slot->cmd, slot->staging.handle, dst->handle, 1, &region);
+		return true;
+	}
+	if (route == VKX_COPY_LOCAL || route == VKX_COPY_DIRECT) {
+		uint8_t *target = route == VKX_COPY_DIRECT ? (uint8_t *)dst->mapped + region.dstOffset : (uint8_t *)slot->local.mapped + region.srcOffset;
+		memcpy(target, (uint8_t *)slot->staging.mapped + region.srcOffset, region.size);
+		++slot->uploads.host_regions;
+		slot->uploads.host_bytes += region.size;
+	}
+	if (vkx_direct(route)) {
+		++slot->uploads.direct_regions;
+		slot->uploads.direct_bytes += region.size;
+		return false;
+	}
+	vkCmdCopyBuffer(slot->cmd, slot->local.handle, dst->handle, 1, &region);
+	return true;
+}
+
+static bool upload_range(const vrx_backend_t *b, vkx_slot_t *slot, vrx_t2cmd_upload_buffer_t upload)
+{
+	const vrx_upload_plan_t *plan   = b->ring.uploads;
+	vrx_buffer_slice_t       dst    = upload.destination;
+	vkx_buffer_t            *native = vrx_registry_native(b->resources, dst.buffer);
+	VkBufferCopy             region = {upload.source_offset, dst.byte_offset, dst.byte_size};
+	vkx_placement_t          p      = ((vkx_t *)b->state)->placement;
+	/* Whole-frame repacking uses the same mirrored offsets for geometry. */
+	if (p.producers == VKX_COPY_LOCAL && p.records == VKX_COPY_LOCAL)
+		return publish(slot, native, region, VKX_COPY_LOCAL);
+	if (dst.buffer.id != plan->buffers[VRX_FRAME_STORAGE].id)
+		return publish(slot, native, region, VKX_STAGING);
+	uint32_t base = b->ring.frame_index * plan->limits.storage_bytes;
+	uint32_t cut  = base + plan->producers.destination[VRX_FRAME_STORAGE];
+	if (p.producers == p.records || dst.byte_offset + dst.byte_size <= cut)
+		return publish(slot, native, region, p.producers);
+	bool copied = false;
+	if (dst.byte_offset < cut) {
+		VkDeviceSize prefix = cut - dst.byte_offset;
+		region.size         = prefix;
+		copied              = publish(slot, native, region, p.producers);
+		region.srcOffset += prefix;
+		region.dstOffset = cut;
+		region.size      = dst.byte_size - prefix;
+	}
+	return publish(slot, native, region, p.records) || copied;
+}
+
 bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_image_t target)
 {
 	vkx_t                  *s        = (vkx_t *)b->state;
@@ -73,6 +124,8 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 	VkImageLayout           previous = VK_IMAGE_LAYOUT_UNDEFINED;
 	uint32_t                offset   = 0;
 	const vrx_t2cmd_list_t *list     = frame->list;
+	bool                    copied   = false;
+	slot->uploads                    = (vkx_upload_stats_t){0};
 	for (size_t cursor = 0; cursor < list->head;) {
 		const uint8_t *data = list->buffer + cursor;
 		uint32_t       op;
@@ -84,12 +137,12 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		case VRX_T2OP_UPLOAD_BUFFER: {
 			vrx_t2cmd_upload_buffer_t upload;
 			memcpy(&upload, data, sizeof(upload));
-			VkBufferCopy region = {upload.source_offset, upload.destination.byte_offset, upload.destination.byte_size};
-			vkCmdCopyBuffer(cmd, slot->staging.handle, buffer(b, upload.destination.buffer), 1, &region);
+			copied |= upload_range(b, slot, upload);
 			break;
 		}
 		case VRX_T2OP_END_COPY_PASS:
-			vkx_transfer_barrier(cmd);
+			if (copied)
+				vkx_transfer_barrier(cmd);
 			break;
 		case VRX_T2OP_BEGIN_RENDER_PASS: {
 			vrx_t2cmd_render_pass_t pass;

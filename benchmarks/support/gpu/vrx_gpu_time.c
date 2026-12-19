@@ -18,7 +18,10 @@ static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 #error The timestamp test requires assertions
 #endif
 
-#ifdef VRX_BENCH_STAGING
+#ifdef VRX_BENCH_SPLIT
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 3 };
+#elif defined(VRX_BENCH_STAGING)
 enum { MAX_RECORDINGS = 16384,
 	QUERIES           = 4 };
 #else
@@ -231,6 +234,22 @@ static struct {
 #endif
 } allocations[16384];
 static unsigned allocation_count;
+static uint64_t live_bytes, peak_bytes;
+
+uint64_t peak_device_bytes(void)
+{
+	return peak_bytes;
+}
+
+unsigned buffer_flags(VkBuffer buffer)
+{
+#ifdef EXTERNAL_AUDIT
+	return source_flags(buffer);
+#else
+	(void)buffer;
+	return UINT32_MAX;
+#endif
+}
 
 #ifdef EXTERNAL_AUDIT
 static VkResult VKAPI_CALL bind_memory(VkDevice dev, VkBuffer buffer, VkDeviceMemory allocation, VkDeviceSize offset)
@@ -259,6 +278,9 @@ const VkAllocationCallbacks *allocator, VkDeviceMemory *out)
 #endif
 		allocations[allocation_count].handle = *out;
 		allocations[allocation_count++].size = info->allocationSize;
+		live_bytes += info->allocationSize;
+		if (live_bytes > peak_bytes)
+			peak_bytes = live_bytes;
 	}
 	return result;
 }
@@ -270,6 +292,7 @@ static void VKAPI_CALL free_memory(VkDevice dev, VkDeviceMemory handle, const Vk
 		while (i < allocation_count && allocations[i].handle != handle)
 			++i;
 		assert(i < allocation_count);
+		live_bytes -= allocations[i].size;
 		allocations[i] = allocations[--allocation_count];
 	}
 	DEVICE_FN(FreeMemory)
@@ -342,6 +365,14 @@ static void mark_render(VkCommandBuffer cmd)
 #ifdef VRX_BENCH_MEMORY
 	track_render(cmd);
 #endif
+#ifdef VRX_BENCH_SPLIT
+	/* End of pre-render commands, including barriers and transitions.
+	 * Measure the cost against the original pair of timestamps. */
+	if (!rendered[recordings]) {
+		DEVICE_FN(CmdWriteTimestamp)
+		(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 2);
+	}
+#endif
 	++rendered[recordings];
 }
 
@@ -375,8 +406,10 @@ static void VKAPI_CALL end_render(VkCommandBuffer cmd)
 static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copies)
 {
 	assert(cmd == active);
-#ifdef VRX_BENCH_STAGING
+#if defined(VRX_BENCH_STAGING) || defined(VRX_BENCH_SPLIT)
 	assert(!rendered[recordings]);
+#endif
+#ifdef VRX_BENCH_STAGING
 	if (!regions[recordings])
 		copy_stamp(cmd, 2);
 #endif
@@ -439,6 +472,13 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
 		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64, ++frame, ns, regions[i], transferred[i]);
+#ifdef VRX_BENCH_SPLIT
+		uint64_t middle;
+		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 2, 1, sizeof(middle), &middle, sizeof(middle), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+		uint64_t before    = (uint64_t)(((middle - ticks[0]) & mask) * ns_per_tick);
+		uint64_t render_ns = (uint64_t)(((ticks[1] - middle) & mask) * ns_per_tick);
+		printf(" pre_ns=%" PRIu64 " render_ns=%" PRIu64, before, render_ns);
+#endif
 #ifdef VRX_BENCH_STAGING
 		printf(" gpu_copy_ns=%" PRIu64, copy_ns);
 #endif

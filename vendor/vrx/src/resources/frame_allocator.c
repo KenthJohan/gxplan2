@@ -69,14 +69,19 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
 	uint64_t generation = vrx_next_generation();
 	if (!generation)
 		return false;
-	ring->frame_index = frame_index;
-	ring->generation  = generation;
-	ring->mapped_base = mapped_base;
-	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
-		ring->uploads->buffers[i] = vrx_frame_buffer(generation, i);
-	ring->uploads->used     = (vrx_frame_usage_t){0};
-	ring->uploads->revision = 0;
-	ring->uploads->state    = VRX_MAPPED;
+	ring->frame_index       = frame_index;
+	ring->generation        = generation;
+	ring->mapped_base       = mapped_base;
+	vrx_upload_plan_t *plan = ring->uploads;
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
+		plan->buffers[i] = vrx_frame_buffer(generation, i);
+		plan->writers[i] = ring->mapped_base + plan->source_base[i];
+	}
+	if (plan->storage[frame_index].producers)
+		plan->writers[VRX_FRAME_STORAGE] = plan->storage[frame_index].producers;
+	plan->used     = (vrx_frame_usage_t){0};
+	plan->revision = 0;
+	plan->state    = VRX_MAPPED;
 	return true;
 }
 
@@ -118,7 +123,7 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 	if (alignment < 4)
 		alignment = 4;
 	vrx_upload_plan_t *plan = ring->uploads;
-	if (((uintptr_t)ring->mapped_base & (alignment - 1)) || bytes > plan->limits.staging_bytes)
+	if (bytes > plan->limits.staging_bytes)
 		return false;
 	vrx_frame_arena_t arena;
 	switch (usage) {
@@ -134,6 +139,9 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 	default:
 		return false;
 	}
+	uint8_t *writer = plan->writers[arena];
+	if ((uintptr_t)writer & (alignment - 1))
+		return false;
 	uint32_t capacity = vrx_frame_capacity(&plan->limits, arena);
 	uint32_t size     = vrx_transfer_bytes(bytes);
 	uint32_t stride   = align_offset(size, alignment);
@@ -154,7 +162,7 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 	if (!ok)
 		return false;
 	uint32_t src = base.source, dst = base.destination + ring->frame_index * capacity, index = base.request;
-	uint8_t *ptr = ring->mapped_base + src;
+	uint8_t *ptr = writer + (src - plan->source_base[arena]);
 	for (uint32_t i = 0; i < count; ++i) {
 		uint32_t offset           = i * stride;
 		plan->requests[index + i] = (vrx_upload_request_t){arena, src + offset, dst + offset, bytes};
@@ -185,7 +193,7 @@ bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t
 {
 	vrx_upload_plan_t *plan     = ring->uploads;
 	uint32_t           capacity = plan->limits.storage_bytes;
-	if (plan->state != VRX_SEALED || !count || count > bytes / 16 || bytes % 16 || ((uintptr_t)ring->mapped_base & 15))
+	if (plan->state != VRX_SEALED || !count || count > bytes / 16 || bytes % 16 || ((uintptr_t)vrx_record_address(ring, plan->source_base[VRX_FRAME_STORAGE]) & 15))
 		return false;
 	if (!claim(plan, VRX_FRAME_STORAGE, capacity, 16, count, bytes, bytes, base))
 		return false;

@@ -48,6 +48,69 @@ class Trial(NamedTuple):
         return (66 * meshes + 3) & ~3
 
 
+RADEON = "timestamp_device=AMD Ryzen 7 7800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)"
+PLACEMENT_MATRIX = ("fixed", "dynamic", "resident")
+PLACEMENT_GROUPS = (*PLACEMENT_MATRIX, "recheck", "confirm")
+LOCAL_CONTROLS = ("local-slices", "local-slices-shader", "local-slices-push", "local-slices-broad")
+
+
+def efficiency(group: str) -> Iterator[Trial]:
+    if group == "confirm":
+        # Recheck native candidates after moving producer mapping selection to slot begin.
+        for source in PLACEMENT_MATRIX:
+            for case in efficiency(source):
+                if case.api == NATIVE and case.binary == "compare" and case.variant in (
+                        "slices", "matrix-direct", "matrix-local", "bulk-local"):
+                    yield case
+        return
+    # Fixed bins keep the same 1,000 draws across the asteroid wrap.
+    scenes = {"fixed": [ROCKS], "dynamic": list(range(5)), "resident": [0, 1, 2, 4], "recheck": [ROCKS]}
+    for scene in scenes[group]:
+        n = 50000 if scene == ROCKS else 10000
+        mode = MATCHED if group in ("dynamic", "recheck") else RESIDENT
+        native = Trial(scene, n, NATIVE, BINNED if group == "fixed" else mode)
+        for api in PATHS:
+            if api in VRX_PATHS:
+                yield native._replace(api=api)
+            else:
+                yield Trial(scene, n, api, mode, variant="ordered-slices" if group == "fixed" else "slices")
+        yield native._replace(binary="range")
+        if group == "fixed":
+            yield native._replace(binary="generation")
+            for variant in ("default", "uncached-upload", "local-upload", "local-copy"):
+                yield Trial(scene, n, VULKAN, variant=variant)
+        for variant in ("matrix-local", "bulk-local", "matrix-direct", "bulk-direct"):
+            yield native._replace(variant=variant)
+        if group == "fixed":
+            for variant in ("record-local", "all-local", "all-direct"):
+                yield native._replace(variant=variant)
+        for variant in LOCAL_CONTROLS:
+            yield Trial(scene, n, VULKAN, mode, variant=variant)
+
+
+def placement_matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
+    cases = list(efficiency(group))
+    scenes = list(dict.fromkeys((c.scene, c.inputs) for c in cases))
+    for phase in ("probe", "validate"):
+        for scene, n in scenes:
+            ref = Trial(scene, n, VRX, MATCHED)
+            yield phase, 0, ref
+            for c in cases:
+                if c.scene != scene or c == ref:
+                    continue
+                if phase == "validate" and c.api not in (NATIVE, VULKAN):
+                    continue
+                yield phase, 0, c
+    for repeat in (1, 2):
+        for c in (cases if repeat == 1 else cases[::-1]):
+            phases = ["time", "split"]
+            if c.api == NATIVE and (c.mode == BINNED or c.scene == UNIQUE) and c.variant in (
+                    "slices", "bulk-local", "matrix-direct", "bulk-direct", "matrix-local"):
+                phases.append("light")
+            for phase in (phases if repeat == 1 else phases[::-1]):
+                yield phase, repeat, c
+
+
 def workload(group: str) -> Iterator[Trial]:
     if group == "scale":
         for count in (1000, 10000, 100000, 1000000):
@@ -96,6 +159,9 @@ def workload(group: str) -> Iterator[Trial]:
 
 
 def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
+    if group in PLACEMENT_GROUPS:
+        yield from placement_matrix(group)
+        return
     if group == "modes":
         for scene in range(5):
             n = 50000 if scene == ROCKS else 10000
@@ -138,7 +204,7 @@ def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
 
 def collect(build: Path, tmp: Path, phase: str, c: Trial) -> bytes:
     audit = phase in ("audit", "probe")
-    layer = build / "audit" if audit else build / "light" if phase == "light" else build
+    layer = build / "audit" if audit else build / phase if phase in ("light", "split") else build
     env = dict(os.environ, VK_ADD_LAYER_PATH=str(layer), VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing")
     for key in ("VRX_AUDIT_DIRECT", "VRX_AUDIT_UNIQUE", "VRX_ASYNC_SUBMIT"):
         env.pop(key, None)
@@ -147,15 +213,16 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial) -> bytes:
     if layer != build:
         env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, (str(layer), env.get("LD_LIBRARY_PATH"))))
     if audit and c.scene == UNIQUE and c.mode == RESIDENT and c.api != BGFX and c.variant != "multipass":
-        env["VRX_AUDIT_UNIQUE"] = "first-index" if c.binary == "first" else (
-            "slices" if c.variant == "reference" else c.variant)
+        first = c.binary == "first" or c.variant == "first-index"
+        env["VRX_AUDIT_UNIQUE"] = c.variant if c.variant == "local-slices-push" else (
+            "first-index" if first else "slices")
     if phase == "validate":
         env.update(VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing:VK_LAYER_KHRONOS_validation",
                    VK_LAYER_VALIDATE_SYNC="1", VK_LOADER_DEBUG="layer")
     ref = c == Trial(c.scene, c.inputs, VRX, MATCHED)
     args = [str(build / c.binary), str(c.api), str(c.scene), str(c.mode),
             str(tmp / f"ref-{c.scene}-{c.inputs}"), str(int(ref)), c.variant,
-            "time" if phase == "light" else phase, str(c.inputs), str(c.workers), str(c.threaded)]
+            "time" if phase in ("light", "split") else phase, str(c.inputs), str(c.workers), str(c.threaded)]
     ticks = tmp / "ticks.csv"
     sim = None
     if c.busy:
@@ -186,7 +253,7 @@ def save(path: Path, data: bytes) -> None:
 
 def run(group: str, out: Path, build: Path) -> None:
     out.mkdir()
-    checks = Checks()
+    checks = Checks(group in PLACEMENT_GROUPS)
     log = io.BytesIO()
     with tempfile.TemporaryDirectory() as work:
         for phase, repeat, c in matrix(group):
@@ -199,21 +266,64 @@ def run(group: str, out: Path, build: Path) -> None:
     save(out / "samples.log.gz", log.getvalue())
 
 
+def transfers(c: Trial) -> Breakdown:
+    """Selected 6K and 6L device controls, by actual source and destination."""
+    dynamic = c.mode in (MATCHED, AUTOMATIC)
+    geometry = c.geometry() if dynamic else 0
+    data = 80 * c.inputs
+    if c.api != NATIVE:
+        source = 7 if c.variant in LOCAL_CONTROLS else rtx_source(c.api, c.variant)
+        return {(source, 1): (c.draws(1) + 1 if c.variant == "reference" else 3 if dynamic else 1,
+                              data + geometry)}
+    if c.variant == "bulk-local":
+        return {(7, 1): (3 if dynamic else 1, data + geometry)}
+    result: Breakdown = {}
+
+    def add(src: int, dst: int, count: int, size: int) -> None:
+        regions, total = result.get((src, dst), (0, 0))
+        result[src, dst] = regions + count, total + size
+
+    if dynamic:
+        add(14, 1, 2, geometry)
+    if c.variant in ("matrix-local", "record-local"):
+        local = (64 if c.variant == "matrix-local" else 16) * c.inputs
+        add(7, 1, 1, local)
+        add(14, 1, 1, data - local)
+    elif c.variant == "matrix-direct":
+        add(14, 7, 1, 16 * c.inputs)
+    elif c.variant not in ("all-direct", "bulk-direct"):
+        source = 7 if c.variant == "all-local" else 6 if c.binary == "original" else 14
+        add(source, 1, c.draws(1) + 1 if c.variant == "reference" else 1, data)
+    return result
+
+
 def placement(device: str, trial: Trial, observed: Breakdown) -> str:
-    """Selected 5080 controls. Other devices need their own measured baseline."""
-    if trial.api == NATIVE:
-        source = 6 if trial.binary == "original" else 14
-    else:
-        source = rtx_source(trial.api, trial.variant)
-    expected = {(source, 1): uploads(trial)} if device == RTX else None
-    return placement_status(expected, observed)
+    known = device == RTX or (device == RADEON and trial.scene != MIXED and
+                              trial.inputs == (50000 if trial.scene == ROCKS else 10000))
+    return placement_status(transfers(trial) if known else None, observed)
 
 
 def uploads(c: Trial) -> tuple[int, int]:
-    if c.variant == "reference":
-        return c.draws(1) + 1, 80 * c.inputs
-    dynamic = c.mode in (MATCHED, AUTOMATIC)
-    return (3 if dynamic else 1, 80 * c.inputs + (c.geometry() if dynamic else 0))
+    pairs = transfers(c)
+    return sum(v[0] for v in pairs.values()), sum(v[1] for v in pairs.values())
+
+
+def check_routes(c: Trial, f: dict[str, int], phase: str) -> None:
+    data = 80 * c.inputs
+    geometry = c.geometry() if c.mode in (MATCHED, AUTOMATIC) else 0
+    bulk = c.variant in ("bulk-direct", "local-copy", "bulk-local")
+    host = (3, data + geometry) if geometry and c.variant == "bulk-local" else (int(bulk), data if bulk else 0)
+    direct = {"matrix-direct": 64 * c.inputs, "bulk-direct": data, "all-direct": data}.get(c.variant, 0)
+    require((f["host_regions"], f["host_B"]) == host, "host repack")
+    require((f["direct_regions"], f["direct_B"]) == (int(bool(direct)), direct), "direct coverage")
+    require(f["bytes"] + direct == data + geometry, "total transfer coverage")
+    if phase == "probe" and c.api == NATIVE:
+        require((f["staging_flags"], f["storage_flags"]) == (14, 7 if direct else 1), "native maps")
+    if phase == "split":
+        require(f["pre_ns"] >= 0 and f["render_ns"] > 0 and
+                0 <= f["gpu_ns"] - f["pre_ns"] - f["render_ns"] <= 1, "GPU split")
+    else:
+        require("pre_ns" not in f and "render_ns" not in f, "unexpected timestamp")
 
 
 def percentiles(row: dict[str, int | str], key: str, values: list[int]) -> None:
@@ -261,6 +371,7 @@ def check_bindings(c: Trial, frame: dict[str, int]) -> None:
         require(frame["vk_vertex"] == (1 if packed else geometry), "vertex bindings")
     if c.scene == UNIQUE and c.api != BGFX and c.mode == RESIDENT and c.variant != "multipass":
         require(frame["addresses"] == c.inputs, "effective address audit")
+        require(frame["pushes"] == (n if c.variant == "local-slices-push" else 0), "push constants")
 
 
 def ticks(lines: Iterator[str], setup: dict[str, int]) -> list[int]:
@@ -281,7 +392,8 @@ Result = dict[str, int | str]
 
 
 class Checks:
-    def __init__(self) -> None:
+    def __init__(self, routes: bool = False) -> None:
+        self.routes = routes
         self.device = ""
         self.images: dict[tuple[int, int, int], str] = {}
         self.plans: dict[tuple[int, int, int, str, int], tuple[int, int]] = {}
@@ -296,7 +408,7 @@ class Checks:
         require(device.startswith("timestamp_device=") and device == self.device, "device mismatch")
         key = c._replace(busy=0)
         audit = phase in ("probe", "audit")
-        timing = phase in ("time", "light")
+        timing = phase in ("time", "light", "split")
         if c.api == BGFX and b"unsupported draws=" in data:
             notice = next(lines)
             capacity = re.fullmatch(r"unsupported draws=(\d+) limit=(\d+)", notice)
@@ -318,7 +430,11 @@ class Checks:
         frames = pair_frames(lines, c.name(), 4 if phase in ("probe", "validate") else TOTAL)
         observed: set[tuple[tuple[int, int, int, int], ...]] = set()
         statuses = set()
+        if self.routes:
+            require(setup["vk_peak_B"] >= setup["vk_B"], "allocation peak")
         for frame in frames:
+            if self.routes:
+                check_routes(c, frame, phase)
             check_draws(c, frame, phase == "light")
             require(("pairs" in frame) == audit, "wrong audit layer")
             if audit:
@@ -345,6 +461,11 @@ class Checks:
             for field in ("vk_pipeline", "vk_sets", "vk_vertex", "vk_index", "addresses"):
                 values = [f[field] for f in frames]
                 stats[field] = min(values) if min(values) == max(values) else f"{min(values)}-{max(values)}"
+            if self.routes:
+                require(stats["placement"] == "matched", "unmatched transfer flags")
+                stats["device"] = self.device.removeprefix("timestamp_device=")
+                for name in ("staging_flags", "storage_flags", "host_regions", "host_B", "direct_regions", "direct_B"):
+                    stats[name] = frames[0][name]
             self.bindings[key] = stats
         if not timing:
             return None
@@ -366,11 +487,14 @@ class Checks:
                       "wall_ns", "cpu_ns", "gpu_ns", "end_interval_ns", "latency_ns", "t1_B", "t2_B", "peak_B"):
             series = frames[WARM + N:] if field == "latency_ns" else continuous
             percentiles(result, field, [r[field] for r in series])
+        if self.routes:
+            for field in ("instance_ns", "pre_ns", "render_ns"):
+                percentiles(result, field, [r[field] for r in continuous if field in r])
         return result
 
 
 def report(group: str, data: bytes) -> bytes:
-    checks = Checks()
+    checks = Checks(group in PLACEMENT_GROUPS)
     stream = io.BytesIO(data)
     header = stream.readline()
     rows: list[Result] = []
@@ -399,7 +523,7 @@ def report(group: str, data: bytes) -> bytes:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=("modes", "variants", "bins", "core", "scale", "threads"))
+    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "scale", "threads"))
     parser.add_argument("out", type=Path)
     parser.add_argument("build", type=Path, nargs="?")
     args = parser.parse_args()

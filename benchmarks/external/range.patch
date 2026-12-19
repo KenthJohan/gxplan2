@@ -1,0 +1,7 @@
+--- a/backend/validate.c
++++ b/backend/validate.c
+@@ -229,3 +229,3 @@
+ 						goto invalid;
+-					if (!vrx_matrix_owned(&backend->transforms, indices[i].index))
++					if (!vrx_transforms_valid(&backend->transforms, indices[i].index, 1))
+ 						return "Invalid VRX transform index in instance list";

@@ -223,11 +223,11 @@ vrx_validated_frame_t *validated)
 				    table->destination_offset != (uint64_t)instance_index_base * sizeof(vrx_instance_record_t) ||
 				    table->bytes != (uint64_t)cmd.instance_count * sizeof(vrx_instance_record_t))
 					return "Invalid VRX instance-index range";
-				const vrx_instance_record_t *indices = (const vrx_instance_record_t *)(backend->ring.mapped_base + table->source_offset);
+				const vrx_instance_record_t *indices = (const void *)vrx_record_address(&backend->ring, table->source_offset);
 				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
 					if (indices[i].reserved || (layout == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET && (indices[i].sequence || indices[i].local_id)))
 						goto invalid;
-					if (!vrx_transforms_valid(&backend->transforms, indices[i].index, 1))
+					if (!vrx_matrix_owned(&backend->transforms, indices[i].index))
 						return "Invalid VRX transform index in instance list";
 				}
 			}

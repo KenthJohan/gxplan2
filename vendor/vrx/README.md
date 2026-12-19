@@ -57,6 +57,28 @@ Prefer cached host memory for transfer sources because submission validation
 reads the mapped instance records before replay.
 The entire three-slot storage buffer must fit maxStorageBufferRange.
 
+The private placement experiment requires mirrored partitions. Producer
+storage and generated records can independently use the regular source,
+a coherent mapped device-local source, or the coherent mapped frame
+destination. Bulk variants populate the local source or destination from
+cached staging only after validation. Whole-frame bulk staging also repacks
+geometry. Other variants keep geometry on its regular source.
+Unsupported memory requirements fail setup. The public factories retain
+the regular source for all writes.
+
+Opening a frame resolves the writer base of each producer arena once
+for that slot. Reservations address the arena relative to its logical
+source origin, which is zero for a shared mapping.
+
+Offsets in T2 describe the logical transfer ranges. Replay splits a range
+where its physical source changes. Already written destinations require
+no device copy. Host copies cover only validated ranges, including owned
+tail words. Host writes finish before queue submission. No CPU access to
+that slot resumes until completion. Cancellation abandons the current
+contents and publishes no work. Each new generation must initialize its
+own referenced ranges. Track direct bytes and additional host copies
+separately from T2 totals and native transfer commands.
+
 Register triangle-list pipelines with `vrx_vulkan_pipeline` using SPIR-V
 entry point main, one vertex binding, and the same shader interfaces as SDL.
 Set 0 bindings 0 and 1 address the two indexed storage tables. Set 1 binding
@@ -524,9 +546,12 @@ groups partitioned writes by destination with stable reservation order
 inside each buffer. Shared staging keeps reservation order.
 It joins only forward-contiguous, four-byte-aligned source and destination
 ranges with identical resource identities. It never reverses writes within a buffer or bridges
-a gap, overlap or pass boundary. The backend checks each physical copy
+a gap, overlap or pass boundary. The backend checks each T2 upload
 against whole requests in the frozen order. Instance validation
-uses the original generated request indices in both modes.
+uses the original generated request indices in both modes. It checks every
+record in the actual writer mapping, including reserved fields, layout and
+typed matrix ownership, even when generation checks run. Logical sequence
+and local ID words carry application data in the logical layout.
 The baseline also executes individual logical writes in a CPU reference
 and checks their destination bytes against the replayed transfers. Never
 reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
@@ -538,7 +563,7 @@ even if presentation is skipped. Batches count runs combining multiple
 draws. Changes count emitted bindings, including rebinds and storage slots.
 Each slice requests one logical copy, including each element of a block
 and each generated instance table. Useful bytes exclude padding and gaps. Transferred
-bytes sum physical uploads including initialized tails. Peak bytes
+bytes sum T2 uploads including initialized tails. Peak bytes
 cover occupied T1 packets, compiler references and scratch, phase ranges,
 staging high water per active partition, upload records, any frozen
 order indices, useful ranges, transform coverage, phase
@@ -618,6 +643,15 @@ pass loads, sampler changes, batching and slot reuse, then exercise native
 memory selection, resize, borrowing and injected failures with synchronization
 validation.
 Run timing experiments separately with validation disabled.
+
+On devices with coherent host-visible device-local memory, run
+`bash vendor/vrx/tests/run.sh --placement` for the additional offscreen
+tests. These compile the generation checks and exercise every private
+placement in both modes. The fixture injects invalid matrix ownership
+during generation, mutates records and T2 ranges before submission, and
+checks retry, cancellation, a failed fence wait, shader IDs, complete images
+and byte-for-byte storage readback across three slots. Test-only transfer
+source usage makes the storage readback possible.
 
 The [integrated comparison](../../benchmarks/external/README.md#integrated-controls)
 uses the public frame contract with a borrowed SDL offscreen target and a

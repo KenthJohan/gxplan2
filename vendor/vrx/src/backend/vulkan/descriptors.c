@@ -50,7 +50,7 @@ bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 		return SDL_SetError("Vulkan dynamic uniform offsets exhausted");
 	if (frame->uniform_count > slot->uniform_capacity) {
 		vkx_buffer_t next = {0};
-		if (!vkx_buffer(s, &next, frame->uniform_count * s->alignment, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true))
+		if (!vkx_buffer(s, &next, frame->uniform_count * s->alignment, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VKX_HOST))
 			return false;
 		vkx_free(s, &slot->uniforms);
 		slot->uniforms         = next;

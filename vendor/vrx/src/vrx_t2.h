@@ -33,11 +33,11 @@ typedef struct {
 	vrx_color_attachment_t color; /**< Operations on the selected frame target. */
 } vrx_t2cmd_render_pass_t;
 
-/** @brief Upload from the active frame's transfer buffer to a dynamic buffer. */
+/** @brief Publish an exact range from this frame's logical upload space. */
 typedef struct {
 	uint32_t           op;                /**< @c VRX_T2OP_UPLOAD_BUFFER. */
-	uint32_t           source_offset;     /**< Offset in the mapped staging buffer. */
-	uint64_t           source_generation; /**< Unique identity of this staging mapping. */
+	uint32_t           source_offset;     /**< Logical source offset, resolved by the slot owner. */
+	uint64_t           source_generation; /**< Generation of these slot mappings. */
 	vrx_buffer_slice_t destination;       /**< GPU range including four-byte transfer padding. */
 } vrx_t2cmd_upload_buffer_t;
 
