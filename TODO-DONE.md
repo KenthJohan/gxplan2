@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7F.1 Graph construction and storage
+
+Verified 2026-12-20 on `f627b52` plus this change. [Contract](vendor/vrx/README.md#dependencies-and-liveness) · [Graph tests](vendor/vrx/tests/graph.c) · [Report](docs/benchmarks/graph.md#graph-construction-and-storage) · [Samples](docs/vrx-7f1/) · [Runner](benchmarks/vrx/cpu/graph/run.sh)
+
+Compare unchanged 7B and 7E at 1–100k repeated vertex reads. Confirm concurrent allocation peaks and isolate pair construction, scratch ownership, adjacency and field layout across shuffled shapes in both orders. Require exact live schedules and reasons, diagnostics, failure recovery and independent result lifetimes. Two sweeps of 101 samples per order and the shared checks passed. Both controls built 100k arcs for one published pair. Combining reasons during construction cut 100k medians from 8.31–8.54 to 4.09–4.20 ms but cost time and an extra 256 KiB for 16,384 unique pairs.
+
+Keep the library unchanged. [7F.2](TODO.md#7f2-integrated-execution) compares pair insertion and exact access capacity separately against 7E, and split fields against combined pairs. Reusable scratch retained peak allocations. Row rebuilds and selective bitsets had workload-dependent costs. Exact reservation saved 14.4 MB but was sensitive to heap history. The candidates measure CPU construction only.
+
 ## 7E. Compute and synchronization
 
 Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README.md#compute-and-synchronization) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/compute.md) · [Samples](docs/vrx-7e/)

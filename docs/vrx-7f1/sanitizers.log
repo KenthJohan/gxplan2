@@ -1,0 +1,41 @@
+portable backend passed
+logical declarations passed
+graph dependencies and liveness passed
+stream passed
+compiler passed
+planning passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed
+22 scratch failures and retries passed
+7b allocation audit passed
+7e graph suite passed
+22 scratch failures and retries passed
+7e allocation audit passed
+pair graph suite passed
+27 scratch failures and retries passed
+pair allocation audit passed
+arrays graph suite passed
+27 scratch failures and retries passed
+arrays allocation audit passed
+arena graph suite passed
+27 scratch failures and retries passed
+arena allocation audit passed
+csr graph suite passed
+29 scratch failures and retries passed
+csr allocation audit passed
+bits graph suite passed
+29 scratch failures and retries passed
+bits allocation audit passed
+split graph suite passed
+27 scratch failures and retries passed
+split allocation audit passed
+exact graph suite passed
+22 scratch failures and retries passed
+exact allocation audit passed

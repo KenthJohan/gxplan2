@@ -330,8 +330,16 @@ The schedule lists live groups once each with their pass and phase IDs.
 The smallest ready work ID wins each tie. Groups are scheduling boundaries,
 so another operation can intervene between groups of a pass. Dependencies
 are unique live work pairs sorted by predecessor then successor ID with
-combined reasons. Empty schedules are valid. Analysis allocates CPU scratch
-and result storage only. It issues no commands and changes no frame state.
+combined reasons. Test reasons as bits independently. A pair carrying both
+order and a producer read retains the producer when its reader is live.
+If the reader is culled, the order still connects surviving groups across
+it. Combining reasons never replaces the ranges or stages of the accesses.
+
+Empty schedules are valid. Analysis allocates CPU scratch and result storage
+only. Each build ends the lifetime of its scratch on success or failure.
+Earlier results and their borrowed groups remain readable across another
+build until explicitly freed. Analysis issues no commands and changes no
+frame state.
 
 ## Graph compilation
 
@@ -823,7 +831,9 @@ plans, batch records, physical copy plans and T2 bytes. Graph frames count
 all recorded inputs, the work name index, live physical declarations,
 and the frozen sequence including original copy ranges and dispatch bindings.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
-allocator overhead and driver memory. `t1_bytes` includes each packet header
+allocator overhead and driver memory. The [graph experiment](../../benchmarks/README.md#graph-construction)
+tracks concurrent analysis storage separately, including unused capacity.
+`t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
 ordering (including key generation), validation, batching and encoding.
 The ten stage counters are exclusive elapsed nanoseconds within `compile_ns`.

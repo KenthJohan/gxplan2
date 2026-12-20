@@ -435,6 +435,76 @@ static void subresources(void)
 	reject(&d, "ambiguous writes", "#2", "#3");
 }
 
+/* A single pair can carry both a liveness requirement and an order that
+ * must survive even when its reader is removed. */
+static void combined_reasons(void)
+{
+	vrx_version_t v      = {.id = 31, .extent = bytes(12, 0, 60)};
+	vrx_access_t  uses[] = {
+    storage(31, VRX_WRITE, v.extent),
+    storage(31, VRX_READ, bytes(12, 0, 40)),
+    storage(31, VRX_READ, bytes(12, 32, 28))};
+	vrx_work_t work[] = {
+	{.id = 1, .kind = VRX_WORK_COMPUTE, .observable = true},
+	{.id = 2, .name = "Reader", .kind = VRX_WORK_COMPUTE, .accesses = uses + 1, .access_count = 2, .observable = true},
+	{.id = 3, .name = "Writer", .kind = VRX_WORK_COMPUTE, .accesses = uses, .access_count = 1}};
+	vrx_edge_t         edges[] = {{3, 2}, {2, 1}, {2, 3}};
+	vrx_logical_desc_t d       = {.versions = &v, .version_count = 1, .work = work, .work_count = 3, .edges = edges, .edge_count = 2};
+	vrx_dependency_t   deps[]  = {{2, 1, VRX_DEP_ORDER}, {3, 2, VRX_DEP_ORDER | VRX_DEP_RAW}};
+	verify(&d, (vrx_work_id_t[]){3, 2, 1}, 3, deps, 2);
+	work[1].observable = false;
+	work[2].observable = true;
+	verify(&d, (vrx_work_id_t[]){3, 1}, 2, &(vrx_dependency_t){3, 1, VRX_DEP_ORDER}, 1);
+
+	/* Even a dead reader must pass coverage and cycle validation. */
+	d.edge_count = 3;
+	reject(&d, "cycle", "Reader", "Writer");
+	d.edge_count  = 2;
+	uses[0].range = bytes(12, 0, 56);
+	reject(&d, "missing producer", "Reader", "31");
+	uses[0].range          = v.extent;
+	vrx_logical_t *logical = vrx_logical_build(&d);
+	assert(logical);
+	vrx_graph_t *first = vrx_graph_build(logical);
+	assert(first);
+	vrx_graph_t *second = vrx_graph_build(logical);
+	assert(second && second->live_count == 2);
+	vrx_graph_free(second);
+	assert(first->live_count == 2 && first->schedule[0]->work->id == 3 && first->schedule[1]->work->id == 1);
+	assert(first->dependency_count == 1 && first->dependencies[0].reasons == VRX_DEP_ORDER);
+	assert(first->schedule[0]->accesses[0].range.buffer.byte_size == 60);
+	vrx_graph_free(first);
+	vrx_logical_free(logical);
+}
+
+/* Both operations use two buffers. B reads and replaces A's result, and
+ * also overwrites an entry value that A reads. Check each overlap alone. */
+static void combined_hazards(void)
+{
+	vrx_version_t v[] = {
+	{.id = 1, .extent = bytes(4, 0, 32)},
+	{.id = 2, .extent = bytes(4, 16, 16)},
+	{.id = 3, .origin = VRX_IMPORTED_INITIALIZED, .extent = bytes(5, 0, 32)},
+	{.id = 4, .extent = bytes(5, 16, 16)}};
+	vrx_access_t uses[] = {
+	storage(3, VRX_READ, bytes(5, 0, 20)), storage(1, VRX_WRITE, v[0].extent),
+	storage(1, VRX_READ, bytes(4, 12, 12)), storage(2, VRX_WRITE, v[1].extent),
+	storage(4, VRX_WRITE, v[3].extent)};
+	vrx_work_t work[] = {
+	{.id = 1, .kind = VRX_WORK_COMPUTE, .accesses = uses + 2, .access_count = 3, .observable = true},
+	{.id = 2, .kind = VRX_WORK_COMPUTE, .accesses = uses, .access_count = 2}};
+	vrx_edge_t         edge = {2, 1};
+	vrx_logical_desc_t d    = {.versions = v, .version_count = COUNT(v), .work = work, .work_count = COUNT(work), .edges = &edge, .edge_count = 1};
+	vrx_dependency_t   dep  = {2, 1, VRX_DEP_ORDER | VRX_DEP_RAW | VRX_DEP_WAR | VRX_DEP_WAW};
+	verify(&d, (vrx_work_id_t[]){2, 1}, 2, &dep, 1);
+	uses[0].range.buffer.byte_size = 16;
+	dep.reasons &= ~VRX_DEP_WAR;
+	verify(&d, (vrx_work_id_t[]){2, 1}, 2, &dep, 1);
+	v[1].extent = uses[3].range = bytes(4, 32, 16);
+	dep.reasons &= ~VRX_DEP_WAW;
+	verify(&d, (vrx_work_id_t[]){2, 1}, 2, &dep, 1);
+}
+
 static void sequencing(void)
 {
 	vrx_render_group_t render = {0};
@@ -483,6 +553,8 @@ int main(void)
 	reuse();
 	linked_reuse();
 	subresources();
+	combined_reasons();
+	combined_hazards();
 	sequencing();
 	chain();
 }

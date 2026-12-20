@@ -1,0 +1,89 @@
+7b graph suite passed
+7e graph suite passed
+pair graph suite passed
+arrays graph suite passed
+arena graph suite passed
+csr graph suite passed
+bits graph suite passed
+split graph suite passed
+exact graph suite passed
+wall forward 7b
+wall forward 7e
+wall forward pair
+wall forward arrays
+wall forward arena
+wall forward csr
+wall forward bits
+wall forward split
+wall forward exact
+wall reverse exact
+wall reverse split
+wall reverse bits
+wall reverse csr
+wall reverse arena
+wall reverse arrays
+wall reverse pair
+wall reverse 7e
+wall reverse 7b
+stages forward 7b
+stages forward 7e
+stages forward pair
+stages forward arrays
+stages forward arena
+stages forward csr
+stages forward bits
+stages forward split
+stages forward exact
+stages reverse exact
+stages reverse split
+stages reverse bits
+stages reverse csr
+stages reverse arena
+stages reverse arrays
+stages reverse pair
+stages reverse 7e
+stages reverse 7b
+audit forward 7b
+22 scratch failures and retries passed
+audit forward 7e
+22 scratch failures and retries passed
+audit forward pair
+27 scratch failures and retries passed
+audit forward arrays
+27 scratch failures and retries passed
+audit forward arena
+27 scratch failures and retries passed
+audit forward csr
+29 scratch failures and retries passed
+audit forward bits
+29 scratch failures and retries passed
+audit forward split
+27 scratch failures and retries passed
+audit forward exact
+22 scratch failures and retries passed
+audit reverse exact
+22 scratch failures and retries passed
+audit reverse split
+27 scratch failures and retries passed
+audit reverse bits
+29 scratch failures and retries passed
+audit reverse csr
+29 scratch failures and retries passed
+audit reverse arena
+27 scratch failures and retries passed
+audit reverse arrays
+27 scratch failures and retries passed
+audit reverse pair
+27 scratch failures and retries passed
+audit reverse 7e
+22 scratch failures and retries passed
+audit reverse 7b
+22 scratch failures and retries passed
+faults forward 7e
+faults forward exact
+faults reverse exact
+faults reverse 7e
+fixed forward 7e
+fixed forward exact
+fixed reverse exact
+fixed reverse 7e

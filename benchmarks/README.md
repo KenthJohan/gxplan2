@@ -61,6 +61,25 @@ whole ordering and compile call, including dispatched jobs in parallel runs. Fra
 reservation remain in `cpu_ns`. See the benchmark history in `docs/benchmarks.md`
 for workload definitions, historical boundaries and tail measurements.
 
+## Graph construction
+
+Run `bash benchmarks/run.sh --graph DIR` with a fresh directory, local Git
+history through 7E, GNU patch, tar, gzip and the Linux CPU prerequisites
+above. The saved byte checks assume the x86-64 ABI. Use
+`python3 -B benchmarks/vrx/cpu/graph/check.py DIR` to recheck the saved
+samples. The [graph report](../docs/benchmarks/graph.md#graph-construction-and-storage)
+defines the fixtures, variants and limits.
+
+Compare archived 7B and 7E in temporary trees. Build each candidate from
+7E with the same portable graph API. One persistent caller rebuilds the
+shuffled descriptions in each process. Discard one warm-up and keep 101
+timed trials per case, replaying the same seeds in forward and reverse
+program orders. Use independent processes for uninstrumented wall time,
+exclusive stage clocks and the allocation audit of trial zero. Check the expanded accesses, live order,
+sorted reasons and diagnostics outside timing. Only analysis scratch may be
+reset between builds. Keep each schedule and its declarations until the last
+CPU reader finishes. Submission references still belong to the fence.
+
 ## GPU verification
 
 For full integration run both Bake rebuilds after header changes. The

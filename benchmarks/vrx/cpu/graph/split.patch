@@ -1,0 +1,180 @@
+diff --git a/src/graph/graph.c b/src/graph/graph.c
+index 6b8f01b..6e15974 100644
+--- a/src/graph/graph.c
++++ b/src/graph/graph.c
+@@ -2,4 +2,39 @@
+ #include "probe.h"
+ #include <stdlib.h>
++#include <string.h>
++
++enum { ARC_BYTES = 3 * sizeof(uint32_t) + 2 * sizeof(size_t) };
++
++/* One allocation and the same doubling schedule. Capacity is a multiple
++ * of 16. Move the last column first to avoid overwriting source bytes. */
++static bool grow_columns(vrx_analysis_t *g, size_t capacity)
++{
++	if (capacity > SIZE_MAX / ARC_BYTES)
++		return false;
++	uint32_t *base = GROW(ARCS, g->before, capacity * ARC_BYTES);
++	if (!base)
++		return false;
++	size_t old = g->capacity;
++	if (old) {
++		size_t *links = (size_t *)(base + 3 * old);
++		size_t *dest  = (size_t *)(base + 3 * capacity);
++		memmove(dest + capacity, links + old, old * sizeof(size_t));
++		memmove(dest, links, old * sizeof(size_t));
++		memmove(base + 2 * capacity, base + 2 * old, old * sizeof(uint32_t));
++		memmove(base + capacity, base + old, old * sizeof(uint32_t));
++	}
++	g->before   = base;
++	g->after    = base + capacity;
++	g->reason   = base + 2 * capacity;
++	g->incoming = (size_t *)(base + 3 * capacity);
++	g->outgoing = g->incoming + capacity;
++	g->capacity = capacity;
++	return true;
++}
++
++static vrx_arc_t arc_at(const vrx_analysis_t *g, size_t i)
++{
++	return (vrx_arc_t){g->before[i], g->after[i], g->reason[i], g->incoming[i], g->outgoing[i]};
++}
+
+ static bool exhausted(void)
+@@ -20,5 +55,5 @@ static size_t locate(const vrx_analysis_t *g, uint32_t before, uint32_t after)
+ 		lookup_probe();
+ 		size_t index = g->slots[pos];
+-		if (!index || (g->arcs[index - 1].before == before && g->arcs[index - 1].after == after))
++		if (!index || (g->before[index - 1] == before && g->after[index - 1] == after))
+ 			return pos;
+ 		pos = (pos + 1) & mask;
+@@ -33,5 +68,5 @@ bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, uint32_t
+ 		size_t index = g->slots[pos];
+ 		if (index) {
+-			g->arcs[index - 1].reason |= reason;
++			g->reason[index - 1] |= reason;
+ 			return true;
+ 		}
+@@ -39,11 +74,6 @@ bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, uint32_t
+ 	if (g->count == g->capacity) {
+ 		size_t capacity = g->capacity ? g->capacity * 2 : 16;
+-		if (capacity > SIZE_MAX / sizeof(*g->arcs))
+-			return exhausted();
+-		vrx_arc_t *arcs = GROW(ARCS, g->arcs, capacity * sizeof(*arcs));
+-		if (!arcs)
++		if (!grow_columns(g, capacity))
+ 			return exhausted();
+-		g->arcs     = arcs;
+-		g->capacity = capacity;
+ 		drop(LOOKUP, g->slots);
+ 		g->slots = CLEAR(LOOKUP, capacity * 2, sizeof(*g->slots));
+@@ -51,13 +81,18 @@ bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, uint32_t
+ 			return exhausted();
+ 		for (size_t i = 0; i < g->count; ++i)
+-			g->slots[locate(g, arcs[i].before, arcs[i].after)] = i + 1;
++			g->slots[locate(g, g->before[i], g->after[i])] = i + 1;
+ 		pos = locate(g, before, after);
+ 	}
+ 	vrx_node_t *a = &g->nodes[before], *b = &g->nodes[after];
+-	g->arcs[g->count++] = (vrx_arc_t){before, after, reason, b->incoming, a->outgoing};
++	size_t      i  = g->count++;
++	g->before[i]   = before;
++	g->after[i]    = after;
++	g->reason[i]   = reason;
++	g->incoming[i] = b->incoming;
++	g->outgoing[i] = a->outgoing;
+ 	b->incoming = a->outgoing = g->count;
+ 	g->slots[pos]             = g->count;
+ 	occupied(LOOKUP, g->count * sizeof(*g->slots));
+-	occupied(ARCS, g->count * sizeof(*g->arcs));
++	occupied(ARCS, g->count * ARC_BYTES);
+ 	return true;
+ }
+@@ -134,7 +169,7 @@ static bool cycle(vrx_analysis_t *g)
+ 		previous         = i;
+ 		size_t k         = g->nodes[i].incoming;
+-		while (!g->nodes[g->arcs[k - 1].before].pending)
+-			k = g->arcs[k - 1].incoming;
+-		i = g->arcs[k - 1].before;
++		while (!g->nodes[g->before[k - 1]].pending)
++			k = g->incoming[k - 1];
++		i = g->before[k - 1];
+ 	} while (!g->nodes[i].seen);
+ 	return vrx_logical_fail("dependency cycle", work(g, i), 0, work(g, previous), 0);
+@@ -147,5 +182,5 @@ static bool order(vrx_analysis_t *g, bool live_only, uint32_t *count)
+ 	uint32_t n = g->logical->desc->work_count, expected = 0;
+ 	for (size_t i = 0; i < g->count; ++i) {
+-		vrx_arc_t a = g->arcs[i];
++		vrx_arc_t a = arc_at(g, i);
+ 		if (!live_only || (g->nodes[a.before].live && g->nodes[a.after].live))
+ 			++g->nodes[a.after].pending;
+@@ -163,6 +198,6 @@ static bool order(vrx_analysis_t *g, bool live_only, uint32_t *count)
+ 		uint32_t node        = pop(g, --ready);
+ 		g->order[(*count)++] = node;
+-		for (size_t k = g->nodes[node].outgoing; k; k = g->arcs[k - 1].outgoing) {
+-			uint32_t next = g->arcs[k - 1].after;
++		for (size_t k = g->nodes[node].outgoing; k; k = g->outgoing[k - 1]) {
++			uint32_t next = g->after[k - 1];
+ 			if ((!live_only || g->nodes[next].live) && !--g->nodes[next].pending)
+ 				push(g, ready++, next);
+@@ -192,6 +227,6 @@ bool vrx_graph_reaches(vrx_analysis_t *g, uint32_t before, uint32_t after)
+ 	visit(g, after, &count);
+ 	for (size_t i = 0; i < count && !g->nodes[before].seen; ++i) {
+-		for (size_t k = g->nodes[g->queue[i]].incoming; k; k = g->arcs[k - 1].incoming) {
+-			uint32_t from = g->arcs[k - 1].before;
++		for (size_t k = g->nodes[g->queue[i]].incoming; k; k = g->incoming[k - 1]) {
++			uint32_t from = g->before[k - 1];
+ 			if (g->nodes[from].live)
+ 				visit(g, from, &count);
+@@ -210,6 +245,6 @@ static bool bridge(vrx_analysis_t *g, uint32_t after)
+ 	visit(g, after, &count);
+ 	for (size_t i = 0; i < count; ++i) {
+-		for (size_t k = g->nodes[g->queue[i]].incoming; k; k = g->arcs[k - 1].incoming) {
+-			vrx_arc_t a = g->arcs[k - 1];
++		for (size_t k = g->nodes[g->queue[i]].incoming; k; k = g->incoming[k - 1]) {
++			vrx_arc_t a = arc_at(g, k - 1);
+ 			if (!(a.reason & VRX_DEP_ORDER))
+ 				continue;
+@@ -234,6 +269,6 @@ bool vrx_graph_cull(vrx_analysis_t *g)
+ 		if (!g->nodes[i].live)
+ 			continue;
+-		for (size_t k = g->nodes[i].incoming; k; k = g->arcs[k - 1].incoming) {
+-			vrx_arc_t a = g->arcs[k - 1];
++		for (size_t k = g->nodes[i].incoming; k; k = g->incoming[k - 1]) {
++			vrx_arc_t a = arc_at(g, k - 1);
+ 			if (a.reason & VRX_DEP_RAW)
+ 				g->nodes[a.before].live = true;
+@@ -261,5 +296,5 @@ static vrx_graph_t *publish(vrx_analysis_t *g, uint32_t count)
+ 	size_t n = 0;
+ 	for (size_t i = 0; i < g->count; ++i) {
+-		vrx_arc_t a = g->arcs[i];
++		vrx_arc_t a = arc_at(g, i);
+ 		if (g->nodes[a.before].live && g->nodes[a.after].live)
+ 			++n;
+@@ -279,5 +314,5 @@ static vrx_graph_t *publish(vrx_analysis_t *g, uint32_t count)
+ 	n = 0;
+ 	for (size_t i = 0; i < g->count; ++i) {
+-		vrx_arc_t a = g->arcs[i];
++		vrx_arc_t a = arc_at(g, i);
+ 		if (g->nodes[a.before].live && g->nodes[a.after].live)
+ 			deps[n++] = (vrx_dependency_t){work(g, a.before)->id, work(g, a.after)->id, a.reason};
+@@ -309,5 +344,5 @@ vrx_graph_t *vrx_graph_build(const vrx_logical_t *logical)
+ 	drop(ORDER, g.order);
+ 	drop(QUEUE, g.queue);
+-	drop(ARCS, g.arcs);
++	drop(ARCS, g.before);
+ 	drop(LOOKUP, g.slots);
+ 	return graph;
+diff --git a/src/graph/internal.h b/src/graph/internal.h
+index 60c48af..7290b6d 100644
+--- a/src/graph/internal.h
++++ b/src/graph/internal.h
+@@ -17,5 +17,6 @@ typedef struct analysis {
+ 	const vrx_logical_t *logical;
+ 	vrx_node_t          *nodes;
+-	vrx_arc_t           *arcs;
++	uint32_t            *before, *after, *reason;
++	size_t              *incoming, *outgoing;
+ 	size_t               count, capacity;
+ 	size_t              *slots;
