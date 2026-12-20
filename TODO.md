@@ -41,20 +41,35 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 #### 7F.1 Graph construction and storage
 
-After 7E, capture the unchanged implementation as the control. Vary one factor at a time. Keep CPU workloads in `benchmarks/` and extend the [7B graph checks](docs/benchmarks/graph.md#graph-checks) for correctness.
+Capture unchanged 7E (`3f5605b`) as the control. Its [explicit frame measurements](docs/benchmarks/compute.md#five-path-comparison) bypass graph construction. Keep CPU workloads in `benchmarks/` and extend the [7B graph checks](docs/benchmarks/graph.md#graph-checks) in [graph.c](vendor/vrx/tests/graph.c).
 
-- [ ] Run a repeated-read workload on 7B (`d80e692`) and the control. Have one compute group produce a 60-byte vertex range and one observable render group read it in 1, 1k, 10k and 100k draws. Expect two live groups and one published dependency. Count expanded accesses, [internal edges](vendor/vrx/src/graph/dependencies.c), unique pairs and reserved edge bytes.
-- [ ] At fixed draw count, vary group count, fan-in, fan-out and shared storage. Include small graphs, long chains, graphs with no duplicate edges and dense reuse.
-- [ ] Compare [deduplication at publication](vendor/vrx/src/graph/graph.c) with combining edges as they are built. Test whether one stored edge per ordered pair suffices. Preserve exact range and stage information for validation and synchronization. Check combined dependency reasons, order across culled groups, disjoint and overlapping ranges, cycles and missing producers.
-- [ ] Hold edge construction fixed. Compare current allocations, reusable arrays and a linear arena for CPU scratch. Measure cold growth, warmed reuse and retained capacity after a peak. Test reset after failure and retry. Keep published results valid through their last CPU reader and GPU references through completion.
-- [ ] Compare indexed adjacency lists with compressed sparse row storage and selective bitsets for dense graphs. Include construction and rebuild costs. Separately test splitting frequently scanned fields into arrays against the current arrays of structs.
-- [ ] Replay identical shuffled inputs in both run orders using the [extended CPU sampling protocol](benchmarks/README.md#cpu-baseline). Check live groups, dependency reasons, deterministic schedules and rejection diagnostics outside timing. Measure declaration expansion, dependency construction, culling, scheduling, publication and total wall time. Report P50/P95/P99, heap calls and peak used and reserved bytes in the [graph report](docs/benchmarks/graph.md).
+**Establish the baseline**
 
-**Done when** each comparison identifies a repeatable time or memory benefit and its tradeoffs, or documents why the control stays. Carry candidates into [7F.2](#7f2-integrated-execution) for end-to-end verification.
+- [ ] Run the same repeated-read workload on 7B (`d80e692`) and 7E. One compute group writes a 60-byte vertex range. One observable render group reads it in 1, 1k, 10k and 100k array draws with no other accesses. Require two live groups, producer first, and one published read-after-write dependency. Count expanded accesses, [internal edges](vendor/vrx/src/graph/dependencies.c), unique ordered pairs and published dependencies.
+- [ ] Check the capacity estimates below against allocation traces. Track used and reserved bytes separately for declarations, access indices, edges, other scratch and published results. Measure the peak across allocations alive at the same time. The [compiler peak counter](vendor/vrx/README.md#measurements) excludes temporary graph analysis.
+- [ ] At fixed draw count, vary group count, fan-in, fan-out and shared storage independently. Include small graphs, long chains, graphs without duplicate edges and dense reuse.
+
+Calculated reservations for 100k draws on x86-64 at `3f5605b`. These estimates exclude allocator overhead and cover only the listed arrays.
+
+| Array | Capacity calculation | Reserved |
+|---|---|---:|
+| [Render group accesses](vendor/vrx/src/recording/logical.c) | 300,000 slots × 72 B for 100,000 vertex reads | 20.60 MiB |
+| [Internal edges](vendor/vrx/src/graph/internal.h) | 131,072 slots × 32 B for 100,000 edges | 4.00 MiB |
+| [Published dependencies](vendor/vrx/src/graph/graph.c) | 100,000 slots × 12 B for one unique pair | 1.14 MiB |
+
+**Compare one change at a time, in order**
+
+- [ ] First compare combining edges during construction with [deduplication at publication](vendor/vrx/src/graph/graph.c). Hold access expansion, allocation policy and adjacency layout fixed. Test one edge per ordered pair with all [dependency reasons](vendor/vrx/include/vrx/vrx_graph.h) combined. Preserve exact ranges and stages for validation and synchronization. Account for lookup time and storage even when every pair is unique.
+- [ ] Test combined reasons in `vrx_graph_cull` and `bridge`, which currently compare individual reasons for equality. Give A → B both explicit order and read-after-write. With B live, its read must keep A live. With A and C independently observable and B → C order-only, cull B and preserve A → C order. Verify disjoint and overlapping ranges, reuse hazards, cycles and missing producers.
+- [ ] Hold edge construction and layout fixed. Compare current allocations, reusable arrays and a linear arena for CPU scratch. Measure cold growth, warmed reuse and retained capacity after a peak. Test reset after failure and retry. Keep published results valid through their last CPU reader and GPU references through completion.
+- [ ] Hold edge construction and allocation policy fixed. Compare indexed adjacency lists with compressed sparse row storage and selective bitsets for dense graphs. Include construction and rebuild costs. Separately test splitting frequently scanned fields into arrays against the current arrays of structs.
+- [ ] Replay identical shuffled inputs in both run orders using the [extended CPU sampling protocol](benchmarks/README.md#cpu-baseline). Check live groups, sorted dependency pairs and reasons, deterministic schedules and rejection diagnostics outside timing. Measure declaration expansion, dependency construction, culling, scheduling, publication and total wall time. Report P50/P95/P99, heap calls and peak used and reserved bytes in the [graph report](docs/benchmarks/graph.md).
+
+**Done when** each comparison preserves graph semantics and shows a repeatable time or memory benefit with its tradeoffs, or documents why the control stays. Carry promising candidates and their controls into [7F.2](#7f2-integrated-execution) for the adoption decision.
 
 #### 7F.2 Integrated execution
 
-- [ ] Compare each candidate from [7F.1](#7f1-graph-construction-and-storage) with its unchanged control at equal work. Verify synchronization, images and retirement on both backends. Decide which changes to retain from repeated measurements of frame time, aggregate CPU and memory.
+- [ ] Compare each candidate from [7F.1](#7f1-graph-construction-and-storage) with its unchanged control at equal work on SDL GPU and Vulkan. Verify synchronization, images and retirement. Decide which changes to retain from repeated measurements of frame time, aggregate CPU and memory, including graph scratch and capacity retained after a peak.
 - [ ] Compare explicit execution with an all-live graph at equal physical work on both backends. Then vary dead branches and shared producers across views independently. Measure scheduling time and memory, work removed and graph-free overhead against 6L at equal placement. Retain the 6K control to isolate placement changes. Verify outputs and retirement. Run the permanent comparisons and shared checks.
 
 **Done when** recording a draw before its culling dispatch and uploads produces a valid schedule. Test independent branches, partial overlaps, multiple versions, side effects, cycles and dead outputs.
