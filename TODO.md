@@ -4,14 +4,14 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [8. Optimize physical passes and transient memory](#8-optimize-physical-passes-and-transient-memory).**
+**Next → [8.1 Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
-| 8–8B | [Physical passes and transient memory](#8-optimize-physical-passes-and-transient-memory) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending 8 | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -34,16 +34,61 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ## 8. Optimize physical passes and transient memory
 
-- [ ] Use the final compiler schedule for lifetime analysis in `graph/`. Plan physical passes in `compiler/` and assign reusable allocations in `resources/`.
-- [ ] Merge compatible logical render passes after scheduling. Check attachments, clears, loads, stores, resolves, sampling, side effects and synchronization. Preserve intermediate results where required.
-- [ ] Compute first and last use after culling and scheduling. Include all queues and in-flight references. Keep frame allocations distinct from shorter-lived graph resources.
+Use [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`) as the unchanged control. Preserve the final live order, observable effects and explicit frame path. Run the [applicable shared checks](#implementation-and-verification-checklist) for each subsection.
+
+**Milestone 8 is done when** all five subsections are verified, overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs and effects on both backends.
+
+### 8.1 Execution plans and lifetime analysis
+
+- [ ] In `compiler/`, map the [live operation sequence](vendor/vrx/src/compiler/graph.c) to physical passes. Preserve each group's work ID, phase boundaries, attachment actions and draw count for independent submission validation. Keep one physical pass per live render group in this step.
+- [ ] In `graph/`, compute first and last use from the final schedule while expanded accesses are available. Reuse [compact publication](vendor/vrx/src/graph/execution.h). Cover inherited byte ranges, texture subresources, entry values, shared readers, dead branches and roots consumed at exit. Distinguish graph lifetimes from frame allocations and fence retirement. Account for all queues in use, currently one.
+- [ ] Check intervals against independent expectations using [partial updates and overlaps](vendor/vrx/tests/graph.c) and [interleaved views](vendor/vrx/tests/integration.c). Compare both compile modes with 7F.2, including parallel emission, sealed retries and rejection of swapped group identities.
+- [ ] Before comparing memory, strengthen the [execution checker](benchmarks/vrx/gpu/graph/check.py) with independent capacity and peak checks. Reject zero retained span or graph capacity after the 100k peak and a tenfold inflated builder reservation even when both backend rows agree.
+- [ ] Measure added planning time, concurrent scratch and retained capacity on [100k repeated reads and 128 unique pairs](docs/benchmarks/execution.md#publication-and-frame-cost). Keep the [10k resident graph versus explicit](docs/benchmarks/execution.md#live-work-and-entry-uploads) control. Separate declaration matching, access expansion and lifetime analysis within partition time.
+
+**Done when** intervals match the reference, T2 and generated tables match 7F.2 within each mode, and outputs, diagnostics and retirement remain unchanged. Leave merging and pooling disabled.
+
+### 8.2 Physical render-pass optimization
+
+Requires 8.1. Complete the [validation investigation](#follow-up-from-7f2) before changing command validation or replay.
+
+- [ ] Merge compatible adjacent render groups after scheduling. Check attachments, clears, loads, stores, resolves, sampling, side effects and synchronization. Preserve required intermediate results. Test intervening copies and dispatches, empty groups and incompatible attachment actions.
+- [ ] Start with the [three-group clear and load chain](vendor/vrx/tests/support/graph_images.h). Vary only physical grouping against three separate passes. Keep logical draw order and group identities independently verifiable even inside one pass. Reject missing, duplicated or swapped groups before replay.
+- [ ] Recheck the [7F.2 view timings](docs/benchmarks/execution.md#live-work-and-entry-uploads) before using them as a baseline. Reverse scene order as well as build and backend order. Compare five and 32 warm-ups, record submission spikes separately and verify steady state before timing 101 frames. Preserve the evaluation samples and reproduction steps alongside the original results. Keep the four clearing views as a culling and sharing control.
+- [ ] Compare merged and unmerged execution on SDL GPU and Vulkan in both modes. Check full images, buffer contents, effects and retirement. Count logical groups, physical passes and attachment loads and stores. Distinguish estimated traffic from measured device bytes.
+
+**Done when** a compatible chain uses fewer physical passes, incompatible cases stay separate and both paths preserve outputs and corruption rejection. Report planning, submission, GPU time and completed throughput.
+
+### 8.3 Transient resource ownership and pooling
+
+Requires the lifetime intervals from 8.1 and physical pass boundaries from 8.2.
+
+- [ ] Define ownership and allocation requirements for graph-created buffers and textures separately from borrowed images, persistent registrations and frame uploads. In `resources/`, assign compatible storage only after accounting for physical attachment use, synchronization and outstanding submissions.
+- [ ] Pool compatible transient buffers and textures on SDL GPU and Vulkan. Compare output and peak memory with reuse enabled and disabled on each backend. Add physical memory aliasing only on backends that expose it and only when execution guarantees nonoverlapping lifetimes. Emit required reuse barriers.
+- [ ] Test simultaneous readers, overlapping and disjoint lifetimes, incompatible allocations, cancellation, failed submission and delayed slot retirement. Verify that an exported result survives its last consumer.
+
+**Done when** compatible disjoint resources demonstrate reuse, unsafe reuse is rejected and both backends match the unpooled reference. Report peak live bytes, allocated and retained capacity, pool hits and misses separately.
+
+### 8.4 Upload placement and staging budgets
+
+Use the scheduled demand from 8.1 and account for the memory budget of 8.3. Keep entry reservations for culled branches whenever any graph work survives. Measure them separately from generated records.
+
 - [ ] Plan [upload placement](docs/benchmarks/placement.md#fixed-asteroids) by producer and CPU read requirements. Verify compatible memory flags, mirrored offsets, alignment, host publication and completion before reuse. Budget additional staging, host copies and directly written bytes separately from GPU transfers. Exercise cancellation and partial writes across slots.
 - [ ] Isolate the [6L direct matrix gains](docs/benchmarks/placement.md#placement-decisions) with prerecorded inputs and a separate live preparation control. Compare cached, matrix-local, bulk-local and matrix-direct on both GPU classes in reversed orders. Keep packing and validation timed, capture clocks and extend the run to check latency tails. Require identical images and coverage. Use completed throughput, CPU cost, tails and peak memory to decide placement.
 - [ ] Use known upload sizes after graph culling and scheduling to compare [adaptive staging quotas](docs/benchmarks/staging.md#changing-source-budgets) with fixed partitions at equal capacity. Measure planning cost, unused bytes, partition rejections, actual allocation failures and frame-time tails separately. Preserve the existing path for unknown demand.
-- [ ] Pool compatible transient buffers and textures on SDL GPU and Vulkan. Compare output and peak memory with reuse enabled and disabled on each backend. Add physical memory aliasing only on backends that expose it and only when execution guarantees nonoverlapping lifetimes. Emit required reuse barriers.
-- [ ] Report logical and physical pass counts, peak transient bytes, pool reuse and attachment traffic.
+- [ ] Repeat the [small-write controls](#follow-ups-from-6l) alongside allocator comparisons. Identify which demand is known before producers reserve storage and which becomes known only after scheduling.
 
-**Done when** overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs.
+**Done when** coverage, output and slot reuse agree with the controls and repeated measurements justify retaining or deferring each placement and quota policy.
+
+### 8.5 Integrated verification
+
+Requires 8.1–8.4.
+
+- [ ] Compare the combined plan with 7F.2 and disable merging, pooling and any new upload policy individually. Repeat in both orders on both backends at equal useful work. Recheck the 8.1 workloads, compatible attachment chain, independent and shared views, partially culled and fully culled graphs.
+- [ ] Verify images, buffer contents, ordering, effects and retirement. Report logical and physical pass counts, attachment traffic, actual transfers, peak transient bytes, pool reuse and retained capacity alongside planning time, aggregate CPU, device intervals, completed throughput and latency tails.
+- [ ] Run the [permanent external comparisons](#permanent-external-comparisons) and shared checks. Document regressions, decisions and limits before closing 8.
+
+**Done when** the combined plan matches the control's outputs and effects on both backends and the measurements isolate each retained optimization's costs and benefits.
 
 ## 8B. Persistent render descriptions and incremental ECS updates
 
@@ -123,6 +168,7 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 
 ### Follow-up from 7F.2
 
+- [ ] Before reconsidering [combined-pair insertion](benchmarks/vrx/cpu/graph/pair.patch), add a rejection fixture with ordered edges B → A, C → A, A → B, A → C and a read by A of B's output. With declarations A, B, C, 7E reports A/B and insertion reports A/C. Require matching cycle diagnostics across the control and candidate, including public and compiler schedules.
 - [ ] Isolate the [unique-draw validation regression](docs/benchmarks/execution.md#graph-free-history) before changing command validation or replay. At 10k resident unique draws the validation median increased about 9% from 6L on both backends. Compare 6L, 7C, 7D and 7E on equivalent explicit command lists. Separate command decoding, registry lookups and per-draw checks from replay. Retain corruption rejection, placement, both counter settings and both orders.
 
 ### Follow-up from 7D
