@@ -64,7 +64,7 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 {
 	if (plan->revision == UINT64_MAX)
 		return false;
-	if (group && plan->partitioned)
+	if (!plan->empty && group && plan->partitioned)
 		group_producers(plan);
 	++plan->revision;
 	plan->state = VRX_FROZEN;
@@ -143,12 +143,18 @@ uint32_t index, vrx_version_id_t id, vrx_version_t *out)
 	if (!ring || !ring->mapped_base || ring->generation != generation)
 		return false;
 	const vrx_upload_plan_t *plan = ring->uploads;
-	if (plan->state != VRX_FROZEN || plan->revision != revision || index >= plan->used.count)
+	/* Revision zero describes only the immutable producer prefix. A
+	 * frozen list, including its producer snapshots, owns its revision. */
+	uint32_t producers = plan->state == VRX_RECORDING ? plan->used.count : plan->producers.count;
+	if (revision) {
+		if (plan->state != VRX_FROZEN || plan->empty || plan->revision != revision || index >= plan->used.count)
+			return false;
+	} else if (plan->state < VRX_RECORDING || index >= producers)
 		return false;
 	const vrx_upload_request_t *r = plan->requests + index;
 	*out                          = (vrx_version_t){
 	                         .id     = id,
-	                         .origin = index < plan->producers.count ? VRX_HOST_WRITE : VRX_GENERATED_WRITE,
+	                         .origin = index < producers ? VRX_HOST_WRITE : VRX_GENERATED_WRITE,
 	                         .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {plan->buffers[r->arena], r->destination_offset, r->bytes}},
 	                         .write  = {ring, generation, revision, ring->frame_index, index, r->source_offset, vrx_transfer_bytes(r->bytes)}};
 	return true;
@@ -156,7 +162,12 @@ uint32_t index, vrx_version_id_t id, vrx_version_t *out)
 
 bool vrx_upload_version(const vrx_t2cmd_list_t *list, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
 {
-	return list && id && out && describe(list->ring, list->generation, list->plan_revision, request, id, out);
+	return list && list->plan_revision && id && out && describe(list->ring, list->generation, list->plan_revision, request, id, out);
+}
+
+bool vrx_producer_version(const vrx_gring_allocator_t *ring, uint64_t generation, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
+{
+	return id && out && describe(ring, generation, 0, request, id, out);
 }
 
 bool vrx_upload_version_current(const vrx_version_t *v)

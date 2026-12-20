@@ -87,15 +87,15 @@ static void close_device(vrx_backend_state_t *s)
 	++closed;
 }
 
-static bool pipeline(const vrx_backend_state_t *s, uint32_t id, vrx_pipeline_inputs_t *inputs)
+static bool pipeline(const void *s, uint32_t id, vrx_pipeline_inputs_t *inputs)
 {
 	*inputs = (vrx_pipeline_inputs_t){.stride = 8};
 	return s && id == 0;
 }
 
-static bool material_size(const void *context, uint32_t id, uint32_t *count)
+static bool material(const void *context, uint32_t id, vrx_material_views_t *views)
 {
-	*count = 0;
+	*views = (vrx_material_views_t){0};
 	return context && id == 0;
 }
 
@@ -107,12 +107,11 @@ static const vrx_backend_ops_t ops = {
 .unmap        = unmap,
 .submit       = submit,
 .wait         = wait_slot,
-.close        = close_device,
-.pipeline     = pipeline};
+.close        = close_device};
 
 int main(void)
 {
-	vrx_backend_state_t s      = {.ops = &ops, .caps = {.offscreen = true, .max_instances_per_draw = 2}, .buffers = {&s, create, destroy}, .device = {.clock_ns = ticks, .context = &s, .material_size = material_size}};
+	vrx_backend_state_t s      = {.ops = &ops, .caps = {.offscreen = true, .max_instances_per_draw = 2}, .buffers = {&s, create, destroy}, .device = {.clock_ns = ticks, .context = &s, .pipeline = pipeline, .material = material}};
 	vrx_frame_limits_t  limits = {1024, 256, 256, 512, 8};
 	vrx_renderer_desc_t desc   = {.limits = limits, .max_instances_per_draw = 3};
 	assert(!vrx_renderer_open(&s, &desc) && strstr(diagnostic, "device maximum 2"));
@@ -127,9 +126,14 @@ int main(void)
 	b.max_instances_per_draw = 2;
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 4, 512}));
-	vrx_phase_desc_t phase = {VRX_PHASE_STRICT};
-	vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
-	vrx_t2cmd_list_t list  = {0};
+	vrx_phase_desc_t   phase = {VRX_PHASE_STRICT};
+	vrx_pass_desc_t    pass  = {.phases = &phase, .phase_count = 1};
+	vrx_t2cmd_list_t   list  = {0};
+	vrx_logical_desc_t empty = {0};
+	assert(vrx_backend_begin(&b));
+	assert(vrx_frame_begin_graph(&frame, b.resources, &b.transforms, &empty));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
+	assert(vrx_backend_submit(&b, &list) && !submissions && !mapped);
 	for (unsigned j = 0; j < 4; ++j) {
 		if (j == 3) {
 			fail_wait = true;

@@ -18,7 +18,7 @@ if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)
 if [[ ${1:-} != --placement ]]; then
-    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay; do
+    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay integration; do
         cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
         "$build/$suite"
         echo "$suite passed"

@@ -27,7 +27,7 @@ static bool inherited(const vrx_device_t *device, const sampler_state_t *state, 
 const char *vrx_validate_commands(const vrx_backend_t *backend, const vrx_t2cmd_list_t *list,
 vrx_validated_frame_t *validated)
 {
-	if (!list || !list->buffer || !list->head || list->head > list->capacity)
+	if (!list || (list->head && !list->buffer) || list->head > list->capacity)
 		return "Invalid VRX Tier 2 command list";
 	const vrx_upload_plan_t *plan = backend->ring.uploads;
 	if (!backend->ring.mapped_base || backend->ring.frame_index != backend->state->slot ||
@@ -36,7 +36,13 @@ vrx_validated_frame_t *validated)
 		return "Stale VRX frame command list";
 	vrx_pipeline_inputs_t inputs = {0};
 	vrx_validated_frame_t result = {.list = list, .slot = backend->state->slot};
-	vrx_snapshot_t        snapshot;
+	if (plan->empty) {
+		if (list->head)
+			return "Nonempty VRX commands for culled graph";
+		*validated = result;
+		return NULL;
+	}
+	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(backend->resources, &snapshot);
 	const vrx_device_t     *device   = &snapshot.device;
 	const vrx_bindings_t   *bindings = backend->state->bindings;
@@ -109,18 +115,23 @@ vrx_validated_frame_t *validated)
 				goto invalid;
 			if (op.op == VRX_T2OP_BIND_PIPELINE) {
 				if ((bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->pipelines, cmd.handle))) ||
-				    !backend->state->ops->pipeline(backend->state, cmd.handle, &inputs))
+				    !device->pipeline(device->context, cmd.handle, &inputs))
 					return "Invalid VRX pipeline or material";
+				if (bindings)
+					result.pipelines[cmd.handle / 64] |= UINT64_C(1) << (cmd.handle % 64);
 				pipeline = true;
 				samplers = (sampler_state_t){0};
 				layout   = 0;
 				material = vertex = matrix = index = false;
 				transform_table = index_table = instance_index_offset = false;
 			} else {
-				uint32_t count;
+				vrx_material_views_t views;
 				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
-				    !device->material_size(device->context, cmd.handle, &count))
+				    !device->material(device->context, cmd.handle, &views))
 					return "Invalid VRX pipeline or material";
+				if (bindings)
+					result.materials[cmd.handle / 64] |= UINT64_C(1) << (cmd.handle % 64);
+				uint32_t count = views.count;
 				if (inputs.stride && inputs.samplers != count)
 					return "VRX material does not match pipeline";
 				if (count && cmd.handle >= result.material_span)
@@ -163,6 +174,7 @@ vrx_validated_frame_t *validated)
 				index_binding = cmd;
 				index         = true;
 			}
+			result.buffers |= 1u << vrx_binding_slot(cmd.slice.buffer.id);
 			break;
 		}
 		case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:

@@ -95,14 +95,24 @@ static bool create_device(vkx_t *s, bool debug)
 	return VKX(vkCreateDevice(gpu->physical, &device, NULL, &gpu->device));
 }
 
-static bool material_size(const void *context, uint32_t id, uint32_t *count)
+static bool pipeline(const void *context, uint32_t id, vrx_pipeline_inputs_t *inputs)
+{
+	const vrx_vulkan_views_t *v = context;
+	if (!v->pipelines || id >= v->pipeline_count)
+		return false;
+	const vrx_vulkan_pipeline_t *p = &v->pipelines[id];
+	*inputs                        = (vrx_pipeline_inputs_t){p->stride, p->samplers, p->indexed};
+	return p->pipeline && p->stride && p->samplers <= VKX_SAMPLERS;
+}
+
+static bool material(const void *context, uint32_t id, vrx_material_views_t *views)
 {
 	const vrx_vulkan_views_t *v = context;
 	if (!v->materials || id >= v->material_count)
 		return false;
 	const vrx_vulkan_material_t *m = &v->materials[id];
-	*count                         = m->count;
-	return *count <= VKX_SAMPLERS && (!*count || m->pairs);
+	*views                         = (vrx_material_views_t){m->views, m->count};
+	return views->count <= VKX_SAMPLERS && (!views->count || m->pairs);
 }
 
 static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t index)
@@ -153,7 +163,7 @@ vkx_t *vkx_open(const vrx_vulkan_desc_t *d, bool managed)
 	if (managed)
 		s->views = (vrx_vulkan_views_t){s->tables->pipelines, VRX_BINDING_SLOTS, s->tables->materials, VRX_BINDING_SLOTS};
 	s->base.caps    = (vrx_capabilities_t){s->window != NULL, true, UINT32_MAX};
-	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .material_size = material_size, .pair = pair};
+	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
 	s->base.buffers = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer};
 	return s;
 fail:

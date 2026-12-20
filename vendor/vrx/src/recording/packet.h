@@ -2,6 +2,7 @@
 
 #include "vrx/vrx_frame.h"
 #include "../resources/bindings.h"
+#include "../logical.h"
 
 /* In an encoder arena each header is immediately followed by exactly one
  * typed payload. Both sizes preserve payload alignment for the next pair. */
@@ -9,7 +10,7 @@ typedef enum { VRX_INDEXED,
 	VRX_ARRAY } vrx_packet_type_t;
 typedef struct {
 	uint32_t sequence, depth;
-	uint16_t phase, pipeline, material;
+	uint16_t group, pipeline, material; /* Declaration index, independent of physical order. */
 	uint8_t  tag, flags;
 } vrx_packet_t;
 
@@ -45,14 +46,17 @@ typedef struct {
 } vrx_pass_t;
 
 typedef struct vrx_recording {
-	vrx_bindings_t    *bindings;
-	vrx_resources_t   *resources;
-	vrx_transforms_t  *transforms;
-	uint64_t           generation;
-	vrx_encoder_desc_t limits;
-	vrx_worker_t      *workers;
-	uint16_t           lookup[256];
-	vrx_pass_t         passes[256];
-	vrx_phase_desc_t  *phases;
-	uint32_t           pass_count, phase_count, phase_capacity;
+	vrx_bindings_t           *bindings;
+	vrx_resources_t          *resources;
+	vrx_transforms_t         *transforms;
+	uint64_t                  generation;
+	vrx_encoder_desc_t        limits;
+	vrx_worker_t             *workers;
+	const vrx_logical_desc_t *graph;
+	vrx_name_t               *work;
+	uint32_t                  work_capacity;
+	uint16_t                  lookup[256];
+	vrx_pass_t                passes[256];
+	vrx_phase_desc_t         *phases;
+	uint32_t                  pass_count, group_count, phase_capacity;
 } vrx_recording_t;

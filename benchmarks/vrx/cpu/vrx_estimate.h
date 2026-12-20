@@ -9,9 +9,10 @@ bool __real_vrx_emit(vrx_t2cmd_list_t *, const vrx_snapshot_t *, const vrx_execu
 
 static uint64_t weight(const vrx_device_t *device, const vrx_packet_t *a, const vrx_packet_t *b)
 {
-	uint32_t slots = 0;
+	vrx_material_views_t views = {0};
 	if (a->material != b->material)
-		assert(device->material_size(device->context, b->material, &slots));
+		assert(device->material(device->context, b->material, &views));
+	uint32_t slots = views.count;
 	if (policy == COMPLEXITY)
 		return 1 + slots / 2;
 	const vrx_indexed_packet_t *x = vrx_payload(a), *y = vrx_payload(b);

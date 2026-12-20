@@ -35,7 +35,7 @@ bool vrx_sdlgpu_pipeline(vrx_renderer_t *r, const SDL_GPUGraphicsPipelineCreateI
 	SDL_GPUGraphicsPipeline *p = SDL_CreateGPUGraphicsPipeline(m->device, info);
 	if (!p)
 		return false;
-	uint64_t id = vrx_pool_register(&r->bindings.pipelines, p, (vrx_material_views_t){0});
+	uint64_t id = vrx_pool_register(&r->bindings.pipelines, p, NULL);
 	if (!id) {
 		SDL_ReleaseGPUGraphicsPipeline(m->device, p);
 		return SDL_SetError("VRX pipeline allocation failed (%d slots)", VRX_BINDING_SLOTS);
@@ -66,12 +66,13 @@ bool vrx_sdlgpu_material(vrx_renderer_t *r, const vrx_sdlgpu_material_t *desc, v
 			}
 		}
 	}
-	uint64_t id = vrx_pool_register(&r->bindings.materials, pairs, (vrx_material_views_t){desc->views, n});
+	vrx_material_views_t copied = {desc->views, n};
+	uint64_t             id     = vrx_pool_register(&r->bindings.materials, pairs, &copied);
 	if (!id) {
 		free(pairs);
 		return SDL_SetError("Invalid VRX texture views or unavailable material allocation (%d slots)", VRX_BINDING_SLOTS);
 	}
-	m->tables->materials[vrx_binding_slot(id)] = (vrx_sdlgpu_material_t){.fragment_samplers = pairs, .fragment_sampler_count = n};
+	m->tables->materials[vrx_binding_slot(id)] = (vrx_sdlgpu_material_t){.fragment_samplers = pairs, .fragment_sampler_count = n, .views = copied.views};
 	out->id                                    = id;
 	return true;
 }

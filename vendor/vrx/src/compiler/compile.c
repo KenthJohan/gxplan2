@@ -33,24 +33,24 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list)
 	list->stats         = (vrx_compile_stats_t){0};
 }
 
-static bool prepare_phases(vrx_workspace_t *w, const vrx_recording_t *r)
+static bool prepare_phases(vrx_workspace_t *w)
 {
-	if (w->capacity < r->phase_count) {
-		vrx_phase_plan_t *p = realloc(w->phases, r->phase_count * sizeof(*p));
+	const vrx_schedule_t *s = &w->schedule;
+	if (w->capacity < s->phase_count) {
+		vrx_phase_plan_t *p = realloc(w->phases, s->phase_count * sizeof(*p));
 		if (!p)
 			return false;
-		memset(p + w->capacity, 0, (r->phase_count - w->capacity) * sizeof(*p));
+		memset(p + w->capacity, 0, (s->phase_count - w->capacity) * sizeof(*p));
 		w->phases   = p;
-		w->capacity = r->phase_count;
+		w->capacity = s->phase_count;
 	}
-	const vrx_schedule_t *s = &w->schedule;
-	for (uint32_t i = 0; i < r->phase_count; ++i) {
+	for (uint32_t i = 0; i < s->phase_count; ++i) {
 		vrx_phase_plan_t *p     = w->phases + i;
 		uint32_t          first = s->offsets[i];
 		p->count                = s->offsets[i + 1] - first;
 		p->entries              = p->count ? s->entries + first : NULL;
 		p->scratch              = p->count ? s->scratch + first : NULL;
-		p->order                = r->phases[i].order;
+		p->order                = s->phases[i].order;
 	}
 	return true;
 }
@@ -207,18 +207,20 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 		goto fail;
 	stats->validate_ns = elapsed(clock_ns, &stage);
 	vrx_schedule_partition(&w->schedule);
-	if (!prepare_phases(w, r))
+	if (r->graph && !vrx_schedule_graph(&w->schedule, r, &snapshot, stats))
 		goto fail;
-	stats->peak_bytes += r->phase_count * sizeof(vrx_phase_plan_t);
-	stats->partition_ns     = elapsed(clock_ns, &stage);
+	if (!prepare_phases(w))
+		goto fail;
 	const vrx_schedule_t *s = &w->schedule;
-	jobs.inputs             = (vrx_inputs_t){
-	            .snapshot        = &snapshot,
-	            .mode            = mode,
-	            .has_boundaries  = s->has_boundaries,
-	            .has_depth       = s->has_depth,
-	            .state_batches   = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_depth,
-	            .multiple_phases = s->phase_count > 1,
+	stats->peak_bytes += s->phase_count * sizeof(vrx_phase_plan_t);
+	stats->partition_ns = elapsed(clock_ns, &stage);
+	jobs.inputs         = (vrx_inputs_t){
+	        .snapshot        = &snapshot,
+	        .mode            = mode,
+	        .has_boundaries  = s->has_boundaries,
+	        .has_depth       = s->has_depth,
+	        .state_batches   = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_depth,
+	        .multiple_phases = s->phase_count > 1,
     };
 	uint32_t work = 0;
 	if (s->count >= thresholds.order || s->count >= thresholds.batch)
@@ -235,6 +237,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
 		goto fail;
 	stats->instance_ns = elapsed(clock_ns, &stage);
+	plan->empty        = !s->pass_count;
 	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
 	stats->copy_ns     = elapsed(clock_ns, &stage);

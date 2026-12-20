@@ -213,7 +213,7 @@ void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 		r->live[i] = r->slots[i]->handle = r->ring->uploads->buffers[i];
 }
 
-void vrx_registry_end(vrx_resources_t *r, bool submitted)
+void vrx_registry_end(vrx_resources_t *r, uint32_t submitted)
 {
 	submission_t *frame = &r->submissions[r->ring->frame_index];
 	uint32_t      pins  = atomic_exchange_explicit(&r->recording, 0, memory_order_relaxed);
@@ -223,7 +223,7 @@ void vrx_registry_end(vrx_resources_t *r, bool submitted)
 			continue;
 		pins &= ~bit;
 		allocation_t *a = r->slots[i];
-		if (submitted) {
+		if (submitted & bit) {
 			++a->references;
 			frame->buffers[frame->count++] = a;
 		}

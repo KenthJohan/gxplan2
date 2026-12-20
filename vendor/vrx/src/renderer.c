@@ -109,17 +109,34 @@ bool vrx_renderer_buffer(vrx_renderer_t *r, const vrx_buffer_desc_t *desc, const
 	return true;
 }
 
-bool vrx_renderer_begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc)
+static bool begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc, const vrx_logical_desc_t *graph)
 {
 	vrx_backend_t *b = &r->backend;
 	if (!vrx_backend_begin(b))
 		return false;
 	vrx_t2cmd_list_clear(&r->commands);
-	if (!vrx_frame_begin(&r->frame, b->resources, &b->transforms, desc)) {
+	bool ok = graph ? vrx_frame_begin_graph(&r->frame, b->resources, &b->transforms, graph) :
+	                  vrx_frame_begin(&r->frame, b->resources, &b->transforms, desc);
+	if (!ok) {
 		vrx_backend_cancel(b);
 		return r->backend.state->ops->error("VRX pass declaration or allocation failed");
 	}
 	return true;
+}
+
+bool vrx_renderer_begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc)
+{
+	return begin(r, desc, NULL);
+}
+
+bool vrx_renderer_begin_graph(vrx_renderer_t *r, const vrx_logical_desc_t *desc)
+{
+	return begin(r, NULL, desc);
+}
+
+bool vrx_renderer_producer_version(const vrx_renderer_t *r, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
+{
+	return vrx_frame_producer_version(&r->frame, request, id, out);
 }
 
 vrx_encoder_t vrx_renderer_encoder(vrx_renderer_t *r, size_t worker)

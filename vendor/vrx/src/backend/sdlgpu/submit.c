@@ -8,21 +8,21 @@ static bool offscreen(const vrx_backend_state_t *base)
 	return ((const vrx_sdlgpu_state_t *)base)->views.offscreen_target != NULL;
 }
 
-static bool pipeline(const vrx_backend_state_t *base, uint32_t id, vrx_pipeline_inputs_t *inputs)
+static bool pipeline(const void *context, uint32_t id, vrx_pipeline_inputs_t *inputs)
 {
 	*inputs                     = (vrx_pipeline_inputs_t){0};
-	const vrx_sdlgpu_views_t *v = &((const vrx_sdlgpu_state_t *)base)->views;
+	const vrx_sdlgpu_views_t *v = context;
 	return v->pipelines && id < v->pipeline_count && v->pipelines[id];
 }
 
-static bool material_size(const void *context, uint32_t id, uint32_t *count)
+static bool material(const void *context, uint32_t id, vrx_material_views_t *views)
 {
 	const vrx_sdlgpu_views_t *backend = context;
 	if (!backend->materials || id >= backend->material_count)
 		return false;
 	const vrx_sdlgpu_material_t *m = backend->materials + id;
-	*count                         = m->fragment_sampler_count;
-	return !*count || m->fragment_samplers;
+	*views                         = (vrx_material_views_t){m->views, m->fragment_sampler_count};
+	return !views->count || m->fragment_samplers;
 }
 
 static vrx_sampler_pair_t pair(const void *context, uint32_t id, uint32_t slot)
@@ -201,7 +201,6 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 const vrx_backend_ops_t vrx_sdlgpu_ops = {
 .error            = SDL_SetError,
 .offscreen        = offscreen,
-.pipeline         = pipeline,
 .create_slots     = create_slots,
 .map              = map,
 .unmap            = unmap,
@@ -237,7 +236,7 @@ vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
 	}
 	s->base.ops     = &vrx_sdlgpu_ops;
 	s->base.caps    = (vrx_capabilities_t){true, true, UINT32_MAX};
-	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .material_size = material_size, .pair = pair};
+	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
 	s->base.buffers = (vrx_buffer_ops_t){s->device, create_buffer, destroy_buffer};
 	return s;
 }

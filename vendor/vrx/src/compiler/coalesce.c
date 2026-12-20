@@ -68,7 +68,9 @@ uint32_t *cursor, vrx_t2cmd_upload_buffer_t *out)
 
 bool vrx_plan_copies(vrx_copy_plan_t *copies, const vrx_gring_allocator_t *ring, vrx_compile_mode_t mode)
 {
-	copies->count                    = 0;
+	copies->count = 0;
+	if (ring->uploads->empty)
+		return true;
 	uint32_t                  cursor = 0;
 	vrx_t2cmd_upload_buffer_t copy;
 	while (vrx_next_upload(ring, mode, &cursor, &copy)) {

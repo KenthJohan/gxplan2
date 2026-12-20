@@ -74,6 +74,22 @@ bool vrx_renderer_release_material(vrx_renderer_t *renderer, vrx_material_handle
  */
 bool vrx_renderer_begin(vrx_renderer_t *renderer, const vrx_frame_desc_t *desc);
 
+/** @brief Frame boundary. Acquire a slot and begin graph recording.
+ * @param renderer Live renderer.
+ * @param desc Borrowed logical declarations as for vrx_frame_begin_graph.
+ * @return False on failure. A prior active frame remains active.
+ */
+bool vrx_renderer_begin_graph(vrx_renderer_t *renderer, const vrx_logical_desc_t *desc);
+
+/** @brief Frame boundary. Describe a joined producer before compilation.
+ * @param renderer Active renderer after joining writers.
+ * @param request Original reservation index from the producer slice.
+ * @param id Application-assigned result name.
+ * @param out Generation-scoped producer version.
+ * @return False for expired or invalid requests.
+ */
+bool vrx_renderer_producer_version(const vrx_renderer_t *renderer, uint32_t request, vrx_version_id_t id, vrx_version_t *out);
+
 /** @brief Get one exclusive recording worker.
  * @param renderer Live renderer.
  * @param worker Zero-based worker index.

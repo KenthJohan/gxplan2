@@ -4,13 +4,21 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7C. Compiler integration
+
+Verified 2026-12-20 on `7152ca3` plus this change. [Contracts](vendor/vrx/README.md#graph-compilation) · [Architecture](docs/architecture.md#current-recording-and-ordering) · [Checks and measurements](docs/benchmarks/compiler-integration.md) · [Samples](docs/vrx-7c/)
+
+Acceptance required work identities independent of physical order, exact packet, binding, range and effect checks, joined producer versions before compilation, sealed retries in both modes, stale table rejection and physical phase assignment from the live schedule. [Two views](vendor/vrx/tests/integration.c) shared a publication through the last reader, selected different visibility and order and preserved strict cuts and batching permissions across an intervening pass. Five reference draws became three optimized draws with the same instance order. [Images](vendor/vrx/tests/support/graph_images.h) verified selected attachment loads, a live clear and a fully culled graph. Dead pins retired at submission and live references survived through fence completion.
+
+Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. [7D](TODO.md#7d-scheduled-copies) starts scheduled copies. Compute, integrated graph costs and the [small-write comparison](TODO.md#follow-ups-from-6l) remain open.
+
 ## 7B. Dependencies and liveness
 
 Verified 2026-12-19 on `adb70f8` plus this change. [Contracts](vendor/vrx/README.md#dependencies-and-liveness) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/graph.md) · [Samples](docs/vrx-7b/)
 
 Acceptance required named failures for missing producers, ambiguous writes, undeclared reads and cycles, exact read and write hazards across reused storage, independent reads and disjoint ranges, observable roots, culling, deterministic topological order and unchanged explicit execution. [Portable tests](vendor/vrx/tests/graph.c) verified all four root types, partial buffer and image writes, multiple versions and identical live groups, dependencies and schedules across 128 permutations. Declaring the draw before culling and its camera upload produced the required order.
 
-Shared checks passed on both backends. All 32 explicit rows preserved work and storage counts. Graph analysis uses declared backing assignments and consumes no frame state. [7C](TODO.md#7c-compiler-integration) will feed the schedule into compilation. Scheduled copies, synchronization and integrated performance remain open.
+Shared checks passed on both backends. All 32 explicit rows preserved work and storage counts. Graph analysis uses declared backing assignments and consumes no frame state. [7C](#7c-compiler-integration) feeds the schedule into compilation. Scheduled copies, synchronization and integrated performance remain open.
 
 ## 7A. Logical work and resources
 

@@ -10,8 +10,6 @@
 typedef uint32_t vrx_pass_id_t;
 /** @brief Nonzero phase name unique across passes. */
 typedef uint32_t vrx_phase_id_t;
-/** @brief Nonzero operation name, independent of emitted command count. */
-typedef uint32_t vrx_work_id_t;
 /** @brief Nonzero result name, independent of handles and frame slots. */
 typedef uint64_t vrx_version_id_t;
 
@@ -41,9 +39,9 @@ typedef enum {
 
 /** @brief Physical facts about one write in the original reservation log. */
 typedef struct {
-	const vrx_gring_allocator_t *ring;              /**< Borrowed until unmap or recompile. */
+	const vrx_gring_allocator_t *ring;              /**< Borrowed while the write remains current. */
 	uint64_t                     generation;        /**< Frame generation. */
-	uint64_t                     revision;          /**< Frozen plan revision. */
+	uint64_t                     revision;          /**< Frozen plan revision or zero for joined producers. */
 	uint32_t                     slot;              /**< Fenced destination partition. */
 	uint32_t                     request;           /**< Reservation index before grouping. */
 	uint32_t                     source;            /**< Offset in the logical source. */
@@ -111,14 +109,26 @@ typedef struct {
 
 /** @brief Common render reads derived from bindings. */
 typedef struct {
-	vrx_geometry_t          geometry;   /**< Geometry with the actual slices. */
-	vrx_version_id_t        vertices;   /**< Vertex version. */
-	vrx_version_id_t        indices;    /**< Index version or zero for arrays. */
-	vrx_material_views_t    material;   /**< Portable views of borrowed sampler slots. */
-	const vrx_version_id_t *samples;    /**< One selected version per slot. */
-	vrx_buffer_slice_t      transforms; /**< Optional matrix range. */
-	vrx_version_id_t        matrices;   /**< Matrix version when supplied. */
-	uint32_t                flags;      /**< Ordering flags from vrx_order_flags_t. */
+	vrx_geometry_t          geometry;       /**< Geometry with the actual slices. */
+	vrx_version_id_t        vertices;       /**< Vertex version. */
+	vrx_version_id_t        indices;        /**< Index version or zero for arrays. */
+	vrx_material_views_t    material;       /**< Portable views of borrowed sampler slots. */
+	const vrx_version_id_t *samples;        /**< One selected version per slot. */
+	vrx_buffer_slice_t      transforms;     /**< Optional matrix range. */
+	vrx_version_id_t        matrices;       /**< Matrix version when supplied. */
+	uint32_t                flags;          /**< Ordering flags from vrx_order_flags_t. */
+	uint32_t                sequence;       /**< For execution, increasing across the phase's groups. */
+	uint32_t                instance_count; /**< For execution, exact number of input instances. */
+	uint32_t                indexed_flags;  /**< For execution, indexed layout and batching permissions. */
+	union {
+		struct {
+			uint32_t pipeline, material; /**< Low-level binding indices. */
+		} slots;                         /**< Low-level graph execution. */
+		struct {
+			vrx_pipeline_handle_t pipeline; /**< Registered pipeline. */
+			vrx_material_handle_t material; /**< Registered material. */
+		} handles;                          /**< Managed graph execution. */
+	};
 } vrx_logical_draw_t;
 
 /** @brief Attachment operation for one render group. */
@@ -223,6 +233,7 @@ typedef struct {
 	const vrx_work_t   *work;         /**< Borrowed declaration. */
 	vrx_pass_id_t       pass;         /**< Enclosing pass or zero. */
 	vrx_phase_id_t      phase;        /**< Enclosing phase or zero. */
+	vrx_phase_order_t   order;        /**< Enclosing phase policy for render groups. */
 	uint32_t            requirements; /**< Explicit and implied capability requirements. */
 	bool                observable;   /**< External effect or isolated side-effect draw. */
 	const vrx_access_t *accesses;     /**< Explicit and derived accesses with concrete ranges. */
@@ -259,7 +270,7 @@ const char *vrx_logical_error(void);
 bool vrx_regions_overlap(vrx_region_t a, vrx_region_t b);
 
 /** @brief Frame boundary. Describe one frozen write while its mapping is current.
- * @param list Successful explicit compilation.
+ * @param list Successful compilation.
  * @param request Original reservation index.
  * @param id Application-assigned result name.
  * @param out Write version on success.

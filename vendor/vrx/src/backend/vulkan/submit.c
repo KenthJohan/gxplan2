@@ -6,16 +6,6 @@ static bool offscreen(const vrx_backend_state_t *base)
 	return !((const vkx_t *)base)->window;
 }
 
-static bool pipeline(const vrx_backend_state_t *base, uint32_t id, vrx_pipeline_inputs_t *inputs)
-{
-	const vrx_vulkan_views_t *v = &((const vkx_t *)base)->views;
-	if (!v->pipelines || id >= v->pipeline_count)
-		return false;
-	const vrx_vulkan_pipeline_t *p = &v->pipelines[id];
-	*inputs                        = (vrx_pipeline_inputs_t){p->stride, p->samplers, p->indexed};
-	return p->pipeline && p->stride && p->samplers <= VKX_SAMPLERS;
-}
-
 static bool commands(vkx_t *s, vkx_slot_t *slot)
 {
 	VkCommandPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = s->context.gpu.family};
@@ -157,7 +147,6 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 const vrx_backend_ops_t vkx_ops = {
 .error            = SDL_SetError,
 .offscreen        = offscreen,
-.pipeline         = pipeline,
 .create_slots     = create_slots,
 .map              = map,
 .unmap            = unmap,

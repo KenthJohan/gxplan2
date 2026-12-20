@@ -7,6 +7,8 @@ void vrx_schedule_free(vrx_schedule_t *s)
 	free(s->entries);
 	free(s->scratch);
 	free(s->offsets);
+	free(s->graph_passes);
+	free(s->graph_phases);
 }
 
 static bool reserve(vrx_schedule_t *s, size_t count, uint32_t phases)
@@ -38,7 +40,7 @@ static bool reserve(vrx_schedule_t *s, size_t count, uint32_t phases)
 	return true;
 }
 
-/* Offsets are in declared pass/phase order. Keep contiguous input in place.
+/* Offsets start in declaration order. Keep contiguous input in place.
  * Otherwise turn exclusive ends into starts with a stable backward scatter. */
 void vrx_schedule_partition(vrx_schedule_t *s)
 {
@@ -60,7 +62,7 @@ void vrx_schedule_partition(vrx_schedule_t *s)
 		return;
 	for (size_t i = s->count; i > 0; --i) {
 		vrx_entry_t e                          = s->entries[i - 1];
-		s->scratch[--offsets[e.packet->phase]] = e;
+		s->scratch[--offsets[e.packet->group]] = e;
 	}
 	vrx_entry_t *tmp = s->entries;
 	s->entries       = s->scratch;
@@ -70,22 +72,23 @@ void vrx_schedule_partition(vrx_schedule_t *s)
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 {
 	s->passes      = r->passes;
+	s->phases      = r->phases;
 	s->pass_count  = r->pass_count;
-	s->phase_count = r->phase_count;
+	s->phase_count = r->group_count;
 	size_t count   = 0;
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		count += r->workers[i].count;
 		stats->t1_bytes += r->workers[i].bytes;
 	}
-	if (!reserve(s, count, r->phase_count))
+	if (!reserve(s, count, r->group_count))
 		return false;
 	stats->input_draws = count;
-	stats->peak_bytes  = stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->phase_count + 1) * sizeof(uint32_t);
+	stats->peak_bytes  = stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->group_count + 1) * sizeof(uint32_t);
 
 	vrx_entry_t *out       = s->entries;
-	bool         partition = r->phase_count > 1;
+	bool         partition = r->group_count > 1;
 	if (partition)
-		memset(s->offsets, 0, r->phase_count * sizeof(*s->offsets));
+		memset(s->offsets, 0, r->group_count * sizeof(*s->offsets));
 	uint32_t common_flags = UINT32_MAX, layout_flags = 0, instance_counts = 0;
 	uint32_t previous = 0, flags = 0, depth = 0;
 	bool     grouped = true;
@@ -107,9 +110,9 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 			}
 			depth |= packet->depth;
 			if (partition) {
-				grouped &= packet->phase >= previous;
-				previous = packet->phase;
-				++s->offsets[packet->phase];
+				grouped &= packet->group >= previous;
+				previous = packet->group;
+				++s->offsets[packet->group];
 			}
 			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
 		}

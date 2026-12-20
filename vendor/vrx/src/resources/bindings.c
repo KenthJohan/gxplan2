@@ -4,6 +4,7 @@
 #include <string.h>
 
 struct vrx_binding {
+	uint64_t             id;
 	void                *native;
 	unsigned             references;
 	vrx_material_views_t material;
@@ -18,13 +19,14 @@ void vrx_pool_init(vrx_binding_pool_t *pool, void (*destroy)(void *, void *), vo
 		atomic_init(&pool->pins[i], 0);
 }
 
-uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native, vrx_material_views_t material)
+uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native, vrx_material_views_t *material)
 {
-	size_t count = material.views ? material.count : 0;
+	vrx_material_views_t input = material ? *material : (vrx_material_views_t){0};
+	size_t               count = input.views ? input.count : 0;
 	if (count > (SIZE_MAX - sizeof(vrx_binding_t)) / sizeof(vrx_texture_view_t))
 		return 0;
 	for (size_t j = 0; j < count; ++j)
-		if (!material.views[j].texture.id || !vrx_texture_valid(material.views[j]))
+		if (!input.views[j].texture.id || !vrx_texture_valid(input.views[j]))
 			return 0;
 	unsigned i = 0;
 	while (i < VRX_BINDING_SLOTS && pool->slots[i])
@@ -39,12 +41,19 @@ uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native, vrx_material_
 		return 0;
 	b->native     = native;
 	b->references = 1;
-	b->material   = (vrx_material_views_t){count ? b->views : NULL, material.count};
+	b->material   = (vrx_material_views_t){count ? b->views : NULL, input.count};
 	if (count)
-		memcpy(b->views, material.views, count * sizeof(*b->views));
+		memcpy(b->views, input.views, count * sizeof(*b->views));
+	if (material)
+		*material = b->material;
 	pool->slots[i] = b;
-	pool->live[i]  = generation * VRX_BINDING_SLOTS + i;
+	pool->live[i] = b->id = generation * VRX_BINDING_SLOTS + i;
 	return pool->live[i];
+}
+
+bool vrx_pool_matches(const vrx_binding_pool_t *pool, unsigned slot, uint64_t id)
+{
+	return slot < VRX_BINDING_SLOTS && vrx_pool_pinned(pool, slot) && pool->slots[slot]->id == id;
 }
 
 bool vrx_pool_views(const vrx_binding_pool_t *pool, uint64_t id, vrx_material_views_t *out)
@@ -82,7 +91,7 @@ bool vrx_pool_release(vrx_binding_pool_t *pool, uint64_t id)
 
 /* Producers have joined. Transfer references to the fence before detaching
  * any released slot, so a new generation can reuse its compact T1 index. */
-void vrx_pool_end(vrx_binding_pool_t *pool, unsigned slot, bool submitted)
+void vrx_pool_end(vrx_binding_pool_t *pool, unsigned slot, const uint64_t *submitted)
 {
 	for (unsigned word = 0; word < VRX_PIN_WORDS; word++) {
 		uint64_t pins = atomic_load_explicit(&pool->pins[word], memory_order_relaxed);
@@ -92,7 +101,7 @@ void vrx_pool_end(vrx_binding_pool_t *pool, unsigned slot, bool submitted)
 		for (; pins; pins &= pins - 1) {
 			unsigned       i = word * 64 + __builtin_ctzll(pins);
 			vrx_binding_t *b = pool->slots[i];
-			if (submitted) {
+			if (submitted && (submitted[word] & (UINT64_C(1) << (i % 64)))) {
 				b->references++;
 				pool->pending[slot][pool->counts[slot]++] = b;
 			}

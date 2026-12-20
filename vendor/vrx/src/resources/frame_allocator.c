@@ -114,7 +114,9 @@ uint32_t alignment, uint32_t count, uint32_t span, uint32_t useful, vrx_reservat
 _Thread_local uint64_t vrx_failed_exchanges;
 #endif
 
-static inline bool reserve(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
+/* Specialize the single-slice path so block arithmetic and the
+ * per-element loop cost nothing for individual reservations. */
+static inline __attribute__((always_inline)) bool reserve(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
 uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 {
 	if (!ring || !ring->mapped_base || !slice || !count || !bytes || !alignment ||
@@ -173,7 +175,7 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 	}
 	if (step)
 		*step = stride;
-	*slice = (vrx_gring_slice_t){ptr, {plan->buffers[arena], dst, bytes}};
+	*slice = (vrx_gring_slice_t){ptr, {plan->buffers[arena], dst, bytes}, index};
 	return true;
 }
 

@@ -32,29 +32,24 @@ const vrx_work_t *b, vrx_version_id_t y)
 /* Preserve the name indices for graph analysis. Array positions never
  * select a version or imply execution order. */
 typedef struct {
-	uint64_t id;
-	uint32_t index;
-} name_t;
-
-typedef struct {
 	vrx_logical_t view;
-	name_t       *versions, *work;
+	vrx_name_t   *versions, *work;
 } indexed_t;
 
 typedef struct {
 	const vrx_logical_desc_t *desc;
-	name_t                   *versions, *work;
+	vrx_name_t               *versions, *work;
 	vrx_work_group_t         *groups;
 	const vrx_work_t        **prefixes;
 } builder_t;
 
 static int compare(const void *a, const void *b)
 {
-	uint64_t x = ((const name_t *)a)->id, y = ((const name_t *)b)->id;
+	uint64_t x = ((const vrx_name_t *)a)->id, y = ((const vrx_name_t *)b)->id;
 	return (x > y) - (x < y);
 }
 
-static bool unique(name_t *names, uint32_t count)
+static bool unique(vrx_name_t *names, uint32_t count)
 {
 	if (!count)
 		return true;
@@ -65,14 +60,27 @@ static bool unique(name_t *names, uint32_t count)
 	return names[0].id != 0;
 }
 
-static const name_t *find(const name_t *names, uint32_t count, uint64_t id)
+static const vrx_name_t *find(const vrx_name_t *names, uint32_t count, uint64_t id)
 {
-	return count ? bsearch(&(name_t){.id = id}, names, count, sizeof(*names), compare) : NULL;
+	return count ? bsearch(&(vrx_name_t){.id = id}, names, count, sizeof(*names), compare) : NULL;
+}
+
+bool vrx_index_work(const vrx_logical_desc_t *d, vrx_name_t *names)
+{
+	for (uint32_t i = 0; i < d->work_count; ++i)
+		names[i] = (vrx_name_t){d->work[i].id, i};
+	return unique(names, d->work_count);
+}
+
+uint32_t vrx_find_work(const vrx_name_t *names, uint32_t count, vrx_work_id_t id)
+{
+	const vrx_name_t *match = find(names, count, id);
+	return match ? match->index : UINT32_MAX;
 }
 
 uint32_t vrx_work_index(const vrx_logical_t *logical, vrx_work_id_t id)
 {
-	return find(((const indexed_t *)logical)->work, logical->desc->work_count, id)->index;
+	return vrx_find_work(((const indexed_t *)logical)->work, logical->desc->work_count, id);
 }
 
 uint32_t vrx_version_index(const vrx_logical_t *logical, vrx_version_id_t id)
@@ -82,13 +90,13 @@ uint32_t vrx_version_index(const vrx_logical_t *logical, vrx_version_id_t id)
 
 static const vrx_version_t *version(const builder_t *b, vrx_version_id_t id)
 {
-	const name_t *n = find(b->versions, b->desc->version_count, id);
+	const vrx_name_t *n = find(b->versions, b->desc->version_count, id);
 	return n ? &b->desc->versions[n->index] : NULL;
 }
 
 static vrx_work_group_t *group(const builder_t *b, vrx_work_id_t id)
 {
-	const name_t *n = find(b->work, b->desc->work_count, id);
+	const vrx_name_t *n = find(b->work, b->desc->work_count, id);
 	return n ? &b->groups[n->index] : NULL;
 }
 
@@ -115,10 +123,10 @@ static bool membership(builder_t *b)
 	/* Nonempty phases and passes must each own at least one render group. */
 	if (d->pass_count > d->work_count)
 		return false;
-	name_t  *passes = calloc(d->pass_count, sizeof(*passes));
-	name_t  *phases = calloc(d->work_count, sizeof(*phases));
-	bool     ok     = false;
-	uint32_t count  = 0;
+	vrx_name_t *passes = calloc(d->pass_count, sizeof(*passes));
+	vrx_name_t *phases = calloc(d->work_count, sizeof(*phases));
+	bool        ok     = false;
+	uint32_t    count  = 0;
 	if ((d->pass_count && !passes) || (d->work_count && !phases))
 		goto done;
 	for (uint32_t i = 0; i < d->pass_count; ++i) {
@@ -137,6 +145,7 @@ static bool membership(builder_t *b)
 					goto done;
 				g->pass  = p->id;
 				g->phase = phase->id;
+				g->order = phase->order;
 			}
 		}
 	}
@@ -186,7 +195,7 @@ static bool declarations(builder_t *b)
 			return vrx_logical_fail("invalid or expired version", NULL, v->id, NULL, 0);
 		if (v->write.ring)
 			ring = v->write.ring;
-		b->versions[i] = (name_t){v->id, i};
+		b->versions[i] = (vrx_name_t){v->id, i};
 	}
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		const vrx_work_t *w = &d->work[i];
@@ -195,10 +204,9 @@ static bool declarations(builder_t *b)
 		    (w->requirements & ~(VRX_REQUIRE_COMPUTE | VRX_REQUIRE_INDIRECT | VRX_REQUIRE_INDIRECT_COUNT | VRX_REQUIRE_STORAGE_IMAGE)) ||
 		    !!w->scratch_bytes != !!w->scratch_alignment || (w->scratch_alignment & (w->scratch_alignment - 1)))
 			return vrx_logical_fail("invalid work declaration", w, 0, NULL, 0);
-		b->work[i]   = (name_t){w->id, i};
 		b->groups[i] = (vrx_work_group_t){.work = w, .observable = w->observable, .requirements = w->requirements | (w->kind == VRX_WORK_COMPUTE ? VRX_REQUIRE_COMPUTE : 0)};
 	}
-	if (!unique(b->work, d->work_count) || !unique(b->versions, d->version_count) || !membership(b))
+	if (!vrx_index_work(d, b->work) || !unique(b->versions, d->version_count) || !membership(b))
 		return false;
 	for (uint32_t i = 0; i < d->edge_count; ++i)
 		if (!group(b, d->edges[i].before) || !group(b, d->edges[i].after))

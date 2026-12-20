@@ -245,6 +245,64 @@ static void test_budget_diagnostics(void)
 	assert(vrx_renderer_destroy(r));
 }
 
+/* Releasing a registration after recording must retain its complete
+ * identity for validation. Only the surviving commands need a fence. */
+static void graph_pins(void)
+{
+	for (unsigned live = 0; live <= 2; ++live) {
+		vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window});
+		assert(r);
+		vrx_render_draw_t old = register_draw(r, 10);
+		assert(vrx_renderer_release_material(r, old.material) && vrx_renderer_release_pipeline(r, old.pipeline));
+		unsigned          first = created;
+		vrx_render_draw_t draw  = register_draw(r, 10);
+		draw.work               = 1;
+		vrx_material_views_t sampled;
+		assert(vrx_renderer_material_views(r, draw.material, &sampled));
+		vrx_texture_view_t view   = *sampled.views;
+		vrx_geometry_t     mesh   = {.vertices.byte_size = 12, .vertex_stride = 4, .count = 3};
+		unsigned           buffer = gpu.created;
+		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, NULL, &mesh.vertices.buffer));
+		vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+		vrx_version_t      v[]    = {
+        {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = mesh.vertices}},
+        {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = view}},
+        {.id = 3, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target}},
+        {.id = 4, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target}}};
+		vrx_logical_draw_t  d        = {.geometry = mesh, .vertices = 1, .material = {&view, 1}, .samples = &(vrx_version_id_t){2}, .instance_count = 1, .handles = {draw.pipeline, draw.material}};
+		vrx_attachment_t    colors[] = {{.view = target, .output = 3}, {.view = target, .output = 4}};
+		vrx_work_t          work[]   = {{.id = 1, .render = &(vrx_render_group_t){colors, 1, &d, 1}},
+		           {.id = 2, .render = &(vrx_render_group_t){colors + 1, 1, NULL, 0}}};
+		vrx_logical_phase_t phase    = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){1, 2}, 2};
+		vrx_logical_desc_t  desc     = {.versions = v, .version_count = 4, .work = work, .work_count = 2, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1, .roots = &(vrx_root_t){VRX_ROOT_PRESENT, live == 2 ? 3 : 4}, .root_count = !!live};
+		/* The next registrations reused both compact slots. Reject each
+		 * obsolete generation even when all other declarations match. */
+		for (unsigned stale = 0; stale < 2; ++stale) {
+			d.handles.pipeline = stale ? draw.pipeline : old.pipeline;
+			d.handles.material = stale ? old.material : draw.material;
+			assert(vrx_renderer_begin_graph(r, &desc));
+			assert(vrx_render_array(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
+			assert(!vrx_renderer_compile(r) && strstr(vrx_logical_error(), "differs from declaration"));
+			assert(vrx_renderer_cancel(r));
+		}
+		d.handles.pipeline = draw.pipeline;
+		d.handles.material = draw.material;
+		assert(vrx_renderer_begin_graph(r, &desc));
+		assert(vrx_render_array(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
+		assert(vrx_renderer_release_material(r, draw.material) && vrx_renderer_release_pipeline(r, draw.pipeline));
+		assert(vrx_renderer_release_buffer(r, mesh.vertices.buffer));
+		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
+		assert(!freed[first] && !gpu.buffers[buffer].released);
+		/* Even a failed command acquisition must be irrelevant to a culled graph. */
+		outcome         = live ? PRESENT : ACQUIRE_FAILED;
+		unsigned before = draws;
+		assert(vrx_renderer_submit(r) && !gpu.mapped);
+		assert(draws == before + (live == 2) && !!vrx_renderer_stats(r).command_bytes == !!live);
+		assert(freed[first] == (live != 2) && gpu.buffers[buffer].released == (live != 2));
+		assert(vrx_renderer_destroy(r) && freed[first] && gpu.buffers[buffer].released);
+	}
+}
+
 int main(void)
 {
 	test_lifetime();
@@ -252,5 +310,6 @@ int main(void)
 	test_recovery();
 	test_reference_executor();
 	test_budget_diagnostics();
+	graph_pins();
 	assert(!gpu.mapped && !gpu.transfers && gpu.created == gpu.released && created == released);
 }

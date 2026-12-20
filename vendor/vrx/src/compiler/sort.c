@@ -35,7 +35,7 @@ static void exchange(vrx_phase_plan_t *phase)
 
 /* The low word alone defines uniqueness. The common low bits also
  * identify interleaved phase IDs (e.g. 3, 7, 11) without a sparse table. */
-static bool sequence(vrx_phase_plan_t *phase, uint64_t *varying)
+bool vrx_sequence(vrx_phase_plan_t *phase, uint64_t *varying)
 {
 	vrx_entry_t *a = phase->entries, *b = phase->scratch;
 	size_t       n     = phase->count;
@@ -162,7 +162,7 @@ bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 	bool shared = inputs->state_batches ||
 	              (local && inputs->multiple_phases && !inputs->has_boundaries && state_run(phase->entries, n));
 	uint64_t changes;
-	if (!sequence(phase, &changes))
+	if (!vrx_sequence(phase, &changes))
 		return false;
 	/* Boundaries are defined by sequence, never by recording order. */
 	for (size_t start = 0; start < n;) {

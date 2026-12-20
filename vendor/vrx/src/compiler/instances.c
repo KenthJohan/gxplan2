@@ -21,7 +21,7 @@ bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_co
 	vrx_reservation_t base;
 	if (!vrx_reserve_instances(ring, tables, bytes, &base))
 		return false;
-	/* Dense phase indices already follow the declared pass sequence.
+	/* Dense phase indices follow the final physical schedule.
 	 * All lengths are multiples of the record stride, including splits. */
 	vrx_upload_request_t *requests = ring->uploads->requests;
 	for (uint32_t i = 0; i < w->schedule.phase_count; ++i) {

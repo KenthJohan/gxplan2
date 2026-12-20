@@ -28,7 +28,7 @@ bool             vrx_registry_import(vrx_resources_t *resources, void *native, v
 /* One recording at a time, multiple independent submitted frame slots. */
 uint64_t vrx_next_generation(void);
 void     vrx_registry_begin(vrx_resources_t *resources, vrx_device_t device);
-void     vrx_registry_end(vrx_resources_t *resources, bool submitted);
+void     vrx_registry_end(vrx_resources_t *resources, uint32_t submitted);
 void     vrx_registry_complete(vrx_resources_t *resources, uint32_t slot);
 bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_allocator_t *ring, uint64_t generation);
 

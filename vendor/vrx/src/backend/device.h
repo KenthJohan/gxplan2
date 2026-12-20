@@ -1,5 +1,12 @@
 #pragma once
 #include "vrx/vrx_buffer.h"
+#include "vrx/vrx_texture.h"
+
+/* A zero stride denotes an opaque native pipeline with caller-checked inputs. */
+typedef struct {
+	uint32_t stride, samplers;
+	bool     indexed;
+} vrx_pipeline_inputs_t;
 
 /* Opaque equality keys only. The compiler never dereferences native objects. */
 typedef struct {
@@ -13,7 +20,8 @@ typedef struct {
 	vrx_clock_t clock_ns;
 	void       *context;
 	uint32_t    max_instances;
-	bool (*material_size)(const void *context, uint32_t material, uint32_t *count);
+	bool (*pipeline)(const void *context, uint32_t index, vrx_pipeline_inputs_t *inputs);
+	bool (*material)(const void *context, uint32_t index, vrx_material_views_t *views);
 	vrx_sampler_pair_t (*pair)(const void *context, uint32_t material, uint32_t slot);
 } vrx_device_t;
 

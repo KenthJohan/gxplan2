@@ -20,10 +20,14 @@ typedef struct {
 _Static_assert(sizeof(vrx_entry_t) == 16, "compact compiler reference");
 
 typedef struct vrx_schedule {
-	/* The explicit schedule borrows the sealed declaration order. Each pass
-	 * owns a contiguous interval of dense phase indices, including empty ones. */
-	const vrx_pass_t *passes;
-	uint32_t          pass_count, phase_count;
+	/* Explicit frames borrow declarations. Graph execution assigns a
+	 * physical pass and phase to each live group after scheduling. */
+	const vrx_pass_t       *passes;
+	const vrx_phase_desc_t *phases;
+	uint32_t                pass_count, phase_count;
+	vrx_pass_t             *graph_passes;
+	vrx_phase_desc_t       *graph_phases;
+	uint32_t                graph_capacity;
 	/* Two allocations owned by the schedule. Each ordered phase can
 	 * finish in either of its disjoint spans. */
 	vrx_entry_t *entries, *scratch;
@@ -35,4 +39,5 @@ typedef struct vrx_schedule {
 
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *recording, vrx_compile_stats_t *stats);
 void vrx_schedule_partition(vrx_schedule_t *s);
+bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *recording, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
 void vrx_schedule_free(vrx_schedule_t *schedule);

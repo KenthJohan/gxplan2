@@ -90,9 +90,10 @@ static bool material(writer_t *out, bindings_t *state, const vrx_device_t *devic
 {
 	if (state->packet && state->packet->material == id)
 		return true;
-	uint32_t count;
-	if (!device->material_size(device->context, id, &count) || !emit_handle(out, VRX_T2OP_BIND_MATERIAL, id))
+	vrx_material_views_t views;
+	if (!device->material(device->context, id, &views) || !emit_handle(out, VRX_T2OP_BIND_MATERIAL, id))
 		return false;
+	uint32_t count = views.count;
 	++out->material_changes;
 	uint32_t i = 0;
 	while (i < count) {
@@ -260,9 +261,11 @@ static bool split(emission_t *jobs, uint32_t draws, uint32_t count)
 		size_t                  batch  = rank - before;
 		const vrx_packet_t     *packet = p->entries[p->batches[batch - 1].first].packet;
 		bindings_t              state  = {.packet = packet};
-		if (!device->material_size(device->context, packet->material, &state.sampler_count))
+		vrx_material_views_t    views;
+		if (!device->material(device->context, packet->material, &views))
 			return false;
-		jobs->cuts[i] = (cursor_t){pass, phase, batch, state};
+		state.sampler_count = views.count;
+		jobs->cuts[i]       = (cursor_t){pass, phase, batch, state};
 	}
 	jobs->cuts[count].phase = w->schedule.phase_count;
 	return true;

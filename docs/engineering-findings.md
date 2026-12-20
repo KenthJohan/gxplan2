@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **7B Dependencies and liveness**, 2026-12-19. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **7C Compiler integration**, 2026-12-20. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -14,7 +14,8 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 | [4. Ordering](architecture.md#current-recording-and-ordering) | Explicit pass order and phase policies determine which T1 packets may move. Preserve strict order and cuts. Multiple phases can share one physical pass. |
 | [5. Compilation](benchmarks/baselines.md#milestone-5-comparison) | Plan batches once per phase, assign storage in execution order and emit private T2 commands from those plans. Allocation and emission must agree even when workers finish out of order. |
 | [7A. Logical work](benchmarks/logical.md#declaration-and-placement-checks) | Select results by version and compare backed views by allocation and subresource intersection. The same matrix and generated ranges survived all eight placements on both devices, even with no native storage copies. Keep the reservation log authoritative. Declaration checks alone cannot establish producer coverage or a valid execution order. |
-| [7B. Dependencies and liveness](benchmarks/graph.md#graph-checks) | Use selected producer ranges to find live work, then constrain storage reuse. Following every ordering edge would retain unused work. In 128 shuffled descriptions seven of ten groups survived. Two readers had to finish before an overwrite while a disjoint reader could run later. Keep ordering across removed groups and reject ambiguous reuse. This proves CPU schedule legality for those fixtures. Graph cost and GPU execution remain unmeasured. |
+| [7B. Dependencies and liveness](benchmarks/graph.md#graph-checks) | Use selected producer ranges to find live work, then constrain storage reuse. Following every ordering edge would retain unused work. In 128 shuffled descriptions seven of ten groups survived. Two readers had to finish before an overwrite while a disjoint reader could run later. Keep ordering across removed groups and reject ambiguous reuse. These fixtures establish CPU schedule legality. |
+| [7C. Compiler integration](benchmarks/compiler-integration.md#execution-checks) | Tie packets to logical groups and assign phase positions after scheduling. A view can run between two groups of another view's phase. One pass per live group preserved the selected color across that interruption on both backends. Keep producer versions valid across sealed retries and bind generated tables to a single revision. Transfer only submitted bindings to the fence. Revisit pass count when merging has an attachment and ordering proof. |
 
 ## Which optimizations earned their place
 
@@ -82,7 +83,7 @@ On [resident asteroids](benchmarks/vulkan.md#descriptors-and-instance-base), Vul
 
 ## Open questions and evaluation practice
 
-- **Executing graph schedules and GPU-driven work remains open.** Preserve legal upload intervals during compiler integration, test graph-informed budgets, then compare persistent updates and GPU scatter against CPU range and page uploads. See the [target architecture](architecture.md#target-system-architecture).
+- **Scheduled copies, compute and integrated graph costs remain open.** The [7C recording controls](benchmarks/compiler-integration.md#recording-regression) cover explicit frames. Moving the empty decision outside the copy loop and specializing reservations brought 8,192 small writes from 80–84 back to 53–56 µs. Check small-write variance during allocator comparisons. Measure live graph costs and memory separately, including temporary builder storage. See the [target architecture](architecture.md#target-system-architecture).
 - **[Temporal scheduling](architecture.md#target-temporal-scheduling) is unverified.** Can selecting completed versions within application freshness limits reduce frame-time spikes compared with fixed intervals or round-robin updates? Measure visual error, update age and retained memory alongside timing. Current commands and upload ranges belong to one frame generation.
 - **10 and 11 are research questions.** Can [device-generated commands or GPU Work Graphs](research.md#gpu-generated-work) improve completed frame time over optimized compute and indirect rendering at equal useful work and memory budgets? The [6K.4 replay measurements](benchmarks/backends.md#scaling) motivate the comparison. They cover CPU-issued draws only.
 

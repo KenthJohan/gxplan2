@@ -96,6 +96,8 @@ static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alter
 	return h;
 }
 
+#include "graph_images.h"
+
 static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode)
 {
 	bool            native = !device;
@@ -255,6 +257,7 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	if (native)
 		check_partitions(r);
 #endif
+	graph_images(r, draw, material(r, native, true, colors), pipeline(r, true, native), device, target, download);
 	assert(vrx_renderer_destroy(r));
 }
 

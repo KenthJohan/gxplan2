@@ -37,13 +37,13 @@ fail:
 	return false;
 }
 
-static void end_recording(vrx_backend_t *b, bool retain)
+static void end_recording(vrx_backend_t *b, const vrx_validated_frame_t *submitted)
 {
-	vrx_registry_end(b->resources, retain);
+	vrx_registry_end(b->resources, submitted ? submitted->buffers : 0);
 	vrx_backend_state_t *s = b->state;
 	if (s->bindings) {
-		vrx_pool_end(&s->bindings->pipelines, s->slot, retain);
-		vrx_pool_end(&s->bindings->materials, s->slot, retain);
+		vrx_pool_end(&s->bindings->pipelines, s->slot, submitted ? submitted->pipelines : NULL);
+		vrx_pool_end(&s->bindings->materials, s->slot, submitted ? submitted->materials : NULL);
 	}
 }
 
@@ -105,7 +105,7 @@ bool vrx_backend_cancel(vrx_backend_t *b)
 	if (!b->ring.mapped_base)
 		return b->state->ops->error("No active VRX frame");
 	unmap(b);
-	end_recording(b, false);
+	end_recording(b, NULL);
 	return true;
 }
 
@@ -146,8 +146,14 @@ bool vrx_backend_submit(vrx_backend_t *b, const vrx_t2cmd_list_t *list)
 	if (error)
 		return s->ops->error("%s", error);
 	unmap(b);
+	if (!list->head) {
+		end_recording(b, NULL);
+		b->cpu_frame_ns = s->device.clock_ns() - s->frame_start_ns;
+		return true;
+	}
 	vrx_submission_t result = s->ops->submit(b, &frame);
-	end_recording(b, result == VRX_SUBMITTED || result == VRX_PARTIAL || result == VRX_UNFENCED);
+	bool             retain = result == VRX_SUBMITTED || result == VRX_PARTIAL || result == VRX_UNFENCED;
+	end_recording(b, retain ? &frame : NULL);
 	if (result == VRX_NOT_SUBMITTED)
 		return false;
 	if (result == VRX_UNFENCED || result == VRX_EMPTY_UNFENCED) {

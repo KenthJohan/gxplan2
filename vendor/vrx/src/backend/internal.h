@@ -9,18 +9,14 @@ typedef struct {
 	uint32_t                slot;
 	size_t                  uniform_count;
 	uint32_t                material_span;
+	uint32_t                buffers;
+	uint64_t                pipelines[VRX_PIN_WORDS], materials[VRX_PIN_WORDS];
 } vrx_validated_frame_t;
-
-/* A zero stride denotes an opaque native pipeline with caller-checked inputs. */
-typedef struct {
-	uint32_t stride, samplers;
-	bool     indexed;
-} vrx_pipeline_inputs_t;
 
 typedef struct vrx_backend_state vrx_backend_state_t;
 
 /* A failed acquisition consumes no slot. A skipped target still has a
- * completion token. A partial replay retains every pin, even on failure. */
+ * completion token. A partial replay retains all validated bindings. */
 typedef enum {
 	VRX_NOT_SUBMITTED,
 	VRX_SKIPPED,
@@ -39,7 +35,6 @@ typedef enum {
 typedef struct {
 	bool (*error)(const char *format, ...);
 	bool (*offscreen)(const vrx_backend_state_t *);
-	bool (*pipeline)(const vrx_backend_state_t *, uint32_t, vrx_pipeline_inputs_t *);
 	bool (*create_slots)(vrx_backend_t *);
 	void *(*map)(vrx_backend_state_t *, uint32_t slot);
 	void (*unmap)(vrx_backend_state_t *, uint32_t slot);

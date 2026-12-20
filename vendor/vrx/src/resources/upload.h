@@ -69,6 +69,7 @@ struct vrx_upload_plan {
 	uint32_t            range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
 	uint64_t            revision;
 	vrx_frame_state_t   state;
+	bool                empty; /* Frozen graph with no live commands, including uploads. */
 	/* Active producer mappings at the corresponding source_base. */
 	uint8_t *writers[VRX_FRAME_ARENAS];
 };

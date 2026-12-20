@@ -23,6 +23,7 @@ typedef struct {
 typedef struct {
 	void              *cpu_ptr;     /**< Mapped source span, valid until unmap. */
 	vrx_buffer_slice_t destination; /**< Frame-generation GPU slice excluding padding. */
+	uint32_t           request;     /**< Original reservation index. Add the element index for a block. */
 } vrx_gring_slice_t;
 
 /** @brief Equally spaced, individually tracked reservations. */
