@@ -7,6 +7,15 @@
 
 #include "vertex.h"
 
+typedef struct {
+	const uint32_t *code;
+	size_t          bytes;
+	bool            indexed;
+} vertex_shader_t;
+
+static const vertex_shader_t triangle_shader  = {triangle_vert, sizeof(triangle_vert), true};
+static const vertex_shader_t particles_shader = {particles_vert, sizeof(particles_vert), false};
+
 static inline SDL_GPUGraphicsPipelineCreateInfo triangle_pipeline_info(const SDL_GPUColorTargetDescription *color, SDL_GPUShader *vertex, SDL_GPUShader *fragment)
 {
 	static const SDL_GPUVertexBufferDescription vertex_buffer = {
@@ -34,15 +43,15 @@ static inline SDL_GPUGraphicsPipeline *create_triangle_pipeline(SDL_GPUDevice *d
 	return SDL_CreateGPUGraphicsPipeline(device, &info);
 }
 
-static inline SDL_GPUShader *triangle_vertex_shader(SDL_GPUDevice *device, bool particles)
+static inline SDL_GPUShader *triangle_vertex_shader(SDL_GPUDevice *device, const vertex_shader_t *vertex)
 {
 	SDL_GPUShaderCreateInfo shader = {
-	.code_size           = particles ? sizeof(particles_vert) : sizeof(triangle_vert),
-	.code                = particles ? (const Uint8 *)particles_vert : (const Uint8 *)triangle_vert,
+	.code_size           = vertex->bytes,
+	.code                = (const Uint8 *)vertex->code,
 	.entrypoint          = "main",
 	.format              = SDL_GPU_SHADERFORMAT_SPIRV,
 	.stage               = SDL_GPU_SHADERSTAGE_VERTEX,
-	.num_storage_buffers = particles ? 0 : 2,
+	.num_storage_buffers = vertex->indexed ? 2 : 0,
 	.num_uniform_buffers = 1};
 	return SDL_CreateGPUShader(device, &shader);
 }
@@ -58,8 +67,9 @@ static inline bool create_pipelines(SDL_GPUDevice *device, SDL_Window *window, S
 	SDL_GPUShader *fragment = triangle_fragment_shader(device, triangle_frag, sizeof(triangle_frag), 0);
 	if (!fragment)
 		return false;
+	const vertex_shader_t *shaders[] = {&triangle_shader, &particles_shader};
 	for (unsigned i = 0; i < 2; ++i) {
-		SDL_GPUShader *vertex = triangle_vertex_shader(device, i == 1);
+		SDL_GPUShader *vertex = triangle_vertex_shader(device, shaders[i]);
 		if (!vertex)
 			break;
 		pipelines[i] = create_triangle_pipeline(device, window, vertex, fragment);

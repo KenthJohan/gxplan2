@@ -41,13 +41,14 @@ Before proposing any edit, state your reasoning explicitly in this order:
 bake
 ```
 
-- Rebuild recursively from the repository root with `bake rebuild -r`. Bake skips `examples/` during recursive discovery, so rebuild both example projects explicitly for integration checks.
+- Rebuild recursively from the repository root with `bake rebuild -r`. Bake skips `examples/` during recursive discovery, so rebuild all three example projects explicitly for integration checks.
 - Example:
 
 ```sh
 bake rebuild -r
 bake rebuild examples/triangle
 bake rebuild examples/flecs_instancing
+bake rebuild examples/flecs_render_graph
 ```
 
 - For package/library compile checks only, use `bake rebuild` to quickly verify the library code builds.
@@ -75,6 +76,8 @@ bake run
 ```sh
 bake run examples/triangle
 ```
+
+- Run `bash examples/smoke.sh` to rebuild all three examples and run each for 12 frames on SDL GPU and native Vulkan.
 
 
 ## Repository ownership

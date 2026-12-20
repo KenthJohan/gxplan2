@@ -4,15 +4,15 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7G. Flecs render graph example](#7g-flecs-render-graph-example).**
+**Next → [8.1 Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
-| 7G | [Flecs render graph example](#7g-flecs-render-graph-example) ready | [Graph compilation](vendor/vrx/README.md#graph-compilation) |
-| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) follows 7G · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7G | [Flecs render graph example](TODO-DONE.md#7g-flecs-render-graph-example) complete | [Paused images and root selection](docs/benchmarks/asteroids.md) |
+| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -33,18 +33,6 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
 
-## 7G. Flecs render graph example
-
-Follow [7F.2](TODO-DONE.md#7f2-integrated-execution) with a standalone `examples/flecs_render_graph/` before [8.1](#81-execution-plans-and-lifetime-analysis). Keep [Flecs instancing](examples/flecs_instancing/) as the explicit recording example.
-
-- [ ] Animate an instanced asteroid field. Let Flecs update positions and velocities, then extract frame inputs shared by the scene draw and a [compute dispatch](vendor/vrx/README.md#compute-and-synchronization) that generates velocity-arrow vertices. Use public VRX APIs and keep shared pipelines and shaders in [support/rendering/](support/rendering/).
-- [ ] Begin a [graph frame](vendor/vrx/README.md#graph-compilation) with three work IDs and kinds fixed. Record the overlay draw before completing its dispatch declaration. Have the overlay read the generated vertices, load the scene color and store a new color version. Let the dependencies order both producers before the overlay.
-- [ ] Use **V** to switch only the presentation root between scene and overlay color. Keep all three groups declared and both draws recorded so VRX culls the unused overlay and dispatch. Show that entry uploads remain when the scene survives.
-- [ ] Use **Space** to pause simulation, **+ / −** to change the population and **G** to toggle window-title statistics. Show declared and live groups using [public graph inspection](vendor/vrx/include/vrx/vrx_graph.h) only when requested. Use [renderer statistics](vendor/vrx/include/vrx/vrx_renderer.h) for emitted draws, dispatches and transferred bytes. Distinguish skipped presentation from failure.
-- [ ] Document controls, version selection and run commands in the example README. Link it from the root README and add it to the example build and smoke checks. Explicitly run `bake rebuild examples/flecs_render_graph` and exercise `--frames` on SDL GPU and `--vulkan`. Verify repeated toggles across frame slots and record any public API friction for 8.1.
-
-**Done when** both backends show the same paused scene with and without correctly aligned arrows. For a nonempty population, enabling the overlay gives three live groups and one dispatch. Disabling it leaves only the scene and zero dispatches. Re-enabling it after changing the population shows current arrows without stale geometry.
-
 ## 8. Optimize physical passes and transient memory
 
 Use [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`) as the unchanged control. Preserve the final live order, observable effects and explicit frame path. Run the [applicable shared checks](#implementation-and-verification-checklist) for each subsection.
@@ -52,6 +40,8 @@ Use [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`) as the unchanged c
 **Milestone 8 is done when** all five subsections are verified, overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs and effects on both backends.
 
 ### 8.1 Execution plans and lifetime analysis
+
+See [7G's public API observations](docs/benchmarks/asteroids.md#public-api-observations-for-81) for the extra analysis required by inspection and the distinction between active ranges, entry uploads and registered capacity.
 
 - [ ] In `compiler/`, map the [live operation sequence](vendor/vrx/src/compiler/graph.c) to physical passes. Preserve each group's work ID, phase boundaries, attachment actions and draw count for independent submission validation. Keep one physical pass per live render group in this step.
 - [ ] In `graph/`, compute first and last use from the final schedule while expanded accesses are available. Reuse [compact publication](vendor/vrx/src/graph/execution.h). Cover inherited byte ranges, texture subresources, entry values, shared readers, dead branches and roots consumed at exit. Distinguish graph lifetimes from frame allocations and fence retirement. Account for all queues in use, currently one.
@@ -239,12 +229,12 @@ For each milestone, update the library README and types first, then implementati
 | Flecs experiments | [Application and file map](benchmarks/flecs/README.md#experiment-code), [runner](benchmarks/flecs/tools/run.sh), [replay checks](benchmarks/flecs/tools/vrx_flecs_audit.c), [simulation kernel](benchmarks/support/simulation/vrx_simulation.h), [shared grid assets](benchmarks/support/gpu/vrx_gpu_assets.h) and [timestamp layer manifest](benchmarks/support/gpu/vrx_timing.json) |
 | Five-path measurements | [Matrix and checker](benchmarks/external/integrated.py), [stage probes](benchmarks/external/probes.c), [timestamp layer](benchmarks/support/gpu/vrx_gpu_time.c), [placement](benchmarks/support/gpu/placement.h), [build and experiments](benchmarks/external/build.sh), [shader IDs](benchmarks/external/ids.sh), [bucket test](benchmarks/external/test_placement.c), [SDL tracking probe](benchmarks/external/sdl-tracking.patch) and [negative tests](benchmarks/external/test_samples.py) |
 | External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [ownership comparison](benchmarks/external/ownership.sh), [sample checks](benchmarks/external/samples.py), [paired checks](benchmarks/external/paired.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
-| Examples | [Standalone](examples/triangle/src/main.c), [Flecs](examples/flecs_instancing/src/main.c), [static mesh](support/rendering/triangle.h), [backend selection](support/rendering/example.h) and [shared pipelines](support/rendering/pipelines.h) |
+| Examples | [Standalone](examples/triangle/src/main.c), [Flecs instancing](examples/flecs_instancing/src/main.c), [Flecs render graph](examples/flecs_render_graph/src/graph.c), [static mesh](support/rendering/triangle.h), [backend selection](support/rendering/example.h), [shared pipelines](support/rendering/pipelines.h), [velocity arrows](support/rendering/shaders/arrows.comp) and [smoke checks](examples/smoke.sh) |
 | Correctness | [Suite runner](vendor/vrx/tests/run.sh), [test sources](vendor/vrx/tests/) and [fixtures and replay oracle](vendor/vrx/tests/support/) |
 | Performance | [Instructions](benchmarks/README.md), [runner](benchmarks/run.sh), [CPU](benchmarks/vrx/cpu/), [GPU](benchmarks/vrx/gpu/), [instrumentation](benchmarks/support/) and [analysis](benchmarks/tools/) |
 
 - Check dependency direction against [the architecture](docs/architecture.md). Verify consumers can use the migrated public API without private include paths. Update the design when boundaries change.
 - Remove superseded files and update the file map above, build inputs, test commands and baseline scripts after each move.
 - Keep the [test commands](vendor/vrx/README.md#tests) current as compilation units change. Run the recording, compiler, phase planning, backend, resource, upload, coalescing and replay suites with warnings as errors, including the portable device, `--gpu` image and Vulkan lifetime tests, `--placement` on compatible devices and new graph tests when available.
-- From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for recursive builds. Rebuild both [examples explicitly](AGENTS.md#compile) for full integration. Run configured lint and type checks and smoke-test both examples on SDL GPU and native Vulkan from 6K onward. Run `bash benchmarks/run.sh --gpu` for the CPU baseline, image comparison and timestamps.
+- From the repository root, run `bake rebuild` after public header changes and `bake rebuild -r` for recursive builds. Run `bash examples/smoke.sh` to [rebuild each example explicitly](AGENTS.md#compile) and exercise SDL GPU and native Vulkan. Run configured lint and type checks. Run `bash benchmarks/run.sh --gpu` for the CPU baseline, image comparison and timestamps.
 - Complete the [performance comparison](#performance-and-regression-tracking), document unresolved regressions and link follow-up tasks. Remove superseded contracts and update examples before closing each milestone.

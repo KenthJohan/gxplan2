@@ -49,7 +49,7 @@ int main(int argc, char **argv)
 	renderer          = example_renderer(window, options.vulkan);
 	RenderContext ctx = {.renderer = renderer};
 	if (!renderer || !triangle_mesh(renderer, &ctx.geometry) ||
-	    !example_pipeline(renderer, window, options.vulkan, false, &ctx.pipeline) ||
+	    !example_pipeline(renderer, window, options.vulkan, &triangle_shader, &ctx.pipeline) ||
 	    !example_material(renderer, options.vulkan, &ctx.material))
 		goto cleanup;
 	ecs_singleton_set_ptr(world, RenderContext, &ctx);

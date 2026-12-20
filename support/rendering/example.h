@@ -34,14 +34,24 @@ static inline vrx_renderer_t *example_renderer(SDL_Window *window, bool vulkan)
 	return vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .debug = true});
 }
 
-static inline bool example_pipeline(vrx_renderer_t *r, SDL_Window *window, bool vulkan, bool particles, vrx_pipeline_handle_t *out)
+static inline bool example_pipeline(vrx_renderer_t *r, SDL_Window *window, bool vulkan, const vertex_shader_t *vertex, vrx_pipeline_handle_t *out)
 {
 	if (!vulkan)
-		return triangle_pipeline(r, window, particles, triangle_frag, sizeof(triangle_frag), 0, out);
+		return triangle_pipeline(r, window, vertex, triangle_frag, sizeof(triangle_frag), 0, out);
 	const VkVertexInputAttributeDescription attributes[] = {
 	{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(vertex_t, position)},
 	{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)}};
-	return vrx_vulkan_pipeline(r, &(vrx_vulkan_pipeline_desc_t){.vertex = particles ? particles_vert : triangle_vert, .vertex_bytes = particles ? sizeof(particles_vert) : sizeof(triangle_vert), .fragment = triangle_frag, .fragment_bytes = sizeof(triangle_frag), .indexed = !particles, .attributes = attributes, .attribute_count = 2, .stride = sizeof(vertex_t)}, out);
+	const vrx_vulkan_pipeline_desc_t desc = {
+	.vertex          = vertex->code,
+	.vertex_bytes    = vertex->bytes,
+	.indexed         = vertex->indexed,
+	.fragment        = triangle_frag,
+	.fragment_bytes  = sizeof(triangle_frag),
+	.attributes      = attributes,
+	.attribute_count = SDL_arraysize(attributes),
+	.stride          = sizeof(vertex_t),
+	};
+	return vrx_vulkan_pipeline(r, &desc, out);
 }
 
 static inline bool example_material(vrx_renderer_t *r, bool vulkan, vrx_material_handle_t *out)

@@ -56,8 +56,8 @@ int main(int argc, char **argv)
 	renderer = example_renderer(window, options.vulkan);
 	Scene scene;
 	if (!renderer || !triangle_mesh(renderer, &scene.geometry) ||
-	    !example_pipeline(renderer, window, options.vulkan, false, &scene.triangle) ||
-	    !example_pipeline(renderer, window, options.vulkan, true, &scene.particles) ||
+	    !example_pipeline(renderer, window, options.vulkan, &triangle_shader, &scene.triangle) ||
+	    !example_pipeline(renderer, window, options.vulkan, &particles_shader, &scene.particles) ||
 	    !example_material(renderer, options.vulkan, &scene.material))
 		goto cleanup;
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};

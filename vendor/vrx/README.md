@@ -343,6 +343,11 @@ frame state.
 
 ## Graph compilation
 
+The [Flecs render graph example](../../examples/flecs_render_graph/) records
+a draw that reads compute-generated vertices before it finishes declaring
+the dispatch. Selecting either stored color for presentation demonstrates
+which work and entry uploads survive. It uses the managed public API.
+
 Use `vrx_frame_begin_graph` or `vrx_renderer_begin_graph` in place of
 explicit begin. Supply a logical description with at most 65,536 operations.
 Keep the work table, IDs and kinds fixed from begin. Finish the remaining

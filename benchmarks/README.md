@@ -90,6 +90,10 @@ same device and driver as the five-path suite.
 
 ## GPU verification
 
+The separate [Flecs render graph probe](vrx/gpu/asteroids/run.sh) drives
+the example's controls and compares paused client images on both backends.
+See the [X11 prerequisites and results](../docs/benchmarks/asteroids.md#reproduction).
+
 For full integration run both Bake rebuilds after header changes. The
 GPU option runs the CPU baseline, compares two independent 800 × 600
 offscreen targets, then measures twelve normal swapchain frames.

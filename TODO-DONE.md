@@ -4,6 +4,12 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7G. Flecs render graph example
+
+Verified 2026-12-20 on `b0fd12c` plus this change. [Example](examples/flecs_render_graph/) · [Probe](benchmarks/vrx/gpu/asteroids/run.sh) · [Results and API observations](docs/benchmarks/asteroids.md) · [Samples](docs/vrx-7g/)
+
+Acceptance required the same paused scene and aligned velocity arrows on SDL GPU and native Vulkan, root-only culling with both draws recorded, and fresh geometry after population changes. Across 126 frame attempts per backend, all 16 paused image pairs matched. The overlay retained three groups and one dispatch. Selecting scene color retained one group and zero dispatches. Both plans transferred 8,456 B at 96 asteroids. Changing between 16 and 512 asteroids and returning to 96 restored both images. Inspection toggles, an injected presentation skip, slot reuse and shared checks passed. Window comparisons cover one RTX display. Inspection builds a second public schedule while enabled.
+
 ## 7. Add dependency-driven scheduling and the render graph
 
 Verified 2026-12-20 through [7F](#7f-integrated-verification) on `973d5b4` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Evidence](docs/benchmarks/execution.md)

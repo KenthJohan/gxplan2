@@ -1,0 +1,48 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "arrow_layout.h"
+
+layout(local_size_x = ARROW_THREADS) in;
+layout(set = 0, binding = 0, std430) readonly buffer Models { mat4 model[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Motion { vec2 motion[]; };
+layout(set = 1, binding = 0, std430) writeonly buffer Vertices { float vertices[]; };
+layout(set = 2, binding = 0, std140) uniform Ranges { uvec4 first; uvec4 count; };
+
+// Match vertex_t exactly. A vec3 member would require extra alignment.
+void vertex(uint index, vec2 position, vec3 color) {
+    uint base = first.z + index * 5u;
+    vertices[base] = position.x;
+    vertices[base + 1] = position.y;
+    vertices[base + 2] = color.r;
+    vertices[base + 3] = color.g;
+    vertices[base + 4] = color.b;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count.x / 16u)
+        return;
+
+    // VRX supplies word offsets into whole buffers, including the frame slot.
+    vec2 center = model[first.x / 16u + i][3].xy;
+    vec2 scale = motion[first.y / 2u];
+    vec2 velocity = motion[first.y / 2u + 1u + i];
+    vec2 forward = normalize(velocity);
+    vec2 side = scale * vec2(-forward.y, forward.x);
+    vec2 tip = center + scale * velocity * 0.26;
+    vec2 neck = tip - scale * forward * 0.024;
+    vec2 halfWidth = side * 0.003;
+    vec3 tail = vec3(0.10, 0.65, 0.83);
+    vec3 head = vec3(0.36, 1.0, 0.88);
+
+    uint base = i * ARROW_VERTICES;
+    vertex(base,     center - halfWidth, tail);
+    vertex(base + 1, neck - halfWidth, head);
+    vertex(base + 2, neck + halfWidth, head);
+    vertex(base + 3, neck + halfWidth, head);
+    vertex(base + 4, center + halfWidth, tail);
+    vertex(base + 5, center - halfWidth, tail);
+    vertex(base + 6, neck - side * 0.013, head);
+    vertex(base + 7, tip, vec3(0.84, 1.0, 0.94));
+    vertex(base + 8, neck + side * 0.013, head);
+}

@@ -3,10 +3,10 @@
 #include <vrx/vrx_sdlgpu.h>
 #include "pipelines.h"
 
-static inline bool triangle_pipeline(vrx_renderer_t *renderer, SDL_Window *window, bool particles, const void *code, size_t size, unsigned samplers, vrx_pipeline_handle_t *out)
+static inline bool triangle_pipeline(vrx_renderer_t *renderer, SDL_Window *window, const vertex_shader_t *shader, const void *code, size_t size, unsigned samplers, vrx_pipeline_handle_t *out)
 {
 	SDL_GPUDevice *device = vrx_sdlgpu_device(renderer);
-	SDL_GPUShader *vertex = triangle_vertex_shader(device, particles);
+	SDL_GPUShader *vertex = triangle_vertex_shader(device, shader);
 	if (!vertex)
 		return false;
 	SDL_GPUShader *fragment = triangle_fragment_shader(device, code, size, samplers);

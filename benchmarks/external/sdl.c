@@ -141,7 +141,7 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 	if (managed) {
 		renderer = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.device = device, .window = window, .offscreen_target = target, .renderer.limits = limits, .renderer.encoders = encoders});
 		CHECK(renderer);
-		CHECK(triangle_pipeline(renderer, window, false, shader, sizeof shader, 1, &managed_pipeline));
+		CHECK(triangle_pipeline(renderer, window, &triangle_shader, shader, sizeof shader, 1, &managed_pipeline));
 		for (unsigned j = 0; j < MATERIALS; ++j)
 			CHECK(vrx_sdlgpu_material(renderer, materials + j, managed_materials + j));
 	} else {
