@@ -2,7 +2,7 @@
 +++ b/backend/internal.h
 @@ -2,6 +2,22 @@
  #include "vrx/vrx_renderer.h"
- #include "../resources/bindings.h"
+ #include "../resources/compute.h"
  #include "../vrx_t2.h"
 +
 +/* Replay receives a validated, element-aligned index slice. The
@@ -25,7 +25,7 @@
  typedef struct {
 --- a/backend/sdlgpu/replay.c
 +++ b/backend/sdlgpu/replay.c
-@@ -3,13 +3,14 @@
+@@ -3,14 +3,15 @@
 
  static bool execute_op(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
  SDL_GPUColorTargetInfo *target, SDL_GPURenderPass **pass, vrx_t2op_t op,
@@ -34,6 +34,7 @@
  {
  	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
  	switch (op) {
+ 	case VRX_T2OP_BEGIN_GRAPH_PASS:
  	case VRX_T2OP_BEGIN_RENDER_PASS: {
  		vrx_t2cmd_render_pass_t cmd;
  		memcpy(&cmd, data, sizeof(cmd));

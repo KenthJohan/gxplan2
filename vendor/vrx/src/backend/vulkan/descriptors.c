@@ -1,18 +1,18 @@
 #include "internal.h"
 #include <string.h>
 
-static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span)
+static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span, uint32_t dispatches)
 {
 	/* Every material index has one immutable pair array for this submission.
 	 * Forget all sets before a different generation can reuse an index. */
-	if (slot->descriptors && span <= slot->material_capacity) {
+	if (slot->descriptors && span <= slot->material_capacity && dispatches <= slot->dispatch_capacity) {
 		if (span)
 			memset(slot->materials, 0, span * sizeof(*slot->materials));
 		return VKX(vkResetDescriptorPool(s->device, slot->descriptors, 0));
 	}
-	VkDescriptorPoolSize       sizes[]   = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1},
+	VkDescriptorPoolSize       sizes[]   = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 + dispatches * VRX_COMPUTE_BINDINGS}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1 + dispatches},
 	        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, span * VKX_SAMPLERS}};
-	VkDescriptorPoolCreateInfo info      = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 2 + span, .poolSizeCount = span ? 3 : 2, .pPoolSizes = sizes};
+	VkDescriptorPoolCreateInfo info      = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 2 + span + 3 * dispatches, .poolSizeCount = span ? 3 : 2, .pPoolSizes = sizes};
 	VkDescriptorSet           *materials = span ? calloc(span, sizeof(*materials)) : NULL;
 	if (span && !materials)
 		return SDL_OutOfMemory();
@@ -26,10 +26,11 @@ static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span)
 	slot->descriptors       = next;
 	slot->materials         = materials;
 	slot->material_capacity = span;
+	slot->dispatch_capacity = dispatches;
 	return true;
 }
 
-static bool allocate(vkx_t *s, vkx_slot_t *slot, VkDescriptorSetLayout layout, VkDescriptorSet *set)
+bool vkx_allocate_set(vkx_t *s, vkx_slot_t *slot, VkDescriptorSetLayout layout, VkDescriptorSet *set)
 {
 	VkDescriptorSetAllocateInfo alloc = {
 	.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -41,7 +42,7 @@ static bool allocate(vkx_t *s, vkx_slot_t *slot, VkDescriptorSetLayout layout, V
 
 bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 {
-	if (!pool(s, slot, frame->material_span))
+	if (!pool(s, slot, frame->material_span, frame->dispatches))
 		return false;
 	slot->storage_set = VK_NULL_HANDLE;
 	if (!frame->uniform_count)
@@ -56,7 +57,7 @@ bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 		slot->uniforms         = next;
 		slot->uniform_capacity = frame->uniform_count;
 	}
-	if (!allocate(s, slot, s->uniform, &slot->uniform_set))
+	if (!vkx_allocate_set(s, slot, s->uniform, &slot->uniform_set))
 		return false;
 	VkDescriptorBufferInfo uniform = {slot->uniforms.handle, 0, 64};
 	VkWriteDescriptorSet   write   = {
@@ -72,7 +73,7 @@ bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 bool vkx_bind_storage(vkx_t *s, vkx_slot_t *slot, VkPipelineLayout layout, VkBuffer buffer)
 {
 	if (!slot->storage_set) {
-		if (!allocate(s, slot, s->storage, &slot->storage_set))
+		if (!vkx_allocate_set(s, slot, s->storage, &slot->storage_set))
 			return false;
 		VkDescriptorBufferInfo info = {buffer, 0, VK_WHOLE_SIZE};
 		VkWriteDescriptorSet   writes[2];
@@ -97,7 +98,7 @@ bool vkx_bind_material(vkx_t *s, vkx_slot_t *slot, VkPipelineLayout layout, uint
 		return true;
 	VkDescriptorSet *set = &slot->materials[id];
 	if (!*set) {
-		if (!allocate(s, slot, s->materials[m->count], set))
+		if (!vkx_allocate_set(s, slot, s->materials[m->count], set))
 			return false;
 		VkDescriptorImageInfo images[VKX_SAMPLERS];
 		VkWriteDescriptorSet  writes[VKX_SAMPLERS];

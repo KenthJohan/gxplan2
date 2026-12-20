@@ -103,6 +103,36 @@ static void shuffle(void *data, size_t count, size_t size, uint32_t *state)
 
 #define SHUFFLE(items) shuffle(items, COUNT(items), sizeof(*(items)), &seed)
 
+/* Generated argument reads must delay reuse only where the argument
+ * bytes intersect the overwrite. Native indirect commands belong to M9. */
+static void indirect(void)
+{
+	vrx_version_t v[]    = {{.id = 1, .extent = bytes(73, 0, 64)}, {.id = 2, .extent = bytes(73, 16, 8)}};
+	vrx_access_t  uses[] = {
+    storage(1, VRX_WRITE, bytes(0, 0, 32)), storage(1, VRX_WRITE, bytes(0, 32, 32)),
+    {.version = 1, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT, .range = bytes(0, 12, 24)},
+    {.version = 1, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT, .range = bytes(0, 40, 16)},
+    storage(2, VRX_WRITE, bytes(0, 16, 8))};
+	vrx_render_group_t render = {0};
+	vrx_work_t         work[] = {
+    {.id = 4, .kind = VRX_WORK_RENDER, .render = &render, .observable = true, .accesses = uses + 2, .access_count = 1},
+    {.id = 8, .kind = VRX_WORK_COMPUTE, .accesses = uses, .access_count = 1},
+    {.id = 1, .kind = VRX_WORK_COMPUTE, .accesses = uses + 4, .access_count = 1},
+    {.id = 7, .kind = VRX_WORK_COMPUTE, .accesses = uses + 1, .access_count = 1},
+    {.id = 9, .kind = VRX_WORK_RENDER, .render = &render, .observable = true, .accesses = uses + 3, .access_count = 1}};
+	vrx_logical_phase_t phases[] = {{1, 0, (vrx_work_id_t[]){4}, 1}, {2, 0, (vrx_work_id_t[]){9}, 1}};
+	vrx_logical_pass_t  passes[] = {{1, phases, 1}, {2, phases + 1, 1}};
+	vrx_logical_desc_t  desc     = {.versions = v, .version_count = 2, .work = work, .work_count = COUNT(work), .passes = passes, .pass_count = 2, .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 2}, .root_count = 1};
+	vrx_dependency_t    deps[]   = {{4, 1, VRX_DEP_WAR}, {7, 4, VRX_DEP_RAW}, {7, 9, VRX_DEP_RAW}, {8, 1, VRX_DEP_WAW}, {8, 4, VRX_DEP_RAW}};
+	uint32_t            seed     = 29;
+	for (unsigned i = 0; i < 128; ++i) {
+		SHUFFLE(work);
+		SHUFFLE(v);
+		SHUFFLE(passes);
+		verify(&desc, (vrx_work_id_t[]){7, 8, 4, 1, 9}, 5, deps, COUNT(deps));
+	}
+}
+
 static void branches(void)
 {
 	vrx_version_id_t   shared     = (UINT64_C(1) << 40) + 3;
@@ -445,6 +475,7 @@ static void chain(void)
 int main(void)
 {
 	variable();
+	indirect();
 	branches();
 	coverage();
 	partial_updates();

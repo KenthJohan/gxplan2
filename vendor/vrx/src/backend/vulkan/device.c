@@ -31,6 +31,15 @@ static bool select_device(vkx_t *s, VkPhysicalDevice physical)
 		gpu->physical = physical;
 		gpu->family   = i;
 		s->limits     = props.limits;
+		if (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+			vrx_compute_limits_t *c = &s->base.caps.compute;
+			c->invocations          = s->limits.maxComputeWorkGroupInvocations;
+			c->storage_bytes        = s->limits.maxStorageBufferRange;
+			for (unsigned j = 0; j < 3; ++j) {
+				c->groups[j] = s->limits.maxComputeWorkGroupCount[j];
+				c->local[j]  = s->limits.maxComputeWorkGroupSize[j];
+			}
+		}
 		free(families);
 		return true;
 	}
@@ -162,9 +171,11 @@ vkx_t *vkx_open(const vrx_vulkan_desc_t *d, bool managed)
 		goto fail;
 	if (managed)
 		s->views = (vrx_vulkan_views_t){s->tables->pipelines, VRX_BINDING_SLOTS, s->tables->materials, VRX_BINDING_SLOTS};
-	s->base.caps    = (vrx_capabilities_t){s->window != NULL, true, UINT32_MAX};
-	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
-	s->base.buffers = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer};
+	s->base.caps.presentation           = s->window != NULL;
+	s->base.caps.offscreen              = true;
+	s->base.caps.max_instances_per_draw = UINT32_MAX;
+	s->base.device                      = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
+	s->base.buffers                     = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer};
 	return s;
 fail:
 	vkx_close(&s->base);
@@ -276,35 +287,26 @@ void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d, vrx_resource_
 	VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	if (d->memory == VRX_MEMORY_GPU)
 		flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-	switch (d->usage) {
-	case VRX_BUFFER_VERTEX:
+	if (d->usage & VRX_BUFFER_VERTEX)
 		flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-		break;
-	case VRX_BUFFER_INDEX:
+	if (d->usage & VRX_BUFFER_INDEX)
 		flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-		break;
-	case VRX_BUFFER_STORAGE:
-		if (d->byte_size > s->limits.maxStorageBufferRange) {
+	if (d->usage & (VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE)) {
+		if ((((uint64_t)d->byte_size + 3u) & ~UINT64_C(3)) > s->limits.maxStorageBufferRange) {
 			SDL_SetError("VRX storage exceeds maxStorageBufferRange");
 			return NULL;
 		}
 		flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-		break;
-	case VRX_BUFFER_COPY_SRC:
-		flags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-		break;
-	case VRX_BUFFER_COPY_DST:
-		break;
-	default:
-		return NULL;
 	}
+	if (d->usage == VRX_BUFFER_COPY_SRC)
+		flags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 	vkx_buffer_t *b = calloc(1, sizeof(*b));
 	if (!b) {
 		SDL_OutOfMemory();
 		return NULL;
 	}
 	VkMemoryPropertyFlags memory = d->memory == VRX_MEMORY_GPU ? VKX_DEVICE : VKX_HOST;
-	if (lifetime == VRX_LIFETIME_FRAME && d->usage == VRX_BUFFER_STORAGE &&
+	if (lifetime == VRX_LIFETIME_FRAME && (d->usage & VRX_BUFFER_STORAGE) &&
 	    (vkx_direct(s->placement.producers) || vkx_direct(s->placement.records)))
 		memory = VKX_MAPPED_LOCAL;
 	if (!vkx_buffer(s, b, ((VkDeviceSize)d->byte_size + 3) & ~(VkDeviceSize)3, flags, memory)) {

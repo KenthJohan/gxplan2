@@ -1,5 +1,6 @@
 #pragma once
 #include "vrx/vrx_t2.h"
+#include "vrx/vrx_compute.h"
 
 /** @brief Tier-2 command opcodes. */
 typedef enum {
@@ -7,6 +8,8 @@ typedef enum {
 	VRX_T2OP_UPLOAD_BUFFER,
 	VRX_T2OP_COPY_BUFFER,
 	VRX_T2OP_END_COPY_PASS,
+	VRX_T2OP_DISPATCH,
+	VRX_T2OP_BEGIN_GRAPH_PASS,
 	VRX_T2OP_BEGIN_RENDER_PASS,
 	VRX_T2OP_END_RENDER_PASS,
 	VRX_T2OP_BIND_PIPELINE,
@@ -34,6 +37,12 @@ typedef struct {
 	vrx_color_attachment_t color; /**< Operations on the selected frame target. */
 } vrx_t2cmd_render_pass_t;
 
+/* Two live groups can have identical attachment actions and draw counts. */
+typedef struct {
+	vrx_t2cmd_render_pass_t pass;
+	uint32_t                work;
+} vrx_t2cmd_graph_pass_t;
+
 /** @brief Publish an exact range from this frame's logical upload space. */
 typedef struct {
 	uint32_t           op;                /**< @c VRX_T2OP_UPLOAD_BUFFER. */
@@ -48,6 +57,14 @@ typedef struct {
 	vrx_buffer_handle_t source;
 	vrx_buffer_slice_t  destination;
 } vrx_t2cmd_copy_buffer_t;
+
+/* No pointers or implicit binding state. The registered pipeline determines
+ * the split between read-only and writable storage. */
+typedef struct {
+	uint32_t             op, groups[3];
+	vrx_compute_handle_t pipeline;
+	vrx_buffer_slice_t   buffers[VRX_COMPUTE_BINDINGS];
+} vrx_t2cmd_dispatch_t;
 
 /** @brief Pipeline or material handle binding command. */
 typedef struct {

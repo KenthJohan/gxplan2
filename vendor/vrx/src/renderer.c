@@ -70,6 +70,16 @@ vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_des
 	return r;
 }
 
+bool vrx_renderer_compute_pipeline(vrx_renderer_t *r, const vrx_compute_desc_t *desc, vrx_compute_handle_t *out)
+{
+	return vrx_backend_compute_pipeline(&r->backend, desc, out);
+}
+
+bool vrx_renderer_release_compute(vrx_renderer_t *r, vrx_compute_handle_t pipeline)
+{
+	return vrx_backend_release_compute(&r->backend, pipeline);
+}
+
 bool vrx_renderer_release_pipeline(vrx_renderer_t *r, vrx_pipeline_handle_t h)
 {
 	return vrx_pool_release(&r->bindings.pipelines, h.id);
@@ -184,7 +194,7 @@ bool vrx_renderer_end(vrx_renderer_t *r)
 
 vrx_renderer_stats_t vrx_renderer_stats(vrx_renderer_t *r)
 {
-	return (vrx_renderer_stats_t){r->commands.stats, r->commands.head, r->backend.cpu_frame_ns};
+	return (vrx_renderer_stats_t){r->commands.stats, r->commands.head, r->backend.cpu_frame_ns, r->backend.outcome};
 }
 
 bool vrx_renderer_upload_version(const vrx_renderer_t *r, uint32_t request, vrx_version_id_t id, vrx_version_t *out)

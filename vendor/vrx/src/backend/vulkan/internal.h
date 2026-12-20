@@ -46,7 +46,7 @@ typedef struct {
 	VkSemaphore        acquired;
 	vkx_buffer_t       staging, local, uniforms;
 	vkx_upload_stats_t uploads;
-	uint32_t           uniform_capacity, material_capacity;
+	uint32_t           uniform_capacity, material_capacity, dispatch_capacity;
 	VkDescriptorPool   descriptors;
 	VkDescriptorSet    storage_set, uniform_set, *materials;
 } vkx_slot_t;
@@ -101,6 +101,10 @@ static inline bool vkx_check(VkResult result, const char *operation)
 #define VKX(call) vkx_check((call), #call)
 
 extern const vrx_backend_ops_t vkx_ops;
+void                          *vkx_create_compute(vrx_backend_state_t *, const vrx_compute_desc_t *, const uint32_t local[3]);
+void                           vkx_destroy_compute(void *, void *);
+bool                           vkx_dispatch(const vrx_backend_t *, vkx_slot_t *, const vrx_t2cmd_dispatch_t *, uint32_t offset);
+bool                           vkx_allocate_set(vkx_t *, vkx_slot_t *, VkDescriptorSetLayout, VkDescriptorSet *);
 vkx_t                         *vkx_open(const vrx_vulkan_desc_t *, bool);
 void                           vkx_close(vrx_backend_state_t *);
 bool                           vkx_idle(vrx_backend_state_t *);

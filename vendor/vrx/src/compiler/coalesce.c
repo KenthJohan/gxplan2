@@ -67,46 +67,43 @@ uint32_t *cursor, vrx_t2cmd_upload_buffer_t *out)
 	return true;
 }
 
-static bool extend(vrx_t2cmd_copy_buffer_t *pending, const vrx_scheduled_copy_t *next)
+static bool extend(vrx_scheduled_copy_t *first, const vrx_scheduled_copy_t *next)
 {
-	vrx_buffer_slice_t *dst = &pending->destination;
-	if (pending->source.id != next->source.buffer.id || dst->buffer.id != next->destination.buffer.id ||
-	    pending->source_offset + dst->byte_size != next->source.byte_offset ||
-	    dst->byte_offset + dst->byte_size != next->destination.byte_offset)
+	vrx_buffer_slice_t src = first->source, dst = first->destination;
+	if (src.buffer.id != next->source.buffer.id || dst.buffer.id != next->destination.buffer.id ||
+	    src.byte_offset + first->emitted_bytes != next->source.byte_offset ||
+	    dst.byte_offset + first->emitted_bytes != next->destination.byte_offset)
 		return false;
-	/* Individually disjoint moves within one buffer can overlap as a
-	 * combined transfer. That would also violate copy RAW or WAR order. */
-	uint32_t size = dst->byte_size + next->destination.byte_size;
-	if (pending->source.id == dst->buffer.id && pending->source_offset < dst->byte_offset + size &&
-	    dst->byte_offset < pending->source_offset + size)
+	/* Two disjoint moves within one buffer can overlap as a combined transfer. */
+	uint32_t size = first->emitted_bytes + next->destination.byte_size;
+	if (src.buffer.id == dst.buffer.id && src.byte_offset < dst.byte_offset + size &&
+	    dst.byte_offset < src.byte_offset + size)
 		return false;
-	dst->byte_size = size;
+	first->emitted_bytes = size;
 	return true;
 }
 
-static bool device_copies(vrx_copy_plan_t *copies, const vrx_upload_plan_t *plan, vrx_compile_mode_t mode)
+void vrx_plan_operations(vrx_upload_plan_t *plan, vrx_compile_mode_t mode)
 {
-	if (plan->scheduled_count > copies->device_capacity) {
-		vrx_device_copy_t *p = realloc(copies->device, plan->scheduled_count * sizeof(*p));
-		if (!p)
-			return false;
-		copies->device          = p;
-		copies->device_capacity = plan->scheduled_count;
-	}
-	for (uint32_t i = 0; i < plan->scheduled_count; ++i) {
-		const vrx_scheduled_copy_t *next = plan->scheduled + i;
-		if (mode == VRX_COMPILE_OPTIMIZED && next->join_previous && extend(&copies->device[copies->device_count - 1].command, next))
+	vrx_scheduled_copy_t *first = NULL;
+	for (uint32_t i = 0; i < plan->operation_count; ++i) {
+		vrx_operation_t *op = plan->operations + i;
+		if (op->kind != VRX_WORK_COPY) {
+			first = NULL;
 			continue;
-		copies->device[copies->device_count++] = (vrx_device_copy_t){
-		{VRX_T2OP_COPY_BUFFER, next->source.byte_offset, next->source.buffer, next->destination}, next->after_passes};
+		}
+		vrx_scheduled_copy_t *next = &op->copy;
+		next->join_previous &= mode == VRX_COMPILE_OPTIMIZED;
+		if (first && next->join_previous && extend(first, next))
+			continue;
+		first                = next;
+		first->emitted_bytes = first->source.byte_size;
 	}
-	return true;
 }
 
 bool vrx_plan_copies(vrx_copy_plan_t *copies, const vrx_gring_allocator_t *ring, vrx_compile_mode_t mode)
 {
-	copies->count        = 0;
-	copies->device_count = 0;
+	copies->count = 0;
 	if (vrx_uploads_empty(ring->uploads))
 		return true;
 	uint32_t                  cursor = 0;
@@ -124,5 +121,5 @@ bool vrx_plan_copies(vrx_copy_plan_t *copies, const vrx_gring_allocator_t *ring,
 		}
 		copies->commands[copies->count++] = copy;
 	}
-	return !ring->uploads->scheduled_count || device_copies(copies, ring->uploads, mode);
+	return true;
 }

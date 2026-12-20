@@ -66,14 +66,19 @@ vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t aren
 	return identity(generation, arena);
 }
 
+static bool gpu_usage(vrx_buffer_usage_t usage)
+{
+	unsigned graphics = usage & ~VRX_BUFFER_COMPUTE;
+	return usage && (!graphics || graphics == VRX_BUFFER_VERTEX || graphics == VRX_BUFFER_INDEX || graphics == VRX_BUFFER_STORAGE);
+}
+
 static bool valid_desc(const vrx_buffer_desc_t *desc)
 {
 	if (!desc || !desc->byte_size)
 		return false;
 	switch (desc->memory) {
 	case VRX_MEMORY_GPU:
-		return desc->usage == VRX_BUFFER_VERTEX || desc->usage == VRX_BUFFER_INDEX ||
-		       desc->usage == VRX_BUFFER_STORAGE;
+		return gpu_usage(desc->usage);
 	case VRX_MEMORY_UPLOAD:
 		return desc->usage == VRX_BUFFER_COPY_SRC;
 	case VRX_MEMORY_READBACK:
@@ -130,7 +135,7 @@ vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_alloc
 	const vrx_buffer_desc_t   dynamic[VRX_FRAME_ARENAS] = {
     [VRX_FRAME_VERTEX]  = {limits->vertex_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "Frame vertices"},
     [VRX_FRAME_INDEX]   = {limits->index_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, "Frame indices"},
-    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE, VRX_MEMORY_GPU, "Frame storage"},
+    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, "Frame storage"},
     };
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
 		r->slots[i] = allocate(r, &dynamic[i], VRX_LIFETIME_FRAME, NULL);
@@ -273,11 +278,11 @@ const vrx_buffer_slice_t *transforms)
 	return true;
 }
 
-/* Copy declarations become complete at producer join. A retry may use a
+/* Graph declarations become complete at producer join. A retry may use a
  * released allocation only if the recording still owns its original pin. */
 static bool gpu_range(const vrx_upload_plan_t *plan, uint32_t slot, vrx_buffer_usage_t usage, uint32_t bytes, vrx_buffer_slice_t slice)
 {
-	return (usage == VRX_BUFFER_VERTEX || usage == VRX_BUFFER_INDEX || usage == VRX_BUFFER_STORAGE) &&
+	return gpu_usage(usage) &&
 	       slice.byte_size &&
 	       (uint64_t)slice.byte_offset + slice.byte_size <= bytes &&
 	       (slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(plan, slot, slice));
@@ -313,6 +318,32 @@ bool vrx_registry_pin_copy(vrx_resources_t *r, vrx_buffer_slice_t source, vrx_bu
 	return true;
 }
 
+static bool compute_usage(vrx_buffer_usage_t usage, uint32_t bytes, uint32_t limit)
+{
+	return (usage & VRX_BUFFER_COMPUTE) && bytes <= limit;
+}
+
+bool vrx_registry_pin_compute(vrx_resources_t *r, vrx_buffer_slice_t slice, uint32_t limit)
+{
+	if (!transfer_aligned(slice) || !vrx_registry_gpu_range(r, slice))
+		return false;
+	uint32_t                 slot = slot_of(slice.buffer);
+	const vrx_buffer_desc_t *d    = &r->slots[slot]->desc;
+	if (!compute_usage(d->usage, d->byte_size, limit))
+		return false;
+	if (slot >= VRX_FRAME_ARENAS)
+		atomic_fetch_or_explicit(&r->recording, 1u << slot, memory_order_relaxed);
+	return true;
+}
+
+bool vrx_registry_compute(const vrx_snapshot_t *s, vrx_buffer_slice_t slice, uint32_t limit)
+{
+	if (!vrx_registry_transfer(s, slice))
+		return false;
+	const vrx_resolved_buffer_t *a = &s->buffers[slot_of(slice.buffer)];
+	return compute_usage(a->usage, a->bytes, limit);
+}
+
 bool vrx_registry_transfer(const vrx_snapshot_t *r, vrx_buffer_slice_t slice)
 {
 	uint32_t slot = slot_of(slice.buffer);
@@ -344,7 +375,7 @@ static bool descriptor_fits(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, v
 	if (slot >= SLOT_COUNT)
 		return false;
 	const vrx_resolved_buffer_t *a = &r->buffers[slot];
-	return a->handle.id == slice.buffer.id && a->usage == usage && slice.byte_size &&
+	return a->handle.id == slice.buffer.id && (a->usage & usage) && slice.byte_size &&
 	       (uint64_t)slice.byte_offset + slice.byte_size <= a->bytes;
 }
 

@@ -25,6 +25,7 @@ void vrx_pool_init(vrx_binding_pool_t *pool, void (*destroy)(void *, void *), vo
 uint64_t vrx_pool_register(vrx_binding_pool_t *pool, void *native, vrx_material_views_t *material);
 bool     vrx_pool_views(const vrx_binding_pool_t *pool, uint64_t id, vrx_material_views_t *out);
 bool     vrx_pool_release(vrx_binding_pool_t *pool, uint64_t id);
+void    *vrx_pool_native(const vrx_binding_pool_t *pool, uint64_t id);
 bool     vrx_pool_matches(const vrx_binding_pool_t *pool, unsigned slot, uint64_t id);
 void     vrx_pool_end(vrx_binding_pool_t *pool, unsigned slot, const uint64_t *submitted);
 void     vrx_pool_complete(vrx_binding_pool_t *pool, unsigned slot);

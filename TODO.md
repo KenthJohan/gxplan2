@@ -4,13 +4,13 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7E. Compute and synchronization](#7e-compute-and-synchronization).**
+**Next → [7F.1 Graph construction and storage](#7f1-graph-construction-and-storage).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
-| 7–8B | [7A](TODO-DONE.md#7a-logical-work-and-resources), [7B](TODO-DONE.md#7b-dependencies-and-liveness), [7C](TODO-DONE.md#7c-compiler-integration) and [7D](TODO-DONE.md#7d-scheduled-copies) complete · 7E ready | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7–8B | [7A](TODO-DONE.md#7a-logical-work-and-resources), [7B](TODO-DONE.md#7b-dependencies-and-liveness), [7C](TODO-DONE.md#7c-compiler-integration), [7D](TODO-DONE.md#7d-scheduled-copies) and [7E](TODO-DONE.md#7e-compute-and-synchronization) complete · 7F.1 ready | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -35,17 +35,7 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 **Follows [6L](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
 
-[7A. Logical work and resources](TODO-DONE.md#7a-logical-work-and-resources), [7B. Dependencies and liveness](TODO-DONE.md#7b-dependencies-and-liveness), [7C. Compiler integration](TODO-DONE.md#7c-compiler-integration) and [7D. Scheduled copies](TODO-DONE.md#7d-scheduled-copies) are verified. Use the [version and access contracts](vendor/vrx/README.md#logical-work-and-resources), [live schedule](vendor/vrx/README.md#dependencies-and-liveness), [graph compilation contract](vendor/vrx/README.md#graph-compilation) and [scheduled transfers](vendor/vrx/README.md#scheduled-copies) when extending execution. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
-
-### 7E. Compute and synchronization
-
-- [ ] Define executable compute dispatches, including pipeline identity, group counts, buffer bindings and exact read and write ranges. Check device limits, queue support and buffer usage before replay. Keep referenced pipelines and buffers alive through completion.
-- [ ] Replace [copy positions counted in render passes](vendor/vrx/src/resources/upload.h) with one ordered plan of live copies, dispatches and render groups. Freeze the plan for T2 emission and independent submission validation. Preserve the [entry upload log](docs/architecture.md#current-upload-path) and explicit frame path. Between two adjacent updates, dispatch a shader that reads the new first range and the old second range. Verify the copies stay separate even with zero render passes. Reject reordered or missing operations.
-- [ ] Define [submission outcomes](vendor/vrx/src/backend/submit.c) when a [swapchain image is unavailable](docs/architecture.md#current-frame-lifecycle). On both backends, force acquisition to return no image in a graph with presentation, an independent buffer export and an observable compute effect. Execute the independent work exactly once or explicitly report what was skipped. Check readback, fence ownership and slot reuse against successful acquisition. Verify compute-only and copy-only graphs bypass acquisition.
-- [ ] Extend [7D single-queue synchronization](TODO-DONE.md#7d-scheduled-copies) to dispatches, copies and draws on SDL GPU and Vulkan. Cover reads after writes, writes after reads and successive writes. Evaluate asynchronous compute only with supported queues, explicit cross-queue synchronization and measured overlap.
-- [ ] Track GPU-generated buffer writes through later copies, shader reads and indirect argument reads. Verify indirect hazards at schedule level here and native indirect execution in [9](#9-add-gpu-driven-rendering-incrementally). Test shuffled producers and consumers with overlapping and disjoint ranges.
-
-**Done when** reference and optimized execution on both backends match expected intermediate values, final bytes and images with clean synchronization validation. A skipped presentation cannot report an unexecuted export or effect as successful. Verify retirement and rerun the [7D controls](docs/benchmarks/scheduled-copies.md#scheduled-execution-checks) and [shared checks](#implementation-and-verification-checklist).
+[7A. Logical work and resources](TODO-DONE.md#7a-logical-work-and-resources), [7B. Dependencies and liveness](TODO-DONE.md#7b-dependencies-and-liveness), [7C. Compiler integration](TODO-DONE.md#7c-compiler-integration), [7D. Scheduled copies](TODO-DONE.md#7d-scheduled-copies) and [7E. Compute and synchronization](TODO-DONE.md#7e-compute-and-synchronization) are verified. Use the [version and access contracts](vendor/vrx/README.md#logical-work-and-resources), [live schedule](vendor/vrx/README.md#dependencies-and-liveness), [graph compilation contract](vendor/vrx/README.md#graph-compilation), [scheduled transfers](vendor/vrx/README.md#scheduled-copies) and [compute contract](vendor/vrx/README.md#compute-and-synchronization) when extending execution. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
 
 ### 7F. Integrated verification
 
@@ -197,7 +187,8 @@ For each milestone, update the library README and types first, then implementati
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |
 | Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}`, [reservation checks](vendor/vrx/tests/coalesce.c) |
-| Scheduled copies | [Transfer positions](vendor/vrx/src/compiler/graph.c), [validation](vendor/vrx/src/backend/validate.c), [submission tests](vendor/vrx/tests/copies.c), [logical fixture](vendor/vrx/tests/support/copies.h) and [GPU readbacks](vendor/vrx/tests/support/copy_images.h) |
+| Scheduled copies | [Operation order](vendor/vrx/src/compiler/graph.c), [validation](vendor/vrx/src/backend/validate.c), [submission tests](vendor/vrx/tests/copies.c), [logical fixture](vendor/vrx/tests/support/copies.h) and [GPU readbacks](vendor/vrx/tests/support/copy_images.h) |
+| Compute and synchronization | [Public dispatch](vendor/vrx/include/vrx/vrx_compute.h), `vendor/vrx/src/resources/compute.{c,h}`, [registration and validation](vendor/vrx/src/backend/compute.c), [Vulkan dispatch](vendor/vrx/src/backend/vulkan/compute.c), [CPU tests](vendor/vrx/tests/compute.c), [shader](vendor/vrx/tests/buffer.comp) and `vendor/vrx/tests/support/compute{,_images,_window}.h` |
 | Upload placement | [Experiments and reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement), [paired measurements](benchmarks/external/placement.py) and [slot readback tests](vendor/vrx/tests/support/placement.h) |
 | Compiler and private T2 | `vendor/vrx/include/vrx/vrx_t2.h`, `vendor/vrx/src/compiler/plan.h`, `vendor/vrx/src/compiler/{compile,validate,batch,instances,emit}.c`, `vendor/vrx/src/vrx_t2.h`, `vendor/vrx/src/t2.c` |
 | Native Vulkan backend and controls | `vendor/vrx/include/vrx/vrx_vulkan.h`, `vendor/vrx/src/backend/vulkan/internal.h`, `vendor/vrx/src/backend/vulkan/{device,target,renderer,descriptors,submit,replay}.c`, [direct reference](benchmarks/external/vulkan.c), [runner and checker](benchmarks/external/native.py) and [native audit](benchmarks/support/gpu/external_audit.h) |

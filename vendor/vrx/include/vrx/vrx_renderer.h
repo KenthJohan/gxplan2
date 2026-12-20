@@ -23,6 +23,7 @@ typedef struct {
 	vrx_compile_stats_t compile;       /**< Successful compilation counters. */
 	size_t              command_bytes; /**< Occupied T2 bytes. */
 	uint64_t            cpu_frame_ns;  /**< Begin through submission including slot wait. */
+	vrx_frame_outcome_t outcome;       /**< Current submission outcome. */
 } vrx_renderer_stats_t;
 
 /** @brief Query the selected device before choosing workload limits.
@@ -123,13 +124,13 @@ bool vrx_renderer_compile(vrx_renderer_t *renderer);
 
 /** @brief Frame boundary. Submit compiled commands.
  * @param renderer Live renderer.
- * @return False on failure. Validation failure retains the mapping.
+ * @return False on failure or a skipped graph. Validation failure retains the mapping.
  */
 bool vrx_renderer_submit(vrx_renderer_t *renderer);
 
 /** @brief Frame boundary. Compile and submit joined inputs, cancelling on failure.
  * @param renderer Live renderer.
- * @return True on successful submission.
+ * @return False on failure or a skipped graph. Inspect the outcome in renderer statistics.
  */
 bool vrx_renderer_end(vrx_renderer_t *renderer);
 
@@ -161,3 +162,18 @@ bool vrx_renderer_material_views(const vrx_renderer_t *renderer, vrx_material_ha
  * @return False for expired or invalid requests.
  */
 bool vrx_renderer_upload_version(const vrx_renderer_t *renderer, uint32_t request, vrx_version_id_t id, vrx_version_t *out);
+
+/** @brief Register a compute pipeline between frames.
+ * @param renderer Active device owner.
+ * @param desc Shader and binding counts.
+ * @param out Registered handle on success.
+ * @return False on unsupported configuration or creation failure.
+ */
+bool vrx_renderer_compute_pipeline(vrx_renderer_t *renderer, const vrx_compute_desc_t *desc, vrx_compute_handle_t *out);
+
+/** @brief Release a compute pipeline. Compiled and submitted uses retain it.
+ * @param renderer Device owner.
+ * @param pipeline Live identity.
+ * @return False for a stale or foreign handle.
+ */
+bool vrx_renderer_release_compute(vrx_renderer_t *renderer, vrx_compute_handle_t pipeline);

@@ -203,7 +203,7 @@ int main(void)
 		ring_buffers[i] = (SDL_GPUBuffer *)&gpu.buffers[i];
 	assert(gpu.buffers[0].usage == SDL_GPU_BUFFERUSAGE_VERTEX);
 	assert(gpu.buffers[1].usage == SDL_GPU_BUFFERUSAGE_INDEX);
-	assert(gpu.buffers[2].usage == SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+	assert(gpu.buffers[2].usage == (SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE));
 	assert(gpu.buffers[0].size == limits.vertex_bytes * VRX_FRAMES_IN_FLIGHT);
 	assert(gpu.buffers[1].size == limits.index_bytes * VRX_FRAMES_IN_FLIGHT);
 	assert(gpu.buffers[2].size == limits.storage_bytes * VRX_FRAMES_IN_FLIGHT);
@@ -396,6 +396,7 @@ int main(void)
 	no_swapchain     = true;
 	unsigned before  = submissions;
 	assert(vrx_backend_submit(&backend, &list));
+	assert(backend.outcome == VRX_FRAME_SKIPPED);
 	assert(submissions == before + 1 && uploads == 0 && passes == 0);
 	no_swapchain = false;
 
@@ -410,6 +411,7 @@ int main(void)
 	fail_copy = true;
 	before    = submissions;
 	assert(!vrx_backend_submit(&backend, &list));
+	assert(backend.outcome == VRX_FRAME_FAILED);
 	assert(submissions == before + 1 && !partial->released);
 	fail_copy = false;
 

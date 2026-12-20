@@ -3,12 +3,23 @@
  * @brief Shared execution and retirement for explicit command lists.
  */
 #include "vrx/vrx_t2.h"
+#include "vrx/vrx_compute.h"
+
+/** @brief Frame result. A fence alone does not prove execution. */
+typedef enum {
+	VRX_FRAME_PENDING,  /**< No submit attempted for this recording. */
+	VRX_FRAME_FAILED,   /**< Failure, possibly after partial execution. */
+	VRX_FRAME_EMPTY,    /**< Culled without submission. */
+	VRX_FRAME_SKIPPED,  /**< No image. The entire list was skipped and an empty submission fenced. */
+	VRX_FRAME_SUBMITTED /**< Successful replay and submission. */
+} vrx_frame_outcome_t;
 
 /** @brief Supported output paths and per-command instance ceiling. */
 typedef struct {
-	bool     presentation;           /**< Window presentation. */
-	bool     offscreen;              /**< Rendering to a borrowed target. */
-	uint32_t max_instances_per_draw; /**< Positive device ceiling before application limits. */
+	bool                 presentation;           /**< Window presentation. */
+	bool                 offscreen;              /**< Rendering to a borrowed target. */
+	uint32_t             max_instances_per_draw; /**< Positive device ceiling before application limits. */
+	vrx_compute_limits_t compute;                /**< Single-queue compute limits. */
 } vrx_capabilities_t;
 
 /** @brief Caller-owned explicit backend. Keep at a stable address until finalization.
@@ -21,6 +32,7 @@ typedef struct {
 	vrx_transforms_t          transforms;             /**< Matrix reservations during recording. */
 	uint32_t                  max_instances_per_draw; /**< Effective instance limit for the next begin. */
 	uint64_t                  cpu_frame_ns;           /**< Begin through submission including slot wait. */
+	vrx_frame_outcome_t       outcome;                /**< Current submission outcome. */
 } vrx_backend_t;
 
 /** @brief Query device limits at setup.
@@ -67,9 +79,25 @@ bool vrx_backend_fini(vrx_backend_t *backend);
  *  @param[in,out] backend Active backend.
  *  @param[in] list Compiled command list for the active frame.
  *  @return true when the frame command sequence was submitted and replayed
- *  successfully, false otherwise.
+ *  successfully or the graph was empty. Missing images return false for graphs
+ *  and true for explicit frames. Inspect outcome for skipped work.
  *  @warning Frame-submit hot boundary, not a draw hot path. This performs full
  *  command validation, upload encoding, command recording, and native submission;
  *  call it once after all producers and compilation have completed.
  */
 bool vrx_backend_submit(vrx_backend_t *backend, const vrx_t2cmd_list_t *list);
+
+/** @brief Register a compute pipeline between frames.
+ * @param backend Active device owner.
+ * @param desc Shader and binding counts.
+ * @param out Registered handle on success.
+ * @return False on unsupported configuration or creation failure.
+ */
+bool vrx_backend_compute_pipeline(vrx_backend_t *backend, const vrx_compute_desc_t *desc, vrx_compute_handle_t *out);
+
+/** @brief Release a compute pipeline. Compiled and submitted uses retain it.
+ * @param backend Device owner.
+ * @param pipeline Live identity.
+ * @return False for a stale or foreign handle.
+ */
+bool vrx_backend_release_compute(vrx_backend_t *backend, vrx_compute_handle_t pipeline);

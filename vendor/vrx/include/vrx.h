@@ -19,6 +19,7 @@
 #include "vrx/vrx_resource.h"
 #include "vrx/vrx_buffer.h"
 #include "vrx/vrx_geometry.h"
+#include "vrx/vrx_compute.h"
 #include "vrx/vrx_logical.h"
 #include "vrx/vrx_graph.h"
 #include "vrx/vrx_frame.h"

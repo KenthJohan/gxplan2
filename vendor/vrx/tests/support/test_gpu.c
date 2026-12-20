@@ -4,6 +4,12 @@
 
 test_gpu_t gpu;
 
+SDL_GPUShaderFormat SDLCALL SDL_GetGPUShaderFormats(SDL_GPUDevice *device)
+{
+	assert(device);
+	return SDL_GPU_SHADERFORMAT_SPIRV;
+}
+
 SDL_GPUBuffer *SDLCALL SDL_CreateGPUBuffer(SDL_GPUDevice *device, const SDL_GPUBufferCreateInfo *info)
 {
 	assert(device && info->size && gpu.created < SDL_arraysize(gpu.buffers));

@@ -41,7 +41,7 @@ discards prior contents and ends in transfer source layout. Serialize outside
 access on the same queue and finish external work before destruction.
 `vrx_vulkan_context` exposes borrowed device handles and the offscreen target.
 Window targets use FIFO, one graphics/present queue and a stable format.
-Copy-only frames skip target acquisition and presentation. For rendered frames,
+Frames without live render groups skip target acquisition and presentation. For rendered frames,
 a minimized window, zero drawable size and out-of-date acquisition skip with a fenced empty
 submission. Resize or suboptimal presentation schedules recreation. A failed
 present after submission retains all submitted bindings. Present semaphores belong to images,
@@ -161,7 +161,7 @@ indices cannot be used with managed encoders.
 
 ## Resource identity and ownership
 
-The six distinct handle types in `vrx_resource.h` carry a slot and generation
+The distinct handle types in `vrx_resource.h` carry a slot and generation
 in an opaque ID. Managed recording validates full pipeline and material identities before
 storing compact indices. Pins follow the same lifetime as buffer pins.
 A zero ID is invalid. The low eight bits select a slot. The remaining 56 bits
@@ -172,13 +172,14 @@ Copy handles by value. Never construct IDs from slot numbers.
 A `vrx_buffer_desc_t` describes bytes, usage, memory class and an optional
 debug name (copied on creation). Lifetime is separate. Use
 `vrx_buffer_create` for persistent owned buffers. GPU memory supports vertex,
-index or read-only graphics storage usage. Upload and readback memory use
+index or graphics storage usage. Add `VRX_BUFFER_COMPUTE` for compute storage,
+or use it alone. Frame storage supports graphics and compute. Upload and readback memory use
 copy-source and copy-destination usage respectively and cannot be drawn.
 `vrx_sdlgpu_backend_import_buffer` borrows an existing GPU buffer. Supply its true
 size and usage and retain it until every referencing submission completes.
 VRX never frees imports. Use imports for prefilled static geometry. Frame uploads target
 three registry-owned GPU buffers, each partitioned by frame slot and
-created for one GPU usage. Their private identities occupy three of the
+created for one arena. Their private identities occupy three of the
 32 slots. Transient lifetime is reserved for graph planning.
 
 ```c
@@ -208,7 +209,7 @@ the same API to unregister it. External GPU work is outside this accounting.
   ordering information and binding indices alongside a copied draw payload.
   A pinned indexed packet stores matrix offset and length. Its unique frame
   storage identity comes from the sealed generation.
-- **T2** contains ordered executable copies, pass boundaries, bindings,
+- **T2** contains ordered executable copies, dispatches, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
   acquisition, command submission, fences and slot reuse.
 
@@ -405,13 +406,53 @@ produced buffers. Readback itself remains application work.
 
 The original log publishes entry values and the disjoint generated suffix
 before scheduled work. Only this prefix can use direct host publication.
-Every scheduled overwrite uses a device copy, including on mapped storage.
+Every scheduled copy uses a device transfer, including on mapped storage.
 Reference emits each live copy separately. Optimized execution joins
 adjacent independent regions only with matching buffers, consecutive
-offsets at both ends and no intervening render or order boundary.
+offsets at both ends and no intervening dispatch, render or order boundary.
 Submission checks the frozen ranges and positions independently.
 A copy-only graph bypasses target acquisition and fences both operands.
 An empty schedule issues no commands.
+
+### Compute and synchronization
+
+Register SPIR-V between frames with `vrx_backend_compute_pipeline` or
+`vrx_renderer_compute_pipeline`. Supply a single compute entry point
+`main` with literal LocalSize. A WorkgroupSize built-in must be a constant
+vector with the same three values. Match the declared storage counts, uniform
+layout and accesses in the shader. The application owns this interface
+and the guarantee that every declared output byte is written. Query
+`caps.compute` for the queue's group counts, local sizes, invocation
+limit and maximum storage bytes per allocation. A zero invocation limit
+means unavailable. SDL GPU uses the conservative Vulkan limits on its
+SPIR-V path. Native Vulkan checks the selected graphics queue and limits.
+
+Use `VRX_WORK_COMPUTE` with a `dispatch` and three positive group counts.
+Analysis also accepts abstract compute work. Live execution requires
+one to four bindings, at least one writable. List the exact compute
+storage accesses in binding order, first reads (set 0), then complete
+writes (set 1), numbered from zero in each set. For an in-place update
+append a read of the identical range on the version supplying the old
+bytes for each writable binding that reads them. Keep writable allocations distinct
+from all other bindings in that dispatch. Both sets address buffers from
+byte zero.
+Set 2 binding 0 is a std140 block of two uvec4 values giving absolute
+offsets and lengths in 32-bit words in binding order. Access only those
+words. Each slice must be four-byte aligned, backed and within the useful
+producer ranges for frame storage. Imported buffers need the declared
+native usages. Bounded outputs, indirect execution, images and scratch
+remain analysis-only.
+
+The compiler pins pipelines and buffers at the first live compile and
+freezes one sequence of render groups, dispatches and copy requests
+independent of application memory. A dispatch ends any copy merge.
+Submission checks T2 against that sequence before replay. Released
+registrations remain valid for sealed retries and retire after the last
+referencing fence. Each dispatch has its own SDL compute pass without
+cycling. Vulkan orders transfer and shader writes with subsequent copies,
+dispatches and graphics fetches, and waits for prior readers before
+replacement. Both backends use one queue. Compute-only and copy-only
+frames acquire no image.
 
 ## Frame allocation
 
@@ -558,8 +599,14 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
 Submission validation failure leaves staging mapped for retry or cancellation. After joining
 producers, `vrx_backend_cancel` unmaps, drops recording pins and keeps the
 same slot for a new generation. Acquisition failure also drops recording pins.
-A missing swapchain texture skips replay and releases the pins immediately.
-The backend still submits and fences the empty command buffer. A partial
+A missing swapchain texture skips the **entire** list, including uploads,
+exports and observable effects. It releases pins immediately and reports
+`VRX_FRAME_SKIPPED` in `backend.outcome` or renderer stats. Graph submit
+and end return false for this case. Explicit frames retain their successful
+empty submission convention. A culled graph reports `VRX_FRAME_EMPTY`.
+`VRX_FRAME_SUBMITTED` means replay succeeded, with completion still pending.
+A skip submits and fences an empty command buffer. A failure gives no
+assurance that partial work did not execute. A partial
 replay retains pins through its fence. A failed submission blocks new frames
 and requires device idle at finalization. `vrx_backend_fini` cancels active recording
 and waits for outstanding work before releasing owned storage. If waiting
@@ -764,7 +811,8 @@ reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
 
 Read `list.stats` after a successful compile. Counts describe the T2 plan,
 even if presentation is skipped. Batches count runs combining multiple
-draws. Changes count emitted bindings, including rebinds and storage slots.
+draws. `dispatches` counts live compute commands. Changes count emitted
+bindings, including rebinds and compute storage slots.
 Each live scheduled transfer and each slice request one logical copy, including each element of a block
 and each generated instance table. Useful bytes exclude padding and gaps. Transferred
 bytes sum T2 uploads including initialized tails and scheduled device copies. Peak bytes
@@ -773,7 +821,7 @@ staging high water per active partition, upload records, any frozen
 order indices, useful ranges, transform coverage, phase
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
 all recorded inputs, the work name index, live physical declarations,
-frozen render checks and the original scheduled copy ranges.
+and the frozen sequence including original copy ranges and dispatch bindings.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. `t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
@@ -851,6 +899,8 @@ binding contracts, generated table replacement, empty submissions and fence
 ownership. The managed suite exercises released pipeline and material handles.
 The [copy tests](tests/copies.c) compare inline and parallel output, corrupt
 ranges and pass order, and check retention of both endpoints on failed waits.
+The [compute suite](tests/compute.c) checks limits, binding order, exact
+ranges, corrupted and missing commands, retries and pipeline retirement.
 
 Add `--gpu` to the full runner for both native paths. This requires glslc,
 Vulkan headers and loader, the Khronos validation layer, a display with a
@@ -861,7 +911,11 @@ The [graph image fixture](tests/support/graph_images.h) checks an interrupted ph
 the explicit image, followed by a clear and a culled frame. The
 [scheduled copy fixture](tests/support/copy_images.h) checks intermediate
 pixels, final bytes, preserved gaps, copy-only submissions and same-buffer
-dependencies. Tests also exercise native
+dependencies. The [compute fixture](tests/support/compute_images.h) reads
+between adjacent updates with no render pass, copies the shader result and
+checks a dispatch chain around a draw. The [window tests](tests/support/compute_window.h)
+force image loss and compare exports, increments and slot ownership with
+successful acquisition and frames without rendering. Tests also exercise native
 memory selection, resize, borrowing and injected failures with synchronization
 validation.
 Run timing experiments separately with validation disabled.

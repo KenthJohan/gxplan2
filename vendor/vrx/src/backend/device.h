@@ -17,9 +17,10 @@ typedef struct {
 typedef uint64_t (*vrx_clock_t)(void);
 
 typedef struct {
-	vrx_clock_t clock_ns;
-	void       *context;
-	uint32_t    max_instances;
+	struct vrx_compute_registry *compute;
+	vrx_clock_t                  clock_ns;
+	void                        *context;
+	uint32_t                     max_instances;
 	bool (*pipeline)(const void *context, uint32_t index, vrx_pipeline_inputs_t *inputs);
 	bool (*material)(const void *context, uint32_t index, vrx_material_views_t *views);
 	vrx_sampler_pair_t (*pair)(const void *context, uint32_t material, uint32_t slot);

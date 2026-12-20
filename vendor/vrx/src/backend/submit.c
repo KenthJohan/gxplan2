@@ -18,6 +18,9 @@ static bool supported(const vrx_backend_t *b)
 bool vrx_backend_open(vrx_backend_t *b, vrx_backend_state_t *s, const vrx_frame_limits_t *limits, uint32_t limit)
 {
 	*b = (vrx_backend_t){.state = s, .max_instances_per_draw = limit ? limit : s->caps.max_instances_per_draw};
+	vrx_pool_init(&s->compute.pool, s->ops->destroy_compute, s);
+	s->compute.limits = s->caps.compute;
+	s->device.compute = &s->compute;
 	if (!supported(b))
 		goto fail;
 	if (!vrx_gring_allocator_init(&b->ring, limits) || !vrx_transforms_init(&b->transforms, &b->ring)) {
@@ -41,6 +44,7 @@ static void end_recording(vrx_backend_t *b, const vrx_validated_frame_t *submitt
 {
 	vrx_registry_end(b->resources, submitted ? submitted->buffers : 0);
 	vrx_backend_state_t *s = b->state;
+	vrx_pool_end(&s->compute.pool, s->slot, submitted ? submitted->compute : NULL);
 	if (s->bindings) {
 		vrx_pool_end(&s->bindings->pipelines, s->slot, submitted ? submitted->pipelines : NULL);
 		vrx_pool_end(&s->bindings->materials, s->slot, submitted ? submitted->materials : NULL);
@@ -51,6 +55,7 @@ static void retire(vrx_backend_t *b, uint32_t slot)
 {
 	vrx_backend_state_t *s = b->state;
 	vrx_registry_complete(b->resources, slot);
+	vrx_pool_complete(&s->compute.pool, slot);
 	if (s->bindings) {
 		vrx_pool_complete(&s->bindings->pipelines, slot);
 		vrx_pool_complete(&s->bindings->materials, slot);
@@ -78,6 +83,7 @@ bool vrx_backend_begin(vrx_backend_t *b)
 		return s->ops->error("VRX frame already active");
 	if (!supported(b))
 		return false;
+	b->outcome        = VRX_FRAME_PENDING;
 	s->frame_start_ns = s->device.clock_ns();
 	b->cpu_frame_ns   = 0;
 	if (!complete_slot(b, s->slot))
@@ -123,6 +129,7 @@ bool vrx_backend_fini(vrx_backend_t *b)
 			return false;
 	if (s->recovery == VRX_WAIT_IDLE_FRAME)
 		retire(b, s->slot);
+	vrx_pool_fini(&s->compute.pool);
 	if (s->bindings) {
 		vrx_pool_fini(&s->bindings->materials);
 		vrx_pool_fini(&s->bindings->pipelines);
@@ -141,12 +148,14 @@ bool vrx_backend_submit(vrx_backend_t *b, const vrx_t2cmd_list_t *list)
 	vrx_backend_state_t *s = b->state;
 	if (!b->ring.mapped_base)
 		return s->ops->error("No active VRX frame");
+	b->outcome = VRX_FRAME_FAILED;
 	vrx_validated_frame_t frame;
 	const char           *error = vrx_validate_commands(b, list, &frame);
 	if (error)
 		return s->ops->error("%s", error);
 	unmap(b);
 	if (!list->head) {
+		b->outcome = VRX_FRAME_EMPTY;
 		end_recording(b, NULL);
 		b->cpu_frame_ns = s->device.clock_ns() - s->frame_start_ns;
 		return true;
@@ -164,6 +173,9 @@ bool vrx_backend_submit(vrx_backend_t *b, const vrx_t2cmd_list_t *list)
 	s->slot             = (s->slot + 1) % VRX_FRAMES_IN_FLIGHT;
 	if (result == VRX_PARTIAL)
 		return false;
+	b->outcome = result == VRX_SKIPPED ? VRX_FRAME_SKIPPED : VRX_FRAME_SUBMITTED;
+	if (result == VRX_SKIPPED && b->ring.uploads->graph)
+		return s->ops->error("VRX graph skipped: no swapchain image, no uploads, exports or effects executed");
 	b->cpu_frame_ns = s->device.clock_ns() - s->frame_start_ns;
 	return true;
 }

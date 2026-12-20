@@ -56,6 +56,12 @@ bool vrx_pool_matches(const vrx_binding_pool_t *pool, unsigned slot, uint64_t id
 	return slot < VRX_BINDING_SLOTS && vrx_pool_pinned(pool, slot) && pool->slots[slot]->id == id;
 }
 
+void *vrx_pool_native(const vrx_binding_pool_t *pool, uint64_t id)
+{
+	unsigned i = vrx_binding_slot(id);
+	return vrx_pool_matches(pool, i, id) ? pool->slots[i]->native : NULL;
+}
+
 bool vrx_pool_views(const vrx_binding_pool_t *pool, uint64_t id, vrx_material_views_t *out)
 {
 	unsigned i = vrx_binding_slot(id);

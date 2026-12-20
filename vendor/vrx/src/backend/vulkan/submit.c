@@ -113,7 +113,7 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 {
 	vkx_t      *s    = (vkx_t *)b->state;
 	vkx_slot_t *slot = &s->slots[frame->slot];
-	if (!begin(s, slot) || (frame->renders && !vkx_prepare(s, slot, frame)))
+	if (!begin(s, slot) || ((frame->renders || frame->dispatches) && !vkx_prepare(s, slot, frame)))
 		return VRX_NOT_SUBMITTED;
 	vkx_image_t target = {0};
 	uint32_t    index  = 0;
@@ -155,6 +155,8 @@ const vrx_backend_ops_t vkx_ops = {
 .wait             = wait_slot,
 .idle             = vkx_idle,
 .initialize       = initialize,
+.create_compute   = vkx_create_compute,
+.destroy_compute  = vkx_destroy_compute,
 .destroy_pipeline = vkx_destroy_pipeline,
 .destroy_material = vkx_destroy_material,
 .close            = vkx_close};

@@ -36,7 +36,7 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 
 void vrx_uploads_rollback(vrx_upload_plan_t *plan)
 {
-	plan->scheduled_count = plan->render_count = 0;
+	plan->operation_count = plan->render_count = 0;
 	plan->table_count = plan->table_bytes = 0;
 	plan->ordered                         = 0;
 	plan->used                            = plan->producers;
@@ -77,7 +77,7 @@ uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 {
 	uint64_t bytes = (uint64_t)plan->used.count * sizeof(*plan->requests) + (uint64_t)plan->ordered * sizeof(*plan->order);
 	if (plan->graph)
-		bytes += (uint64_t)plan->render_count * sizeof(*plan->renders) + (uint64_t)plan->scheduled_count * sizeof(*plan->scheduled);
+		bytes += (uint64_t)plan->operation_count * sizeof(*plan->operations);
 	if (plan->partitioned) {
 		for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
 			bytes += plan->used.destination[i];

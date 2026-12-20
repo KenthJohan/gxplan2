@@ -78,7 +78,10 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 	for (size_t cursor = 0; cursor < list->head;) {
 		uint32_t op;
 		memcpy(&op, list->buffer + cursor, sizeof(op));
-		if (op == VRX_T2OP_BEGIN_RENDER_PASS) {
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
+			vrx_t2cmd_graph_pass_t graph;
+			memcpy(&graph, list->buffer + cursor, sizeof(graph));
+			assert(passes < 3 && graph.work == ((vrx_work_id_t[]){FIRST, SECOND, RESUME})[passes]);
 			vrx_t2cmd_render_pass_t pass;
 			memcpy(&pass, list->buffer + cursor, sizeof(pass));
 			assert(pass.color.load == (passes ? VRX_LOAD : VRX_CLEAR) && pass.color.store == VRX_STORE);
@@ -164,6 +167,23 @@ static void views(void)
 	assert(vrx_compile(&frame, &parallel, VRX_COMPILE_OPTIMIZED, &(vrx_executor_t){4, &calls, reverse}, (vrx_thresholds_t){0}));
 	assert(calls == 6 && parallel.head == opt.head && !memcmp(opt.buffer, parallel.buffer, opt.head));
 	check_order(&parallel, true);
+	/* Both later passes load and store one draw. Swapping their identities
+	 * must fail before replay even though their attachments agree. */
+	for (size_t cursor = 0; cursor < parallel.head;) {
+		uint32_t op;
+		uint8_t *bytes = (uint8_t *)parallel.buffer + cursor;
+		memcpy(&op, bytes, sizeof(op));
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
+			vrx_t2cmd_graph_pass_t pass;
+			memcpy(&pass, bytes, sizeof(pass));
+			if (pass.work == SECOND || pass.work == RESUME) {
+				pass.work = pass.work == SECOND ? RESUME : SECOND;
+				memcpy(bytes, &pass, sizeof(pass));
+			}
+		}
+		cursor += vrx_t2_op_size(op);
+	}
+	assert(!vrx_backend_submit(&b, &parallel) && gpu.mapped);
 	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
 	check_order(&ref, false);
 	assert(!gpu.released && vrx_backend_submit(&b, &ref));

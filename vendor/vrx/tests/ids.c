@@ -98,6 +98,10 @@ static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alter
 
 #include "graph_images.h"
 #include "copy_images.h"
+#include "compute_images.h"
+#ifdef VRX_TEST_WINDOWS
+#include "compute_window.h"
+#endif
 
 static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode)
 {
@@ -260,6 +264,7 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 #endif
 	graph_images(r, draw, material(r, native, true, colors), pipeline(r, true, native), device, target, download);
 	copy_images(r, draw, device, target, download, mode);
+	compute_images(r, draw, device, target, download);
 	assert(vrx_renderer_destroy(r));
 }
 
@@ -279,6 +284,11 @@ int main(void)
 	assert(target && download && sampler);
 	run(d, window, target, download, VRX_COMPILE_REFERENCE);
 	run(d, window, target, download, VRX_COMPILE_OPTIMIZED);
+#ifdef VRX_TEST_WINDOWS
+	assert(SDL_ShowWindow(window));
+	compute_window(d, window, download, VRX_COMPILE_REFERENCE);
+	compute_window(d, window, download, VRX_COMPILE_OPTIMIZED);
+#endif
 	SDL_ReleaseGPUSampler(d, sampler);
 	SDL_ReleaseGPUTexture(d, red);
 	SDL_ReleaseGPUTexture(d, blue);
@@ -309,5 +319,12 @@ int main(void)
 #endif
 	test_images_fini(&images);
 	assert(vrx_renderer_destroy(owner));
+#ifdef VRX_TEST_WINDOWS
+	window = SDL_CreateWindow("VRX compute presentation", SIDE, SIDE, SDL_WINDOW_VULKAN);
+	assert(window);
+	compute_window(NULL, window, NULL, VRX_COMPILE_REFERENCE);
+	compute_window(NULL, window, NULL, VRX_COMPILE_OPTIMIZED);
+	SDL_DestroyWindow(window);
+#endif
 	SDL_Quit();
 }

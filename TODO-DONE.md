@@ -4,13 +4,21 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7E. Compute and synchronization
+
+Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README.md#compute-and-synchronization) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/compute.md) · [Samples](docs/vrx-7e/)
+
+Freeze copies, dispatches and render groups in live order. Validate exact bindings, pipeline generations, queue and device limits, usage and ordered T2 independently. Both modes on SDL GPU and Vulkan read 20 and 3 between adjacent updates without a render pass and left 20 and 30 in place. Copies, successive writes and a draw consuming generated matrices matched the expected bytes and images with clean synchronization validation. Missing and reordered commands failed. Pins survived release, recompilation and failed waits through completion.
+
+[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](TODO.md#7f-integrated-verification).
+
 ## 7D. Scheduled copies
 
 Verified 2026-12-20 on `350db6a` plus this change. [Contracts](vendor/vrx/README.md#scheduled-copies) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/scheduled-copies.md) · [Samples](docs/vrx-7d/)
 
 Plan, emit and validate transfers in live render order. On SDL GPU and Vulkan both modes matched every intermediate pixel and final byte, including untouched gaps. Two adjacent updates stayed separate across the reader and merged without it. Explicit writable ranges inherit only the uncovered portions from the selected predecessor. Independent allocation tests confirmed that only one contiguous reservation can certify the generated suffix. Explicit frames retain one upload interval.
 
-Queue validation passed for reads after writes, writes after reads and successive writes. Scheduled transfers stay on the device even with direct entry publication. Copy-only submissions bypass target acquisition and retain both operands through the fence. Fully culled graphs skip submission. Shared checks passed including both eight-placement suites, 32 explicit CPU controls and the five-path comparison. Execution uses aligned buffer regions on one queue. [7E](TODO.md#7e-compute-and-synchronization) extends synchronization to compute and [7F](TODO.md#7f-integrated-verification) measures graph costs.
+Queue validation passed for reads after writes, writes after reads and successive writes. Scheduled transfers stay on the device even with direct entry publication. Copy-only submissions bypass target acquisition and retain both operands through the fence. Fully culled graphs skip submission. Shared checks passed including both eight-placement suites, 32 explicit CPU controls and the five-path comparison. Execution uses aligned buffer regions on one queue. [7E](#7e-compute-and-synchronization) extends synchronization to compute and [7F](TODO.md#7f-integrated-verification) measures graph costs.
 
 The [6K scaling follow-up](docs/benchmarks/scheduled-copies.md#scaling-and-sdl-tracking) measured SDL buffer tracking on both SDL paths. The 1M unique probe counted 2.24 billion comparisons per frame. Coarse clock samples cannot attribute individual GPU tails. The 80 MB bgfx placement remains separate.
 

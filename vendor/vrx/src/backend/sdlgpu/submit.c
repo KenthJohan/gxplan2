@@ -38,19 +38,14 @@ static void *create_buffer(void *device, const vrx_buffer_desc_t *desc, vrx_reso
 	if (desc->memory == VRX_MEMORY_GPU) {
 		/* Native storage includes the last transfer word. Logical bounds stay exact. */
 		SDL_GPUBufferCreateInfo info = {.size = desc->byte_size <= UINT32_MAX - 3 ? vrx_transfer_bytes(desc->byte_size) : desc->byte_size};
-		switch (desc->usage) {
-		case VRX_BUFFER_VERTEX:
-			info.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-			break;
-		case VRX_BUFFER_INDEX:
-			info.usage = SDL_GPU_BUFFERUSAGE_INDEX;
-			break;
-		case VRX_BUFFER_STORAGE:
-			info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
-			break;
-		default:
-			return NULL;
-		}
+		if (desc->usage & VRX_BUFFER_VERTEX)
+			info.usage |= SDL_GPU_BUFFERUSAGE_VERTEX;
+		if (desc->usage & VRX_BUFFER_INDEX)
+			info.usage |= SDL_GPU_BUFFERUSAGE_INDEX;
+		if (desc->usage & VRX_BUFFER_STORAGE)
+			info.usage |= SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+		if (desc->usage & VRX_BUFFER_COMPUTE)
+			info.usage |= SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
 		SDL_GPUBuffer *buffer = SDL_CreateGPUBuffer(device, &info);
 		if (buffer && desc->debug_name)
 			SDL_SetGPUBufferName(device, buffer, desc->debug_name);
@@ -69,6 +64,28 @@ static void destroy_buffer(void *device, vrx_memory_class_t memory, void *native
 		SDL_ReleaseGPUBuffer(device, native);
 	else
 		SDL_ReleaseGPUTransferBuffer(device, native);
+}
+
+static void *create_compute(vrx_backend_state_t *base, const vrx_compute_desc_t *d, const uint32_t local[3])
+{
+	SDL_GPUComputePipelineCreateInfo info = {
+	.code                          = (const Uint8 *)d->code,
+	.code_size                     = d->code_bytes,
+	.entrypoint                    = "main",
+	.format                        = SDL_GPU_SHADERFORMAT_SPIRV,
+	.num_readonly_storage_buffers  = d->reads,
+	.num_readwrite_storage_buffers = d->writes,
+	.num_uniform_buffers           = 1,
+	.threadcount_x                 = local[0],
+	.threadcount_y                 = local[1],
+	.threadcount_z                 = local[2],
+	};
+	return SDL_CreateGPUComputePipeline(((vrx_sdlgpu_state_t *)base)->device, &info);
+}
+
+static void destroy_compute(void *context, void *pipeline)
+{
+	SDL_ReleaseGPUComputePipeline(((vrx_sdlgpu_state_t *)context)->device, pipeline);
 }
 
 static void destroy_pipeline(void *context, void *pipeline)
@@ -209,6 +226,8 @@ const vrx_backend_ops_t vrx_sdlgpu_ops = {
 .wait             = wait_slot,
 .idle             = idle,
 .initialize       = initialize_buffer,
+.create_compute   = create_compute,
+.destroy_compute  = destroy_compute,
 .destroy_pipeline = destroy_pipeline,
 .destroy_material = destroy_material,
 .close            = close_device};
@@ -235,8 +254,12 @@ vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
 		}
 		s->claimed = true;
 	}
-	s->base.ops     = &vrx_sdlgpu_ops;
-	s->base.caps    = (vrx_capabilities_t){true, true, UINT32_MAX};
+	s->base.ops  = &vrx_sdlgpu_ops;
+	s->base.caps = (vrx_capabilities_t){.presentation = true, .offscreen = true, .max_instances_per_draw = UINT32_MAX};
+	/* SDL owns queue selection. Use Vulkan's guaranteed floor only when
+	 * the backend accepts the common SPIR-V compute interface. */
+	if (SDL_GetGPUShaderFormats(s->device) & SDL_GPU_SHADERFORMAT_SPIRV)
+		s->base.caps.compute = (vrx_compute_limits_t){{65535, 65535, 65535}, {128, 128, 64}, 128, 128u << 20};
 	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
 	s->base.buffers = (vrx_buffer_ops_t){s->device, create_buffer, destroy_buffer};
 	return s;

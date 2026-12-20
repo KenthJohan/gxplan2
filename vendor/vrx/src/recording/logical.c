@@ -200,7 +200,7 @@ static bool declarations(builder_t *b)
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		const vrx_work_t *w = &d->work[i];
 		if ((unsigned)w->kind > VRX_WORK_COMPUTE || !!w->render != (w->kind == VRX_WORK_RENDER) ||
-		    (w->access_count && !w->accesses) || (w->prefix && w->kind != VRX_WORK_COMPUTE) ||
+		    (w->dispatch && w->kind != VRX_WORK_COMPUTE) || (w->access_count && !w->accesses) || (w->prefix && w->kind != VRX_WORK_COMPUTE) ||
 		    (w->requirements & ~(VRX_REQUIRE_COMPUTE | VRX_REQUIRE_INDIRECT | VRX_REQUIRE_INDIRECT_COUNT | VRX_REQUIRE_STORAGE_IMAGE)) ||
 		    !!w->scratch_bytes != !!w->scratch_alignment || (w->scratch_alignment & (w->scratch_alignment - 1)))
 			return vrx_logical_fail("invalid work declaration", w, 0, NULL, 0);

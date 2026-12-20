@@ -47,6 +47,7 @@ typedef struct {
 	uint64_t copy_ns;           /**< Plan transfers. */
 	uint64_t emit_ns;           /**< Encode commands including sizing, reservation and any dispatch and joins. */
 	uint64_t compile_ns;        /**< Full compilation including ordering. */
+	uint32_t dispatches;        /**< Live compute commands. */
 } vrx_compile_stats_t;
 
 /** @brief Reusable command list. Treat the owned byte stream as opaque. */

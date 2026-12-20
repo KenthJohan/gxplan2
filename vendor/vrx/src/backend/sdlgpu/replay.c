@@ -7,6 +7,7 @@ const uint8_t *data)
 {
 	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
 	switch (op) {
+	case VRX_T2OP_BEGIN_GRAPH_PASS:
 	case VRX_T2OP_BEGIN_RENDER_PASS: {
 		vrx_t2cmd_render_pass_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
@@ -82,6 +83,31 @@ const uint8_t *data)
 		vrx_t2cmd_draw_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
 		SDL_DrawGPUPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0);
+		break;
+	}
+	case VRX_T2OP_DISPATCH: {
+		vrx_t2cmd_dispatch_t cmd;
+		memcpy(&cmd, data, sizeof(cmd));
+		const vrx_compute_registry_t        *c = &backend->state->compute;
+		unsigned                             i = vrx_binding_slot(cmd.pipeline.id);
+		SDL_GPUBuffer                       *inputs[VRX_COMPUTE_BINDINGS];
+		SDL_GPUStorageBufferReadWriteBinding outputs[VRX_COMPUTE_BINDINGS];
+		for (unsigned j = 0; j < c->reads[i]; ++j)
+			inputs[j] = vrx_registry_native(backend->resources, cmd.buffers[j].buffer);
+		for (unsigned j = 0; j < c->writes[i]; ++j)
+			outputs[j] = (SDL_GPUStorageBufferReadWriteBinding){.buffer = vrx_registry_native(backend->resources, cmd.buffers[c->reads[i] + j].buffer), .cycle = false};
+		/* A pass boundary establishes SDL's storage transitions even between
+		 * two consecutive dispatches to the same allocation. */
+		SDL_GPUComputePass *compute = SDL_BeginGPUComputePass(commands, NULL, 0, outputs, c->writes[i]);
+		if (!compute)
+			return false;
+		SDL_BindGPUComputePipeline(compute, vrx_pool_native(&c->pool, cmd.pipeline.id));
+		if (c->reads[i])
+			SDL_BindGPUComputeStorageBuffers(compute, 0, inputs, c->reads[i]);
+		vrx_compute_ranges_t ranges = vrx_compute_ranges(&cmd);
+		SDL_PushGPUComputeUniformData(commands, 0, &ranges, sizeof(ranges));
+		SDL_DispatchGPUCompute(compute, cmd.groups[0], cmd.groups[1], cmd.groups[2]);
+		SDL_EndGPUComputePass(compute);
 		break;
 	}
 	case VRX_T2OP_BEGIN_COPY_PASS:

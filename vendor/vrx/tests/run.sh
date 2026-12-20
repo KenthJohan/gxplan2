@@ -18,13 +18,15 @@ if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)
 if [[ ${1:-} != --placement ]]; then
-    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay integration copies; do
+    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay integration copies compute; do
         cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
         "$build/$suite"
         echo "$suite passed"
     done
 fi
 if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
+    glslc -mfmt=c tests/buffer.comp -o "$build/buffer_spv.h"
+    glslc -mfmt=c -DINCREMENT tests/buffer.comp -o "$build/increment_spv.h"
     glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
     glslc -mfmt=c -DARRAY tests/ids.vert -o "$build/array_spv.h"
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
@@ -40,12 +42,13 @@ if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
         cc "${flags[@]}" -DVRX_TEST_PLACEMENT -DVRX_BENCH_CHECK_GENERATION -I"$build" tests/ids.c "${sources[@]}" \
             "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkWaitForFences,vrx_gather_instances} -o "$build/placement"
         run_validated "$build/placement"
-        echo "Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, slot readbacks, corruption and wait failures"
+        echo "Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, compute dispatches, slot readbacks, corruption and wait failures"
         exit 0
     fi
-    cc "${flags[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" -o "$build/ids"
+    cc "${flags[@]}" -DVRX_TEST_WINDOWS -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" \
+        -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,vkAcquireNextImageKHR} -o "$build/ids"
     run_validated "$build/ids"
-    echo "SDL and Vulkan shader IDs, sampler deltas, scheduled copies and full images passed"
+    echo "SDL and Vulkan shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images passed"
     glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
     wrappers=(-Wl,--wrap=vk{AllocateMemory,AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
     cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"

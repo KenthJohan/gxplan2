@@ -1,0 +1,17 @@
+portable passed
+logical passed
+graph passed
+stream passed
+compiler passed
+planning passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed
+portable with outcome assertions passed
+backend_dispatch with outcome assertions passed

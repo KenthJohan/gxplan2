@@ -25,7 +25,7 @@
 +++ b/backend/validate.c
 @@ -85,7 +85,7 @@
  		COPIED } copy              = OUTSIDE;
- 	uint32_t                passes = 0, next_copy = 0;
+ 	uint32_t                passes = 0, operation = 0;
  	uint32_t                next_upload = 0, next_table = plan->producers.count;
 -	bool                    transform_table = false, index_table = false, instance_index_offset = false;
 +	bool                    transform_table = false, index_table = false;

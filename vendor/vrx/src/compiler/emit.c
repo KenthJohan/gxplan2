@@ -186,7 +186,7 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 /* Interior cuts are immediately after a draw, before any following
  * pass transitions. Only the initial cursor starts outside a pass. */
 typedef struct {
-	uint32_t   pass, phase, copy;
+	uint32_t   pass, phase, operation;
 	size_t     batch;
 	bindings_t bindings;
 } cursor_t;
@@ -200,22 +200,43 @@ static bool encode(writer_t *out, const vrx_workspace_t *w, const vrx_snapshot_t
 		    !emit_op(out, VRX_T2OP_END_COPY_PASS))
 			return false;
 	}
+	const vrx_upload_plan_t *plan = snapshot->uploads;
 	for (;; cursor.pass++) {
-		/* The range owning a pass end also owns following copies up to
-		 * its next draw. Include the trailing interval and copy-only work. */
-		while (cursor.copy < copies->device_count && copies->device[cursor.copy].after_passes == cursor.pass) {
-			const vrx_t2cmd_copy_buffer_t *cmd = &copies->device[cursor.copy++].command;
-			if (!emit_op(out, VRX_T2OP_BEGIN_COPY_PASS) || !emit(out, cmd, sizeof(*cmd)) ||
-			    !emit_op(out, VRX_T2OP_END_COPY_PASS))
-				return false;
+		/* An interior cut resumes inside its render group. A range finishing
+		 * the pass owns every following non-draw operation up to its next cut. */
+		while (cursor.operation < plan->operation_count) {
+			const vrx_operation_t *op = plan->operations + cursor.operation++;
+			if (op->kind == VRX_WORK_RENDER)
+				break;
+			if (op->kind == VRX_WORK_COMPUTE) {
+				const vrx_dispatch_t *dispatch = &op->dispatch.command;
+				vrx_t2cmd_dispatch_t  cmd      = {.op = VRX_T2OP_DISPATCH, .pipeline = dispatch->pipeline};
+				memcpy(cmd.groups, dispatch->groups, sizeof(cmd.groups));
+				memcpy(cmd.buffers, op->dispatch.buffers, sizeof(cmd.buffers));
+				if (!emit(out, &cmd, sizeof(cmd)))
+					return false;
+			} else if (op->copy.emitted_bytes) {
+				vrx_t2cmd_copy_buffer_t cmd = {VRX_T2OP_COPY_BUFFER, op->copy.source.byte_offset, op->copy.source.buffer, op->copy.destination};
+				cmd.destination.byte_size   = op->copy.emitted_bytes;
+				if (!emit_op(out, VRX_T2OP_BEGIN_COPY_PASS) || !emit(out, &cmd, sizeof(cmd)) ||
+				    !emit_op(out, VRX_T2OP_END_COPY_PASS))
+					return false;
+			}
 		}
 		if (cursor.pass == w->schedule.pass_count)
 			break;
 		const vrx_pass_t *pass = w->schedule.passes + cursor.pass;
 		if (!cursor.batch) {
-			vrx_t2cmd_render_pass_t begin = {VRX_T2OP_BEGIN_RENDER_PASS, pass->color};
-			if (!emit(out, &begin, sizeof(begin)))
-				return false;
+			if (plan->graph) {
+				const vrx_scheduled_render_t *render = &plan->operations[cursor.operation - 1].render;
+				vrx_t2cmd_graph_pass_t        begin  = {{VRX_T2OP_BEGIN_GRAPH_PASS, render->color}, render->work};
+				if (!emit(out, &begin, sizeof(begin)))
+					return false;
+			} else {
+				vrx_t2cmd_render_pass_t begin = {VRX_T2OP_BEGIN_RENDER_PASS, pass->color};
+				if (!emit(out, &begin, sizeof(begin)))
+					return false;
+			}
 			cursor.bindings = (bindings_t){0};
 		}
 		for (; cursor.phase < pass->first_phase + pass->phase_count; cursor.phase++) {
@@ -257,10 +278,11 @@ typedef struct {
  * a prefix. Re-read the immutable sampler count once per interior cut. */
 static bool split(emission_t *jobs, uint32_t draws, uint32_t count)
 {
-	const vrx_workspace_t *w      = jobs->workspace;
-	const vrx_device_t    *device = &jobs->snapshot->device;
-	uint32_t               phase = 0, pass = 0, copy = 0;
-	size_t                 before = 0;
+	const vrx_workspace_t   *w      = jobs->workspace;
+	const vrx_device_t      *device = &jobs->snapshot->device;
+	uint32_t                 phase = 0, pass = 0, operation = 0, renders = 0;
+	const vrx_upload_plan_t *plan   = jobs->snapshot->uploads;
+	size_t                   before = 0;
 	for (uint32_t i = 1; i < count; i++) {
 		size_t rank = (uint64_t)draws * i / count;
 		while (rank - before > w->phases[phase].used)
@@ -275,9 +297,11 @@ static bool split(emission_t *jobs, uint32_t draws, uint32_t count)
 		if (!device->material(device->context, packet->material, &views))
 			return false;
 		state.sampler_count = views.count;
-		while (copy < w->copies.device_count && w->copies.device[copy].after_passes <= pass)
-			++copy;
-		jobs->cuts[i] = (cursor_t){pass, phase, copy, batch, state};
+		while (renders < pass && operation < plan->operation_count)
+			renders += plan->operations[operation++].kind == VRX_WORK_RENDER;
+		while (operation < plan->operation_count && plan->operations[operation].kind != VRX_WORK_RENDER)
+			++operation;
+		jobs->cuts[i] = (cursor_t){pass, phase, operation, batch, state};
 	}
 	jobs->cuts[count].phase = w->schedule.phase_count;
 	return true;
@@ -326,9 +350,7 @@ bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, const vrx_
 {
 	const vrx_workspace_t *w      = list->workspace;
 	const vrx_copy_plan_t *copies = &w->copies;
-	list->stats.emitted_copies    = copies->count + copies->device_count;
-	for (uint32_t i = 0; i < copies->device_count; ++i)
-		list->stats.transferred_bytes += copies->device[i].command.destination.byte_size;
+	list->stats.emitted_copies    = copies->count;
 	for (size_t i = 0; i < copies->count; i++)
 		list->stats.transferred_bytes += copies->commands[i].destination.byte_size;
 	uint32_t draws = list->stats.emitted_draws;

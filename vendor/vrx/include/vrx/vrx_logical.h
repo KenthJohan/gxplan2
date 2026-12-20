@@ -2,6 +2,7 @@
 /** @file
  * @brief Portable T0 declarations, independent of scheduling and command encoding.
  */
+#include "vrx/vrx_compute.h"
 #include "vrx/vrx_encoder.h"
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_texture.h"
@@ -179,6 +180,7 @@ typedef struct {
 	uint32_t                  scratch_alignment; /**< Power of two for nonempty scratch. */
 	bool                      unordered;         /**< Permission to reorder internal records. Phase policy still applies. */
 	bool                      observable;        /**< External effect makes this work a root. */
+	const vrx_dispatch_t     *dispatch;          /**< Compute execution. Reads then writes in binding order, followed by any in-place reads. */
 } vrx_work_t;
 
 /** @brief Phase policy and ordered work boundaries. */

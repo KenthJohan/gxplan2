@@ -7,6 +7,10 @@ size_t vrx_t2_op_size(uint32_t op)
 	case VRX_T2OP_END_COPY_PASS:
 	case VRX_T2OP_END_RENDER_PASS:
 		return sizeof(vrx_t2cmd_op_t);
+	case VRX_T2OP_DISPATCH:
+		return sizeof(vrx_t2cmd_dispatch_t);
+	case VRX_T2OP_BEGIN_GRAPH_PASS:
+		return sizeof(vrx_t2cmd_graph_pass_t);
 	case VRX_T2OP_BEGIN_RENDER_PASS:
 		return sizeof(vrx_t2cmd_render_pass_t);
 	case VRX_T2OP_COPY_BUFFER:

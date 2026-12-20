@@ -134,6 +134,7 @@ int main(void)
 	assert(vrx_frame_begin_graph(&frame, b.resources, &b.transforms, &empty));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
 	assert(vrx_backend_submit(&b, &list) && !submissions && !mapped);
+	assert(b.outcome == VRX_FRAME_EMPTY);
 	for (unsigned j = 0; j < 4; ++j) {
 		if (j == 3) {
 			fail_wait = true;
@@ -162,6 +163,7 @@ int main(void)
 				++cmd.slice.byte_size;
 				memcpy(bytes, &cmd, sizeof(cmd));
 				assert(!vrx_backend_submit(&b, &list) && mapped && strstr(diagnostic, "vertex buffer"));
+				assert(b.outcome == VRX_FRAME_FAILED);
 				checked = true;
 				--cmd.slice.byte_size;
 				memcpy(bytes, &cmd, sizeof(cmd));
@@ -170,6 +172,7 @@ int main(void)
 			cursor += vrx_t2_op_size(op);
 		}
 		assert(checked && vrx_backend_submit(&b, &list));
+		assert(b.outcome == VRX_FRAME_SUBMITTED);
 		assert(list.stats.compile_ns && list.stats.compile_ns < b.cpu_frame_ns);
 	}
 	vrx_t2cmd_list_free(&list);

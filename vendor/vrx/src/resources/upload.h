@@ -1,7 +1,7 @@
 #pragma once
 
 #include "vrx/vrx_transforms.h"
-#include "vrx/vrx_pass.h"
+#include "vrx/vrx_logical.h"
 #include <stdatomic.h>
 
 #ifdef VRX_BENCH_CONTENTION
@@ -52,18 +52,32 @@ typedef struct {
 	uint8_t *producers, *records;
 } vrx_storage_maps_t;
 
-/* Frozen logical device copies. Each position counts preceding render passes.
- * The application descriptions may expire after compilation. */
+/* Each logical transfer survives physical coalescing for independent checks.
+ * Only the first request of a physical copy has nonzero emitted_bytes. */
 typedef struct {
 	vrx_buffer_slice_t source, destination;
-	uint32_t           after_passes;
+	uint32_t           emitted_bytes;
 	bool               join_previous;
 } vrx_scheduled_copy_t;
 
 typedef struct {
 	vrx_color_attachment_t color;
-	uint32_t               draws;
+	uint32_t               work, draws;
 } vrx_scheduled_render_t;
+
+typedef struct {
+	vrx_dispatch_t     command;
+	vrx_buffer_slice_t buffers[VRX_COMPUTE_BINDINGS];
+} vrx_scheduled_dispatch_t;
+
+typedef struct {
+	vrx_work_kind_t kind;
+	union {
+		vrx_scheduled_copy_t     copy;
+		vrx_scheduled_render_t   render;
+		vrx_scheduled_dispatch_t dispatch;
+	};
+} vrx_operation_t;
 
 struct vrx_upload_plan {
 	vrx_storage_maps_t  storage[VRX_FRAMES_IN_FLIGHT];
@@ -77,16 +91,14 @@ struct vrx_upload_plan {
 	vrx_upload_request_t *requests;
 	/* Only the producer prefix may need a stable permutation. Compiler
 	 * tables are already the final storage suffix in both orders. */
-	uint32_t               *order;
-	uint32_t                ordered;
-	vrx_useful_range_t     *ranges;
-	uint32_t                range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
-	uint64_t                revision;
-	vrx_frame_state_t       state;
-	vrx_scheduled_copy_t   *scheduled;
-	uint32_t                scheduled_count, scheduled_capacity;
-	vrx_scheduled_render_t *renders;
-	uint32_t                render_count, render_capacity;
+	uint32_t           *order;
+	uint32_t            ordered;
+	vrx_useful_range_t *ranges;
+	uint32_t            range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
+	uint64_t            revision;
+	vrx_frame_state_t   state;
+	vrx_operation_t    *operations;
+	uint32_t            operation_count, operation_capacity, render_count;
 	/* The final table claim certifies exactly one contiguous suffix. */
 	uint32_t table_count, table_bytes;
 	bool     graph;
@@ -96,7 +108,7 @@ struct vrx_upload_plan {
 
 static inline bool vrx_uploads_empty(const vrx_upload_plan_t *plan)
 {
-	return plan->graph && !plan->render_count && !plan->scheduled_count;
+	return plan->graph && !plan->operation_count;
 }
 
 /* For joined producers in an active slot. The frame partition fits in

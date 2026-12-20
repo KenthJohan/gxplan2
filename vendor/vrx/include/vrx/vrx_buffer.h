@@ -13,13 +13,14 @@ typedef enum {
 	VRX_MEMORY_READBACK, /**< GPU-to-CPU transfer destination. */
 } vrx_memory_class_t;
 
-/** @brief Supported buffer roles. Select one per descriptor. */
+/** @brief Supported buffer roles. Select one graphics role at most. Compute may combine with it. */
 typedef enum {
 	VRX_BUFFER_VERTEX   = 1u << 0, /**< Vertex input. */
 	VRX_BUFFER_INDEX    = 1u << 1, /**< Index input. */
 	VRX_BUFFER_STORAGE  = 1u << 2, /**< Read-only graphics storage. */
 	VRX_BUFFER_COPY_SRC = 1u << 3, /**< Upload source. */
 	VRX_BUFFER_COPY_DST = 1u << 4, /**< Readback destination. */
+	VRX_BUFFER_COMPUTE  = 1u << 5, /**< GPU compute storage read and write. */
 } vrx_buffer_usage_t;
 
 /** @brief Allocation-independent buffer description. */
