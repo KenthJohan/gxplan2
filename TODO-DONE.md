@@ -4,13 +4,23 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7D. Scheduled copies
+
+Verified 2026-12-20 on `350db6a` plus this change. [Contracts](vendor/vrx/README.md#scheduled-copies) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/scheduled-copies.md) · [Samples](docs/vrx-7d/)
+
+Plan, emit and validate transfers in live render order. On SDL GPU and Vulkan both modes matched every intermediate pixel and final byte, including untouched gaps. Two adjacent updates stayed separate across the reader and merged without it. Explicit writable ranges inherit only the uncovered portions from the selected predecessor. Independent allocation tests confirmed that only one contiguous reservation can certify the generated suffix. Explicit frames retain one upload interval.
+
+Queue validation passed for reads after writes, writes after reads and successive writes. Scheduled transfers stay on the device even with direct entry publication. Copy-only submissions bypass target acquisition and retain both operands through the fence. Fully culled graphs skip submission. Shared checks passed including both eight-placement suites, 32 explicit CPU controls and the five-path comparison. Execution uses aligned buffer regions on one queue. [7E](TODO.md#7e-compute-and-synchronization) extends synchronization to compute and [7F](TODO.md#7f-integrated-verification) measures graph costs.
+
+The [6K scaling follow-up](docs/benchmarks/scheduled-copies.md#scaling-and-sdl-tracking) measured SDL buffer tracking on both SDL paths. The 1M unique probe counted 2.24 billion comparisons per frame. Coarse clock samples cannot attribute individual GPU tails. The 80 MB bgfx placement remains separate.
+
 ## 7C. Compiler integration
 
 Verified 2026-12-20 on `7152ca3` plus this change. [Contracts](vendor/vrx/README.md#graph-compilation) · [Architecture](docs/architecture.md#current-recording-and-ordering) · [Checks and measurements](docs/benchmarks/compiler-integration.md) · [Samples](docs/vrx-7c/)
 
 Acceptance required work identities independent of physical order, exact packet, binding, range and effect checks, joined producer versions before compilation, sealed retries in both modes, stale table rejection and physical phase assignment from the live schedule. [Two views](vendor/vrx/tests/integration.c) shared a publication through the last reader, selected different visibility and order and preserved strict cuts and batching permissions across an intervening pass. Five reference draws became three optimized draws with the same instance order. [Images](vendor/vrx/tests/support/graph_images.h) verified selected attachment loads, a live clear and a fully culled graph. Dead pins retired at submission and live references survived through fence completion.
 
-Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. [7D](TODO.md#7d-scheduled-copies) starts scheduled copies. Compute, integrated graph costs and the [small-write comparison](TODO.md#follow-ups-from-6l) remain open.
+Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. [7D](#7d-scheduled-copies) starts scheduled copies. Compute, integrated graph costs and the [small-write comparison](TODO.md#follow-ups-from-6l) remain open.
 
 ## 7B. Dependencies and liveness
 

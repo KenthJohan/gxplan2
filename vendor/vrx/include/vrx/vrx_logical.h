@@ -50,10 +50,11 @@ typedef struct {
 
 /** @brief One logical version. A handle alone never selects a version. */
 typedef struct {
-	vrx_version_id_t  id;     /**< Stable result name. */
-	vrx_origin_t      origin; /**< Specifies initialization. */
-	vrx_region_t      extent; /**< Bounds and optional backing. */
-	vrx_frame_write_t write;  /**< Only for host and generated writes. */
+	vrx_version_id_t  id;       /**< Stable result name. */
+	vrx_origin_t      origin;   /**< Specifies initialization. */
+	vrx_region_t      extent;   /**< Bounds and optional backing. */
+	vrx_frame_write_t write;    /**< Only for host and generated writes. */
+	vrx_version_id_t  previous; /**< Partial buffer update. Inherit bytes outside explicit writes from this version. */
 } vrx_version_t;
 
 /** @brief Where an access occurs. */
@@ -152,7 +153,7 @@ typedef struct {
 /** @brief Logical work category. */
 typedef enum {
 	VRX_WORK_RENDER, /**< Phase group. */
-	VRX_WORK_COPY,   /**< Transfer reads and writes. */
+	VRX_WORK_COPY,   /**< One transfer read and one equal-length complete buffer write. */
 	VRX_WORK_COMPUTE /**< Shader operation. */
 } vrx_work_kind_t;
 

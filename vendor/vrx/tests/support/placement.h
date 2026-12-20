@@ -1,6 +1,5 @@
 #pragma once
-/* Private extension to the ID fixture. Expose readback usage only in the
- * test binary, and fail one slot wait before the mapping is published. */
+/* Inject failures before mapping and during instance generation. */
 #include "../../src/backend/vulkan/internal.h"
 #include "../../src/compiler/plan.h"
 
@@ -8,17 +7,8 @@ static vkx_placement_t placement;
 static bool            fail_wait, corrupt_generation;
 enum { PARTITION = 512 };
 
-extern __typeof__(vkCreateBuffer)       __real_vkCreateBuffer;
 extern __typeof__(vkWaitForFences)      __real_vkWaitForFences;
 extern __typeof__(vrx_gather_instances) __real_vrx_gather_instances;
-
-VkResult __wrap_vkCreateBuffer(VkDevice device, const VkBufferCreateInfo *info, const VkAllocationCallbacks *allocator, VkBuffer *out)
-{
-	VkBufferCreateInfo read = *info;
-	if (read.usage & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
-		read.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-	return __real_vkCreateBuffer(device, &read, allocator, out);
-}
 
 VkResult __wrap_vkWaitForFences(VkDevice device, uint32_t n, const VkFence *fences, VkBool32 all, uint64_t timeout)
 {

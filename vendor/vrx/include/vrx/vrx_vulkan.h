@@ -103,7 +103,7 @@ bool vrx_vulkan_material(vrx_renderer_t *renderer, const vrx_vulkan_material_t *
 /** @brief Register borrowed storage.
  * @param renderer Native renderer.
  * @param buffer Borrowed GPU buffer.
- * @param desc Actual size and usage.
+ * @param desc Actual size and graphics usage. Supply native transfer usage for scheduled copy operands.
  * @param out New handle.
  * @return True on success.
  */
@@ -134,7 +134,7 @@ bool vrx_vulkan_build_pipeline(vrx_backend_t *backend, const vrx_vulkan_pipeline
 /** @brief Register explicit borrowed storage.
  * @param backend Native backend.
  * @param buffer Borrowed GPU buffer.
- * @param desc Actual size and usage.
+ * @param desc Actual size and graphics usage. Supply native transfer usage for scheduled copy operands.
  * @param out New handle.
  * @return True on success.
  */

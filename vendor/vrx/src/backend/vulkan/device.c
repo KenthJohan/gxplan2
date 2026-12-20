@@ -274,6 +274,8 @@ void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d, vrx_resource_
 {
 	vkx_t             *s     = context;
 	VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	if (d->memory == VRX_MEMORY_GPU)
+		flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
 	switch (d->usage) {
 	case VRX_BUFFER_VERTEX:
 		flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;

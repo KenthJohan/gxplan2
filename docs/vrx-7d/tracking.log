@@ -1,0 +1,124 @@
+reference inputs=100000
+tracking calls=256 checks=255 ns=6371
+tracking calls=200232 checks=22997120 ns=12436156
+tracking calls=1 checks=0 ns=151
+tracking calls=200232 checks=22997120 ns=12444260
+tracking calls=200232 checks=22997120 ns=12448111
+tracking calls=200232 checks=22997120 ns=12416503
+tracking calls=1 checks=0 ns=190
+timestamp_device=NVIDIA GeForce RTX 5080
+image=1 crc=4eca719e
+image=4 crc=4eca719e
+vk_peak_B=146384896 window_start=0 window_end=0 window_cpu=0 setup_ns=222348462 rss_B=326275072 vk_B=146384896
+instance_ns=103524 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=4525238 validation_ns=2564159 replay_ns=62680811 wait_ns=0 digest=4129821412 frame=1 prepare_ns=3979103 prepare_cpu_ns=3987680 begin_ns=3817 pack_ns=802015 record_ns=3936383 compile_ns=7600967 submit_ns=104223604 wall_ns=116568439 cpu_ns=116661133 latency_ns=118802780 t1_B=8000000 t2_B=6800204 peak_B=36325456 draws=100000
+instance_ns=112862 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=1233154 validation_ns=2541737 replay_ns=58991562 wait_ns=0 digest=2383379511 frame=2 prepare_ns=630101 prepare_cpu_ns=644790 begin_ns=2104 pack_ns=887214 record_ns=1349992 compile_ns=2766860 submit_ns=100551125 wall_ns=105557415 cpu_ns=105629225 latency_ns=0 t1_B=8000000 t2_B=6800204 peak_B=36325456 draws=100000
+instance_ns=121007 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=1224256 validation_ns=2569029 replay_ns=62486647 wait_ns=0 digest=3865672652 frame=3 prepare_ns=661941 prepare_cpu_ns=662773 begin_ns=2695 pack_ns=989406 record_ns=1347046 compile_ns=2745270 submit_ns=104054967 wall_ns=109139634 cpu_ns=109246173 latency_ns=0 t1_B=8000000 t2_B=6800204 peak_B=36325456 draws=100000
+instance_ns=109255 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=1221882 validation_ns=2577826 replay_ns=59359371 wait_ns=4819 digest=1861824590 frame=4 prepare_ns=663394 prepare_cpu_ns=664195 begin_ns=7985 pack_ns=947366 record_ns=1356755 compile_ns=2784022 submit_ns=100937360 wall_ns=106033669 cpu_ns=106143886 latency_ns=0 t1_B=8000000 t2_B=6800204 peak_B=36325456 draws=100000
+gpu_frame=1 gpu_ns=2088768 regions=3 bytes=14600000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=14600000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=1797786534767952896
+gpu_frame=2 gpu_ns=2115008 regions=3 bytes=14600000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=14600000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=121246400
+gpu_frame=3 gpu_ns=2375200 regions=3 bytes=14600000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=14600000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=110074176
+gpu_frame=4 gpu_ns=2091808 regions=3 bytes=14600000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=14600000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=106413984
+resident api=0 inputs=100000
+tracking calls=256 checks=255 ns=6303
+tracking calls=4 checks=5 ns=160
+tracking calls=200228 checks=22597114 ns=8859045
+tracking calls=1 checks=0 ns=161
+tracking calls=200228 checks=22597114 ns=8847701
+tracking calls=200228 checks=22597114 ns=8838492
+tracking calls=200228 checks=22597114 ns=8867204
+tracking calls=1 checks=0 ns=140
+timestamp_device=NVIDIA GeForce RTX 5080
+image=1 crc=4eca719e
+image=4 crc=4eca719e
+vk_peak_B=133185856 window_start=0 window_end=0 window_cpu=0 setup_ns=219619483 rss_B=301916160 vk_B=133185856
+instance_ns=103244 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=4334881 validation_ns=2158529 replay_ns=59217665 wait_ns=0 digest=1567001701 frame=1 prepare_ns=4219675 prepare_cpu_ns=4226297 begin_ns=5681 pack_ns=505789 record_ns=4207141 compile_ns=7498195 submit_ns=100352723 wall_ns=112569979 cpu_ns=112691094 latency_ns=114692651 t1_B=8000000 t2_B=6800140 peak_B=29725268 draws=100000
+instance_ns=118673 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=1219287 validation_ns=2188335 replay_ns=55797841 wait_ns=0 digest=797568925 frame=2 prepare_ns=635121 prepare_cpu_ns=638627 begin_ns=7925 pack_ns=503144 record_ns=1350573 compile_ns=2872568 submit_ns=98269416 wall_ns=103004296 cpu_ns=103148185 latency_ns=0 t1_B=8000000 t2_B=6800140 peak_B=29725268 draws=100000
+instance_ns=107983 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=1224216 validation_ns=2153629 replay_ns=59089104 wait_ns=0 digest=2690181476 frame=3 prepare_ns=645721 prepare_cpu_ns=646964 begin_ns=7895 pack_ns=569598 record_ns=1353629 compile_ns=2559351 submit_ns=100223821 wall_ns=104714655 cpu_ns=104815202 latency_ns=0 t1_B=8000000 t2_B=6800140 peak_B=29725268 draws=100000
+instance_ns=108764 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=1206894 validation_ns=2165912 replay_ns=55730133 wait_ns=6081 digest=2309448611 frame=4 prepare_ns=665438 prepare_cpu_ns=675007 begin_ns=9558 pack_ns=310673 record_ns=1348710 compile_ns=2512152 submit_ns=96895107 wall_ns=101076471 cpu_ns=101183039 latency_ns=0 t1_B=8000000 t2_B=6800140 peak_B=29725268 draws=100000
+gpu_frame=1 gpu_ns=1964928 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=1797786535544440064
+gpu_frame=2 gpu_ns=2020736 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=119816960
+gpu_frame=3 gpu_ns=1980544 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=105340096
+gpu_frame=4 gpu_ns=1987936 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=101747648
+resident api=1 inputs=100000
+tracking calls=256 checks=255 ns=6307
+tracking calls=4 checks=5 ns=160
+tracking calls=200228 checks=22597114 ns=9145530
+tracking calls=1 checks=0 ns=110
+tracking calls=200228 checks=22597114 ns=8731888
+tracking calls=200228 checks=22597114 ns=8780960
+tracking calls=200228 checks=22597114 ns=8712806
+tracking calls=1 checks=0 ns=270
+timestamp_device=NVIDIA GeForce RTX 5080
+image=1 crc=4eca719e
+image=4 crc=4eca719e
+vk_peak_B=133184320 window_start=0 window_end=0 window_cpu=0 setup_ns=213042777 rss_B=282607616 vk_B=133184320
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=0 digest=0 frame=1 prepare_ns=4120989 prepare_cpu_ns=4128965 begin_ns=260 pack_ns=1144046 record_ns=59398525 compile_ns=0 submit_ns=22312 wall_ns=60566806 cpu_ns=60625756 latency_ns=62978640 t1_B=0 t2_B=0 peak_B=0 draws=100000
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=0 digest=0 frame=2 prepare_ns=582472 prepare_cpu_ns=583675 begin_ns=130 pack_ns=468649 record_ns=55305237 compile_ns=0 submit_ns=18986 wall_ns=55793122 cpu_ns=55850010 latency_ns=0 t1_B=0 t2_B=0 peak_B=0 draws=100000
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=0 digest=0 frame=3 prepare_ns=734347 prepare_cpu_ns=735319 begin_ns=171 pack_ns=489187 record_ns=58907083 compile_ns=0 submit_ns=22011 wall_ns=59418543 cpu_ns=59493684 latency_ns=0 t1_B=0 t2_B=0 peak_B=0 draws=100000
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=3877 digest=0 frame=4 prepare_ns=593413 prepare_cpu_ns=594235 begin_ns=4508 pack_ns=505238 record_ns=55326036 compile_ns=0 submit_ns=10790 wall_ns=55846682 cpu_ns=55903561 latency_ns=0 t1_B=0 t2_B=0 peak_B=0 draws=100000
+gpu_frame=1 gpu_ns=2259264 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=1797786536250898688
+gpu_frame=2 gpu_ns=2041120 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=71464640
+gpu_frame=3 gpu_ns=1959008 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=60087776
+gpu_frame=4 gpu_ns=2008800 regions=1 bytes=8000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=8000000 addresses=100000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=400000 vk_vertex=100000 vk_index=100000 passes=1 native_draws=100000 native_instances=100000 end_interval_ns=56480448
+reference inputs=1000000
+tracking calls=256 checks=255 ns=6354
+tracking calls=2002246 checks=2245646451 ns=512291252
+tracking calls=1 checks=0 ns=100
+tracking calls=2002246 checks=2245646451 ns=517480958
+tracking calls=2002246 checks=2245646451 ns=509527060
+tracking calls=2002246 checks=2245646451 ns=940300256
+tracking calls=1 checks=0 ns=141
+timestamp_device=NVIDIA GeForce RTX 5080
+image=1 crc=9ba34d29
+image=4 crc=9ba34d29
+vk_peak_B=1077455616 window_start=0 window_end=0 window_cpu=0 setup_ns=250412943 rss_B=2235949056 vk_B=1077455616
+instance_ns=3509653 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=35158277 validation_ns=27907146 replay_ns=1021127804 wait_ns=0 digest=150732404 frame=1 prepare_ns=42592321 prepare_cpu_ns=42619022 begin_ns=361047 pack_ns=11384464 record_ns=40808866 compile_ns=75590666 submit_ns=1440117980 wall_ns=1568265077 cpu_ns=1568616385 latency_ns=1589423925 t1_B=80000000 t2_B=68000204 peak_B=363250456 draws=1000000
+instance_ns=3336047 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=12982101 validation_ns=25724883 replay_ns=992742081 wait_ns=0 digest=928260224 frame=2 prepare_ns=6346273 prepare_cpu_ns=6348558 begin_ns=47148 pack_ns=11820963 record_ns=14283722 compile_ns=33304450 submit_ns=1410283578 wall_ns=1469740443 cpu_ns=1469509939 latency_ns=0 t1_B=80000000 t2_B=68000204 peak_B=363250456 draws=1000000
+instance_ns=3256408 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=11895181 validation_ns=25909238 replay_ns=1025148465 wait_ns=0 digest=3855243092 frame=3 prepare_ns=6693495 prepare_cpu_ns=6694377 begin_ns=55474 pack_ns=12959389 record_ns=14073988 compile_ns=31936394 submit_ns=1440554178 wall_ns=1499579933 cpu_ns=1499573553 latency_ns=0 t1_B=80000000 t2_B=68000204 peak_B=363250456 draws=1000000
+instance_ns=3347148 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=11903918 validation_ns=25788872 replay_ns=1367999276 wait_ns=44624 digest=3059000647 frame=4 prepare_ns=6671303 prepare_cpu_ns=6672575 begin_ns=101250 pack_ns=10247181 record_ns=13761943 compile_ns=31785431 submit_ns=1783621504 wall_ns=1839518060 cpu_ns=1839415430 latency_ns=0 t1_B=80000000 t2_B=68000204 peak_B=363250456 draws=1000000
+gpu_frame=1 gpu_ns=21017376 regions=3 bytes=146000000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=146000000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1797786538445120512
+gpu_frame=2 gpu_ns=23029184 regions=3 bytes=146000000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=146000000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1513304768
+gpu_frame=3 gpu_ns=23208224 regions=3 bytes=146000000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=146000000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1506462880
+gpu_frame=4 gpu_ns=21088288 regions=3 bytes=146000000 pairs=1 src0=14 dst0=1 regions0=3 bytes0=146000000 addresses=0 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=0 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1844073184
+resident api=0 inputs=1000000
+tracking calls=256 checks=255 ns=6383
+tracking calls=4 checks=5 ns=280
+tracking calls=2002242 checks=2241646445 ns=508064440
+tracking calls=1 checks=0 ns=321
+tracking calls=2002242 checks=2241646445 ns=518375114
+tracking calls=2002242 checks=2241646445 ns=505664785
+tracking calls=2002242 checks=2241646445 ns=520160969
+tracking calls=1 checks=0 ns=110
+timestamp_device=NVIDIA GeForce RTX 5080
+image=1 crc=9ba34d29
+image=4 crc=9ba34d29
+vk_peak_B=811239040 window_start=0 window_end=0 window_cpu=0 setup_ns=262378487 rss_B=1973919744 vk_B=811239040
+instance_ns=3575006 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=34958692 validation_ns=22158112 replay_ns=1011150399 wait_ns=0 digest=17306341 frame=1 prepare_ns=42413125 prepare_cpu_ns=42479421 begin_ns=368962 pack_ns=5708147 record_ns=40720049 compile_ns=73846354 submit_ns=1424766585 wall_ns=1545410639 cpu_ns=1545827520 latency_ns=1565276281 t1_B=80000000 t2_B=68000140 peak_B=297250268 draws=1000000
+instance_ns=3448208 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=11929406 validation_ns=21564078 replay_ns=986754289 wait_ns=0 digest=257477498 frame=2 prepare_ns=5808254 prepare_cpu_ns=5809698 begin_ns=45264 pack_ns=5925535 record_ns=13637049 compile_ns=29416287 submit_ns=1398296685 wall_ns=1447321411 cpu_ns=1447408064 latency_ns=0 t1_B=80000000 t2_B=68000140 peak_B=297250268 draws=1000000
+instance_ns=3458016 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=11889040 validation_ns=22148445 replay_ns=1024785305 wait_ns=0 digest=929818697 frame=3 prepare_ns=6134928 prepare_cpu_ns=6136210 begin_ns=53160 pack_ns=5581880 record_ns=13493620 compile_ns=29909241 submit_ns=1436508409 wall_ns=1485546992 cpu_ns=1485428328 latency_ns=0 t1_B=80000000 t2_B=68000140 peak_B=297250268 draws=1000000
+instance_ns=3531243 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=11897246 validation_ns=21154309 replay_ns=999744645 wait_ns=45555 digest=3012468909 frame=4 prepare_ns=6146028 prepare_cpu_ns=6147181 begin_ns=100418 pack_ns=5230241 record_ns=13507396 compile_ns=30029607 submit_ns=1410732290 wall_ns=1459600524 cpu_ns=1459515125 latency_ns=0 t1_B=80000000 t2_B=68000140 peak_B=297250268 draws=1000000
+gpu_frame=1 gpu_ns=19706560 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1797786545397633280
+gpu_frame=2 gpu_ns=20981440 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1488149632
+gpu_frame=3 gpu_ns=21030272 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1491737440
+gpu_frame=4 gpu_ns=19907072 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1464612960
+resident api=1 inputs=1000000
+tracking calls=256 checks=255 ns=6515
+tracking calls=4 checks=5 ns=170
+tracking calls=2002242 checks=2241646445 ns=505761441
+tracking calls=1 checks=0 ns=270
+tracking calls=2002242 checks=2241646445 ns=503073768
+tracking calls=2002242 checks=2241646445 ns=512746482
+tracking calls=2002242 checks=2241646445 ns=512603061
+tracking calls=1 checks=0 ns=120
+timestamp_device=NVIDIA GeForce RTX 5080
+image=1 crc=9ba34d29
+image=4 crc=9ba34d29
+vk_peak_B=677019776 window_start=0 window_end=0 window_cpu=0 setup_ns=263104119 rss_B=1788493824 vk_B=677019776
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=0 digest=0 frame=1 prepare_ns=41857032 prepare_cpu_ns=41919188 begin_ns=1342 pack_ns=14952367 record_ns=1002949156 compile_ns=0 submit_ns=140904 wall_ns=1018046153 cpu_ns=1018483691 latency_ns=1037905003 t1_B=0 t2_B=0 peak_B=0 draws=1000000
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=0 digest=0 frame=2 prepare_ns=5934110 prepare_cpu_ns=5936555 begin_ns=951 pack_ns=9036430 record_ns=967699929 compile_ns=0 submit_ns=95759 wall_ns=976833811 cpu_ns=977247039 latency_ns=0 t1_B=0 t2_B=0 peak_B=0 draws=1000000
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=0 digest=0 frame=3 prepare_ns=6158181 prepare_cpu_ns=6159353 begin_ns=1092 pack_ns=10418903 record_ns=1024331013 compile_ns=0 submit_ns=139421 wall_ns=1034890899 cpu_ns=1035093352 latency_ns=0 t1_B=0 t2_B=0 peak_B=0 draws=1000000
+instance_ns=0 host_regions=0 host_B=0 direct_regions=0 direct_B=0 staging_flags=0 storage_flags=0 emit_ns=0 validation_ns=0 replay_ns=0 wait_ns=47008 digest=0 frame=4 prepare_ns=6173349 prepare_cpu_ns=6174531 begin_ns=48401 pack_ns=9840247 record_ns=990163945 compile_ns=0 submit_ns=80761 wall_ns=1000134226 cpu_ns=1000410885 latency_ns=0 t1_B=0 t2_B=0 peak_B=0 draws=1000000
+gpu_frame=1 gpu_ns=19715744 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1797786551399157760
+gpu_frame=2 gpu_ns=21258944 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1017961600
+gpu_frame=3 gpu_ns=20923680 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1040739776
+gpu_frame=4 gpu_ns=19891840 regions=1 bytes=80000000 pairs=1 src0=14 dst0=1 regions0=1 bytes0=80000000 addresses=1000000 storage_writes=0 uniform_writes=0 material_writes=0 pushes=0 per_page=447 vk_pipeline=1 vk_sets=4000000 vk_vertex=1000000 vk_index=1000000 passes=1 native_draws=1000000 native_instances=1000000 end_interval_ns=1005286432

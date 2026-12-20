@@ -16,8 +16,8 @@
 
 /** @brief Compilation policy, independent of the caller's ordering contract. */
 typedef enum {
-	VRX_COMPILE_OPTIMIZED, /**< Combine compatible adjacent draws and uploads. */
-	VRX_COMPILE_REFERENCE, /**< Emit individual draws and separate uploads. */
+	VRX_COMPILE_OPTIMIZED, /**< Combine compatible adjacent draws and copies. */
+	VRX_COMPILE_REFERENCE, /**< Emit individual draws and separate copies. */
 } vrx_compile_mode_t;
 
 /** @brief Statistics for one successful compile, including its sorted input. */
@@ -30,10 +30,10 @@ typedef struct {
 	uint32_t material_changes;  /**< Material binds. */
 	uint64_t sampler_changes;   /**< Bound fragment texture/sampler pairs. */
 	uint64_t buffer_changes;    /**< Vertex, index and storage binds. */
-	uint32_t requested_copies;  /**< Successful staging allocations. */
-	uint32_t emitted_copies;    /**< Physical uploads. */
-	uint64_t useful_bytes;      /**< Requested staging bytes. */
-	uint64_t transferred_bytes; /**< Physical upload bytes. */
+	uint32_t requested_copies;  /**< Staging allocations and live scheduled copies. */
+	uint32_t emitted_copies;    /**< T2 uploads and device copies. */
+	uint64_t useful_bytes;      /**< Useful upload and scheduled copy bytes. */
+	uint64_t transferred_bytes; /**< T2 upload and device copy bytes. */
 	uint64_t peak_bytes;        /**< Frame working set as defined in the README. */
 	uint64_t t1_bytes;          /**< Occupied worker packet bytes. */
 	uint64_t gather_ns;         /**< Gather joined worker packets. */

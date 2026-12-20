@@ -18,6 +18,7 @@ void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list)
 			free(w->phases[i].batches);
 		free(w->phases);
 		free(w->copies.commands);
+		free(w->copies.device);
 		free(w);
 	}
 	memset(list, 0, sizeof(*list));
@@ -31,6 +32,23 @@ void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list)
 	list->staging_size  = 0;
 	list->plan_revision = 0;
 	list->stats         = (vrx_compile_stats_t){0};
+}
+
+/* One physical phase per live graph render. Keep submission validation
+ * independent of both T1 lifetime and mutable compiler scratch. */
+static bool freeze_renders(vrx_upload_plan_t *plan, const vrx_workspace_t *w)
+{
+	const vrx_schedule_t *s = &w->schedule;
+	if (s->pass_count > plan->render_capacity) {
+		vrx_scheduled_render_t *p = realloc(plan->renders, s->pass_count * sizeof(*p));
+		if (!p)
+			return false;
+		plan->renders         = p;
+		plan->render_capacity = s->pass_count;
+	}
+	for (uint32_t i = 0; i < s->pass_count; ++i)
+		plan->renders[i] = (vrx_scheduled_render_t){s->passes[i].color, w->phases[i].used};
+	return true;
 }
 
 static bool prepare_phases(vrx_workspace_t *w)
@@ -189,7 +207,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	bool               draws = false;
 	for (size_t i = 0; i < r->limits.workers; ++i)
 		draws |= r->workers[i].count != 0;
-	vrx_uploads_prepare(plan, draws);
+	vrx_uploads_prepare(plan, draws || r->graph);
 	if (!list->workspace)
 		list->workspace = calloc(1, sizeof(*list->workspace));
 	vrx_workspace_t     *w     = list->workspace;
@@ -237,7 +255,10 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
 		goto fail;
 	stats->instance_ns = elapsed(clock_ns, &stage);
-	plan->empty        = !s->pass_count;
+	plan->graph        = r->graph != NULL;
+	plan->render_count = s->pass_count;
+	if (plan->graph && !freeze_renders(plan, w))
+		goto fail;
 	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
 	stats->copy_ns     = elapsed(clock_ns, &stage);
@@ -250,7 +271,10 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	list->staging_size  = plan->used.staging;
 	list->plan_revision = plan->revision;
 	vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
-	stats->peak_bytes += vrx_uploads_working_bytes(plan) + r->transforms->capacity + list->head + w->copies.count * sizeof(*w->copies.commands);
+	stats->requested_copies += plan->scheduled_count;
+	for (uint32_t i = 0; i < plan->scheduled_count; ++i)
+		stats->useful_bytes += plan->scheduled[i].source.byte_size;
+	stats->peak_bytes += w->copies.device_count * sizeof(*w->copies.device) + vrx_uploads_working_bytes(plan) + r->transforms->capacity + list->head + w->copies.count * sizeof(*w->copies.commands);
 	stats->compile_ns = now_ns(clock_ns) - start;
 	return true;
 fail:

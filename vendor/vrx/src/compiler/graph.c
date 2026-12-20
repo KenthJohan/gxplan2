@@ -30,8 +30,9 @@ static bool inputs(const vrx_recording_t *r)
 		if (v->extent.kind != VRX_BUFFER_RANGE || v->origin == VRX_HOST_WRITE)
 			continue;
 		for (unsigned j = 0; j < VRX_FRAME_ARENAS; ++j)
-			if (v->extent.buffer.buffer.id == ring->uploads->buffers[j].id)
-				return vrx_logical_fail("frame buffer requires producer version", NULL, v->id, NULL, 0);
+			if (v->extent.buffer.buffer.id == ring->uploads->buffers[j].id &&
+			    (v->origin != VRX_PRODUCED || !vrx_uploads_cover(ring->uploads, j, v->extent.buffer)))
+				return vrx_logical_fail("frame buffer requires producer version or covered result", NULL, v->id, NULL, 0);
 	}
 	return true;
 }
@@ -123,23 +124,64 @@ static bool reserve(vrx_schedule_t *s, uint32_t count)
 	return true;
 }
 
-/* The graph's topological order already incorporates every live
- * constraint. A physical pass per group preserves intervening operations
- * even when a logical phase resumes on the other side of a different pass. */
-static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_graph_t *graph)
+/* Explicit order survives culling. End a merge interval before any
+ * successor of such an edge, even for adjacent disjoint writes. */
+static bool order_boundary(const vrx_graph_t *graph, vrx_work_id_t id)
 {
-	if (!reserve(s, graph->live_count))
+	size_t lo = 0, hi = graph->dependency_count;
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+		if (graph->dependencies[mid].before < id)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	for (; lo < graph->dependency_count && graph->dependencies[lo].before == id; ++lo)
+		if (graph->dependencies[lo].reasons & VRX_DEP_ORDER)
+			return true;
+	return false;
+}
+
+/* One physical pass per live render group. Each live transfer records
+ * the number of such passes preceding it in the same topological order. */
+static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_graph_t *graph, const vrx_recording_t *r)
+{
+	vrx_upload_plan_t *plan   = r->transforms->ring->uploads;
+	uint32_t           copies = 0;
+	for (uint32_t i = 0; i < graph->live_count; ++i)
+		copies += graph->schedule[i]->work->kind == VRX_WORK_COPY;
+	if (copies > plan->scheduled_capacity) {
+		vrx_scheduled_copy_t *p = realloc(plan->scheduled, copies * sizeof(*p));
+		if (!p)
+			return vrx_logical_fail("copy schedule allocation failed", NULL, 0, NULL, 0);
+		plan->scheduled          = p;
+		plan->scheduled_capacity = copies;
+	}
+	if (!reserve(s, graph->live_count - copies))
 		return vrx_logical_fail("graph schedule allocation failed", NULL, 0, NULL, 0);
 	vrx_texture_view_t target = {.mip_count = 1, .layer_count = 1, .aspects = VRX_ASPECT_COLOR};
 	vrx_version_id_t   stored = 0;
-	uint32_t           count  = 0;
+	uint32_t           count = 0, passes = 0;
+	bool               join = false;
 	for (uint32_t i = 0; i < graph->live_count; ++i) {
 		const vrx_work_group_t *group = graph->schedule[i];
 		const vrx_work_t       *w     = group->work;
-		if (w->kind != VRX_WORK_RENDER || group->requirements || w->scratch_bytes || w->access_count || w->render->attachment_count != 1)
+		if (group->requirements || w->scratch_bytes)
+			return vrx_logical_fail("unsupported live operation", w, 0, NULL, 0);
+		if (w->kind == VRX_WORK_COPY) {
+			const vrx_access_t *a   = group->accesses;
+			vrx_buffer_slice_t  src = a[0].range.buffer, dst = a[1].range.buffer;
+			if (!vrx_registry_pin_copy(r->resources, src, dst))
+				return vrx_logical_fail("invalid scheduled buffer copy", w, a[0].version, NULL, a[1].version);
+			plan->scheduled[plan->scheduled_count++] = (vrx_scheduled_copy_t){src, dst, passes, join && !group->observable};
+			join                                     = !group->observable && !order_boundary(graph, w->id);
+			continue;
+		}
+		join = false;
+		if (w->kind != VRX_WORK_RENDER || w->access_count || w->render->attachment_count != 1)
 			return vrx_logical_fail("unsupported live operation", w, 0, NULL, 0);
 		const vrx_attachment_t *a = w->render->attachments;
-		if (!i)
+		if (!passes)
 			target.texture = a->view.texture;
 		if (!target.texture.id || !same_view(a->view, target))
 			return vrx_logical_fail("expected one frame color target", w, a->output, NULL, 0);
@@ -153,9 +195,9 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_gra
 		stored                       = a->store == VRX_STORE ? a->output : 0;
 		vrx_color_attachment_t color = {.load = a->load, .store = a->store};
 		memcpy(color.clear, a->clear, sizeof(color.clear));
-		s->graph_passes[i] = (vrx_pass_t){color, i, 1};
-		s->graph_phases[i] = (vrx_phase_desc_t){group->order};
-		uint32_t n         = w->render->draw_count;
+		s->graph_passes[passes]   = (vrx_pass_t){color, passes, 1};
+		s->graph_phases[passes++] = (vrx_phase_desc_t){group->order};
+		uint32_t n                = w->render->draw_count;
 		if (n) {
 			uint32_t first = s->offsets[group - logical->groups];
 			memcpy(s->scratch + count, s->entries + first, n * sizeof(*s->entries));
@@ -163,7 +205,10 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_gra
 		}
 	}
 	for (uint32_t i = 0; i < logical->desc->root_count; ++i) {
-		vrx_version_id_t id = logical->desc->roots[i].version;
+		vrx_version_id_t     id = logical->desc->roots[i].version;
+		const vrx_version_t *v  = logical->desc->versions + vrx_version_index(logical, id);
+		if (v->extent.kind == VRX_BUFFER_RANGE && v->origin == VRX_PRODUCED && vrx_registry_gpu_range(r->resources, v->extent.buffer))
+			continue;
 		if (id != stored)
 			return vrx_logical_fail("unavailable frame output", NULL, id, NULL, stored);
 	}
@@ -175,11 +220,17 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_gra
 	s->scratch       = tmp;
 	s->passes        = s->graph_passes;
 	s->phases        = s->graph_phases;
-	s->pass_count = s->phase_count = graph->live_count;
+	s->pass_count = s->phase_count = passes;
 	s->count                       = count;
 	s->offsets[0]                  = 0;
-	for (uint32_t i = 0; i < graph->live_count; ++i)
-		s->offsets[i + 1] = s->offsets[i] + graph->schedule[i]->work->render->draw_count;
+	uint32_t phase                 = 0;
+	for (uint32_t i = 0; i < graph->live_count; ++i) {
+		const vrx_work_t *w = graph->schedule[i]->work;
+		if (w->kind == VRX_WORK_RENDER) {
+			s->offsets[phase + 1] = s->offsets[phase] + w->render->draw_count;
+			++phase;
+		}
+	}
 	return true;
 }
 
@@ -191,7 +242,7 @@ bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_s
 	vrx_graph_t *graph = NULL;
 	if (inputs(r) && check_groups(s, logical, r, snapshot))
 		graph = vrx_graph_build(logical);
-	bool ok = graph && lower(s, logical, graph);
+	bool ok = graph && lower(s, logical, graph, r);
 	if (ok)
 		stats->peak_bytes += r->group_count * sizeof(vrx_name_t) + s->pass_count * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t));
 	vrx_graph_free(graph);

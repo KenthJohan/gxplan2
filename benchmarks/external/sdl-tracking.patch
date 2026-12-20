@@ -1,0 +1,35 @@
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -2446,0 +2447 @@
++            TRACK_SEARCH(commandBuffer->count - i); \
+@@ -2450 +2451 @@
+-                                                                \
++    TRACK_SEARCH(commandBuffer->count); \
+@@ -2462 +2463,4 @@
+-static void VULKAN_INTERNAL_TrackBuffer(
++// Single-thread probe for ordinary buffers, excluding the pending-transfer list.
++static _Thread_local Uint64 tracking_calls, tracking_checks, tracking_ns;
++#define TRACK_SEARCH(n) tracking_checks += (n)
++static void TrackBufferMeasured(
+@@ -2474,0 +2479,12 @@
++#undef TRACK_SEARCH
++#define TRACK_SEARCH(n) ((void)0)
++static void VULKAN_INTERNAL_TrackBuffer(
++    VulkanCommandBuffer *commandBuffer,
++    VulkanBuffer *buffer)
++{
++    Uint64 start = SDL_GetTicksNS();
++    TrackBufferMeasured(commandBuffer, buffer);
++    tracking_ns += SDL_GetTicksNS() - start;
++    ++tracking_calls;
++}
++
+@@ -2598,0 +2615 @@
++#undef TRACK_SEARCH
+@@ -10865,0 +10883,6 @@
++
++    if (tracking_calls) {
++        SDL_Log("tracking calls=%llu checks=%llu ns=%llu", (unsigned long long)tracking_calls,
++                (unsigned long long)tracking_checks, (unsigned long long)tracking_ns);
++        tracking_calls = tracking_checks = tracking_ns = 0;
++    }

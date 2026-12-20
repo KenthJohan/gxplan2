@@ -5,6 +5,7 @@
 typedef enum {
 	VRX_T2OP_BEGIN_COPY_PASS,
 	VRX_T2OP_UPLOAD_BUFFER,
+	VRX_T2OP_COPY_BUFFER,
 	VRX_T2OP_END_COPY_PASS,
 	VRX_T2OP_BEGIN_RENDER_PASS,
 	VRX_T2OP_END_RENDER_PASS,
@@ -40,6 +41,13 @@ typedef struct {
 	uint64_t           source_generation; /**< Generation of these slot mappings. */
 	vrx_buffer_slice_t destination;       /**< GPU range including four-byte transfer padding. */
 } vrx_t2cmd_upload_buffer_t;
+
+/* Scheduled device transfer. The source length equals the destination length. */
+typedef struct {
+	uint32_t            op, source_offset;
+	vrx_buffer_handle_t source;
+	vrx_buffer_slice_t  destination;
+} vrx_t2cmd_copy_buffer_t;
 
 /** @brief Pipeline or material handle binding command. */
 typedef struct {

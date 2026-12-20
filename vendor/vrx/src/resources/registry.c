@@ -273,6 +273,55 @@ const vrx_buffer_slice_t *transforms)
 	return true;
 }
 
+/* Copy declarations become complete at producer join. A retry may use a
+ * released allocation only if the recording still owns its original pin. */
+static bool gpu_range(const vrx_upload_plan_t *plan, uint32_t slot, vrx_buffer_usage_t usage, uint32_t bytes, vrx_buffer_slice_t slice)
+{
+	return (usage == VRX_BUFFER_VERTEX || usage == VRX_BUFFER_INDEX || usage == VRX_BUFFER_STORAGE) &&
+	       slice.byte_size &&
+	       (uint64_t)slice.byte_offset + slice.byte_size <= bytes &&
+	       (slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(plan, slot, slice));
+}
+
+bool vrx_registry_gpu_range(const vrx_resources_t *r, vrx_buffer_slice_t slice)
+{
+	uint32_t slot = slot_of(slice.buffer);
+	if (slot >= SLOT_COUNT || !r->slots[slot])
+		return false;
+	const allocation_t *a = r->slots[slot];
+	return a->handle.id == slice.buffer.id && gpu_range(r->ring->uploads, slot, a->desc.usage, a->desc.byte_size, slice);
+}
+
+static bool transfer_aligned(vrx_buffer_slice_t slice)
+{
+	return !((slice.byte_offset | slice.byte_size) & 3u);
+}
+
+bool vrx_registry_pin_copy(vrx_resources_t *r, vrx_buffer_slice_t source, vrx_buffer_slice_t destination)
+{
+	vrx_buffer_slice_t operands[] = {source, destination};
+	uint32_t           pins       = 0;
+	for (unsigned i = 0; i < 2; ++i) {
+		vrx_buffer_slice_t s    = operands[i];
+		uint32_t           slot = slot_of(s.buffer);
+		if (!transfer_aligned(s) || !vrx_registry_gpu_range(r, s))
+			return false;
+		if (slot >= VRX_FRAME_ARENAS)
+			pins |= 1u << slot;
+	}
+	atomic_fetch_or_explicit(&r->recording, pins, memory_order_relaxed);
+	return true;
+}
+
+bool vrx_registry_transfer(const vrx_snapshot_t *r, vrx_buffer_slice_t slice)
+{
+	uint32_t slot = slot_of(slice.buffer);
+	if (slot >= SLOT_COUNT)
+		return false;
+	const vrx_resolved_buffer_t *a = &r->buffers[slot];
+	return transfer_aligned(slice) && a->handle.id == slice.buffer.id && gpu_range(r->uploads, slot, a->usage, a->bytes, slice);
+}
+
 /* Resolve every pinned allocation once per trust boundary. Released pins
  * still reference the original allocation until submission or cancellation. */
 void vrx_registry_resolve(const vrx_resources_t *r, vrx_snapshot_t *out)

@@ -10,6 +10,7 @@ typedef struct {
 	size_t                  uniform_count;
 	uint32_t                material_span;
 	uint32_t                buffers;
+	bool                    renders;
 	uint64_t                pipelines[VRX_PIN_WORDS], materials[VRX_PIN_WORDS];
 } vrx_validated_frame_t;
 

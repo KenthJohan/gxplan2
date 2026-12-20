@@ -208,6 +208,17 @@ static bool declarations(builder_t *b)
 	}
 	if (!vrx_index_work(d, b->work) || !unique(b->versions, d->version_count) || !membership(b))
 		return false;
+	for (uint32_t i = 0; i < d->version_count; ++i) {
+		const vrx_version_t *v = d->versions + i;
+		if (!v->previous)
+			continue;
+		const vrx_version_t *old    = version(b, v->previous);
+		vrx_region_t         extent = v->extent;
+		if (!old || v->origin != VRX_PRODUCED || extent.kind != VRX_BUFFER_RANGE ||
+		    !extent.buffer.buffer.id || !vrx_region_resolve(old->extent, &extent) ||
+		    old->extent.buffer.byte_size != extent.buffer.byte_size)
+			return vrx_logical_fail("invalid partial update", NULL, v->id, NULL, v->previous);
+	}
 	for (uint32_t i = 0; i < d->edge_count; ++i)
 		if (!group(b, d->edges[i].before) || !group(b, d->edges[i].after))
 			return false;
@@ -265,7 +276,7 @@ static bool add(expansion_t *e, vrx_access_t a)
 	const builder_t     *b    = e->builder;
 	const vrx_version_t *v    = version(b, a.version);
 	bool                 read = a.intent == VRX_READ || a.intent == VRX_READ_PREFIX;
-	if (!v || (unsigned)a.intent > VRX_WRITE_PREFIX || (!read && v->origin != VRX_PRODUCED) ||
+	if (!v || (unsigned)a.intent > VRX_WRITE_PREFIX || (!read && (v->origin != VRX_PRODUCED || (v->previous && a.intent != VRX_WRITE))) ||
 	    !vrx_region_resolve(v->extent, &a.range) || !compatible(e->group->work->kind, &a, read))
 		return vrx_logical_fail(read ? "undeclared or invalid read" : "undeclared or invalid write", e->group->work, a.version, NULL, 0);
 	const vrx_work_t *writer = b->prefixes[v - b->desc->versions];
@@ -332,20 +343,30 @@ static bool draw(expansion_t *e, const vrx_logical_draw_t *d, bool storage_write
 static bool expand(expansion_t *e)
 {
 	const vrx_work_t *w             = e->group->work;
-	bool              storage_write = false, source = false, destination = false;
+	bool              storage_write = false;
 	for (uint32_t i = 0; i < w->access_count; ++i) {
 		vrx_access_t a = w->accesses[i];
 		/* Attachment validity and bounded writes have a single source. */
 		if (a.role == VRX_ACCESS_ATTACHMENT || a.intent == VRX_WRITE_PREFIX || !add(e, a))
 			return false;
-		if (a.intent == VRX_WRITE || a.intent == VRX_MAY_WRITE) {
+		if (a.intent == VRX_WRITE || a.intent == VRX_MAY_WRITE)
 			storage_write |= a.role == VRX_ACCESS_STORAGE;
-			destination = true;
-		} else
-			source = true;
 	}
-	if (w->kind == VRX_WORK_COPY && !(source && destination))
-		return vrx_logical_fail(source ? "missing copy destination" : "undeclared copy read", w, 0, NULL, 0);
+	if (w->kind == VRX_WORK_COPY) {
+		if (e->used != 2)
+			return vrx_logical_fail("expected one copy read and write", w, 0, NULL, 0);
+		vrx_access_t *a = e->items;
+		if (a[1].intent == VRX_READ) {
+			vrx_access_t tmp = a[0];
+			a[0]             = a[1];
+			a[1]             = tmp;
+		}
+		if (a[0].intent != VRX_READ || a[1].intent != VRX_WRITE ||
+		    a[0].range.kind != VRX_BUFFER_RANGE || a[1].range.kind != VRX_BUFFER_RANGE ||
+		    a[0].range.buffer.byte_size != a[1].range.buffer.byte_size ||
+		    vrx_regions_overlap(a[0].range, a[1].range))
+			return vrx_logical_fail("invalid buffer copy", w, a[0].version, NULL, a[1].version);
+	}
 	if (w->render) {
 		const vrx_render_group_t *r = w->render;
 		for (uint32_t i = 0; i < r->attachment_count; ++i)

@@ -1,6 +1,7 @@
 /* Only the installed, portable API. Expected live schedules and dependency
  * pairs are independent of declaration and access array positions. */
 #include "variable_work.h"
+#include "copies.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,6 +193,110 @@ static void coverage(void)
 	assert(!vrx_logical_build(&d) && strstr(vrx_logical_error(), "Reader"));
 }
 
+/* A sparse middle version writes the two outside words. The draw-equivalent
+ * read and a terminal use must still select the middle two words of the seed.
+ * A later writer may replace only one of those two words. */
+static void partial_updates(void)
+{
+	vrx_region_t  extent = bytes(42, 0, 16);
+	vrx_version_t v[]    = {
+    {.id = 4, .extent = extent, .previous = 3},
+    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = bytes(41, 0, 16)},
+    {.id = 2, .extent = extent},
+    {.id = 3, .extent = extent, .previous = 2}};
+	vrx_access_t uses[] = {
+	transfer(1, VRX_READ, 0, 16), transfer(2, VRX_WRITE, 0, 16),
+	transfer(1, VRX_READ, 4, 4), transfer(3, VRX_WRITE, 12, 4),
+	transfer(3, VRX_WRITE, 0, 4), transfer(1, VRX_READ, 8, 4),
+	transfer(1, VRX_READ, 12, 4), transfer(4, VRX_WRITE, 4, 4),
+	storage(3, VRX_READ, extent)};
+	vrx_work_t         work[] = {copy_work(1, uses + 6), copy_work(8, uses + 2), copy_work(7, uses + 4), copy_work(9, uses),
+	        {.id = 10, .kind = VRX_WORK_COMPUTE, .accesses = uses + 8, .access_count = 1, .observable = true}};
+	vrx_logical_desc_t d      = {.versions = v, .version_count = COUNT(v), .work = work, .work_count = COUNT(work), .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 4}, .root_count = 1};
+	vrx_dependency_t   deps[] = {{7, 10, VRX_DEP_RAW}, {8, 10, VRX_DEP_RAW}, {9, 1, VRX_DEP_WAW},
+	  {9, 7, VRX_DEP_WAW}, {9, 8, VRX_DEP_WAW}, {9, 10, VRX_DEP_RAW}, {10, 1, VRX_DEP_WAR}};
+	verify(&d, (vrx_work_id_t[]){9, 7, 8, 10, 1}, 5, deps, COUNT(deps));
+	uses[8].range = bytes(42, 8, 4); /* Disjoint inherited read need not wait for either patch. */
+	verify(&d, (vrx_work_id_t[]){9, 1, 7, 8, 10}, 5, deps + 2, 4);
+	work[4].observable = false;
+	verify(&d, (vrx_work_id_t[]){9, 1, 7, 8}, 4, deps + 2, 3);
+	uses[7].range = bytes(42, 4, 8);
+	uses[6].range = bytes(41, 0, 8);
+	verify(&d, (vrx_work_id_t[]){1, 7, 8}, 3, NULL, 0); /* Entire seed superseded. */
+	v[3].previous = 0;
+	reject(&d, "missing producer", "version 3", "#10");
+	v[3].previous = 4;
+	reject(&d, "cycle", "version 3", "version 4");
+	v[3].previous = 1;
+	assert(!vrx_logical_build(&d)); /* Different backing. */
+	v[3].previous = 2;
+	uses[6].range = bytes(41, 0, 4);
+	assert(!vrx_logical_build(&d)); /* Unequal copy lengths. */
+	uses[6] = transfer(2, VRX_READ, 0, 8);
+	assert(!vrx_logical_build(&d)); /* Self-overlap. */
+	uses[6]        = transfer(1, VRX_READ, 0, 8);
+	uses[7].intent = VRX_MAY_WRITE;
+	assert(!vrx_logical_build(&d));
+}
+
+/* Exhaust every combination of three nonempty updates to three words.
+ * The reader selects one word after update two. Replay the scheduled
+ * writers against an independent per-word model in declaration order. */
+static void partial_ranges(void)
+{
+	static const unsigned spans[][2] = {{0, 1}, {1, 1}, {2, 1}, {0, 2}, {1, 2}, {0, 3}};
+	vrx_region_t          dst        = bytes(4, 0, 12);
+	vrx_version_t         v[]        = {
+    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = dst},
+    {.id = 2, .previous = 1, .extent = dst},
+    {.id = 3, .previous = 2, .extent = dst},
+    {.id = 4, .previous = 3, .extent = dst},
+    {.id = 5, .origin = VRX_IMPORTED_INITIALIZED, .extent = bytes(5, 0, 12)}};
+	vrx_access_t       uses[7];
+	vrx_work_t         work[] = {copy_work(3, uses), copy_work(2, uses + 2), copy_work(1, uses + 4),
+	        {.id = 4, .kind = VRX_WORK_COMPUTE, .accesses = uses + 6, .access_count = 1, .observable = true}};
+	vrx_logical_desc_t d      = {.versions = v, .version_count = COUNT(v), .work = work, .work_count = COUNT(work), .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 4}, .root_count = 1};
+	enum { N = COUNT(spans) };
+	for (unsigned trial = 0; trial < 3 * N * N * N; ++trial) {
+		unsigned read = trial % 3, code = trial / 3, intermediate = 0;
+		unsigned expected[3] = {0}, actual[3] = {0};
+		for (unsigned i = 0; i < 3; ++i, code /= N) {
+			unsigned first = spans[code % N][0], count = spans[code % N][1];
+			uses[i * 2]     = transfer(5, VRX_READ, 0, count * 4);
+			uses[i * 2 + 1] = transfer(i + 2, VRX_WRITE, first * 4, count * 4);
+			for (unsigned j = first; j < first + count; ++j)
+				expected[j] = work[i].id;
+			if (i == 1)
+				intermediate = expected[read];
+		}
+		uses[6]          = storage(3, VRX_READ, bytes(4, read * 4, 4));
+		vrx_logical_t *l = vrx_logical_build(&d);
+		assert(l);
+		vrx_graph_t *g = vrx_graph_build(l);
+		assert(g);
+		unsigned seen = 0;
+		for (size_t i = 0; i < g->live_count; ++i) {
+			const vrx_work_t *w = g->schedule[i]->work;
+			seen |= 1u << w->id;
+			if (w->id == 4) {
+				assert(actual[read] == intermediate);
+				continue;
+			}
+			vrx_buffer_slice_t range = w->accesses[1].range.buffer;
+			for (unsigned j = 0; j < range.byte_size / 4; ++j)
+				actual[range.byte_offset / 4 + j] = w->id;
+		}
+		unsigned needed = (1u << 4) | (1u << intermediate);
+		for (unsigned j = 0; j < 3; ++j) {
+			assert(actual[j] == expected[j]);
+			needed |= 1u << expected[j];
+		}
+		assert(seen == (needed & ~1u)); /* Zero denotes the initialized import. */
+		vrx_graph_free(g);
+		vrx_logical_free(l);
+	}
+}
+
 static void reuse(void)
 {
 	vrx_version_t v[]    = {{.id = 87, .extent = bytes(15, 8, 8)}, {.id = 1, .extent = bytes(15, 12, 8)}};
@@ -342,6 +447,8 @@ int main(void)
 	variable();
 	branches();
 	coverage();
+	partial_updates();
+	partial_ranges();
 	reuse();
 	linked_reuse();
 	subresources();

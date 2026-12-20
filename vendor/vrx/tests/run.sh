@@ -18,7 +18,7 @@ if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)
 if [[ ${1:-} != --placement ]]; then
-    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay integration; do
+    for suite in stream compiler planning backend_dispatch renderer resources uploads coalesce replay integration copies; do
         cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
         "$build/$suite"
         echo "$suite passed"
@@ -38,14 +38,14 @@ if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
     }
     if [[ ${1:-} == --placement ]]; then
         cc "${flags[@]}" -DVRX_TEST_PLACEMENT -DVRX_BENCH_CHECK_GENERATION -I"$build" tests/ids.c "${sources[@]}" \
-            "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkCreateBuffer,vkWaitForFences,vrx_gather_instances} -o "$build/placement"
+            "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkWaitForFences,vrx_gather_instances} -o "$build/placement"
         run_validated "$build/placement"
-        echo "Eight Vulkan placements passed in both modes with shader IDs, images, slot readbacks, corruption and wait failures"
+        echo "Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, slot readbacks, corruption and wait failures"
         exit 0
     fi
     cc "${flags[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" -o "$build/ids"
     run_validated "$build/ids"
-    echo "SDL and Vulkan shader IDs, sampler deltas and full images passed"
+    echo "SDL and Vulkan shader IDs, sampler deltas, scheduled copies and full images passed"
     glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
     wrappers=(-Wl,--wrap=vk{AllocateMemory,AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
     cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"

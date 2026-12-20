@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vrx/vrx_transforms.h"
+#include "vrx/vrx_pass.h"
 #include <stdatomic.h>
 
 #ifdef VRX_BENCH_CONTENTION
@@ -51,6 +52,19 @@ typedef struct {
 	uint8_t *producers, *records;
 } vrx_storage_maps_t;
 
+/* Frozen logical device copies. Each position counts preceding render passes.
+ * The application descriptions may expire after compilation. */
+typedef struct {
+	vrx_buffer_slice_t source, destination;
+	uint32_t           after_passes;
+	bool               join_previous;
+} vrx_scheduled_copy_t;
+
+typedef struct {
+	vrx_color_attachment_t color;
+	uint32_t               draws;
+} vrx_scheduled_render_t;
+
 struct vrx_upload_plan {
 	vrx_storage_maps_t  storage[VRX_FRAMES_IN_FLIGHT];
 	vrx_frame_limits_t  limits;
@@ -63,16 +77,27 @@ struct vrx_upload_plan {
 	vrx_upload_request_t *requests;
 	/* Only the producer prefix may need a stable permutation. Compiler
 	 * tables are already the final storage suffix in both orders. */
-	uint32_t           *order;
-	uint32_t            ordered;
-	vrx_useful_range_t *ranges;
-	uint32_t            range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
-	uint64_t            revision;
-	vrx_frame_state_t   state;
-	bool                empty; /* Frozen graph with no live commands, including uploads. */
+	uint32_t               *order;
+	uint32_t                ordered;
+	vrx_useful_range_t     *ranges;
+	uint32_t                range_start[VRX_FRAME_ARENAS], range_count[VRX_FRAME_ARENAS];
+	uint64_t                revision;
+	vrx_frame_state_t       state;
+	vrx_scheduled_copy_t   *scheduled;
+	uint32_t                scheduled_count, scheduled_capacity;
+	vrx_scheduled_render_t *renders;
+	uint32_t                render_count, render_capacity;
+	/* The final table claim certifies exactly one contiguous suffix. */
+	uint32_t table_count, table_bytes;
+	bool     graph;
 	/* Active producer mappings at the corresponding source_base. */
 	uint8_t *writers[VRX_FRAME_ARENAS];
 };
+
+static inline bool vrx_uploads_empty(const vrx_upload_plan_t *plan)
+{
+	return plan->graph && !plan->render_count && !plan->scheduled_count;
+}
 
 /* For joined producers in an active slot. The frame partition fits in
  * 32 bits in bytes, so an index below its base wraps beyond capacity. */

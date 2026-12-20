@@ -41,7 +41,8 @@ discards prior contents and ends in transfer source layout. Serialize outside
 access on the same queue and finish external work before destruction.
 `vrx_vulkan_context` exposes borrowed device handles and the offscreen target.
 Window targets use FIFO, one graphics/present queue and a stable format.
-A minimized window, zero drawable size and out-of-date acquisition skip with a fenced empty
+Copy-only frames skip target acquisition and presentation. For rendered frames,
+a minimized window, zero drawable size and out-of-date acquisition skip with a fenced empty
 submission. Resize or suboptimal presentation schedules recreation. A failed
 present after submission retains all submitted bindings. Present semaphores belong to images,
 acquire semaphores to slots. Recreation and finalization drain the queue.
@@ -299,7 +300,8 @@ during expansion. Additional shader accesses remain the caller's responsibility.
 
 Analysis validates every declared read, including dead branches. A produced
 version permits disjoint writers. Each byte or mip, layer and aspect must
-have exactly one guaranteed writer wherever read. A potential write
+have exactly one guaranteed source wherever read. For partial buffers,
+follow `previous` through just the gaps between guaranteed writes. A potential write
 participates in hazards but supplies no coverage. A bounded write supplies
 only its matching guarded reader. Initialized imports and current frozen
 writes are available at entry. No binding, declaration position or numeric
@@ -316,7 +318,7 @@ Use the same backing identity for every version sharing an allocation.
 Unbacked versions have independent storage until assigned. Rebuild analysis
 when the assignment changes. For overlapping live writes to different
 versions the graph requires a proven order from dependencies, explicit
-sequencing or terminal output ownership. Otherwise the writes are ambiguous.
+sequencing, explicit version ancestry or terminal output ownership. Otherwise the writes are ambiguous.
 Each overwrite waits for the earlier writer and all readers of the portion
 it replaces, including readers of entry values. A group may consume the old
 version and replace it in one operation. It must preserve that internal
@@ -365,13 +367,51 @@ zero, one level and layer, color only. Each attachment output is a produced
 version of that view. A load must select the exact version still stored
 on the target. An imported load, another target, sampling the target,
 unsupported live operations, additional shader accesses or capabilities
-fail compilation. Output roots select the final stored frame color.
+fail compilation. Image roots select the final stored frame color.
 Observable groups can run without an output root. A live clear needs no
 draws. A fully culled graph emits zero bytes, drops its uploads and ends
 the mapping without acquiring a target, submitting or rotating the slot.
 Recording pins survive retries. Only bindings referenced by validated
 commands transfer to the submission fence. Inspect `vrx_logical_error()`
 for graph diagnostics.
+
+### Scheduled copies
+
+Declare one `VRX_WORK_COPY` per buffer region with one transfer read
+and one complete transfer write. The resolved byte lengths must match.
+For execution, use four-byte aligned offsets and lengths, nonoverlapping
+source and destination and GPU buffers. A transfer write range is the
+explicit writable extent. It never rounds out to neighboring bytes.
+Include padding only when initialized at the source and owned exclusively
+by the write. A producer reservation's automatic zero tail belongs only
+to its initial upload. A device copy may select its useful bytes.
+
+For an in-place partial result set the produced buffer version's
+`previous` to an earlier version of the same backed extent. Its disjoint
+complete writes replace just those ranges. Every read and export of the
+remaining bytes selects the previous producers, recursively. Without
+`previous`, unwritten bytes have no producer. A reader of an intermediate
+result delays any overlapping replacement. Version ancestry orders live
+overlapping writers without retaining a fully superseded producer.
+
+Use joined frame inputs or registered GPU buffers. Frame operands must
+lie in useful producer ranges of this generation. A produced frame result
+can replace those bytes, never compiler tables or alignment gaps. Keep
+copy-only registrations live until first compilation pins them. Imports
+must support the actual native transfer uses (Vulkan transfer source
+and/or destination usage bits). Give each allocation a single identity
+and synchronize outside use. Export and readback roots may select
+produced buffers. Readback itself remains application work.
+
+The original log publishes entry values and the disjoint generated suffix
+before scheduled work. Only this prefix can use direct host publication.
+Every scheduled overwrite uses a device copy, including on mapped storage.
+Reference emits each live copy separately. Optimized execution joins
+adjacent independent regions only with matching buffers, consecutive
+offsets at both ends and no intervening render or order boundary.
+Submission checks the frozen ranges and positions independently.
+A copy-only graph bypasses target acquisition and fences both operands.
+An empty schedule issues no commands.
 
 ## Frame allocation
 
@@ -436,8 +476,9 @@ batch, including a split, still owns one request and an exact multiple of
 by the same lengths in scheduled order. Only the coordinator advances heads.
 Exhaustion rejects the entire suffix before any writer starts.
 
-Once the writers have joined, optimized copy planning consumes that
-reservation as one physical span. It may extend the last producer copy
+Once the writers have joined, optimized copy planning consumes the
+allocator's final reservation as one physical span using its exact count
+and byte length. It scans earlier claims request by request. It may extend the last producer copy
 only if both address ranges are contiguous. The span excludes initial
 alignment gaps. Reference compilation and submission validation still
 walk all logical requests, including each table in the suffix.
@@ -703,7 +744,8 @@ ordering only and introduce no GPU memory barrier.
 Pass `VRX_COMPILE_OPTIMIZED` or `VRX_COMPILE_REFERENCE` to
 `vrx_frame_compile`. Both use the same phase scheduler. Reference emits individual
 draws (subject to the same device limit) and one copy per element in
-reservation order. Within the pre-render interval, optimized compilation
+reservation order. It also emits each scheduled copy
+in dependency order. Within the pre-render interval, optimized compilation
 groups partitioned writes by destination with stable reservation order
 inside each buffer. Shared staging keeps reservation order.
 It joins only forward-contiguous, four-byte-aligned source and destination
@@ -723,14 +765,15 @@ reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
 Read `list.stats` after a successful compile. Counts describe the T2 plan,
 even if presentation is skipped. Batches count runs combining multiple
 draws. Changes count emitted bindings, including rebinds and storage slots.
-Each slice requests one logical copy, including each element of a block
+Each live scheduled transfer and each slice request one logical copy, including each element of a block
 and each generated instance table. Useful bytes exclude padding and gaps. Transferred
-bytes sum T2 uploads including initialized tails. Peak bytes
+bytes sum T2 uploads including initialized tails and scheduled device copies. Peak bytes
 cover occupied T1 packets, compiler references and scratch, phase ranges,
 staging high water per active partition, upload records, any frozen
 order indices, useful ranges, transform coverage, phase
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
-all recorded inputs, the work name index and live physical declarations.
+all recorded inputs, the work name index, live physical declarations,
+frozen render checks and the original scheduled copy ranges.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. `t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
@@ -790,7 +833,7 @@ compile and link the common modules with a test device and no native SDK.
 It exercises capability rejection, range validation, reuse and completion retry.
 The portable run also builds [logical declarations](tests/logical.c) using
 only public headers. The [graph suite](tests/graph.c) checks dependency
-diagnostics, coverage, liveness, storage reuse and shuffled schedules,
+diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled schedules,
 including the [consumer-first visibility fixture](tests/support/variable_work.h).
 The portable device also verifies a zero-byte graph submission.
 
@@ -806,6 +849,8 @@ constructed expectations for both compilation modes.
 The [compiler integration suite](tests/integration.c) checks two joined views, reordered groups, exact
 binding contracts, generated table replacement, empty submissions and fence
 ownership. The managed suite exercises released pipeline and material handles.
+The [copy tests](tests/copies.c) compare inline and parallel output, corrupt
+ranges and pass order, and check retention of both endpoints on failed waits.
 
 Add `--gpu` to the full runner for both native paths. This requires glslc,
 Vulkan headers and loader, the Khronos validation layer, a display with a
@@ -813,7 +858,10 @@ resizable surface, SDL GPU with SPIR-V and a linker supporting GNU --wrap.
 The tests compare full images across backends and modes, check shader IDs,
 pass loads, sampler changes, batching and slot reuse.
 The [graph image fixture](tests/support/graph_images.h) checks an interrupted phase against
-the explicit image, followed by a clear and a culled frame. Tests also exercise native
+the explicit image, followed by a clear and a culled frame. The
+[scheduled copy fixture](tests/support/copy_images.h) checks intermediate
+pixels, final bytes, preserved gaps, copy-only submissions and same-buffer
+dependencies. Tests also exercise native
 memory selection, resize, borrowing and injected failures with synchronization
 validation.
 Run timing experiments separately with validation disabled.
@@ -825,8 +873,7 @@ placement in both modes. The fixture checks versioned host and generated
 ranges against the same expected layout, injects invalid matrix ownership
 during generation, mutates records and T2 ranges before submission, and
 checks retry, cancellation, a failed fence wait, shader IDs, complete images
-and byte-for-byte storage readback across three slots. Test-only transfer
-source usage makes the storage readback possible.
+and byte-for-byte storage readback across three slots. VRX-owned GPU buffers support both transfer directions.
 
 The [integrated comparison](../../benchmarks/external/README.md#integrated-controls)
 uses the public frame contract with a borrowed SDL offscreen target and a

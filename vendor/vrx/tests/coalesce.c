@@ -84,7 +84,7 @@ int main(void)
 		{VRX_FRAME_STORAGE, 16, 16, 16},
 		{VRX_FRAME_STORAGE, 32, 32, 48},
 		{VRX_FRAME_STORAGE, 80, 80, 32}};
-		plan   = (vrx_upload_plan_t){.buffers = {{0}, {0}, {5}}, .requests = requests, .producers = {.count = 1, .useful = 9}, .used = {.count = 4, .useful = 105}, .state = VRX_FROZEN};
+		plan   = (vrx_upload_plan_t){.buffers = {{0}, {0}, {5}}, .requests = requests, .producers = {.count = 1, .useful = 9}, .used = {.count = 4, .useful = 105}, .table_count = 3, .table_bytes = 96, .state = VRX_FROZEN};
 		cursor = 0;
 		assert(vrx_next_upload(&ring, VRX_COMPILE_OPTIMIZED, &cursor, &a));
 		if (gap) {
@@ -99,6 +99,42 @@ int main(void)
 			assert(vrx_next_upload(&ring, VRX_COMPILE_REFERENCE, &cursor, &a));
 			assert(cursor == j + 1 && a.destination.byte_size == vrx_transfer_bytes(requests[j].bytes));
 		}
+	}
+	/* Two independent claims do not certify their combined useful
+	 * length as a contiguous suffix. Check both address spaces against
+	 * the unmerged byte reference, including the intervening sentinel. */
+	for (unsigned gap = 0; gap < 4; ++gap) {
+		_Alignas(16) uint8_t src[64], ref[64], opt[64];
+		for (unsigned i = 0; i < 64; i++)
+			src[i] = i;
+		memset(ref, 0xab, sizeof ref);
+		memset(opt, 0xab, sizeof opt);
+		vrx_upload_request_t requests[2];
+		ring.mapped_base = src;
+		plan             = (vrx_upload_plan_t){.buffers = {{0}, {0}, {5}}, .requests = requests, .state = VRX_SEALED, .limits = {.storage_bytes = 64, .staging_bytes = 64, .max_uploads = 2}};
+		for (unsigned i = 0; i < 2; ++i) {
+			/* Simulate independently advanced heads between claims. */
+			if (i) {
+				plan.used.staging += gap & 1 ? 4 : 0;
+				plan.used.destination[VRX_FRAME_STORAGE] += gap & 2 ? 4 : 0;
+			}
+			vrx_reservation_t base;
+			assert(vrx_reserve_instances(&ring, 1, 16, &base) && base.request == i);
+			requests[i] = (vrx_upload_request_t){VRX_FRAME_STORAGE, base.source, base.destination, 16};
+		}
+		assert(vrx_uploads_freeze(&plan, true));
+		assert(plan.table_count == 1 && plan.table_bytes == 16);
+		for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+			cursor     = 0;
+			uint32_t n = 0, matched = 0;
+			while (vrx_next_upload(&ring, mode, &cursor, &a)) {
+				assert(vrx_uploads_match(&ring, &matched, a.source_generation, a.source_offset, a.destination) && matched == cursor);
+				memcpy((mode == VRX_COMPILE_REFERENCE ? ref : opt) + a.destination.byte_offset, src + a.source_offset, a.destination.byte_size);
+				++n;
+			}
+			assert(matched == 2 && n == ((gap || mode == VRX_COMPILE_REFERENCE) ? 2u : 1u));
+		}
+		assert(!memcmp(ref, opt, sizeof ref));
 	}
 	return 0;
 }

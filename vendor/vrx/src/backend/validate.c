@@ -24,6 +24,34 @@ static bool inherited(const vrx_device_t *device, const sampler_state_t *state, 
 	return true;
 }
 
+/* Check the physical mapping against whole logical copy requests at this
+ * point in the schedule. Never infer ownership from allocation bounds. */
+static bool device_copy(const vrx_snapshot_t *s, vrx_t2cmd_copy_buffer_t cmd, uint32_t passes, uint32_t *next)
+{
+	const vrx_upload_plan_t *plan = s->uploads;
+	vrx_buffer_slice_t       dst  = cmd.destination;
+	vrx_buffer_slice_t       src  = {cmd.source, cmd.source_offset, dst.byte_size};
+	if (!vrx_registry_transfer(s, src) || !vrx_registry_transfer(s, dst))
+		return false;
+	if (src.buffer.id == dst.buffer.id && src.byte_offset < dst.byte_offset + dst.byte_size &&
+	    dst.byte_offset < src.byte_offset + src.byte_size)
+		return false;
+	uint32_t consumed = 0;
+	while (consumed < dst.byte_size) {
+		if (*next == plan->scheduled_count)
+			return false;
+		const vrx_scheduled_copy_t *c = plan->scheduled + *next;
+		if (c->after_passes != passes || (consumed && !c->join_previous) ||
+		    c->source.buffer.id != src.buffer.id || c->destination.buffer.id != dst.buffer.id ||
+		    c->source.byte_offset != src.byte_offset + consumed || c->destination.byte_offset != dst.byte_offset + consumed ||
+		    c->source.byte_size != c->destination.byte_size || c->source.byte_size > dst.byte_size - consumed)
+			return false;
+		consumed += c->source.byte_size;
+		++*next;
+	}
+	return true;
+}
+
 const char *vrx_validate_commands(const vrx_backend_t *backend, const vrx_t2cmd_list_t *list,
 vrx_validated_frame_t *validated)
 {
@@ -36,7 +64,7 @@ vrx_validated_frame_t *validated)
 		return "Stale VRX frame command list";
 	vrx_pipeline_inputs_t inputs = {0};
 	vrx_validated_frame_t result = {.list = list, .slot = backend->state->slot};
-	if (plan->empty) {
+	if (vrx_uploads_empty(plan)) {
 		if (list->head)
 			return "Nonempty VRX commands for culled graph";
 		*validated = result;
@@ -44,12 +72,18 @@ vrx_validated_frame_t *validated)
 	}
 	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(backend->resources, &snapshot);
-	const vrx_device_t     *device   = &snapshot.device;
-	const vrx_bindings_t   *bindings = backend->state->bindings;
-	sampler_state_t         samplers = {0};
-	uint32_t                layout   = 0;
-	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
-	bool                    copy = false, copied = false, stored = false;
+	const vrx_device_t   *device   = &snapshot.device;
+	const vrx_bindings_t *bindings = backend->state->bindings;
+	sampler_state_t       samplers = {0};
+	uint32_t              layout   = 0;
+	bool                  pass = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
+	bool                  stored   = false;
+	size_t                draws    = 0;
+	enum { OUTSIDE,
+		UPLOADING,
+		COPYING,
+		COPIED } copy              = OUTSIDE;
+	uint32_t                passes = 0, next_copy = 0;
 	uint32_t                next_upload = 0, next_table = plan->producers.count;
 	bool                    transform_table = false, index_table = false, instance_index_offset = false;
 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
@@ -73,37 +107,56 @@ vrx_validated_frame_t *validated)
 		cursor += size;
 		switch (op.op) {
 		case VRX_T2OP_BEGIN_COPY_PASS:
-			if (copy || copied || pass || begun || !plan->used.count)
+			if (copy || pass)
 				goto invalid;
-			copy = true;
+			copy = next_upload < plan->used.count ? UPLOADING : COPYING;
 			break;
 		case VRX_T2OP_UPLOAD_BUFFER: {
 			vrx_t2cmd_upload_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (!copy || !vrx_uploads_match(&backend->ring, &next_upload, cmd.source_generation,
-			             cmd.source_offset, cmd.destination))
+			if (copy != UPLOADING || !vrx_uploads_match(&backend->ring, &next_upload, cmd.source_generation,
+			                         cmd.source_offset, cmd.destination))
 				goto invalid;
 			break;
 		}
-		case VRX_T2OP_END_COPY_PASS:
-			if (!copy || next_upload != plan->used.count)
+		case VRX_T2OP_COPY_BUFFER: {
+			vrx_t2cmd_copy_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			if (copy != COPYING || !device_copy(&snapshot, cmd, passes, &next_copy))
 				goto invalid;
-			copy   = false;
-			copied = true;
+			result.buffers |= (1u << vrx_binding_slot(cmd.source.id)) | (1u << vrx_binding_slot(cmd.destination.buffer.id));
+			copy = COPIED;
+			break;
+		}
+		case VRX_T2OP_END_COPY_PASS:
+			if ((copy != UPLOADING && copy != COPIED) || next_upload != plan->used.count)
+				goto invalid;
+			copy = OUTSIDE;
 			break;
 		case VRX_T2OP_BEGIN_RENDER_PASS: {
 			vrx_t2cmd_render_pass_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if (pass || copy || (plan->used.count && !copied) || !vrx_color_valid(cmd.color, stored))
+			if (pass || copy || next_upload != plan->used.count || passes == plan->render_count ||
+			    (next_copy < plan->scheduled_count && plan->scheduled[next_copy].after_passes == passes) ||
+			    !vrx_color_valid(cmd.color, stored))
 				goto invalid;
+			if (plan->graph) {
+				const vrx_color_attachment_t *expected = &plan->renders[passes].color;
+				if (cmd.color.load != expected->load || cmd.color.store != expected->store ||
+				    (cmd.color.load == VRX_CLEAR && memcmp(cmd.color.clear, expected->clear, sizeof(cmd.color.clear))))
+					goto invalid;
+			}
+			draws  = 0;
 			stored = cmd.color.store == VRX_STORE;
-			pass = begun = true;
+			pass   = true;
+			++passes;
 			pipeline = material = vertex = matrix = index = false;
 			transform_table = index_table = instance_index_offset = false;
 			break;
 		}
 		case VRX_T2OP_END_RENDER_PASS:
-			if (!pass || (material && !inherited(device, &samplers, samplers.count)))
+			if (!pass || (plan->graph && draws != plan->renders[passes - 1].draws) ||
+			    (material && !inherited(device, &samplers, samplers.count)))
 				goto invalid;
 			pass = false;
 			break;
@@ -223,6 +276,7 @@ vrx_validated_frame_t *validated)
 			if (!inherited(device, &samplers, samplers.count))
 				goto invalid;
 			samplers.next = samplers.count;
+			++draws;
 			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
 				return "Invalid VRX draw count";
 			if (op.op == VRX_T2OP_DRAW_INDEXED) {
@@ -251,16 +305,19 @@ vrx_validated_frame_t *validated)
 		}
 #ifdef VRX_BENCH_VALIDATION
 		uint64_t elapsed = device->clock_ns() - start;
-		unsigned group   = op.op == VRX_T2OP_UPLOAD_BUFFER ? UPLOAD_COST : op.op <= VRX_T2OP_END_RENDER_PASS ? PASS_COST :
-		                                                                   op.op >= VRX_T2OP_DRAW_INDEXED    ? DRAW_COST :
-		                                                                                                       BIND_COST;
+		unsigned group   = (op.op == VRX_T2OP_UPLOAD_BUFFER || op.op == VRX_T2OP_COPY_BUFFER) ? UPLOAD_COST : op.op <= VRX_T2OP_END_RENDER_PASS ? PASS_COST :
+		                                                                                                      op.op >= VRX_T2OP_DRAW_INDEXED    ? DRAW_COST :
+		                                                                                                                                          BIND_COST;
 		vrx_validation_cost.ns[group] += elapsed;
 		vrx_validation_cost.count[group]++;
 #endif
 	}
-	if (pass || copy || !begun || (plan->used.count && !copied) || next_table != plan->used.count)
+	if (pass || copy || passes != plan->render_count ||
+	    next_copy != plan->scheduled_count ||
+	    next_upload != plan->used.count || next_table != plan->used.count)
 		goto invalid;
-	*validated = result;
+	result.renders = passes != 0;
+	*validated     = result;
 	return NULL;
 invalid:
 	return "Invalid VRX Tier 2 command list";

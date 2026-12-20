@@ -185,15 +185,16 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 	if (!commands)
 		return VRX_NOT_SUBMITTED;
 	SDL_GPUTexture *target = s->views.offscreen_target;
-	if (!target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
+	if (frame->renders && !target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
 		SDL_CancelGPUCommandBuffer(commands);
 		return VRX_NOT_SUBMITTED;
 	}
-	bool ok                = !target || vrx_t2_sdlgpu_replay(b, commands, target, frame);
+	bool execute           = !frame->renders || target;
+	bool ok                = !execute || vrx_t2_sdlgpu_replay(b, commands, target, frame);
 	s->fences[frame->slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 	if (!s->fences[frame->slot])
-		return target ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
-	if (!target)
+		return execute ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
+	if (!execute)
 		return VRX_SKIPPED;
 	return ok ? VRX_SUBMITTED : VRX_PARTIAL;
 }

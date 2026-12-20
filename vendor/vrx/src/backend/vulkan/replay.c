@@ -10,6 +10,19 @@ void vkx_transfer_barrier(VkCommandBuffer cmd)
 	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 }
 
+/* Scheduled copies can read earlier transfer results or replace data
+ * after transfer, vertex/index fetch and vertex shader reads on this queue.
+ * The execution dependency covers WAR. Transfer writes also need availability
+ * and visibility for RAW and WAW, including across command buffers. */
+static void before_copy(VkCommandBuffer cmd)
+{
+	VkMemoryBarrier memory = {
+	.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+	.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+	.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+}
+
 static void transition(VkCommandBuffer cmd, VkImage image, VkImageLayout old, VkImageLayout next)
 {
 	VkPipelineStageFlags src     = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -133,7 +146,17 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		cursor += vrx_t2_op_size(op);
 		switch ((vrx_t2op_t)op) {
 		case VRX_T2OP_BEGIN_COPY_PASS:
+			copied = false;
 			break;
+		case VRX_T2OP_COPY_BUFFER: {
+			vrx_t2cmd_copy_buffer_t c;
+			memcpy(&c, data, sizeof(c));
+			VkBufferCopy region = {c.source_offset, c.destination.byte_offset, c.destination.byte_size};
+			before_copy(cmd);
+			vkCmdCopyBuffer(cmd, buffer(b, c.source), buffer(b, c.destination.buffer), 1, &region);
+			copied = true;
+			break;
+		}
 		case VRX_T2OP_UPLOAD_BUFFER: {
 			vrx_t2cmd_upload_buffer_t upload;
 			memcpy(&upload, data, sizeof(upload));
@@ -223,6 +246,7 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		}
 		}
 	}
-	transition(cmd, target.image, previous, s->window ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	if (frame->renders)
+		transition(cmd, target.image, previous, s->window ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 	return true;
 }

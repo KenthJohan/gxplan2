@@ -8,8 +8,8 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 		plan->producers = plan->used;
 	vrx_uploads_rollback(plan);
 	memset(plan->range_count, 0, sizeof(plan->range_count));
-	/* Only draw bindings need a searchable index. Upload validation
-	 * consumes the ordered log directly, including on copy-only frames. */
+	/* Draw bindings and graph operands need useful ranges. For explicit
+	 * uploads alone, validation consumes the ordered log directly. */
 	if (!index_ranges)
 		return;
 
@@ -36,9 +36,11 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 
 void vrx_uploads_rollback(vrx_upload_plan_t *plan)
 {
-	plan->ordered = 0;
-	plan->used    = plan->producers;
-	plan->state   = VRX_SEALED;
+	plan->scheduled_count = plan->render_count = 0;
+	plan->table_count = plan->table_bytes = 0;
+	plan->ordered                         = 0;
+	plan->used                            = plan->producers;
+	plan->state                           = VRX_SEALED;
 }
 
 /* Partition by independent buffer only. A stable permutation leaves
@@ -64,7 +66,7 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 {
 	if (plan->revision == UINT64_MAX)
 		return false;
-	if (!plan->empty && group && plan->partitioned)
+	if (!vrx_uploads_empty(plan) && group && plan->partitioned)
 		group_producers(plan);
 	++plan->revision;
 	plan->state = VRX_FROZEN;
@@ -74,6 +76,8 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 {
 	uint64_t bytes = (uint64_t)plan->used.count * sizeof(*plan->requests) + (uint64_t)plan->ordered * sizeof(*plan->order);
+	if (plan->graph)
+		bytes += (uint64_t)plan->render_count * sizeof(*plan->renders) + (uint64_t)plan->scheduled_count * sizeof(*plan->scheduled);
 	if (plan->partitioned) {
 		for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
 			bytes += plan->used.destination[i];
@@ -147,7 +151,7 @@ uint32_t index, vrx_version_id_t id, vrx_version_t *out)
 	 * frozen list, including its producer snapshots, owns its revision. */
 	uint32_t producers = plan->state == VRX_RECORDING ? plan->used.count : plan->producers.count;
 	if (revision) {
-		if (plan->state != VRX_FROZEN || plan->empty || plan->revision != revision || index >= plan->used.count)
+		if (plan->state != VRX_FROZEN || vrx_uploads_empty(plan) || plan->revision != revision || index >= plan->used.count)
 			return false;
 	} else if (plan->state < VRX_RECORDING || index >= producers)
 		return false;

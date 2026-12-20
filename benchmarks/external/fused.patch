@@ -23,34 +23,34 @@
  	}
 --- a/backend/validate.c
 +++ b/backend/validate.c
-@@ -45,7 +45,7 @@
- 	bool                    pass = false, begun = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
- 	bool                    copy = false, copied = false, stored = false;
+@@ -85,7 +85,7 @@
+ 		COPIED } copy              = OUTSIDE;
+ 	uint32_t                passes = 0, next_copy = 0;
  	uint32_t                next_upload = 0, next_table = plan->producers.count;
 -	bool                    transform_table = false, index_table = false, instance_index_offset = false;
 +	bool                    transform_table = false, index_table = false;
  	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
  	uint32_t                instance_index_base = 0;
  	size_t                  cursor              = 0;
-@@ -93,7 +93,7 @@
- 			stored = cmd.color.store == VRX_STORE;
- 			pass = begun = true;
+@@ -151,7 +151,7 @@
+ 			pass   = true;
+ 			++passes;
  			pipeline = material = vertex = matrix = index = false;
 -			transform_table = index_table = instance_index_offset = false;
 +			transform_table = index_table = false;
  			break;
  		}
  		case VRX_T2OP_END_RENDER_PASS:
-@@ -115,7 +115,7 @@
+@@ -176,7 +176,7 @@
  				samplers = (sampler_state_t){0};
  				layout   = 0;
  				material = vertex = matrix = index = false;
 -				transform_table = index_table = instance_index_offset = false;
 +				transform_table = index_table = false;
  			} else {
- 				uint32_t count;
+ 				vrx_material_views_t views;
  				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
-@@ -186,34 +186,31 @@
+@@ -251,35 +251,32 @@
  			++result.uniform_count;
  			matrix = true;
  			break;
@@ -92,6 +92,7 @@
  			if (!inherited(device, &samplers, samplers.count))
  				goto invalid;
  			samplers.next = samplers.count;
+ 			++draws;
  			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
  				return "Invalid VRX draw count";
 -			if (op.op == VRX_T2OP_DRAW_INDEXED) {
@@ -99,7 +100,7 @@
  				/* Each indexed draw consumes its own compiler reservation.
  				 * Storage offsets cannot address the independent CPU mapping. */
  				if (next_table == plan->used.count)
-@@ -225,13 +222,13 @@
+@@ -291,13 +288,13 @@
  					return "Invalid VRX instance-index range";
  				const vrx_instance_record_t *indices = (const void *)vrx_record_address(&backend->ring, table->source_offset);
  				for (uint32_t i = 0; i < cmd.instance_count; ++i) {

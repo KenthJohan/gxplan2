@@ -85,6 +85,7 @@ const uint8_t *data)
 		break;
 	}
 	case VRX_T2OP_BEGIN_COPY_PASS:
+	case VRX_T2OP_COPY_BUFFER:
 	case VRX_T2OP_UPLOAD_BUFFER:
 	case VRX_T2OP_END_COPY_PASS:
 		break;
@@ -115,6 +116,16 @@ SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
 			if (!copy)
 				return false;
 			break;
+		case VRX_T2OP_COPY_BUFFER: {
+			vrx_t2cmd_copy_buffer_t cmd;
+			memcpy(&cmd, data, sizeof(cmd));
+			SDL_GPUBufferLocation src = {vrx_registry_native(backend->resources, cmd.source), cmd.source_offset};
+			SDL_GPUBufferLocation dst = {vrx_registry_native(backend->resources, cmd.destination.buffer), cmd.destination.byte_offset};
+			/* SDL orders copy passes on this command buffer. Cycling the
+			 * destination would discard the preserved bytes. */
+			SDL_CopyGPUBufferToBuffer(copy, &src, &dst, cmd.destination.byte_size, false);
+			break;
+		}
 		case VRX_T2OP_UPLOAD_BUFFER: {
 			vrx_t2cmd_upload_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));

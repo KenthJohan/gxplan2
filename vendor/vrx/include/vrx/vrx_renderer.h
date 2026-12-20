@@ -46,7 +46,7 @@ bool vrx_renderer_destroy(vrx_renderer_t *renderer);
  */
 bool vrx_renderer_buffer(vrx_renderer_t *renderer, const vrx_buffer_desc_t *desc, const void *data, vrx_buffer_handle_t *out);
 
-/** @brief Invalidate a buffer after joining workers. Recorded draws retain it.
+/** @brief Invalidate a buffer after joining workers. Recorded draws and compiled copies retain it.
  * @param renderer Live renderer.
  * @param handle Live identity.
  * @return False on stale or foreign handle.

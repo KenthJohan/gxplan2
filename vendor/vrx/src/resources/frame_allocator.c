@@ -54,6 +54,8 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limit
 void vrx_gring_allocator_fini(vrx_gring_allocator_t *ring)
 {
 	if (ring->uploads) {
+		free(ring->uploads->renders);
+		free(ring->uploads->scheduled);
 		free(ring->uploads->order);
 		free(ring->uploads->ranges);
 		free(ring->uploads->requests);
@@ -200,6 +202,10 @@ bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t
 	if (!claim(plan, VRX_FRAME_STORAGE, capacity, 16, count, bytes, bytes, base))
 		return false;
 	base->destination += ring->frame_index * capacity;
+	/* Only the last claim is a certified contiguous suffix. Earlier
+	 * independent claims remain ordinary individually checked requests. */
+	plan->table_count = count;
+	plan->table_bytes = bytes;
 	return true;
 }
 

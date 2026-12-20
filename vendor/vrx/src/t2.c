@@ -9,6 +9,8 @@ size_t vrx_t2_op_size(uint32_t op)
 		return sizeof(vrx_t2cmd_op_t);
 	case VRX_T2OP_BEGIN_RENDER_PASS:
 		return sizeof(vrx_t2cmd_render_pass_t);
+	case VRX_T2OP_COPY_BUFFER:
+		return sizeof(vrx_t2cmd_copy_buffer_t);
 	case VRX_T2OP_UPLOAD_BUFFER:
 		return sizeof(vrx_t2cmd_upload_buffer_t);
 	case VRX_T2OP_BIND_SAMPLERS:

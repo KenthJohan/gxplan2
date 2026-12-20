@@ -113,14 +113,15 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 {
 	vkx_t      *s    = (vkx_t *)b->state;
 	vkx_slot_t *slot = &s->slots[frame->slot];
-	if (!begin(s, slot) || !vkx_prepare(s, slot, frame))
+	if (!begin(s, slot) || (frame->renders && !vkx_prepare(s, slot, frame)))
 		return VRX_NOT_SUBMITTED;
 	vkx_image_t target = {0};
 	uint32_t    index  = 0;
-	if (!vkx_acquire(s, slot, &index, &target))
+	if (frame->renders && !vkx_acquire(s, slot, &index, &target))
 		return VRX_NOT_SUBMITTED;
 	bool present = target.rendered != VK_NULL_HANDLE;
-	if ((target.image && !vkx_replay(b, frame, target)) || !VKX(vkEndCommandBuffer(slot->cmd))) {
+	bool execute = !frame->renders || target.image;
+	if ((execute && !vkx_replay(b, frame, target)) || !VKX(vkEndCommandBuffer(slot->cmd))) {
 		/* Never reuse a signaled acquire semaphore after an abandoned recording. */
 		return present ? VRX_EMPTY_UNFENCED : VRX_NOT_SUBMITTED;
 	}
@@ -135,9 +136,9 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 	         .signalSemaphoreCount = present,
 	         .pSignalSemaphores    = &target.rendered};
 	if (!VKX(vkQueueSubmit(s->queue, 1, &info, slot->fence)))
-		return target.image ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
+		return execute ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
 	s->unconsumed_acquire = VK_NULL_HANDLE;
-	if (!target.image)
+	if (!execute)
 		return VRX_SKIPPED;
 	if (present && !vkx_present(s, index))
 		return VRX_PARTIAL;
