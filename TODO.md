@@ -4,14 +4,15 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [8.1 Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis).**
+**Next → [7G. Flecs render graph example](#7g-flecs-render-graph-example).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
-| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7G | [Flecs render graph example](#7g-flecs-render-graph-example) ready | [Graph compilation](vendor/vrx/README.md#graph-compilation) |
+| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) follows 7G · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -31,6 +32,18 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 | `backend/` | Shared capabilities, validation and retirement with separate native synchronization and GPU execution |
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
+
+## 7G. Flecs render graph example
+
+Follow [7F.2](TODO-DONE.md#7f2-integrated-execution) with a standalone `examples/flecs_render_graph/` before [8.1](#81-execution-plans-and-lifetime-analysis). Keep [Flecs instancing](examples/flecs_instancing/) as the explicit recording example.
+
+- [ ] Animate an instanced asteroid field. Let Flecs update positions and velocities, then extract frame inputs shared by the scene draw and a [compute dispatch](vendor/vrx/README.md#compute-and-synchronization) that generates velocity-arrow vertices. Use public VRX APIs and keep shared pipelines and shaders in [support/rendering/](support/rendering/).
+- [ ] Begin a [graph frame](vendor/vrx/README.md#graph-compilation) with three work IDs and kinds fixed. Record the overlay draw before completing its dispatch declaration. Have the overlay read the generated vertices, load the scene color and store a new color version. Let the dependencies order both producers before the overlay.
+- [ ] Use **V** to switch only the presentation root between scene and overlay color. Keep all three groups declared and both draws recorded so VRX culls the unused overlay and dispatch. Show that entry uploads remain when the scene survives.
+- [ ] Use **Space** to pause simulation, **+ / −** to change the population and **G** to toggle window-title statistics. Show declared and live groups using [public graph inspection](vendor/vrx/include/vrx/vrx_graph.h) only when requested. Use [renderer statistics](vendor/vrx/include/vrx/vrx_renderer.h) for emitted draws, dispatches and transferred bytes. Distinguish skipped presentation from failure.
+- [ ] Document controls, version selection and run commands in the example README. Link it from the root README and add it to the example build and smoke checks. Explicitly run `bake rebuild examples/flecs_render_graph` and exercise `--frames` on SDL GPU and `--vulkan`. Verify repeated toggles across frame slots and record any public API friction for 8.1.
+
+**Done when** both backends show the same paused scene with and without correctly aligned arrows. For a nonempty population, enabling the overlay gives three live groups and one dispatch. Disabling it leaves only the scene and zero dispatches. Re-enabling it after changing the population shows current arrows without stale geometry.
 
 ## 8. Optimize physical passes and transient memory
 
