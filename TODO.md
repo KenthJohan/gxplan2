@@ -39,13 +39,16 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ### 7D. Scheduled copies
 
-- [ ] Place graph copies in their legal dependency intervals. Retain the single pre-render interval for explicit frames.
-- [ ] Model partial buffer updates with explicit writable ranges. Allow copies to span padding only when initialized and exclusively owned by the update. Test that untouched gaps retain prior contents and producer dependencies.
-- [ ] Apply the [sealed table optimization](docs/benchmarks/staging.md#planning-the-sealed-suffix) only within one dependency interval and one proven contiguous source and destination reservation. Test adjacent ranges separated by a consumer, distinct reservations and gaps against reference execution.
+- [ ] Plan, emit and validate live copies and render groups in dependency order. Keep the [reservation log](docs/architecture.md#current-upload-path) authoritative and retain the single pre-render interval for explicit frames.
+- [ ] Synchronize overlapping accesses between copies and draws and between successive copies on one queue in SDL GPU and Vulkan. Cover reads after writes, writes after reads and successive writes. Allow [direct host writes](vendor/vrx/README.md#native-vulkan) only when publication before submission is legal. Use a scheduled device copy for an in-place overwrite that must follow a GPU reader.
+- [ ] Model partial buffer updates with explicit writable ranges. Allow copies to span padding only when initialized and exclusively owned by the update. Preserve untouched gaps and their producer dependencies.
+- [ ] Coalesce only within one legal dependency interval. Apply the [sealed table optimization](docs/benchmarks/staging.md#planning-the-sealed-suffix) only to one proven contiguous source and destination reservation. Test distinct reservations and gaps against reference execution.
+
+**Done when** both backends match reference execution for two adjacent updates separated by a draw that reads the first update and the old contents of the second range. Verify the intermediate image, final bytes and untouched gaps by readback. Repeat without the intervening reader to check legal merging. Require clean synchronization validation. Confirm that a live copy-only graph submits and holds its buffers until fence completion, while a fully culled graph skips submission.
 
 ### 7E. Compute and synchronization
 
-- [ ] Translate access transitions into SDL GPU and Vulkan synchronization where required. Start with one queue. Evaluate asynchronous compute only with supported queues, explicit cross-queue synchronization and measured overlap.
+- [ ] Extend the single-queue synchronization from [7D](#7d-scheduled-copies) to compute dispatches and their interactions with copies and draws on SDL GPU and Vulkan. Evaluate asynchronous compute only with supported queues, explicit cross-queue synchronization and measured overlap.
 - [ ] Track GPU-generated buffer writes through later copies, shader reads and indirect argument reads. Verify indirect hazards at schedule level here and native indirect execution in 9. Test shuffled producers and consumers with overlapping and disjoint ranges.
 
 ### 7F. Integrated verification
