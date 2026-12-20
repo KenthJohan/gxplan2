@@ -39,8 +39,13 @@ Keep this section and the shared verification checklist in the active roadmap wh
 
 ### 7E. Compute and synchronization
 
-- [ ] Extend the single-queue synchronization from [7D](TODO-DONE.md#7d-scheduled-copies) to compute dispatches and their interactions with copies and draws on SDL GPU and Vulkan. Evaluate asynchronous compute only with supported queues, explicit cross-queue synchronization and measured overlap.
-- [ ] Track GPU-generated buffer writes through later copies, shader reads and indirect argument reads. Verify indirect hazards at schedule level here and native indirect execution in 9. Test shuffled producers and consumers with overlapping and disjoint ranges.
+- [ ] Define executable compute dispatches, including pipeline identity, group counts, buffer bindings and exact read and write ranges. Check device limits, queue support and buffer usage before replay. Keep referenced pipelines and buffers alive through completion.
+- [ ] Replace [copy positions counted in render passes](vendor/vrx/src/resources/upload.h) with one ordered plan of live copies, dispatches and render groups. Freeze the plan for T2 emission and independent submission validation. Preserve the [entry upload log](docs/architecture.md#current-upload-path) and explicit frame path. Between two adjacent updates, dispatch a shader that reads the new first range and the old second range. Verify the copies stay separate even with zero render passes. Reject reordered or missing operations.
+- [ ] Define [submission outcomes](vendor/vrx/src/backend/submit.c) when a [swapchain image is unavailable](docs/architecture.md#current-frame-lifecycle). On both backends, force acquisition to return no image in a graph with presentation, an independent buffer export and an observable compute effect. Execute the independent work exactly once or explicitly report what was skipped. Check readback, fence ownership and slot reuse against successful acquisition. Verify compute-only and copy-only graphs bypass acquisition.
+- [ ] Extend [7D single-queue synchronization](TODO-DONE.md#7d-scheduled-copies) to dispatches, copies and draws on SDL GPU and Vulkan. Cover reads after writes, writes after reads and successive writes. Evaluate asynchronous compute only with supported queues, explicit cross-queue synchronization and measured overlap.
+- [ ] Track GPU-generated buffer writes through later copies, shader reads and indirect argument reads. Verify indirect hazards at schedule level here and native indirect execution in [9](#9-add-gpu-driven-rendering-incrementally). Test shuffled producers and consumers with overlapping and disjoint ranges.
+
+**Done when** reference and optimized execution on both backends match expected intermediate values, final bytes and images with clean synchronization validation. A skipped presentation cannot report an unexecuted export or effect as successful. Verify retirement and rerun the [7D controls](docs/benchmarks/scheduled-copies.md#scheduled-execution-checks) and [shared checks](#implementation-and-verification-checklist).
 
 ### 7F. Integrated verification
 
