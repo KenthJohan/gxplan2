@@ -112,7 +112,14 @@ def placement_matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
 
 
 def workload(group: str) -> Iterator[Trial]:
-    if group == "scale":
+    if group == "history":
+        for scene in range(5):
+            n = 50000 if scene == ROCKS else 10000
+            for mode in (MATCHED, RESIDENT):
+                for api in VRX_PATHS:
+                    for binary in ("compare", "6l", "6k"):
+                        yield Trial(scene, n, api, mode, binary)
+    elif group == "scale":
         for count in (1000, 10000, 100000, 1000000):
             for scene in (0, MIXED, UNIQUE):
                 for api in PATHS:
@@ -195,7 +202,7 @@ def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
             for c in cases:
                 if (c.scene, c.inputs) == (scene, n) and c != ref and not c.busy:
                     yield "probe", 0, c
-    paired = group in ("variants", "bins")
+    paired = group in ("variants", "bins", "history")
     for phase in (("time", "light") if paired else ("time",)):
         for run in range(1, 5 if paired else 3):
             for c in cases if run % 2 else cases[::-1]:
@@ -397,7 +404,7 @@ class Checks:
         self.device = ""
         self.images: dict[tuple[int, int, int], str] = {}
         self.plans: dict[tuple[int, int, int, str, int], tuple[int, int]] = {}
-        self.streams: dict[tuple[int, int, int, str, int, bool], int] = {}
+        self.streams: dict[tuple[int, int, int, str, int, bool, bool], int] = {}
         self.bindings: dict[Trial, Result] = {}
         self.unsupported: dict[Trial, str] = {}
 
@@ -449,7 +456,9 @@ class Checks:
                 require(self.plans.setdefault(plan, sizes) == sizes, f"plan changed {plan}")
                 if audit:
                     digest = frame["digest"]
-                    require(self.streams.setdefault((*plan, fused), digest) == digest,
+                    # Graph opcodes renumbered the private stream after 6L.
+                    pre_graph = c.binary in ("6k", "6l")
+                    require(self.streams.setdefault((*plan, fused, pre_graph), digest) == digest,
                             f"T2 mismatch {plan}")
         durations = ticks(lines, setup) if c.busy else []
         require(next(lines, "") == "", "extra records")
@@ -512,6 +521,8 @@ def report(group: str, data: bytes) -> bytes:
         if row:
             rows.append(row)
     require(not header, "extra case")
+    if group == "history":
+        require(all(row["placement"] == "matched" for row in rows), "history placement mismatch")
     if group == "modes":
         rows.extend(dict(case=c.name(), **result) for c, result in checks.bindings.items())
     output = io.StringIO()
@@ -523,7 +534,7 @@ def report(group: str, data: bytes) -> bytes:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "scale", "threads"))
+    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "scale", "threads", "history"))
     parser.add_argument("out", type=Path)
     parser.add_argument("build", type=Path, nargs="?")
     args = parser.parse_args()

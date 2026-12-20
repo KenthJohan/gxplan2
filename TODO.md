@@ -4,13 +4,14 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7F.2 Integrated execution](#7f2-integrated-execution).**
+**Next → [8. Optimize physical passes and transient memory](#8-optimize-physical-passes-and-transient-memory).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
 | 1–6K | Complete | [Completed milestones](TODO-DONE.md) |
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
-| 7–8B | [7A](TODO-DONE.md#7a-logical-work-and-resources), [7B](TODO-DONE.md#7b-dependencies-and-liveness), [7C](TODO-DONE.md#7c-compiler-integration), [7D](TODO-DONE.md#7d-scheduled-copies), [7E](TODO-DONE.md#7e-compute-and-synchronization) and [7F.1](TODO-DONE.md#7f1-graph-construction-and-storage) complete · 7F.2 ready | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
+| 8–8B | [Physical passes and transient memory](#8-optimize-physical-passes-and-transient-memory) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending 8 | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -30,27 +31,6 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 | `backend/` | Shared capabilities, validation and retirement with separate native synchronization and GPU execution |
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
-
-## 7. Add dependency-driven scheduling and the render graph
-
-**Follows [6L](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement).** Verify each subsection in order. Preserve explicit sequencing for graph-free frames on both backends.
-
-[7A. Logical work and resources](TODO-DONE.md#7a-logical-work-and-resources), [7B. Dependencies and liveness](TODO-DONE.md#7b-dependencies-and-liveness), [7C. Compiler integration](TODO-DONE.md#7c-compiler-integration), [7D. Scheduled copies](TODO-DONE.md#7d-scheduled-copies) and [7E. Compute and synchronization](TODO-DONE.md#7e-compute-and-synchronization) are verified. Use the [version and access contracts](vendor/vrx/README.md#logical-work-and-resources), [live schedule](vendor/vrx/README.md#dependencies-and-liveness), [graph compilation contract](vendor/vrx/README.md#graph-compilation), [scheduled transfers](vendor/vrx/README.md#scheduled-copies) and [compute contract](vendor/vrx/README.md#compute-and-synchronization) when extending execution. Keep version selection explicit through 7. Evaluate age and priority in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
-
-### 7F. Integrated verification
-
-[7F.1 Graph construction and storage](TODO-DONE.md#7f1-graph-construction-and-storage) is verified. Use the [candidate and control pairs](docs/benchmarks/graph.md#verification-and-handoff) and keep unchanged 7E (`3f5605b`) as the library baseline.
-
-#### 7F.2 Integrated execution
-
-Compare each compiler candidate with its control at equal physical work on SDL GPU and Vulkan in both orders. Verify synchronization, images, buffer contents and retirement. Retain a change only when repeated frame measurements justify its tradeoffs in frame time, aggregate CPU and memory. Measure peak concurrent graph storage and capacity retained after a peak separately.
-
-- [ ] Run the [7F.1 candidate and control pairs](docs/benchmarks/graph.md#verification-and-handoff) with repeated reads of a range written by a live dispatch, unique dependencies and a resident indexed scene with inputs available at frame entry. Count expanded accesses, internal edges and distinct live pairs in each. Keep the dense grid, long chain and small graph after a peak as CPU regression controls.
-- [ ] Isolate the cost of [publishing dependencies](vendor/vrx/src/graph/graph.c) before choosing a pair lookup. The [100k repeated-read profile](docs/benchmarks/graph.md#repeated-vertex-reads) spent 3.53 ms publishing both the schedule and dependencies. For 7E and the combined-pair candidate, compare full publication against producing only the live schedule and [copy merge boundaries](vendor/vrx/src/compiler/graph.c) for compilation. Keep one analysis algorithm and preserve the [public sorted pairs and reason bits](vendor/vrx/include/vrx/vrx_graph.h). Measure publication time and bytes separately. Require identical schedules, T2 and rejection diagnostics, including combined reasons and order across culled groups.
-- [ ] Measure the second sequence scan in [phase ordering](vendor/vrx/src/compiler/sort.c). [Declaration matching](vendor/vrx/src/compiler/graph.c) already orders each group and computes which key bits vary. Compare reusing those results for live groups against rescanning them, holding graph construction fixed. Test shuffled dense and sparse IDs, depth and state sorting, cuts and effects. Match the control's T2 and instance tables within each compile mode and reject duplicate sequences even in dead groups. Report ordering time and extra storage per group.
-- [ ] Compare explicit execution with an all-live graph at equal physical work on both backends. Then vary dead branches and shared producers across views independently. Measure scheduling time and memory. Count removed operations separately from [entry uploads](vendor/vrx/src/compiler/coalesce.c) retained when part of the graph survives. Report actual transfer bytes. Measure graph-free overhead against 6L at equal placement. Retain the 6K control to isolate placement changes. Verify outputs and retirement. Run the permanent comparisons and shared checks.
-
-**Done when** recording a draw before its culling dispatch and uploads produces a valid schedule. Test independent branches, partial overlaps, multiple versions, side effects, cycles and dead outputs.
 
 ## 8. Optimize physical passes and transient memory
 
@@ -141,6 +121,10 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 - **Scaling experiment.** Sweep 1k, 10k, 100k and 1M inputs for repeated, mixed and unique geometry. Record capacity, resolution, visibility and overdraw. Keep useful work matched at each size. Report unsupported points and allocation failures. Identify where preparation, recording, replay or GPU time takes over.
 - **Evidence.** Pin revisions and record hardware, driver, shader binaries, build flags and limitations. Save fresh samples separately and link reports from the [benchmark index](docs/benchmarks.md). Investigate repeatable regressions against paired controls before changing defaults.
 
+### Follow-up from 7F.2
+
+- [ ] Isolate the [unique-draw validation regression](docs/benchmarks/execution.md#graph-free-history) before changing command validation or replay. At 10k resident unique draws the validation median increased about 9% from 6L on both backends. Compare 6L, 7C, 7D and 7E on equivalent explicit command lists. Separate command decoding, registry lookups and per-draw checks from replay. Retain corruption rejection, placement, both counter settings and both orders.
+
 ### Follow-up from 7D
 
 - [ ] Reuse the [SDL buffer tracking experiment](docs/benchmarks/scheduled-copies.md#scaling-and-sdl-tracking) to test whether faster lookup improves completed throughput at 100k and 1M unique draws. Compare stock SDL with an isolated build changing only the per-command-buffer lookup, through direct SDL and VRX. Keep commands, bindings and placement fixed. Check full images, native addresses and buffer retention through completion. Audit comparisons separately from uninstrumented timing. Repeat in both orders and report renderer wall time, process CPU, FPS and added memory before deciding whether to pursue an upstream change. Keep stock SDL for permanent comparisons.
@@ -177,8 +161,9 @@ For each milestone, update the library README and types first, then implementati
 |---|---|
 | Public contracts | `vendor/vrx/include/vrx.h`, `vendor/vrx/include/vrx/vrx_renderer.h`, `vendor/vrx/include/vrx/vrx_gcmd.h`, `vendor/vrx/include/vrx/vrx_frame.h`, `vendor/vrx/include/vrx/vrx_encoder.h`, `vendor/vrx/include/vrx/vrx_pass.h`, `vendor/vrx/include/vrx/vrx_phase.h` |
 | Logical work and versions | `vendor/vrx/include/vrx/{vrx_logical,vrx_texture}.h`, `vendor/vrx/src/recording/logical.c`, `vendor/vrx/src/resources/versions.{c,h}`, `vendor/vrx/src/resources/geometry.h`, [portable tests](vendor/vrx/tests/logical.c) and [visibility fixture](vendor/vrx/tests/support/variable_work.h) |
-| Dependencies and liveness | [Graph API](vendor/vrx/include/vrx/vrx_graph.h), `vendor/vrx/src/logical.h`, `vendor/vrx/src/graph/{internal.h,dependencies.c,graph.c}` and [graph tests](vendor/vrx/tests/graph.c) |
+| Dependencies and liveness | [Graph API](vendor/vrx/include/vrx/vrx_graph.h), `vendor/vrx/src/logical.h`, `vendor/vrx/src/graph/{internal.h,execution.h,dependencies.c,graph.c}` and [graph tests](vendor/vrx/tests/graph.c) |
 | Graph construction experiments | [Pinned builds and variants](benchmarks/vrx/cpu/graph/run.sh), [workloads](benchmarks/vrx/cpu/graph/run.c), [scratch and allocation probes](benchmarks/vrx/cpu/graph/workspace.c) and [sample checks](benchmarks/vrx/cpu/graph/check.py) |
+| Integrated graph execution | [Pinned controls](benchmarks/vrx/gpu/graph/README.md), [frames](benchmarks/vrx/gpu/graph/run.c), [audits](benchmarks/vrx/gpu/graph/audit.h), [sample checks](benchmarks/vrx/gpu/graph/check.py), [buffer and image checks](vendor/vrx/tests/support/readback.h) and [graph-free history](benchmarks/external/history.sh) |
 | Graph compilation | [Scheduling and packet checks](vendor/vrx/src/compiler/graph.c), [joined views](vendor/vrx/tests/integration.c), [managed pins](vendor/vrx/tests/renderer.c) and [image checks](vendor/vrx/tests/support/graph_images.h) |
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
 | Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c`, `vendor/vrx/src/resources/bindings.{h,c}` |

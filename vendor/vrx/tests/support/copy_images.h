@@ -1,39 +1,6 @@
 #pragma once
 #include "copies.h"
-#include "../../src/backend/vulkan/internal.h"
-
-/* Use a separate native command buffer to observe submitted bytes. */
-static void check_bytes(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferBuffer *download,
-vrx_buffer_slice_t slice, const void *expected_bytes)
-{
-	void *buffer = vrx_registry_native(r->backend.resources, slice.buffer);
-	if (device) {
-		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
-		assert(cmd);
-		SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
-		assert(pass);
-		SDL_DownloadFromGPUBuffer(pass, &(SDL_GPUBufferRegion){buffer, slice.byte_offset, slice.byte_size},
-		&(SDL_GPUTransferBufferLocation){download, 0});
-		SDL_EndGPUCopyPass(pass);
-		assert(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device));
-		const void *data = SDL_MapGPUTransferBuffer(device, download, false);
-		assert(data && !memcmp(data, expected_bytes, slice.byte_size));
-		SDL_UnmapGPUTransferBuffer(device, download);
-	} else {
-		test_begin(&images);
-		VkMemoryBarrier read = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
-		vkCmdPipelineBarrier(images.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &read, 0, NULL, 0, NULL);
-		vkCmdCopyBuffer(images.cmd, ((vkx_buffer_t *)buffer)->handle, images.download, 1, &(VkBufferCopy){.srcOffset = slice.byte_offset, .size = slice.byte_size});
-		VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
-		vkCmdPipelineBarrier(images.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
-		test_finish(&images);
-		void    *data;
-		VkDevice d = images.context.gpu.device;
-		assert(vkMapMemory(d, images.memory, 0, VK_WHOLE_SIZE, 0, &data) == VK_SUCCESS);
-		assert(!memcmp(expected_bytes, data, slice.byte_size));
-		vkUnmapMemory(d, images.memory);
-	}
-}
+#include "readback.h"
 
 /* Copy a full seed, replace its middle word after another copy reads it,
  * and check both the captured old word and the complete patched result. */

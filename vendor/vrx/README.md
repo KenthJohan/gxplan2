@@ -348,8 +348,16 @@ explicit begin. Supply a logical description with at most 65,536 operations.
 Keep the work table, IDs and kinds fixed from begin. Finish the remaining
 declarations and join writers before compilation. Keep the description and
 its arrays immutable through the last compile, including retries. The
-compiler builds the logical and graph results at the join. Submission and
+compiler expands the logical declarations at the join. Submission and
 retirement need no application description.
+
+Compilation and `vrx_graph_build` share validation, dependency analysis,
+liveness and deterministic scheduling. Only the public result materializes
+sorted dependency pairs. Compilation takes the ordered live group indices
+and a flag on each copy with an outgoing order edge to live work. This
+includes order preserved through culled groups. An edge ending in dead
+work alone does not split a copy interval. Lowering consumes this temporary
+schedule before releasing the logical groups.
 
 Set `work` to the render group ID on each draw and leave `pass` and
 `phase` zero. Explicit frames leave `work` zero. List each group's
@@ -378,7 +386,9 @@ on the target. An imported load, another target, sampling the target,
 unsupported live operations, additional shader accesses or capabilities
 fail compilation. Image roots select the final stored frame color.
 Observable groups can run without an output root. A live clear needs no
-draws. A fully culled graph emits zero bytes, drops its uploads and ends
+draws. If any work survives, all joined producer uploads remain at entry,
+including reservations used only by culled branches. Only surviving draws
+generate instance tables. A fully culled graph emits zero bytes, drops its uploads and ends
 the mapping without acquiring a target, submitting or rotating the slot.
 Recording pins survive retries. Only bindings referenced by validated
 commands transfer to the submission fence. Inspect `vrx_logical_error()`
@@ -833,6 +843,9 @@ and the frozen sequence including original copy ranges and dispatch bindings.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. The [graph experiment](../../benchmarks/README.md#graph-construction)
 tracks concurrent analysis storage separately, including unused capacity.
+The [execution comparison](../../benchmarks/README.md#integrated-graph-execution)
+measures private schedule publication within partition time and reports
+reusable compiler capacities after a peak.
 `t1_bytes` includes each packet header
 and its payload. Compile time includes gathering, phase partitioning, local
 ordering (including key generation), validation, batching and encoding.
@@ -893,7 +906,9 @@ The portable run also builds [logical declarations](tests/logical.c) using
 only public headers. The [graph suite](tests/graph.c) checks dependency
 diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled schedules,
 including the [consumer-first visibility fixture](tests/support/variable_work.h).
-The portable device also verifies a zero-byte graph submission.
+The portable device also verifies a zero-byte graph submission,
+[duplicate sequence rejection in dead work](tests/integration.c) and
+[copy boundaries across dead groups](tests/copies.c).
 
 With SDL3 development files, pkg-config, pthreads and a GNU C11 compiler,
 run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`

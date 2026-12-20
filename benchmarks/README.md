@@ -80,6 +80,14 @@ sorted reasons and diagnostics outside timing. Only analysis scratch may be
 reset between builds. Keep each schedule and its declarations until the last
 CPU reader finishes. Submission references still belong to the fence.
 
+## Integrated graph execution
+
+Use `bash benchmarks/run.sh --execution DIR` on a quiet GPU host.
+The [execution instructions](vrx/gpu/graph/README.md) describe the pinned
+builds, native audits, CPU controls and sample checker. Run the separate
+[graph-free comparison](external/README.md#graph-free-history) with the
+same device and driver as the five-path suite.
+
 ## GPU verification
 
 For full integration run both Bake rebuilds after header changes. The

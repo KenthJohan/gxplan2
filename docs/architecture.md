@@ -38,7 +38,7 @@ src/
   recording/    encoder.c   logical.c   stream.c     arena.c
   compiler/     compile.c   schedule.c   graph.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
   resources/    registry.c  bindings.c  compute.c  versions.c   upload.c     frame_allocator.c      retirement.c   transient.c
-  graph/        graph.c     dependencies.c   lifetime.c
+  graph/        graph.c     dependencies.c   execution.h    lifetime.c
   renderer.c
   backend/      device.h    internal.h   compute.c   submit.c    validate.c
     sdlgpu/     renderer.c   submit.c     replay.c
@@ -176,14 +176,17 @@ flowchart TD
     Live --> Sequence[Preserve order across culled groups]
     Sequence --> Storage[Constrain live writers and readers of shared storage]
     Storage --> Schedule[Schedule the smallest ready work ID or report a cycle]
-    Schedule --> Execute[Lower live renders, copies and dispatches in order]
+    Schedule -->|Public analysis| Pairs[Live groups and sorted pairs with combined reasons]
+    Schedule -->|Compilation| Steps[Live group indices and copy merge boundaries]
+    Steps --> Execute[Lower live renders, copies and dispatches in order]
 ```
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
 | [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
 | [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Trace inherited byte ranges, prove coverage per version, identify roots and order overlapping uses of a backing allocation |
-| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Validate cycles, retain required producers, preserve group order and publish deterministic live schedules and constraints |
+| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Validate cycles, retain required producers, preserve group order and compute one deterministic live schedule |
+| [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Give the compiler the scheduled group indices and explicit copy boundaries without publishing dependency pairs |
 | [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
 | [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
 | [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a joined host request or a frozen upload in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
@@ -192,7 +195,9 @@ The [graph API](../vendor/vrx/README.md#dependencies-and-liveness) first matches
 
 A [partial update](../vendor/vrx/README.md#scheduled-copies) names the previous version of the same buffer extent. Analysis visits descendants before their parents. For each read or root it intersects the requested range with the new writes in offset order. Only uncovered fragments propagate to the parent. This preserves the dependencies of untouched bytes and allows a completely superseded producer to disappear.
 
-Different versions can share backing storage. The graph compares live uses by allocation and subrange after culling. An earlier writer and each reader of the overwritten region must precede reuse. An initialized input is available at entry and a rooted output must survive through exit. Ambiguous overwrites fail. A second topological traversal includes the storage constraints. The result retains logical pass, phase and group identities. The [compiler](#current-recording-and-ordering) consumes this order directly. Explicit frames skip analysis.
+Different versions can share backing storage. The graph compares live uses by allocation and subrange after culling. An earlier writer and each reader of the overwritten region must precede reuse. An initialized input is available at entry and a rooted output must survive through exit. Ambiguous overwrites fail. A second topological traversal includes the storage constraints. The result retains logical pass, phase and group identities.
+
+The public query sorts live dependencies and combines reason bits per pair. The [compiler](#current-recording-and-ordering) takes the same live order. Before releasing adjacency, analysis marks each copy with an outgoing order edge to live work, including paths across culled groups. Lowering uses those marks to end copy merges. Explicit frames skip analysis.
 
 ## Current recording and ordering
 

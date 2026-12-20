@@ -4,13 +4,31 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7. Add dependency-driven scheduling and the render graph
+
+Verified 2026-12-20 through [7F](#7f-integrated-verification) on `973d5b4` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Evidence](docs/benchmarks/execution.md)
+
+A draw recorded before culling and its camera upload reads the generated vertices on SDL GPU and Vulkan. [7A](#7a-logical-work-and-resources) and [7B](#7b-dependencies-and-liveness) check independent branches, partial overlaps, explicit versions, side effects, cycles and dead outputs. [7C](#7c-compiler-integration), [7D](#7d-scheduled-copies) and [7E](#7e-compute-and-synchronization) lower live groups, transfers and compute in dependency order. Explicit frames preserve caller sequencing. Execution uses a single queue and one physical pass per live render group. Version age and priority remain in [8C](TODO.md#8c-evaluate-temporal-scheduling-and-frame-budgets).
+
+## 7F. Integrated verification
+
+Verified 2026-12-20 on `973d5b4` plus this change. [7F.1](#7f1-graph-construction-and-storage) isolated construction and memory costs. [7F.2](#7f2-integrated-execution) compared those candidates to 7E at equal physical work on both backends. Shared checks and [permanent controls](docs/benchmarks/execution.md#permanent-comparisons) passed. Keep the public schedule and sorted reasons, and use compact publication in the compiler. Performance results cover one RTX system and the measured workloads.
+
+## 7F.2 Integrated execution
+
+Verified 2026-12-20 on `973d5b4` plus this change. [Contract](vendor/vrx/README.md#graph-compilation) · [Report](docs/benchmarks/execution.md) · [Samples](docs/vrx-7f2/) · [Runner](benchmarks/vrx/gpu/graph/README.md)
+
+Compare publication, pair lookup, split fields, access sizing and sequence reuse in both orders. Count accesses, internal arcs, live pairs, concurrent peaks and retained capacity. Require identical scheduling, diagnostics, T2, generated tables, images, buffer contents, synchronization and retirement at equal work. Separate live graph overhead, culling, view sharing and entry transfers. Retain the dense grid, chain, small graph after a peak, explicit 6K and 6L controls and the five-path comparison.
+
+All 364 scene audits and four timing rounds passed. Publishing only live indices and copy boundaries lowered completed 100k-read frames from 18.19 / 17.76 to 14.47 / 14.43 ms on SDL GPU / Vulkan. Publication fell from 1,200,048 to 20 B with unchanged 28.2 MB builder peak. Defer pair lookup and split fields given the unique-grid cost and mixed frame results. Exact sizing remained allocator-sensitive. Sequence reuse reduced ordering time without consistent frame gains. A 10k indexed live graph cost about 0.93 ms above explicit execution. Removing six of eight operations kept the 65,664 B entry prefix intact.
+
 ## 7F.1 Graph construction and storage
 
 Verified 2026-12-20 on `f627b52` plus this change. [Contract](vendor/vrx/README.md#dependencies-and-liveness) · [Graph tests](vendor/vrx/tests/graph.c) · [Report](docs/benchmarks/graph.md#graph-construction-and-storage) · [Samples](docs/vrx-7f1/) · [Runner](benchmarks/vrx/cpu/graph/run.sh)
 
 Compare unchanged 7B and 7E at 1–100k repeated vertex reads. Confirm concurrent allocation peaks and isolate pair construction, scratch ownership, adjacency and field layout across shuffled shapes in both orders. Require exact live schedules and reasons, diagnostics, failure recovery and independent result lifetimes. Two sweeps of 101 samples per order and the shared checks passed. Both controls built 100k arcs for one published pair. Combining reasons during construction cut 100k medians from 8.31–8.54 to 4.09–4.20 ms but cost time and an extra 256 KiB for 16,384 unique pairs.
 
-Keep the library unchanged. [7F.2](TODO.md#7f2-integrated-execution) compares pair insertion and exact access capacity separately against 7E, and split fields against combined pairs. Reusable scratch retained peak allocations. Row rebuilds and selective bitsets had workload-dependent costs. Exact reservation saved 14.4 MB but was sensitive to heap history. The candidates measure CPU construction only.
+Keep the library unchanged. [7F.2](#7f2-integrated-execution) compares pair insertion and exact access capacity separately against 7E, and split fields against combined pairs. Reusable scratch retained peak allocations. Row rebuilds and selective bitsets had workload-dependent costs. Exact reservation saved 14.4 MB but was sensitive to heap history. The candidates measure CPU construction only.
 
 ## 7E. Compute and synchronization
 
@@ -18,7 +36,7 @@ Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README
 
 Freeze copies, dispatches and render groups in live order. Validate exact bindings, pipeline generations, queue and device limits, usage and ordered T2 independently. Both modes on SDL GPU and Vulkan read 20 and 3 between adjacent updates without a render pass and left 20 and 30 in place. Copies, successive writes and a draw consuming generated matrices matched the expected bytes and images with clean synchronization validation. Missing and reordered commands failed. Pins survived release, recompilation and failed waits through completion.
 
-[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](TODO.md#7f-integrated-verification).
+[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](#7f-integrated-verification).
 
 ## 7D. Scheduled copies
 
@@ -26,7 +44,7 @@ Verified 2026-12-20 on `350db6a` plus this change. [Contracts](vendor/vrx/README
 
 Plan, emit and validate transfers in live render order. On SDL GPU and Vulkan both modes matched every intermediate pixel and final byte, including untouched gaps. Two adjacent updates stayed separate across the reader and merged without it. Explicit writable ranges inherit only the uncovered portions from the selected predecessor. Independent allocation tests confirmed that only one contiguous reservation can certify the generated suffix. Explicit frames retain one upload interval.
 
-Queue validation passed for reads after writes, writes after reads and successive writes. Scheduled transfers stay on the device even with direct entry publication. Copy-only submissions bypass target acquisition and retain both operands through the fence. Fully culled graphs skip submission. Shared checks passed including both eight-placement suites, 32 explicit CPU controls and the five-path comparison. Execution uses aligned buffer regions on one queue. [7E](#7e-compute-and-synchronization) extends synchronization to compute and [7F](TODO.md#7f-integrated-verification) measures graph costs.
+Queue validation passed for reads after writes, writes after reads and successive writes. Scheduled transfers stay on the device even with direct entry publication. Copy-only submissions bypass target acquisition and retain both operands through the fence. Fully culled graphs skip submission. Shared checks passed including both eight-placement suites, 32 explicit CPU controls and the five-path comparison. Execution uses aligned buffer regions on one queue. [7E](#7e-compute-and-synchronization) extends synchronization to compute and [7F](#7f-integrated-verification) measures graph costs.
 
 The [6K scaling follow-up](docs/benchmarks/scheduled-copies.md#scaling-and-sdl-tracking) measured SDL buffer tracking on both SDL paths. The 1M unique probe counted 2.24 billion comparisons per frame. Coarse clock samples cannot attribute individual GPU tails. The 80 MB bgfx placement remains separate.
 

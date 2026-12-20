@@ -33,7 +33,7 @@ The [window fixture](../../vendor/vrx/tests/support/compute_window.h) wraps only
 
 A skip drops all recording pins, submits an empty command buffer and advances the slot. The next use must complete its fence. Submitted compute retains one pipeline reference through that fence. The explicit frame API preserves its previous successful skip convention. Both APIs expose the outcome. A fully culled graph still has no submission or slot rotation.
 
-These tests exercise one queue. SDL uses separate passes without cycling. Vulkan waits for readers before replacement and makes transfer and shader writes visible to later consumers. The conservative barriers can order unrelated work. There is no second queue contract, ownership transfer or measured overlap here, so asynchronous compute remains deferred. Shader declarations and the guarantee of writing the declared bytes belong to the application. The fixtures measure correctness. [7F](../../TODO.md#7f-integrated-verification) will measure graph cost.
+These tests exercise one queue. SDL uses separate passes without cycling. Vulkan waits for readers before replacement and makes transfer and shader writes visible to later consumers. The conservative barriers can order unrelated work. There is no second queue contract, ownership transfer or measured overlap here, so asynchronous compute remains deferred. Shader declarations and the guarantee of writing the declared bytes belong to the application. The fixtures measure correctness. [7F](../../TODO-DONE.md#7f-integrated-verification) will measure graph cost.
 
 ## Explicit frame controls
 

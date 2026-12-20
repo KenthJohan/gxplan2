@@ -120,20 +120,34 @@ class Comparison(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     Checks().check("audit", 0, first, damaged_block)
 
-    def test_backend_work(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k4/core"
-        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+    def check_plan(self, directory: str, cases: list[Trial]) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs" / directory
+        with gzip.open(root / "samples.log.gz", "rb") as stream:
+            probes = bytearray()
+            for line in stream:
+                if line.startswith(b"case=time-"):
+                    break
+                probes.extend(line)
         checks = Checks()
-        for api in (0, 6):
-            case = Trial(1, 10000, api, mode=0)
-            block = data.split(f"case=probe-0-{case.name()}\n".encode())[1].split(b"case=")[0]
+        for case in cases:
+            header = f"case=probe-0-{case.name()}\n".encode()
+            block = bytes(probes.split(header)[1].split(b"case=")[0])
+            if case == cases[-1]:
+                # The last case must agree with the earlier controls on its first appearance.
+                for field in (b"digest", b"t1_B", b"t2_B"):
+                    damaged = re.sub(field + rb"=(\d+)", lambda m: field + b"=" + str(int(m[1]) + 1).encode(),
+                                     block, count=1)
+                    self.assertNotEqual(damaged, block)
+                    with self.subTest(field=field), self.assertRaisesRegex(ValueError, "plan changed|T2 mismatch"):
+                        checks.check("probe", 0, case, damaged)
             checks.check("probe", 0, case, block)
-        for field in (b"digest", b"t1_B", b"t2_B"):
-            damaged = re.sub(field + rb"=(\d+)", lambda m: field + b"=" + str(int(m[1]) + 1).encode(),
-                             block, count=1)
-            self.assertNotEqual(damaged, block)
-            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "plan changed|T2 mismatch"):
-                checks.check("probe", 0, case, damaged)
+
+    def test_backend_work(self) -> None:
+        self.check_plan("vrx-6k4/core", [Trial(1, 10000, api, mode=0) for api in (0, 6)])
+
+    def test_graph_free_history(self) -> None:
+        self.check_plan("vrx-7f2/history", [Trial(0, 10000, 0, mode=0, binary=b)
+                                             for b in ("compare", "6l", "6k")])
 
     def test_route_counts(self) -> None:
         case = Trial(3, 50000, NATIVE, 3, variant="matrix-local")

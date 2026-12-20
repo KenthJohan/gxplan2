@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x=1) in;
+layout(set=2,binding=0,std140) uniform Ranges { uvec4 first; uvec4 count; };
+layout(set=0,binding=0,std430) readonly buffer Source { float inputData[]; };
+layout(set=1,binding=0,std430) writeonly buffer Destination { float vertices[]; };
+
+// One triangle per dispatch. Offscreen instances produce a degenerate
+// triangle, so the consuming draw always has the same six valid words.
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    float x = inputData[first.x+6] - inputData[first.x+7];
+    float coord = inputData[first.x+i] + ((i&1u)==0 ? x : 0);
+    vertices[first.y+i] = abs(x) > 1.125 ? 0 : coord;
+}

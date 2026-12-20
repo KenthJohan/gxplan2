@@ -1,0 +1,16 @@
+portable passed
+graph passed
+logical passed
+public/private schedule equivalence passed
+stream passed
+compiler passed
+planning passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed

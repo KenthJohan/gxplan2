@@ -48,7 +48,7 @@ The [first demo](../vrx-7d/after.log) and [repeat](../vrx-7d/repeat.log) matched
 
 ## Five-path comparison
 
-The [permanent controls](../../benchmarks/external/README.md#integrated-controls) exercise explicit frames. They check the shared replay and synchronization paths. The scheduled fixtures above measure correctness. End-to-end graph performance remains in [7F](../../TODO.md#7f-integrated-verification).
+The [permanent controls](../../benchmarks/external/README.md#integrated-controls) exercise explicit frames. They check the shared replay and synchronization paths. The scheduled fixtures above measure correctness. End-to-end graph performance remains in [7F](../../TODO-DONE.md#7f-integrated-verification).
 
 Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, Vulkan 1.4.357 and SDL 3.5.0 at `d629eb3bf`. The [pinned dependencies](../../benchmarks/external/README.md#reproduction) were bgfx `480b30456`, bx `7aa5c5952`, bimg `8ac8ecf85` and Flecs `fa6554710`. [Shader header digests](../vrx-7d/shaders.sha256) agreed across builds. The [build script](../../benchmarks/external/build.sh) uses GCC 15.3, GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread` for renderer code and release64 bgfx.
 

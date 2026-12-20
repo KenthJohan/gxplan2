@@ -32,6 +32,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 7D | [Scheduled copies](benchmarks/scheduled-copies.md) | Inherited ranges, intermediate pixels, final bytes, copy-only fences, CPU and five-path controls |
 | 7E | [Compute and synchronization](benchmarks/compute.md) | Dispatch ordering, intermediate buffer values, graphics consumers, skipped presentation and explicit controls |
 | 7F.1 | [Graph construction and storage](benchmarks/graph.md#graph-construction-and-storage) | Repeated and unique pairs, temporary allocation, adjacency, field layout and exact access capacity |
+| 7F.2 | [Integrated execution](benchmarks/execution.md) | Live dispatch consumers, graph publication and order, culling, view sharing and graph-free comparisons |
 
 ## Using saved samples
 
@@ -77,7 +78,8 @@ python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.cs
 | [Milestone 7C](vrx-7c/repeat.csv) | Same explicit regression suite alongside [graph execution and paired recording controls](benchmarks/compiler-integration.md) | 32 |
 | [Milestone 7D](vrx-7d/repeat.csv) | Same explicit regression suite alongside [scheduled transfers and five-path comparisons](benchmarks/scheduled-copies.md) | 32 |
 | [Milestone 7E](vrx-7e/repeat.csv) | Explicit frame controls alongside [compute and synchronization checks](benchmarks/compute.md) | 32 |
-| Milestone 7F.1 | [Explicit control](vrx-7f1/repeat.csv) | Same explicit suite alongside [separate graph construction timings](benchmarks/graph.md#measurement-boundary) | 32 |
+| [Milestone 7F.1](vrx-7f1/repeat.csv) | Explicit frame controls alongside [separate graph construction timings](benchmarks/graph.md#measurement-boundary) | 32 |
+| [Milestone 7F.2](vrx-7f2/repeat.csv) | Explicit frame controls alongside [integrated graph execution](benchmarks/execution.md) | 32 |
 
 The [completion records](../TODO-DONE.md) summarize verification. All standard CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
 

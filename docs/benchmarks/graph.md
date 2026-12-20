@@ -1,6 +1,6 @@
 # VRX graph analysis
 
-[7B checks](#graph-checks) · [7F.1 graph construction and storage](#graph-construction-and-storage) · [Integrated comparisons to run](../../TODO.md#7f2-integrated-execution)
+[7B checks](#graph-checks) · [7F.1 graph construction and storage](#graph-construction-and-storage) · [7F.2 integrated execution](execution.md)
 
 ## 7B. Dependencies and liveness
 
@@ -14,7 +14,7 @@ The [visibility fixture](../../vendor/vrx/tests/support/variable_work.h) schedul
 
 The [two-view test](../../vendor/vrx/tests/logical.c) verified that an attachment load follows its clear even when the pass and work arrays are reversed. The [placement fixture](../../vendor/vrx/tests/support/placement.h) verified shared matrix and generated record reads in both modes across all eight Vulkan placements on RTX 5080 and integrated Radeon. Only the declared group order constrained these two readers.
 
-These are CPU schedule checks. Current submissions still use explicit ordering. The graph retains name indices, uses scratch for accesses and edges and compares overlapping writers. Dense sharing may require many pair comparisons. Scheduling cost, memory and integrated graph execution remain [7F measurements](../../TODO.md#7f-integrated-verification).
+These are CPU schedule checks. Current submissions still use explicit ordering. The graph retains name indices, uses scratch for accesses and edges and compares overlapping writers. Dense sharing may require many pair comparisons. Scheduling cost, memory and integrated graph execution remain [7F measurements](../../TODO-DONE.md#7f-integrated-verification).
 
 ## Explicit frame controls
 
@@ -58,7 +58,7 @@ Portable, logical, graph, SDL, shader ID, full-image and Vulkan lifetime suites 
 
 ## Graph construction and storage
 
-7F.1, 2026-12-20 on `f627b52`. The library sources match 7E. **Combining edges during construction roughly halved build time for 100k reads of one range.** The same lookup made 16,384 distinct dependencies more expensive. Keep the existing library path as the [integrated control](../../TODO.md#7f2-integrated-execution). All candidates are [benchmark builds](../../benchmarks/vrx/cpu/graph/run.sh).
+7F.1, 2026-12-20 on `f627b52`. The library sources match 7E. **Combining edges during construction roughly halved build time for 100k reads of one range.** The same lookup made 16,384 distinct dependencies more expensive. Keep the existing library path as the [integrated control](../../TODO-DONE.md#7f2-integrated-execution). All candidates are [benchmark builds](../../benchmarks/vrx/cpu/graph/run.sh).
 
 | Run | Total wall | Stage clocks | Allocation audit | Default / fixed heap thresholds | All P50, P95 and P99 |
 |---|---|---|---|---|---|
@@ -161,7 +161,7 @@ In separate processes, bracket the wall clock with `getrusage` and replay the en
 
 The [portable tests](../../vendor/vrx/tests/graph.c) and [candidate runs](../vrx-7f1/runner.log) exercise A → B with explicit order and RAW. A live B retains A. When only A and C are observable and B → C is order-only, B disappears and A → C survives. A second pair accumulates all four reasons. Moving each overlap to an adjacent range removes just its hazard. Shuffled schedules, missing producers, cycles, partial coverage and reuse diagnostics passed. Benchmark checks compare expanded reads, work order, every sorted pair and reason against expectations from the fixture outside timing. Injection failed successive temporary requests in a 32-writer shared graph and retried in the same workspace while keeping an older schedule readable. This covered 22 requests on 7E, 27 with the pair table and 29 with row construction.
 
-In the repeat the 100k comparison was 8.54 / 8.32 ms for 7E and 4.17 / 4.09 ms for pair. With 16,384 unique pairs it was 1.84 / 1.84 ms and 2.02 / 1.99 ms. With 64 writers sharing storage the split fields took 871 / 869 µs against 978 / 979 µs for pair. **Carry pair versus 7E, split fields versus pair, and exact sizing versus 7E into [7F.2](../../TODO.md#7f2-integrated-execution).** Keep the unique grid, long chain, repeated peak and small graph as regression controls. Retain the CSR measurements for high fan-in. Its extra passes and two heap calls did not recover the dense lookup penalty. The CPU results give no frame-time, synchronization or device-memory ranking.
+In the repeat the 100k comparison was 8.54 / 8.32 ms for 7E and 4.17 / 4.09 ms for pair. With 16,384 unique pairs it was 1.84 / 1.84 ms and 2.02 / 1.99 ms. With 64 writers sharing storage the split fields took 871 / 869 µs against 978 / 979 µs for pair. **Carry pair versus 7E, split fields versus pair, and exact sizing versus 7E into [7F.2](../../TODO-DONE.md#7f2-integrated-execution).** Keep the unique grid, long chain, repeated peak and small graph as regression controls. Retain the CSR measurements for high fan-in. Its extra passes and two heap calls did not recover the dense lookup penalty. The CPU results give no frame-time, synchronization or device-memory ranking.
 
 [Before](../vrx-7f1/before.csv) · [After](../vrx-7f1/after.csv) · [Repeat](../vrx-7f1/repeat.csv) · [7E](../vrx-7e/repeat.csv) · [M1](../vrx-baseline.csv)
 

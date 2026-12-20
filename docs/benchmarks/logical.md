@@ -8,7 +8,7 @@ The [portable tests](../../vendor/vrx/tests/logical.c) permute render work and p
 
 The [placement test](../../vendor/vrx/tests/support/placement.h) checks both modes and all eight [6L placements](placement.md#where-the-bytes-go) offscreen on RTX 5080 and integrated Radeon. Within a 512 B slot the two 3 B markers each initialize a fourth byte. Matrices occupy [64,192) and records [208,272). The gaps stay untouched. Each view selects the same matrix version. The indexed reader selects two or three generated tables depending on batching. Logical coverage stays the same when native storage transfers disappear or split across mappings. Altered useful extents and slot identities fail description. [Recompilation and cancellation](../../vendor/vrx/tests/uploads.c) invalidate previous write snapshots. Submission still independently rejects corrupted records and command coverage before unmap.
 
-These tests cover declarations and explicit replay. Dependency analysis, liveness and graph execution remain open. No change to scheduling, synchronization, placement policy or native draw strategy was evaluated. The integrated five-path comparisons are due at [7F](../../TODO.md#7f-integrated-verification).
+These tests cover declarations and explicit replay. Dependency analysis, liveness and graph execution remain open. No change to scheduling, synchronization, placement policy or native draw strategy was evaluated. The integrated five-path comparisons are due at [7F](../../TODO-DONE.md#7f-integrated-verification).
 
 ## Explicit frame controls
 

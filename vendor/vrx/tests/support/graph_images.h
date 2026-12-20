@@ -1,4 +1,5 @@
 #pragma once
+#include "readback.h"
 
 /* Recreate the explicit ID image with three live groups. The first
  * phase resumes after the second view, which supplies the version it

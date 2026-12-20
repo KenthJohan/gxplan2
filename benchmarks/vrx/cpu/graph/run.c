@@ -1,4 +1,7 @@
 #include "probe.h"
+#ifdef LIVE_ONLY
+#include "graph/execution.h"
+#endif
 #include "vrx/vrx_graph.h"
 #include <assert.h>
 #include <inttypes.h>
@@ -248,13 +251,25 @@ static void trial(fixture_t *f, const char *label, int i, uint32_t seed)
 #endif
 	vrx_logical_t *l = vrx_logical_build(&f->desc);
 	mark_stage(DEPEND);
+#ifdef LIVE_ONLY
+	vrx_execution_t *live = vrx_execution_build(l);
+#else
 	vrx_graph_t *g = vrx_graph_build(l);
+#endif
 #ifndef AUDIT
 	uint64_t end = now();
 #endif
 #ifdef FAULTS
 	rc = getrusage(RUSAGE_SELF, &after);
 	assert(!rc);
+#endif
+#ifdef LIVE_ONLY
+	/* Verify against the public pairs and fixture outside the clock. */
+	assert(live && live->count == f->live);
+	for (uint32_t j = 0; j < live->count; ++j)
+		assert(l->groups[live->steps[j].group].work->id == f->order[j]);
+	free(live);
+	vrx_graph_t *g = vrx_graph_build(l);
 #endif
 	if (!g)
 		fprintf(stderr, "%s: %s\n", label, vrx_logical_error());

@@ -347,8 +347,47 @@ static void declarations(void)
 	assert(vrx_backend_fini(&b));
 }
 
+/* Matching proves sequence uniqueness before liveness, even if the
+ * entire phase would disappear. Check both dense and sparse collisions. */
+static void duplicate_dead(void)
+{
+	vrx_backend_t b;
+	test_backend_init(&b, 1024);
+	vrx_frame_t f;
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 4, 640}));
+	vrx_t2cmd_list_t    list   = {0};
+	vrx_buffer_handle_t src    = test_buffer(&b, VRX_BUFFER_VERTEX, 60);
+	vrx_geometry_t      mesh   = {.vertices = {src, 0, 60}, .vertex_stride = 20, .count = 3};
+	vrx_texture_view_t  target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_version_t       v[]    = {{.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = mesh.vertices}},
+	         {.id = 2, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target}}};
+	vrx_logical_draw_t  d[4];
+	vrx_attachment_t    a      = {.view = target, .output = 2};
+	vrx_render_group_t  render = {&a, 1, d, 4};
+	vrx_work_t          w      = {.id = 5, .name = "unused", .render = &render};
+	vrx_logical_phase_t phase  = {1, VRX_PHASE_STRICT, &w.id, 1};
+	vrx_logical_desc_t  desc   = {.versions = v, .version_count = 2, .work = &w, .work_count = 1, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1};
+	for (unsigned stride = 1; stride <= 37; stride += 36) {
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.transforms, &desc));
+		for (unsigned i = 0; i < 4; i++) {
+			d[i]            = (vrx_logical_draw_t){.vertices = 1, .geometry = mesh, .sequence = stride * i, .instance_count = 1};
+			vrx_draw_t meta = {.work = w.id, .sequence = stride * ((unsigned[]){3, 1, 0, 1})[i]};
+			assert(vrx_encoder_array(vrx_frame_encoder(&f, 0), meta, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
+		}
+		for (unsigned mode = 0; mode < 2; mode++) {
+			assert(!vrx_frame_compile(&f, &list, mode) && !list.head);
+			assert(!strcmp(vrx_logical_error(), "conflicting phase sequence [unused #5]"));
+		}
+		assert(vrx_backend_cancel(&b));
+	}
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&f);
+	assert(vrx_backend_fini(&b));
+}
+
 int main(void)
 {
+	duplicate_dead();
 	views();
 	declarations();
 }

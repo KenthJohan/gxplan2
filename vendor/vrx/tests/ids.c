@@ -50,22 +50,6 @@ static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native
 	return h;
 }
 
-static void download_sdl(SDL_GPUDevice *d, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, uint8_t *dst)
-{
-	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(d);
-	assert(cmd);
-	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
-	assert(pass);
-	SDL_DownloadFromGPUTexture(pass, &(SDL_GPUTextureRegion){.texture = target, .w = SIDE, .h = SIDE, .d = 1},
-	&(SDL_GPUTextureTransferInfo){.transfer_buffer = download});
-	SDL_EndGPUCopyPass(pass);
-	assert(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(d));
-	const uint8_t *pixels = SDL_MapGPUTransferBuffer(d, download, false);
-	assert(pixels);
-	memcpy(dst, pixels, BYTES);
-	SDL_UnmapGPUTransferBuffer(d, download);
-}
-
 static SDL_GPUTexture *solid(SDL_GPUDevice *d, SDL_FColor color)
 {
 	SDL_GPUTexture       *texture = SDL_CreateGPUTexture(d, &(SDL_GPUTextureCreateInfo){

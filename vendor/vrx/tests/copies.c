@@ -1,6 +1,7 @@
 #include "submission.h"
 #include "copies.h"
 #include "../src/compiler/plan.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Observe native command order independently of the compiler's copy plan. */
@@ -33,10 +34,16 @@ static void rejected(vrx_backend_t *b, vrx_t2cmd_list_t *list, size_t offset, vr
 	memcpy(ptr, &original, sizeof(original));
 }
 
-static void run(bool reader, bool boundary)
+enum ordering { INDEPENDENT,
+	DIRECT,
+	BRIDGE,
+	DEAD_END };
+
+static void run(bool reader, enum ordering ordering)
 {
 	vrx_backend_t b;
 	test_backend_init(&b, 1024);
+	bool boundary = ordering == DIRECT || ordering == BRIDGE;
 	copies = draws          = 0;
 	source                  = (SDL_GPUBuffer *)&gpu.buffers[3];
 	destination             = (SDL_GPUBuffer *)&gpu.buffers[4];
@@ -57,11 +64,32 @@ static void run(bool reader, bool boundary)
 	          {.id = 10, .render = &(vrx_render_group_t){&a, 1, d, 2}}};
 	vrx_logical_phase_t phase   = {1, 0, &work[2].id, 1};
 	vrx_root_t          roots[] = {{VRX_ROOT_EXPORT, 4}, {VRX_ROOT_PRESENT, 5}};
-	vrx_logical_desc_t  desc    = {.versions = v, .version_count = 5, .work = work, .work_count = reader ? 3 : 2, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = reader, .edges = &(vrx_edge_t){1, 2}, .edge_count = boundary, .roots = roots, .root_count = reader ? 2 : 1};
+	/* The first edge combines order with RAW. Only a path continuing
+	 * to another live group must block the adjacent copy merge. */
+	vrx_edge_t   edges[] = {{1, 3}, {3, 2}, {3, 1}};
+	vrx_access_t read    = {.version = 3, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ};
+	if (!reader)
+		work[2] = (vrx_work_t){.id = 3, .kind = VRX_WORK_COMPUTE, .name = "dead", .accesses = &read, .access_count = 1};
+	if (ordering == DIRECT)
+		edges[0].after = 2;
+	vrx_logical_desc_t desc = {.versions = v, .version_count = 5, .work = work, .work_count = 3, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = reader, .edges = edges, .edge_count = ordering == BRIDGE ? 2 : ordering != INDEPENDENT, .roots = roots, .root_count = reader ? 2 : 1};
 
 	vrx_frame_t f;
 	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 2, 512}));
 	vrx_t2cmd_list_t list = {0}, parallel = {0};
+	if (ordering == BRIDGE) {
+		desc.edge_count        = 3;
+		vrx_logical_t *logical = vrx_logical_build(&desc);
+		assert(logical && !vrx_graph_build(logical));
+		char expected[512];
+		snprintf(expected, sizeof(expected), "%s", vrx_logical_error());
+		assert(strstr(expected, "cycle") && strstr(expected, "dead"));
+		vrx_logical_free(logical);
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.transforms, &desc));
+		assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !strcmp(vrx_logical_error(), expected));
+		assert(vrx_backend_cancel(&b));
+		desc.edge_count = 2;
+	}
 	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.transforms, &desc));
 	if (reader) {
 		for (unsigned i = 0; i < 2; ++i) {
@@ -187,8 +215,10 @@ static void invalid_ranges(void)
 
 int main(void)
 {
-	run(true, false);
-	run(false, false);
-	run(false, true);
+	run(true, INDEPENDENT);
+	run(false, INDEPENDENT);
+	run(false, DIRECT);
+	run(false, BRIDGE);
+	run(false, DEAD_END);
 	invalid_ranges();
 }

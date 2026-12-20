@@ -10,7 +10,7 @@ The joined matrix request was usable before any T2 existed. Recompiling the seal
 
 The [image fixture](../../vendor/vrx/tests/support/graph_images.h) reproduced the explicit 64 × 64 image across an interrupted phase, including overlapping strict draws and a material change. The next frame filled the target red without any draw. A fully culled frame preserved every pixel and emitted zero command bytes. Both modes passed on SDL GPU and native Vulkan, including all eight private Vulkan placements on the RTX 5080 and integrated Radeon. The explicit replay oracle remains independent of graph scheduling.
 
-Each live render group gets its own pass on one frame color target. This keeps cuts and version loads explicit. Nonempty frames still upload the producer prefix before rendering. Scheduled copies, compute and pass merging remain separate work. [7F](../../TODO.md#7f-integrated-verification) will measure equivalent live graphs, dead branches and shared inputs. Graph analysis contributes to partition time, and temporary builder allocations are outside the current peak byte counter.
+Each live render group gets its own pass on one frame color target. This keeps cuts and version loads explicit. Nonempty frames still upload the producer prefix before rendering. Scheduled copies, compute and pass merging remain separate work. [7F](../../TODO-DONE.md#7f-integrated-verification) will measure equivalent live graphs, dead branches and shared inputs. Graph analysis contributes to partition time, and temporary builder allocations are outside the current peak byte counter.
 
 ## Explicit frame controls
 

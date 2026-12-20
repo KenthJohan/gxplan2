@@ -237,6 +237,7 @@ performance observations.
 | bins | Fixed asteroid bins, four runs per counter setting |
 | scale | Three resident geometry distributions from 1k through 1M inputs |
 | threads | Strict 50k scenes, one, two or five application threads with and without competing simulation |
+| history | [Graph-free frames against 6L and 6K](#graph-free-history), matched and resident across five scenes |
 
 The case header lists phase, run, scene, input count, API, mode, binary,
 variant, extra workers, render thread and simulation. Scene 5 is mixed
@@ -378,3 +379,19 @@ for driver in radeon nvidia; do
 done
 python3 -B benchmarks/external/integrated.py recheck docs/vrx-6l/radeon/recheck | cmp - docs/vrx-6l/radeon/recheck/summary.csv
 ```
+
+## Graph-free history
+
+After building the integrated controls with the same pins, run
+
+```sh
+bash benchmarks/external/history.sh "$out/build"
+python3 -B benchmarks/external/integrated.py history "$out/history" "$out/build"
+```
+
+This adds the archived 6K and 6L executables to the current build. Use
+the same audit, timing and light layers for all three binaries. Require
+the same images, bindings, work and transfer breakdown per backend.
+Check T2 digests within each opcode numbering and sizes across revisions. The 6K program predates peak allocation reporting. Its retained
+Vulkan allocation count is still available. Keep placement variants
+separate in the core comparison.

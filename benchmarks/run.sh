@@ -3,13 +3,17 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1|--ordering:1) ;;
-    --graph:2|--scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--depth-policies:2|--gpu-policies:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-memory:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
+    --execution:2|--graph:2|--scheduling:2|--gpu-scheduling:2|--emission:2|--parallel:2|--parallel-controls:2|--overdraw:2|--depth-policies:2|--gpu-policies:2|--efficiency:2|--controls:2|--gpu-controls:2|--gpu-memory:2|--gpu-replay:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash benchmarks/run.sh [--graph DIR|--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--depth-policies DIR|--gpu-policies DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-memory DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
+        echo "Usage: bash benchmarks/run.sh [--execution DIR|--graph DIR|--scheduling DIR|--gpu-scheduling DIR|--emission DIR|--parallel DIR|--parallel-controls DIR|--ordering|--overdraw DIR|--depth-policies DIR|--gpu-policies DIR|--gpu|--extended|--upload-workers|--efficiency DIR|--controls DIR|--gpu-controls DIR|--gpu-memory DIR|--gpu-replay DIR|--gpu-staging DIR|--gpu-scaling DIR|--uploads DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
+if [[ ${1:-} == --execution ]]; then
+    bash benchmarks/vrx/gpu/graph/run.sh "$2" "$build"
+    exit 0
+fi
 if [[ ${1:-} == --graph ]]; then
     bash benchmarks/vrx/cpu/graph/run.sh "$2" "$build"
     exit 0

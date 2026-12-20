@@ -1,6 +1,6 @@
 #include "plan.h"
 #include "../resources/compute.h"
-#include "vrx/vrx_graph.h"
+#include "../graph/execution.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -125,47 +125,29 @@ static bool reserve(vrx_schedule_t *s, uint32_t count)
 	return true;
 }
 
-/* Explicit order survives culling. End a merge interval before any
- * successor of such an edge, even for adjacent disjoint writes. */
-static bool order_boundary(const vrx_graph_t *graph, vrx_work_id_t id)
-{
-	size_t lo = 0, hi = graph->dependency_count;
-	while (lo < hi) {
-		size_t mid = lo + (hi - lo) / 2;
-		if (graph->dependencies[mid].before < id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	for (; lo < graph->dependency_count && graph->dependencies[lo].before == id; ++lo)
-		if (graph->dependencies[lo].reasons & VRX_DEP_ORDER)
-			return true;
-	return false;
-}
-
 /* Preserve every live group at its exact index in the graph schedule. */
-static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_graph_t *graph, const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
+static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
 {
 	vrx_upload_plan_t *plan    = r->transforms->ring->uploads;
 	uint32_t           renders = 0;
-	for (uint32_t i = 0; i < graph->live_count; ++i)
-		renders += graph->schedule[i]->work->kind == VRX_WORK_RENDER;
-	if (graph->live_count > plan->operation_capacity) {
-		vrx_operation_t *p = realloc(plan->operations, graph->live_count * sizeof(*p));
+	for (uint32_t i = 0; i < graph->count; ++i)
+		renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;
+	if (graph->count > plan->operation_capacity) {
+		vrx_operation_t *p = realloc(plan->operations, graph->count * sizeof(*p));
 		if (!p)
 			return vrx_logical_fail("operation schedule allocation failed", NULL, 0, NULL, 0);
 		plan->operations         = p;
-		plan->operation_capacity = graph->live_count;
+		plan->operation_capacity = graph->count;
 	}
-	plan->operation_count = graph->live_count;
+	plan->operation_count = graph->count;
 	if (!reserve(s, renders))
 		return vrx_logical_fail("graph schedule allocation failed", NULL, 0, NULL, 0);
 	vrx_texture_view_t target = {.mip_count = 1, .layer_count = 1, .aspects = VRX_ASPECT_COLOR};
 	vrx_version_id_t   stored = 0;
 	uint32_t           count = 0, passes = 0;
 	bool               join = false;
-	for (uint32_t i = 0; i < graph->live_count; ++i) {
-		const vrx_work_group_t *group = graph->schedule[i];
+	for (uint32_t i = 0; i < graph->count; ++i) {
+		const vrx_work_group_t *group = logical->groups + graph->steps[i].group;
 		const vrx_work_t       *w     = group->work;
 		vrx_operation_t        *op    = plan->operations + i;
 		op->kind                      = w->kind;
@@ -177,7 +159,7 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_gra
 			if (!vrx_registry_pin_copy(r->resources, src, dst))
 				return vrx_logical_fail("invalid scheduled buffer copy", w, a[0].version, NULL, a[1].version);
 			op->copy = (vrx_scheduled_copy_t){.source = src, .destination = dst, .join_previous = join && !group->observable};
-			join     = !group->observable && !order_boundary(graph, w->id);
+			join     = !group->observable && !graph->steps[i].order_after;
 			continue;
 		}
 		join = false;
@@ -234,8 +216,8 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_gra
 	s->count                       = count;
 	s->offsets[0]                  = 0;
 	uint32_t phase                 = 0;
-	for (uint32_t i = 0; i < graph->live_count; ++i) {
-		const vrx_work_t *w = graph->schedule[i]->work;
+	for (uint32_t i = 0; i < graph->count; ++i) {
+		const vrx_work_t *w = logical->groups[graph->steps[i].group].work;
 		if (w->kind == VRX_WORK_RENDER) {
 			s->offsets[phase + 1] = s->offsets[phase] + w->render->draw_count;
 			++phase;
@@ -249,13 +231,13 @@ bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_s
 	vrx_logical_t *logical = vrx_logical_build(r->graph);
 	if (!logical)
 		return false;
-	vrx_graph_t *graph = NULL;
+	vrx_execution_t *graph = NULL;
 	if (inputs(r) && check_groups(s, logical, r, snapshot))
-		graph = vrx_graph_build(logical);
+		graph = vrx_execution_build(logical);
 	bool ok = graph && lower(s, logical, graph, r, snapshot);
 	if (ok)
 		stats->peak_bytes += r->group_count * sizeof(vrx_name_t) + s->pass_count * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t));
-	vrx_graph_free(graph);
+	free(graph);
 	vrx_logical_free(logical);
 	return ok;
 }
