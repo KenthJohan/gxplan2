@@ -4,6 +4,12 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7H.2 Unified frame allocation and layout ownership
+
+Verified 2026-12-22 on `441c529` plus this change. [Contracts](vendor/vrx/README.md#frame-allocation) · [Results and reproduction](docs/benchmarks/frame-allocation.md) · [Paired validation](docs/vrx-7h2/gpu/pairs.csv) · [Graph audit](docs/vrx-7h2/graph/audit.csv) · [CPU controls](docs/vrx-7h2/cpu/summary.csv)
+
+Acceptance required a common four-kind allocator, atomic failure, independent bulk writes, typed per-reservation checks through merging and culling, selected copy and compute reads, unchanged matrix output and lifetime, and matched 7G controls. All 52 graph audits, both eight-placement suites, 75 Flecs cases and shared checks passed. Both backends reject ordinary storage and incompatible layouts. With 10k inputs the single owner uses 16 B and reserves 160,048 B against a 12,500 B bitmap. Compiler validation added 6–9 µs. Submission differences reversed with placement. The 6L small-write and persistent-worker recheck found a [remaining regression](TODO.md#follow-up-from-7h2). Timings cover one Ryzen and RTX system. Absolute matrix indexing and same-layout substitution remain for [7H.3](TODO.md#7h3-instance-addressing-and-independent-validation).
+
 ## 7H.1 Isolate the command validation regression
 
 Verified 2026-12-22 on `25474ed` plus this change. [Investigation](docs/benchmarks/command-validation.md) · [Pairs](docs/vrx-7h1/history/pairs.csv) · [Code placement](docs/vrx-7h1/layout/offsets.csv) · [Matrix control](docs/vrx-7h1/graph/)

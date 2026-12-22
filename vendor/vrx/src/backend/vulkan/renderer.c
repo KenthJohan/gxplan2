@@ -174,7 +174,7 @@ bool vrx_vulkan_build_pipeline(vrx_backend_t *b, const vrx_vulkan_pipeline_desc_
 	vkx_t *s = native(b);
 	if (!s)
 		return false;
-	if (!d || !out || d->samplers > VKX_SAMPLERS || !d->stride || d->stride % 4 || d->stride > s->limits.maxVertexInputBindingStride ||
+	if (!d || !out || !vrx_pipeline_layout(d->instances) || d->samplers > VKX_SAMPLERS || !d->stride || d->stride % 4 || d->stride > s->limits.maxVertexInputBindingStride ||
 	    d->attribute_count > s->limits.maxVertexInputAttributes || (d->attribute_count && !d->attributes))
 		return SDL_SetError("Invalid VRX Vulkan pipeline");
 	for (uint32_t i = 0; i < d->attribute_count; ++i) {
@@ -195,7 +195,7 @@ bool vrx_vulkan_build_pipeline(vrx_backend_t *b, const vrx_vulkan_pipeline_desc_
 	vkDestroyShaderModule(s->device, vs, NULL);
 	vkDestroyShaderModule(s->device, fs, NULL);
 	if (ok)
-		*out = (vrx_vulkan_pipeline_t){p, d->stride, d->samplers, d->indexed};
+		*out = (vrx_vulkan_pipeline_t){p, d->stride, d->samplers, d->instances};
 	return ok;
 }
 

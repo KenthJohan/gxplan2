@@ -10,6 +10,31 @@
 /** @brief Number of independently fenced frame slots. */
 #define VRX_FRAMES_IN_FLIGHT 3
 
+/** @brief Current indexed shader address unit. */
+enum { VRX_TRANSFORM_BYTES = sizeof(float[16]) };
+
+/** @brief Meaning of a producer array, independent of GPU usage bits. */
+typedef enum {
+	VRX_ALLOC_VERTEX,  /**< Vertex input. */
+	VRX_ALLOC_INDEX,   /**< Index input. */
+	VRX_ALLOC_STORAGE, /**< General storage. */
+	VRX_ALLOC_INSTANCE /**< Shader instance data in frame storage. */
+} vrx_allocation_kind_t;
+
+/** @brief Array layout shared by producers and indexed pipelines. */
+typedef struct {
+	uint32_t id;        /**< Application identity, nonzero only for instance data. */
+	uint32_t stride;    /**< Useful bytes per record, including internal padding. */
+	uint32_t alignment; /**< Array alignment in bytes, power of two through 256. */
+} vrx_layout_t;
+
+/** @brief One contiguous array, one original upload request. */
+typedef struct {
+	vrx_allocation_kind_t kind;   /**< Logical purpose of this reservation. */
+	uint32_t              count;  /**< Positive number of records. */
+	vrx_layout_t          layout; /**< Instance stride must preserve alignment. */
+} vrx_allocation_t;
+
 /** @brief Capacities per frame slot, including alignment and transfer padding. */
 typedef struct {
 	uint32_t staging_bytes; /**< Mapped source capacity. Partitions mirror GPU arenas when their sum fits. */
@@ -66,30 +91,24 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
 
 /** @brief Atomically reserve a CPU span, GPU slice and ordered upload request.
  *  @param[in,out] ring Active, unfrozen allocator.
- *  @param[in] usage Exactly one of VRX_BUFFER_VERTEX, VRX_BUFFER_INDEX or VRX_BUFFER_STORAGE.
- *  @param[in] bytes Positive useful length. Transfers round up to four with a zeroed tail.
- *  @param[in] alignment Power of two through 256. Both spans use at least four-byte
- *  alignment and the mapping must satisfy it.
+ *  @param[in] array One array. Both spans use at least four-byte alignment.
  *  @param[out] slice Writable span and destination on success.
  *  @return False on invalid input or exhaustion without consuming capacity.
  *  @note Hot path. Concurrent reservations require no heap allocation. Join all
  *  writers before consuming their data. Compilation seals producer allocation.
  */
-bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice);
+bool vrx_gring_alloc(vrx_gring_allocator_t *ring, const vrx_allocation_t *array, vrx_gring_slice_t *slice);
 
 /** @brief Reserve a block of equal slices atomically.
  *  @param[in,out] ring Active, unfrozen allocator.
- *  @param[in] usage Single destination usage as for vrx_gring_alloc.
- *  @param[in] count Positive number of individual requests.
- *  @param[in] bytes Useful bytes per element.
- *  @param[in] alignment Per-element alignment as for vrx_gring_alloc.
+ *  @param[in] count Number of independent requests.
+ *  @param[in] array One array per request.
  *  @param[out] block First slice and byte stride, valid only on success.
  *  @return False without consuming any capacity on invalid input or exhaustion.
  *  @note Hot path. Element i starts at first plus i times stride in both
  *  address spaces. Initialize every element and join all writers before compiling.
  */
-bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
-uint32_t bytes, uint32_t alignment, vrx_gring_block_t *block);
+bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, uint32_t count, const vrx_allocation_t *array, vrx_gring_block_t *block);
 
 /** @brief Read successful reservation counts and sizes after producers join.
  *  @param[in] ring Active allocator.

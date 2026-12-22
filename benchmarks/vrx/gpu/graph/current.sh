@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Check the working library against the frozen control without patching it.
+set -euo pipefail
+out=$(realpath "$1")
+mkdir "$out"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+base=$PWD/docs/vrx-7h1/graph
+bench=benchmarks/vrx/gpu/graph
+cpu=benchmarks/vrx/cpu/graph
+lib=vendor/vrx
+tests=$lib/tests
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$cpu" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
+read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
+glslc -mfmt=c "$bench/scene.vert" -o "$tmp/indexed_spv.h"
+glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"
+glslc -mfmt=c -DPLAIN "$tests/ids.frag" -o "$tmp/fragment_spv.h"
+glslc -mfmt=c "$bench/cull.comp" -o "$tmp/buffer_spv.h"
+cc "${flags[@]}" -r "$lib"/src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$tmp/library.o"
+cc "${flags[@]}" -DAUDIT -DCURRENT "$bench/run.c" "$tmp/library.o" "${libs[@]}" \
+    -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer} -o "$tmp/audit"
+for suite in integration copies compute; do
+    cc "${flags[@]}" "$tests/$suite.c" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
+        "$tests/support/test_gpu.c" "$tmp/library.o" "${libs[@]}" -o "$tmp/$suite"
+    "$tmp/$suite" > "$tmp/$suite.trace"
+done
+cd "$tmp"
+sha256sum --quiet -c "$base/shaders.sha256"
+# Omit historical workspace instrumentation columns. Keep actual compiler peak.
+head -1 "$base/audit.csv" | cut -d, -f2-19 > "$out/audit.csv"
+for api in sdl vulkan; do
+    for mode in 0 1; do
+        mkdir "$api-$mode"
+        (cd "$api-$mode" && VK_LAYER_VALIDATE_SYNC=1 ../audit "$api" "$mode") > rows 2> validation.log
+        cat validation.log >&2
+        if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' validation.log; then exit 1; fi
+        tail -n +2 rows | cut -d, -f1-16 | sed "s/^/$api,$mode,/" >> "$out/audit.csv"
+    done
+    sed "s/  sdl-/  $api-/" "$base/outputs.sha256" | sha256sum --quiet -c -
+done
+grep '^live,' "$base/audit.csv" | cut -d, -f2-16,18-19 | sort > expected
+tail -n +2 "$out/audit.csv" | cut -d, -f1-15,17-18 | sort > actual
+diff -u expected actual
+sha256sum integration.trace copies.trace compute.trace {sdl,vulkan}-{0,1}/* > "$out/outputs.sha256"

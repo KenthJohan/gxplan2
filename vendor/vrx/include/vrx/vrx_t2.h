@@ -11,7 +11,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "vrx/vrx_transforms.h"
+#include "vrx/vrx_gring.h"
 #include "vrx/vrx_pass.h"
 
 /** @brief Compilation policy, independent of the caller's ordering contract. */

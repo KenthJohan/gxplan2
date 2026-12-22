@@ -57,12 +57,37 @@ def layout(summary: Path) -> Iterator[dict[str, str | int]]:
                 yield result
 
 
+def allocation(summary: Path) -> Iterator[dict[str, str | int]]:
+    """One typed-minus-bitmap difference per order, counter and placement."""
+    with summary.open() as source:
+        rows = list(csv.DictReader(source))
+    indexed = {(r["scene"], r["api"], r["phase"], r["run"], r["binary"]): r for r in rows}
+    require(len(indexed) == len(rows) == 128, "incomplete or duplicate allocation comparison")
+    for (scene, api, phase, run, binary), row in indexed.items():
+        build, offset = binary.split("-")
+        if build == "7g":
+            continue
+        base = indexed[scene, api, phase, run, f"7g-{offset}"]
+        result: dict[str, str | int] = dict(scene=scene, api=api, counter=phase, run=run, offset=offset)
+        for key in ("regions", "bytes", "resident_geometry_B", "breakdown", "vk_pipeline", "vk_sets",
+                    "vk_vertex", "vk_index", "addresses", "t1_B_p50", "t2_B_p50", "draws_p50"):
+            require(row[key] == base[key], f"unmatched allocation work: {key}")
+        for metric in ("compiler_validation", "validation", "compile", "submit", "wall", "gpu"):
+            field = metric + "_ns_p50"
+            result[metric + "_delta_ns"] = int(row[field]) - int(base[field])
+        result["fps_delta"] = f'{float(row["fps"]) - float(base["fps"]):.3f}'
+        yield result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path)
-    parser.add_argument("--layout", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--layout", action="store_true")
+    group.add_argument("--allocation", action="store_true")
     args = parser.parse_args()
-    results = list(layout(args.summary) if args.layout else pairs(args.summary))
+    compare = allocation if args.allocation else layout if args.layout else pairs
+    results = list(compare(args.summary))
     writer = csv.DictWriter(sys.stdout, fieldnames=list(results[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(results)

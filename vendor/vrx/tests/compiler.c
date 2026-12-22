@@ -16,7 +16,7 @@ static void declarations(void)
 	vrx_phase_desc_t phase     = {0};
 	vrx_pass_desc_t  passes[2] = {{.id = 255, .phases = &phase, .phase_count = 1}, {.id = 3, .color.load = VRX_LOAD}};
 	vrx_frame_desc_t desc      = {passes, 2};
-#define BEGIN() vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc)
+#define BEGIN() vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc)
 	desc.pass_count = 257;
 	assert(!BEGIN());
 	desc.pass_count = 0;
@@ -50,7 +50,7 @@ static void declarations(void)
 	passes[0].phases      = many;
 	assert(BEGIN());
 	free(many);
-	assert(!vrx_frame_begin(&frame, backend.resources, &backend.transforms, &test_desc));
+	assert(!vrx_frame_begin(&frame, backend.resources, &backend.ring, &test_desc));
 #undef BEGIN
 	vrx_gcmd_array_t draw = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12},
 	                         .vertex_stride         = 4,
@@ -64,7 +64,7 @@ static void declarations(void)
 	assert(vrx_backend_cancel(&backend));
 	assert(vrx_backend_begin(&backend));
 	passes[0] = (vrx_pass_desc_t){0};
-	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(list.head == 2 * (sizeof(vrx_t2cmd_render_pass_t) + sizeof(vrx_t2cmd_op_t)));
 	assert(!list.stats.emitted_draws && !list.stats.emitted_copies);
@@ -103,7 +103,7 @@ static void shuffled(void)
     };
 	for (unsigned run = 0; run < 16; ++run) {
 		assert(vrx_backend_begin(&backend));
-		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, 2}));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){passes, 2}));
 		for (unsigned j = 0; j < 21; ++j) {
 			unsigned id = (j * 5 + run) % 21, k = id % 4;
 			draw.model_matrix[0] = id;
@@ -172,7 +172,7 @@ static void alpha(void)
 	const vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
 	for (unsigned pipe = 0; pipe < 2; ++pipe) {
 		assert(vrx_backend_begin(&backend));
-		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 1), (vrx_draw_t){.pipeline = pipe, .material = 1, .sequence = 1, .depth = 1}, &draw));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
@@ -211,9 +211,9 @@ static void intervals(void)
 	const vrx_phase_desc_t phases[] = {{VRX_PHASE_STRICT}, {VRX_PHASE_FRONT_TO_BACK}};
 	const vrx_pass_desc_t  pass     = {.phases = phases, .phase_count = 2};
 	assert(vrx_backend_begin(&backend));
-	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_gring_slice_t matrices;
-	assert(vrx_transforms_alloc(&backend.transforms, 10, &matrices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 10, {1, 64, 64}}, &matrices));
 	memset(matrices.cpu_ptr, 0, 640);
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16},
@@ -221,11 +221,11 @@ static void intervals(void)
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
 	for (int id = 9; id >= 0; --id) {
-		draw.transforms = matrices.destination;
-		draw.transforms.byte_offset += id * 64;
-		draw.transforms.byte_size = 64;
-		vrx_draw_t meta           = {.phase = id >= 3, .sequence = id, .depth = 9 - id, .flags = id == 5 ? VRX_BOUNDARY_BEFORE : id == 7 ? VRX_SIDE_EFFECT :
-		                                                                                                                                   0};
+		draw.instances = matrices.destination;
+		draw.instances.byte_offset += id * 64;
+		draw.instances.byte_size = 64;
+		vrx_draw_t meta          = {.phase = id >= 3, .sequence = id, .depth = 9 - id, .flags = id == 5 ? VRX_BOUNDARY_BEFORE : id == 7 ? VRX_SIDE_EFFECT :
+		                                                                                                                                  0};
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, id % 3), meta, &draw));
 	}
 	const unsigned order[] = {0, 1, 2, 4, 3, 6, 5, 7, 9, 8};
@@ -284,7 +284,7 @@ static void duplicates(void)
 	const vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
 	for (size_t test = 0; test < SDL_arraysize(ids); test++) {
 		assert(vrx_backend_begin(&backend));
-		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 		for (unsigned j = 0; j < 4; j++) {
 			vrx_draw_t meta = {.sequence = ids[test][j], .material = j, .flags = j == 2 ? VRX_BOUNDARY_BEFORE : 0};
 			assert(vrx_encoder_array(vrx_frame_encoder(&frame, j / 2), meta, &draw));
@@ -329,9 +329,9 @@ static void state_runs(void)
 	        .count                 = 3}};
 	for (unsigned test = SHARED; test <= AGAIN; test++) {
 		assert(vrx_backend_begin(&backend));
-		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t matrices;
-		assert(vrx_transforms_alloc(&backend.transforms, 7, &matrices));
+		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 7, {1, 64, 64}}, &matrices));
 		memset(matrices.cpu_ptr, 0, 448);
 		for (unsigned j = 0; j < 6; j++) {
 			unsigned   id     = (5 - j) % 3;
@@ -346,7 +346,7 @@ static void state_runs(void)
 			draw.flags                         = middle && test == DIRECT ? 0 : VRX_GCMD_INDEXED_BATCHABLE;
 			if (!middle || test != LAYOUT)
 				draw.flags |= VRX_GCMD_INDEXED_LOGICAL_IDS;
-			draw.transforms = (vrx_buffer_slice_t){matrices.destination.buffer, (id + 3 * meta.phase) * 64, draw.instance_count * 64};
+			draw.instances = (vrx_buffer_slice_t){matrices.destination.buffer, (id + 3 * meta.phase) * 64, draw.instance_count * 64};
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, j % 2), meta, &draw));
 		}
 		for (int mode = VRX_COMPILE_REFERENCE; mode >= 0; --mode) {

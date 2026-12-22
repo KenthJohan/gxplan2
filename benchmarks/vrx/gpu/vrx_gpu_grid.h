@@ -47,7 +47,7 @@ static vrx_gcmd_indexed_t grid_draw(unsigned j, unsigned mesh, vrx_buffer_slice_
 {
 	return (vrx_gcmd_indexed_t){
 	.geometry       = {.vertices = {v.buffer, v.byte_offset + mesh * 60, 60}, .indices = {i.buffer, i.byte_offset + mesh * 6, 6}, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
-	.transforms     = {m.buffer, m.byte_offset + j * 64, 64},
+	.instances      = {m.buffer, m.byte_offset + j * 64, 64},
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 }

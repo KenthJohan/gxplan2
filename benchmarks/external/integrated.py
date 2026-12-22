@@ -15,7 +15,7 @@ from native import (AUTOMATIC, BGFX, BINNED, MATCHED, RESIDENT, ROCKS, RTX, SDL,
                     VRX, VULKAN, Breakdown, breakdown, placement_status, readbacks, rtx_source)
 from samples import N, TOTAL, WARM, numbers, pair_frames, require
 
-VALIDATION_GROUPS = ("validation", "layout")
+VALIDATION_GROUPS = ("validation", "layout", "allocation")
 VALIDATION_BUILDS = ("6l", "7c", "7d", "7e", "7g")
 WALKS = ("decode_ns", "full_ns", "no_registry_ns", "no_draw_ns", "no_mask_ns")
 STAGES = ("stages", "stages-light")
@@ -173,6 +173,19 @@ def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
     if group in PLACEMENT_GROUPS:
         yield from placement_matrix(group)
         return
+    if group == "allocation":
+        cases = [Trial(scene, 10000, api, binary=f"{build}-{offset}")
+                 for scene in (UNIQUE, 0) for api in VRX_PATHS
+                 for offset in (0, 16, 32, 48) for build in ("7g", "7h2")]
+        for scene in (UNIQUE, 0):
+            yield "probe", 0, Trial(scene, 10000, VRX, MATCHED, "7g-0")
+        for c in cases:
+            yield "probe", 0, c
+        for repeat in (1, 2):
+            for phase in (("time", "light") if repeat == 1 else ("light", "time")):
+                for c in cases if repeat == 1 else reversed(cases):
+                    yield phase, repeat, c
+        return
     if group in VALIDATION_GROUPS:
         layout = group == "layout"
         builds = [f"{b}-{n}" for b in VALIDATION_BUILDS for n in (0, 16, 32, 48)] if layout else list(VALIDATION_BUILDS)
@@ -282,7 +295,7 @@ def save(path: Path, data: bytes) -> None:
 
 def run(group: str, out: Path, build: Path) -> None:
     out.mkdir()
-    checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS)
+    checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS, group == "allocation")
     log = io.BytesIO()
     with tempfile.TemporaryDirectory() as work:
         for phase, repeat, c in matrix(group):
@@ -421,14 +434,15 @@ Result = dict[str, int | str]
 
 
 class Checks:
-    def __init__(self, routes: bool = False, validation: bool = False) -> None:
+    def __init__(self, routes: bool = False, validation: bool = False, allocation: bool = False) -> None:
+        self.allocation = allocation
         self.validation = validation
         self.routes = routes
         self.device = ""
         self.images: dict[tuple[int, int, int], str] = {}
         self.plans: dict[tuple[int, int, int, str, int], tuple[int, int]] = {}
         self.streams: dict[tuple[int, int, int, str, int, bool, int], int] = {}
-        self.decoded: dict[tuple[int, int], tuple[int, int]] = {}
+        self.decoded: dict[tuple[int, int, int], tuple[int, int]] = {}
         self.bindings: dict[Trial, Result] = {}
         self.unsupported: dict[Trial, str] = {}
 
@@ -467,9 +481,12 @@ class Checks:
             if self.routes:
                 check_routes(c, frame, phase)
             check_draws(c, frame, phase in ("light", "stages-light"))
+            if self.allocation:
+                require(0 < frame["compiler_validation_ns"] <= frame["compile_ns"] and
+                        frame["t1_B"] == 80 * c.inputs, "compiler validation or input count")
             if self.validation and audit:
                 identity_pair = (frame["decoded"], frame["records"])
-                require(self.decoded.setdefault((c.mode, frame["frame"]), identity_pair) == identity_pair,
+                require(self.decoded.setdefault((c.scene, c.mode, frame["frame"]), identity_pair) == identity_pair,
                         "decoded command or generated table mismatch")
             if phase in STAGES:
                 if "-" in c.binary:
@@ -535,6 +552,8 @@ class Checks:
                       "wall_ns", "cpu_ns", "gpu_ns", "end_interval_ns", "latency_ns", "t1_B", "t2_B", "peak_B"):
             series = frames[WARM + N:] if field == "latency_ns" else continuous
             percentiles(result, field, [r[field] for r in series])
+        if self.allocation:
+            percentiles(result, "compiler_validation_ns", [r["compiler_validation_ns"] for r in continuous])
         if self.validation:
             for field in (*WALKS, "probes_ns"):
                 percentiles(result, field, [r[field] for r in continuous if field in r])
@@ -545,7 +564,7 @@ class Checks:
 
 
 def report(group: str, data: bytes) -> bytes:
-    checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS)
+    checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS, group == "allocation")
     stream = io.BytesIO(data)
     header = stream.readline()
     rows: list[Result] = []

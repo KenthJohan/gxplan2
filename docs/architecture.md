@@ -215,7 +215,7 @@ flowchart TD
     Validate --> Reduce[Join and compare shared geometry proofs]
     Reduce --> Spans[Prefix group counts and scatter only if interleaved]
     Spans -->|Explicit phases| Jobs[Assign disjoint phase spans to ordering jobs]
-    Spans -->|Graph groups| Match[Match each packet to its declared sequence and bindings]
+    Spans -->|Graph groups| Match[Match each packet to its sequence, bindings and selected instance read]
     Match --> Schedule[Build live schedule and check selected attachment versions]
     Schedule -->|Live copies and dispatches| Device[Pin operands and record each operation in schedule order]
     Device --> Copies
@@ -284,7 +284,7 @@ flowchart TD
 Worker arena, repeated per draw
   16 B header   sequence:u32 depth:u32 group:u16 pipeline:u16 material:u16 tag:u8 flags:u8
   payload       indexed:64 B or array:120 B
-  indexed       geometry:48 B | matrix offset, matrix bytes, instances, flags:u32
+  indexed       geometry:48 B | instance offset, instance bytes, instances, flags:u32
 Compiler reference on x86-64
   16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
                 live key for state/depth, interval end and state proof in idle scratch
@@ -306,9 +306,9 @@ Each sizing job counts exactly the same opcodes it will write. After the join, t
 
 Ordering and batching stripe whole phases by physical index. The [measured thresholds](benchmarks/parallelism.md#dispatch-thresholds) use packets outside the largest stripe as an estimate of work that can overlap. A batch job builds counters in a local copy of the plan and publishes the vector and its ownership even on failure. The scheduler, validation reduction and allocation heads stay on the calling thread.
 
-The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal matrix buffer before replacing its handle with the frame identity implicit in T1.
+The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal instance buffer before replacing its handle with the frame identity implicit in T1.
 
-The compiler validates each gathered reference once in worker arena order. It computes the bulk coverage span once and shares it with all slices. Within that snapshot the last geometry of each draw type can certify an exact field match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For a single aligned storage interval, the compiler tests every matrix ownership byte in bulk. It uses the interval bounds only if every slot is typed. Otherwise it checks each slice against both useful ranges and typed ownership. Counts, flags, alignment and the entire declared span remain per draw. No result survives recompilation. The backend independently reads each generated table from its assigned mapping. It checks every matrix index against the active slot and the corresponding ownership byte.
+The compiler validates each gathered reference once in worker arena order. Each worker can reuse an exact geometry match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For indexed inputs the worker resolves the pipeline and checks the full instance slice within a single reservation. The allocator keeps instance layouts in destination order with their original request indices. Binary search resolves misses. A repeated lookup can reuse the last matching reservation within the same validation walk. Submission checks the actual mapped records independently against the active generation and pipeline. Copy and compute operations can replace the selected bytes without changing their owner.
 
 Gathering also counts phases when there are several. It records whether the original order already follows the schedule. Validation always sees the unpermuted references. Interleaved inputs need one stable backward scatter using the prefix ends. Each phase owns two equal, disjoint slices of the reference arrays. The phase plan selects the live slice after placement and radix passes. A sorted subinterval must stay in the phase’s live slice.
 
@@ -327,12 +327,12 @@ flowchart TD
     Slot[Wait for slot fence and grant writer mappings] --> Layout{Staging covers all GPU partitions?}
     Layout -->|Yes| Mirror[Mirror destination offsets per usage]
     Layout -->|No| Shared[Use one shared source cursor]
-    Mirror --> Reserve[Reserve one slice or a strided block atomically]
+    Mirror --> Reserve[Claim both heads and log space for one array or a block]
     Shared --> Reserve
-    Reserve --> Log[Log each element and initialize tails before caller writes]
+    Reserve --> Log[Log each array and its tail. Index instance layouts by original request]
     Log --> Join[Join producers and seal reservations]
     Join -->|Revision zero| Producers[Describe host inputs through unmap]
-    Join --> Validate[Validate against shared useful ranges and matrix ownership]
+    Join --> Validate[Check geometry coverage and instance bounds against pipeline layouts]
     Producers --> Schedule[Select explicit or live graph work]
     Validate --> Schedule
     Schedule -->|No live graph groups| Empty[Freeze zero commands and skip transfers]
@@ -357,7 +357,7 @@ flowchart TD
     Freeze --> Device[Merge only compatible consecutive device copies in optimized mode]
     Device --> T2
     Plan --> T2[Emit upload prefix then ordered copies, dispatches and renders]
-    T2 --> Check[Validate T2 while mapped]
+    T2 --> Check[Validate T2 and each stored index against typed reservations]
     Freeze -->|Exact required coverage| Check
     Check -->|Valid| Unmap[End writer access and acquire a target only for rendering]
     Unmap -->|Prefix| Resolve[Resolve each upload by physical source]
@@ -375,7 +375,7 @@ flowchart TD
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
-| `resources/frame_allocator.c`, `resources/transforms.c` | Reserve aligned producer spans and the sealed table suffix, initialize transfer tails and mark allocated matrix slots |
+| `resources/frame_allocator.c` | Reserve aligned producer spans and the sealed table suffix, initialize transfer tails and index instance reservations |
 | `resources/upload.c`, `resources/registry.c` | Keep the original request log, freeze a stable producer permutation when needed, check ordered coverage and retire registrations |
 | `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads and the live schedule, merge within intervals and emit T2 |
 | `backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |

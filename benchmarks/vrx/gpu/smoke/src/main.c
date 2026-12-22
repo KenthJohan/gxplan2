@@ -19,9 +19,9 @@ static bool submit_draws(vrx_frame_t *frame, vrx_backend_t *backend, bool pair)
 	const uint16_t         indices[] = {0, 1, 2};
 	vrx_gring_allocator_t *ring      = &backend->ring;
 	vrx_gring_slice_t      vertex, index, transform;
-	if (!vrx_gring_alloc(ring, VRX_BUFFER_VERTEX, sizeof(vertices), alignof(vertex_t), &vertex) ||
-	    !vrx_gring_alloc(ring, VRX_BUFFER_INDEX, sizeof(indices), alignof(uint16_t), &index) ||
-	    !vrx_transforms_alloc(&backend->transforms, pair ? 2 : 1, &transform))
+	if (!vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, sizeof(vertices[0]), alignof(vertex_t)}}, &vertex) ||
+	    !vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, sizeof(indices[0]), alignof(uint16_t)}}, &index) ||
+	    !vrx_gring_alloc(&backend->ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, pair ? 2 : 1, {1, 64, 64}}, &transform))
 		return SDL_SetError("VRX ring allocation failed");
 	memcpy(vertex.cpu_ptr, vertices, sizeof(vertices));
 	memcpy(index.cpu_ptr, indices, sizeof(indices));
@@ -44,9 +44,9 @@ static bool submit_draws(vrx_frame_t *frame, vrx_backend_t *backend, bool pair)
 			models[i][0]  = 0.6f;
 			models[i][12] = i ? 0.5f : -0.5f;
 		}
-		cmd.transforms = transform.destination;
-		cmd.transforms.byte_offset += i * VRX_TRANSFORM_BYTES;
-		cmd.transforms.byte_size = VRX_TRANSFORM_BYTES;
+		cmd.instances = transform.destination;
+		cmd.instances.byte_offset += i * VRX_TRANSFORM_BYTES;
+		cmd.instances.byte_size = VRX_TRANSFORM_BYTES;
 		if (!vrx_encoder_indexed(vrx_frame_encoder(frame, 0), (vrx_draw_t){.sequence = i}, &cmd))
 			return SDL_SetError("VRX frame is full");
 	}
@@ -148,7 +148,7 @@ int main(int argc, char **argv)
 	    !vrx_sdlgpu_init(&backend, device, window, &limits))
 		goto cleanup;
 	vrx_sdlgpu_material_t material = {0};
-	*vrx_sdlgpu_views(&backend)    = (vrx_sdlgpu_views_t){pipelines, 2, &material, 1, NULL};
+	*vrx_sdlgpu_views(&backend)    = (vrx_sdlgpu_views_t){(vrx_sdlgpu_pipeline_t[]){{pipelines[0], {1, 64, 64}}, {.pipeline = pipelines[1]}}, 2, &material, 1, NULL};
 	if (!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 64, 4096})) {
 		SDL_SetError("VRX frame initialization failed");
 		goto cleanup;
@@ -192,7 +192,7 @@ int main(int argc, char **argv)
 
 		if (verify)
 			vrx_sdlgpu_views(&backend)->offscreen_target = targets[frames];
-		if (!vrx_backend_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
+		if (!vrx_backend_begin(&backend) || !vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc))
 			goto cleanup;
 
 		if (!submit_draws(&frame, &backend, verify))

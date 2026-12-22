@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7H.2 Unified frame allocation and layout ownership](#7h2-unified-frame-allocation-and-layout-ownership).**
+**Next → [7H.3 Instance addressing and independent validation](#7h3-instance-addressing-and-independent-validation).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -12,7 +12,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
 | 7G | [Flecs render graph example](TODO-DONE.md#7g-flecs-render-graph-example) complete | [Paused images and root selection](docs/benchmarks/asteroids.md) |
-| 7H | [Generic instance data and unified frame allocation](#7h-generic-instance-data-and-unified-frame-allocation) · [7H.1](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified · [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) ready | [Validation history](docs/benchmarks/command-validation.md) · [Current indexed draw contract](vendor/vrx/README.md#draw-contract) |
+| 7H | [Generic instance data and unified frame allocation](#7h-generic-instance-data-and-unified-frame-allocation) · [7H.1](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified · [7H.2](TODO-DONE.md#7h2-unified-frame-allocation-and-layout-ownership) verified · [7H.3](#7h3-instance-addressing-and-independent-validation) ready | [Matrix control](docs/benchmarks/frame-allocation.md) · [Current indexed draw contract](vendor/vrx/README.md#draw-contract) |
 | 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) follows 7H · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
@@ -42,20 +42,9 @@ Follow [7G](TODO-DONE.md#7g-flecs-render-graph-example) (`6372011`) before [8.1]
 
 [7H.1 Isolate the command validation regression](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified. Use the [frozen matrix control](docs/benchmarks/command-validation.md#frozen-graph-control) for correctness in both modes.
 
-For 7H.2 and 7H.3, pair optimized explicit frames on SDL GPU and Vulkan at 10k resident inputs with 64-byte matrices. Test unique meshes (10k draws) and one shared mesh (one batched draw). Within each workload, match images, physical draws, bindings, upload regions, bytes and placement. Repeat in both orders with both [counter settings](#permanent-external-comparisons). Measure compiler validation and whole submission validation separately with diagnostic walks disabled. [Vary validator code placement](docs/benchmarks/command-validation.md#independent-repeat) before attributing small differences to individual checks.
+[7H.2 Unified frame allocation and layout ownership](TODO-DONE.md#7h2-unified-frame-allocation-and-layout-ownership) verified. Use the [paired typed and bitmap controls](docs/benchmarks/frame-allocation.md#paired-matrix-workloads) and [ownership probes](docs/benchmarks/frame-allocation.md#allocation-and-lookup) for 7H.3.
 
-### 7H.2 Unified frame allocation and layout ownership
-
-Requires 7H.1. Use the existing matrix payload and shader addressing as the integration control.
-
-- [ ] Update the [allocation](vendor/vrx/README.md#frame-allocation) and [draw contracts](vendor/vrx/README.md#draw-contract), public types and [diagrams](docs/architecture.md#current-upload-path) first. Fold `vrx_renderer_transforms` into `vrx_renderer_alloc`. Define kind, count, byte stride and alignment for vertex, index, storage and instance arrays independently of physical buffer usage.
-- [ ] Return one contiguous slice and one upload request per array. Preserve [bulk reservations](vendor/vrx/tests/uploads.c) of independent writes with per-element requests, useful lengths, zero tails and untouched gaps. Check arithmetic and capacity before committing either head or any request. Test concurrent writers and repeat the [small-write controls](#follow-ups-from-6l).
-- [ ] Replace `vrx_transforms_t` and the matrix bitmap with typed ownership in the [frame allocator](vendor/vrx/src/resources/frame_allocator.c). Preserve reservation boundaries and generation identity in the [original log](vendor/vrx/src/resources/upload.h) through upload coalescing.
-- [ ] Require an application-defined layout ID, stride and alignment contract on instance reservations and indexed pipelines, including managed and borrowed [SDL](vendor/vrx/include/vrx/vrx_sdlgpu.h) and [Vulkan](vendor/vrx/include/vrx/vrx_vulkan.h) tables. Keep logical-ID flags independent of payload layout.
-- [ ] Replace indexed `transforms` with an instance slice. Check it against the reservation and pipeline for explicit frames and all graph packets, including culled groups. Declare the exact instance reads and preserve [copy](vendor/vrx/tests/support/copy_images.h) and [compute](vendor/vrx/tests/support/compute_images.h) updates to those bytes through the selected versions.
-- [ ] Compare typed ownership with the [7H.1 matrix bitmap](docs/benchmarks/command-validation.md#matched-work) before changing matrix indices or shader addressing. Run the pinned 7G control alongside 7H.2 for both workloads, including a fresh batched timing baseline. Report validation times, ownership metadata bytes and lookup cost. Keep lookup probes separate and save the 7H.2 control for 7H.3.
-
-**Done when** the matrix control preserves output, upload coverage and slot lifetimes. Reject ordinary storage and different layouts even at identical size, stride and alignment. Verify failed reservations consume no capacity and report metadata bytes and allocation cost.
+For 7H.3, pair optimized explicit frames on SDL GPU and Vulkan at 10k resident inputs with 64-byte matrices. Test unique meshes (10k draws) and one shared mesh (one batched draw). Within each workload, match images, physical draws, bindings, upload regions, bytes and placement. Repeat in both orders with both [counter settings](#permanent-external-comparisons). Measure compiler validation and whole submission validation separately with diagnostic walks disabled. [Vary validator code placement](docs/benchmarks/command-validation.md#independent-repeat) before attributing small differences to individual checks.
 
 ### 7H.3 Instance addressing and independent validation
 
@@ -125,7 +114,7 @@ Use the scheduled demand from 8.1 and account for the memory budget of 8.3. Keep
 - [ ] Plan [upload placement](docs/benchmarks/placement.md#fixed-asteroids) by producer and CPU read requirements. Verify compatible memory flags, mirrored offsets, alignment, host publication and completion before reuse. Budget additional staging, host copies and directly written bytes separately from GPU transfers. Exercise cancellation and partial writes across slots.
 - [ ] Isolate the [6L direct matrix gains](docs/benchmarks/placement.md#placement-decisions) with prerecorded inputs and a separate live preparation control. Compare cached, matrix-local, bulk-local and matrix-direct on both GPU classes in reversed orders. Keep packing and validation timed, capture clocks and extend the run to check latency tails. Require identical images and coverage. Use completed throughput, CPU cost, tails and peak memory to decide placement.
 - [ ] Use known upload sizes after graph culling and scheduling to compare [adaptive staging quotas](docs/benchmarks/staging.md#changing-source-budgets) with fixed partitions at equal capacity. Measure planning cost, unused bytes, partition rejections, actual allocation failures and frame-time tails separately. Preserve the existing path for unknown demand.
-- [ ] Repeat the [small-write controls](#follow-ups-from-6l) alongside allocator comparisons. Identify which demand is known before producers reserve storage and which becomes known only after scheduling.
+- [ ] Repeat the [small-write controls](docs/benchmarks/frame-allocation.md#small-writes-and-persistent-workers) alongside allocator comparisons. Isolate the [remaining regressions](#follow-up-from-7h2). Identify which demand is known before producers reserve storage and which becomes known only after scheduling.
 
 **Done when** coverage, output and slot reuse agree with the controls and repeated measurements justify retaining or deferring each placement and quota policy.
 
@@ -215,6 +204,10 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 - **Scaling experiment.** Sweep 1k, 10k, 100k and 1M inputs for repeated, mixed and unique geometry. Record capacity, resolution, visibility and overdraw. Keep useful work matched at each size. Report unsupported points and allocation failures. Identify where preparation, recording, replay or GPU time takes over.
 - **Evidence.** Pin revisions and record hardware, driver, shader binaries, build flags and limitations. Save fresh samples separately and link reports from the [benchmark index](docs/benchmarks.md). Investigate repeatable regressions against paired controls before changing defaults.
 
+### Follow-up from 7H.2
+
+- [ ] During [8.4](#84-upload-placement-and-staging-budgets), isolate the remaining [individual-write regression](docs/benchmarks/frame-allocation.md#small-writes-and-persistent-workers) with reusable array descriptions and both slot layouts. Compare [owner lookup](docs/benchmarks/frame-allocation.md#allocation-and-lookup) for ordered and scattered per-entity allocations. Track unused metadata capacity separately from live bytes. Preserve reservation boundaries and the one-array control.
+
 ### Follow-up from 7F.2
 
 [7H.1](docs/benchmarks/command-validation.md) completed the command validation investigation.
@@ -233,7 +226,6 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 ### Follow-ups from 6L
 
 - [ ] Before selecting a native push-constant path, repeat the [binding controls](docs/benchmarks/placement.md#shader-binding-and-synchronization-controls) in VRX on both devices. Capture clocks and isolate the Radeon 50k-draw timestamp sensitivity before attributing changes to shaders or barriers.
-- [ ] At the next allocator comparison, repeat [small individual writes](docs/benchmarks/placement.md#cpu-regression-investigation) against slot-resolved bases and bulk reservations. Check the [7C recording and copy timings](docs/benchmarks/compiler-integration.md#recording-regression) with specialization held fixed. Separate recording from thread startup and replay. Recheck the four-worker transparent reference with persistent workers.
 
 ## Performance and regression tracking
 
@@ -264,7 +256,7 @@ For each milestone, update the library README and types first, then implementati
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
 | Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c`, `vendor/vrx/src/resources/bindings.{h,c}` |
 | Recording and ordering | `vendor/vrx/src/recording/encoder.c`, `vendor/vrx/src/recording/packet.h`, `vendor/vrx/src/attachment.h`, `vendor/vrx/src/compiler/schedule.{c,h}`, `vendor/vrx/src/compiler/sort.c` |
-| Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/include/vrx/vrx_transforms.h`, `vendor/vrx/src/resources/transforms.c` |
+| Allocation and instances | `vendor/vrx/include/vrx/vrx_gring.h`, `vendor/vrx/src/resources/frame_allocator.c`, `vendor/vrx/src/resources/upload.h`, `vendor/vrx/src/compiler/instances.c` |
 | Uploads and copy coalescing | `vendor/vrx/src/resources/upload.{c,h}`, `vendor/vrx/src/compiler/coalesce.{c,h}`, [reservation checks](vendor/vrx/tests/coalesce.c) |
 | Scheduled copies | [Operation order](vendor/vrx/src/compiler/graph.c), [validation](vendor/vrx/src/backend/validate.c), [submission tests](vendor/vrx/tests/copies.c), [logical fixture](vendor/vrx/tests/support/copies.h) and [GPU readbacks](vendor/vrx/tests/support/copy_images.h) |
 | Compute and synchronization | [Public dispatch](vendor/vrx/include/vrx/vrx_compute.h), `vendor/vrx/src/resources/compute.{c,h}`, [registration and validation](vendor/vrx/src/backend/compute.c), [Vulkan dispatch](vendor/vrx/src/backend/vulkan/compute.c), [CPU tests](vendor/vrx/tests/compute.c), [shader](vendor/vrx/tests/buffer.comp) and `vendor/vrx/tests/support/compute{,_images,_window}.h` |

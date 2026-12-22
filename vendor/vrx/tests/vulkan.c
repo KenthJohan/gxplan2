@@ -146,8 +146,11 @@ static vrx_gcmd_array_t array(vrx_buffer_handle_t buffer)
 
 static void record_released(vrx_renderer_t *r)
 {
-	vrx_render_draw_t   draw = {0};
-	vrx_buffer_handle_t h;
+	vrx_render_draw_t          draw = {0};
+	vrx_buffer_handle_t        h;
+	vrx_vulkan_pipeline_desc_t invalid = pipeline;
+	invalid.instances                  = (vrx_layout_t){1, 64, 3};
+	assert(!vrx_vulkan_pipeline(r, &invalid, &draw.pipeline));
 	assert(vrx_vulkan_pipeline(r, &pipeline, &draw.pipeline));
 	assert(vrx_vulkan_material(r, &(vrx_vulkan_material_t){0}, &draw.material));
 	assert(vrx_renderer_buffer(r, &desc, vertices, &h));
@@ -228,7 +231,7 @@ static void explicit_frames(vrx_renderer_t *owner)
 	vrx_buffer_handle_t imported;
 	assert(vrx_vulkan_backend_import_buffer(&b, v->handle, &desc, &imported));
 	for (unsigned i = 0; i < 6; i++) {
-		assert(vrx_backend_begin(&b) && vrx_frame_begin(&f, b.resources, &b.transforms, &frame));
+		assert(vrx_backend_begin(&b) && vrx_frame_begin(&f, b.resources, &b.ring, &frame));
 		vrx_gcmd_array_t cmd = array(imported);
 		assert(vrx_encoder_array(vrx_frame_encoder(&f, 0), (vrx_draw_t){0}, &cmd));
 		assert(vrx_frame_compile(&f, &list, i % 2 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
@@ -236,11 +239,11 @@ static void explicit_frames(vrx_renderer_t *owner)
 			/* Test native input checks while retaining the frozen plan for retry. */
 			p.stride = 12;
 			assert(!vrx_backend_submit(&b, &list) && b.ring.mapped_base);
-			p.stride  = 8;
-			p.indexed = true;
+			p.stride    = 8;
+			p.instances = (vrx_layout_t){1, 64, 64};
 			assert(!vrx_backend_submit(&b, &list) && b.ring.mapped_base);
-			p.indexed  = false;
-			p.samplers = 1;
+			p.instances = (vrx_layout_t){0};
+			p.samplers  = 1;
 			assert(!vrx_backend_submit(&b, &list) && b.ring.mapped_base);
 			p.samplers             = 0;
 			vrx_t2cmd_list_t stale = list;

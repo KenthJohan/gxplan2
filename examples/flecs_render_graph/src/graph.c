@@ -1,3 +1,4 @@
+#include "../../../support/rendering/model.h"
 #include "graph.h"
 #include "../../../support/rendering/vertex.h"
 #include <SDL3/SDL_error.h>
@@ -74,15 +75,15 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 		goto rejected;
 
 	vrx_gring_slice_t models, motion;
-	if (!vrx_renderer_transforms(renderer, field->count, &models) ||
-	    !vrx_renderer_alloc(renderer, VRX_BUFFER_STORAGE, (field->count + 1) * sizeof(Vec2), 8, &motion))
+	if (!vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, field->count, model_layout}, &models) ||
+	    !vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_STORAGE, field->count + 1, {0, sizeof(Vec2), 8}}, &motion))
 		goto cancel;
 	Vec2 *vectors = motion.cpu_ptr;
 	vectors[0]    = scale;
 	field_extract(field, scale, models.cpu_ptr, vectors + 1);
 	const vrx_gcmd_indexed_t rocks = {
 	.geometry       = scene->mesh,
-	.transforms     = models.destination,
+	.instances      = models.destination,
 	.instance_count = field->count,
 	};
 	const vrx_render_draw_t bodies = {.work = SCENE, .pipeline = scene->scene, .material = scene->material};
@@ -117,13 +118,13 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 	work[0].render = &(vrx_render_group_t){.attachments = &load, .attachment_count = 1, .draws = &read_arrows, .draw_count = 1};
 
 	const vrx_logical_draw_t read_mesh = {
-	.geometry       = rocks.geometry,
-	.vertices       = MESH_VERTICES,
-	.indices        = MESH_INDICES,
-	.transforms     = rocks.transforms,
-	.matrices       = MODELS,
-	.instance_count = rocks.instance_count,
-	.handles        = {bodies.pipeline, bodies.material},
+	.geometry         = rocks.geometry,
+	.vertices         = MESH_VERTICES,
+	.indices          = MESH_INDICES,
+	.instances        = rocks.instances,
+	.instance_version = MODELS,
+	.instance_count   = rocks.instance_count,
+	.handles          = {bodies.pipeline, bodies.material},
 	};
 	const vrx_attachment_t clear = {
 	.view = scene->target, .load = VRX_CLEAR, .store = VRX_STORE, .clear = {0.025f, 0.045f, 0.09f, 1}, .output = SCENE_COLOR};

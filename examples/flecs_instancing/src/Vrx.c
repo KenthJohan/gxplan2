@@ -1,3 +1,4 @@
+#include "../../../support/rendering/model.h"
 #include "Vrx.h"
 
 #include <math.h>
@@ -12,7 +13,7 @@ static void Render(ecs_iter_t *it)
 	RenderContext    *ctx        = ecs_field(it, RenderContext, 2);
 	const Transform  *transforms = ecs_field(it, Transform, 0);
 	vrx_gring_slice_t slice;
-	if (!vrx_renderer_transforms(ctx->renderer, it->count, &slice)) {
+	if (!vrx_renderer_alloc(ctx->renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, it->count, model_layout}, &slice)) {
 		ctx->error         = "Cannot allocate triangle transforms";
 		it->interrupted_by = it->system;
 		return;
@@ -31,7 +32,7 @@ static void Render(ecs_iter_t *it)
 
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = ctx->geometry,
-	.transforms     = slice.destination,
+	.instances      = slice.destination,
 	.instance_count = it->count,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};

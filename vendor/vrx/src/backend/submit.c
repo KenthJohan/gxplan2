@@ -23,7 +23,7 @@ bool vrx_backend_open(vrx_backend_t *b, vrx_backend_state_t *s, const vrx_frame_
 	s->device.compute = &s->compute;
 	if (!supported(b))
 		goto fail;
-	if (!vrx_gring_allocator_init(&b->ring, limits) || !vrx_transforms_init(&b->transforms, &b->ring)) {
+	if (!vrx_gring_allocator_init(&b->ring, limits)) {
 		s->ops->error("Invalid or unavailable VRX frame budgets");
 		goto fail;
 	}
@@ -91,7 +91,7 @@ bool vrx_backend_begin(vrx_backend_t *b)
 	void *mapped = s->ops->map(s, s->slot);
 	if (!mapped)
 		return false;
-	if (!vrx_transforms_begin(&b->transforms, s->slot, mapped)) {
+	if (!vrx_gring_begin(&b->ring, s->slot, mapped)) {
 		s->ops->unmap(s, s->slot);
 		return s->ops->error("Invalid VRX ring state");
 	}
@@ -136,7 +136,6 @@ bool vrx_backend_fini(vrx_backend_t *b)
 	}
 	if (b->resources)
 		vrx_registry_destroy(b->resources);
-	vrx_transforms_fini(&b->transforms);
 	vrx_gring_allocator_fini(&b->ring);
 	s->ops->close(s);
 	*b = (vrx_backend_t){0};

@@ -5,9 +5,9 @@ upload_times_t upload_times;
 static void    prepare(vrx_backend_t *b, grid_t grid, vrx_gring_slice_t *v, vrx_gring_slice_t *i, vrx_gring_slice_t *m)
 {
 	unsigned n = grid.cols * grid.rows;
-	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, n * 3 * sizeof(vertex_t), 4, v));
-	CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_INDEX, n * 6, 4, i));
-	CHECK(vrx_transforms_alloc(&b->transforms, n, m));
+	CHECK(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, n * 3, {0, sizeof(vertex_t), 4}}, v));
+	CHECK(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, n, {0, 6, 4}}, i));
+	CHECK(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, n, {1, 64, 64}}, m));
 	fill_grid(grid, v, i, m);
 }
 
@@ -94,7 +94,7 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		upload_times   = (upload_times_t){0};
 		uint64_t start = SDL_GetTicksNS();
 		CHECK(vrx_backend_begin(b));
-		CHECK(vrx_frame_begin(frame, b->resources, &b->transforms, &desc));
+		CHECK(vrx_frame_begin(frame, b->resources, &b->ring, &desc));
 		vrx_gring_slice_t v, i, m;
 		uint64_t          begin = SDL_GetTicksNS();
 		prepare(b, grid, &v, &i, &m);
@@ -156,7 +156,7 @@ int main(int argc, char **argv)
 	SDL_GPUTransferBuffer *download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){
 	                                                                      .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = PIXELS * 4});
 	CHECK(target && download);
-	SDL_GPUGraphicsPipeline     *pipelines[2] = {pipeline(device, window)};
+	vrx_sdlgpu_pipeline_t        pipelines[2] = {{pipeline(device, window), {1, 64, 64}}};
 	SDL_GPUTextureSamplerBinding pairs[MATERIALS];
 	vrx_sdlgpu_material_t        materials[MATERIALS];
 	create_materials(device, pairs, materials);
@@ -172,7 +172,7 @@ int main(int argc, char **argv)
 	unsigned number       = 0;
 #ifdef VRX_BENCH_POLICIES
 	CHECK(!latency);
-	pipelines[1]                         = alpha_pipeline(device, window);
+	pipelines[1]                         = (vrx_sdlgpu_pipeline_t){alpha_pipeline(device, window), {1, 64, 64}};
 	vrx_sdlgpu_views(&b)->pipeline_count = 2;
 	policies(device, &b, download, &frame, &list, &number);
 #elif defined(VRX_BENCH_SCHEDULING)
@@ -203,7 +203,7 @@ int main(int argc, char **argv)
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	for (unsigned i = 0; i < pipeline_count; ++i)
-		SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i]);
+		SDL_ReleaseGPUGraphicsPipeline(device, pipelines[i].pipeline);
 	for (unsigned j = 0; j < MATERIALS; j++)
 		SDL_ReleaseGPUTexture(device, pairs[j].texture);
 	SDL_ReleaseGPUSampler(device, pairs[0].sampler);

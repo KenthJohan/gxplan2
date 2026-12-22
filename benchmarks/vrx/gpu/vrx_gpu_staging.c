@@ -5,12 +5,12 @@ enum { WRITES = 8192,
 	CHUNKS    = 64 };
 #include "vrx_gpu_placement.h"
 
-upload_times_t                  upload_times;
-static SDL_GPUDevice           *device;
-static SDL_Window              *window;
-static SDL_GPUTexture          *target;
-static SDL_GPUTransferBuffer   *download;
-static SDL_GPUGraphicsPipeline *graphics[2];
+upload_times_t                upload_times;
+static SDL_GPUDevice         *device;
+static SDL_Window            *window;
+static SDL_GPUTexture        *target;
+static SDL_GPUTransferBuffer *download;
+static vrx_sdlgpu_pipeline_t  graphics[2];
 #ifdef VRX_BENCH_REPLAY
 #ifdef VRX_BENCH_MEMORY
 #include <dlfcn.h>
@@ -24,16 +24,17 @@ static grid_t sweep_grid;
 vrx_validation_cost_t vrx_validation_cost;
 #endif
 #endif
-static vrx_sdlgpu_material_t    materials[MATERIALS];
-static vrx_frame_t              frame;
-static vrx_t2cmd_list_t         list;
-static unsigned                 number;
-static bool                     latency;
-static const char              *policies[] = {"full", "static", "direct", "bulk", "shared", "conditional", "pack", "fixed", "adaptive"};
-static const vrx_buffer_usage_t usages[]   = {VRX_BUFFER_VERTEX, VRX_BUFFER_INDEX, VRX_BUFFER_STORAGE};
-static const grid_t             large = {400, 250}, small = {64, 64};
-static SDL_GPUBuffer           *native[2];
-static vrx_buffer_slice_t       meshes[2];
+static vrx_sdlgpu_material_t       materials[MATERIALS];
+static vrx_frame_t                 frame;
+static vrx_t2cmd_list_t            list;
+static unsigned                    number;
+static bool                        latency;
+static const char                 *policies[] = {"full", "static", "direct", "bulk", "shared", "conditional", "pack", "fixed", "adaptive"};
+static const vrx_allocation_kind_t kinds[]    = {VRX_ALLOC_VERTEX, VRX_ALLOC_INDEX, VRX_ALLOC_STORAGE};
+static const vrx_buffer_usage_t    usages[]   = {VRX_BUFFER_VERTEX, VRX_BUFFER_INDEX, VRX_BUFFER_STORAGE};
+static const grid_t                large = {400, 250}, small = {64, 64};
+static SDL_GPUBuffer              *native[2];
+static vrx_buffer_slice_t          meshes[2];
 
 static grid_t dimensions(const series_t *s)
 {
@@ -102,8 +103,8 @@ static void draw(const series_t *s, vrx_backend_t *b, observation_t *r)
 	uint64_t          start = SDL_GetTicksNS();
 	if (s->policy == BULK) {
 		vrx_gring_block_t vertices, indices;
-		CHECK(vrx_gring_alloc_block(&b->ring, VRX_BUFFER_VERTEX, s->groups, group * 60, 4, &vertices));
-		CHECK(vrx_gring_alloc_block(&b->ring, VRX_BUFFER_INDEX, s->groups, group * 6, 4, &indices));
+		CHECK(vrx_gring_alloc_block(&b->ring, s->groups, &(vrx_allocation_t){VRX_ALLOC_VERTEX, group, {0, 60, 4}}, &vertices));
+		CHECK(vrx_gring_alloc_block(&b->ring, s->groups, &(vrx_allocation_t){VRX_ALLOC_INDEX, group, {0, 6, 4}}, &indices));
 		v[0] = vertices.first;
 		i[0] = indices.first;
 		for (unsigned g = 1; g < s->groups; g++) {
@@ -113,10 +114,10 @@ static void draw(const series_t *s, vrx_backend_t *b, observation_t *r)
 	}
 	for (unsigned g = 0; g < s->groups; g++) {
 		if (!persistent && s->policy != BULK) {
-			CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, 60 * group, 4, &v[g]));
-			CHECK(vrx_gring_alloc(&b->ring, VRX_BUFFER_INDEX, 6 * group, 4, &i[g]));
+			CHECK(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, group, {0, 60, 4}}, &v[g]));
+			CHECK(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, group, {0, 6, 4}}, &i[g]));
 		}
-		CHECK(vrx_transforms_alloc(&b->transforms, group, &m[g]));
+		CHECK(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, group, {1, 64, 64}}, &m[g]));
 	}
 	uint64_t allocated = SDL_GetTicksNS();
 	if (persistent) {
@@ -176,17 +177,17 @@ static void produce(const series_t *s, vrx_backend_t *b, observation_t *r, unsig
 	}
 	if (s->work == SCALE) {
 		if (s->bytes)
-			CHECK(vrx_gring_alloc(ring, VRX_BUFFER_STORAGE, s->bytes, 4, slices));
+			CHECK(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, s->bytes, 4}}, slices));
 	} else if (s->work == BUDGET) {
 		for (unsigned j = 0; j < n; j++)
-			CHECK(vrx_gring_alloc(ring, usages[j % 3], bytes[j % 3] / CHUNKS, 256, slices + j));
+			CHECK(vrx_gring_alloc(ring, &(vrx_allocation_t){kinds[j % 3], 1, {0, bytes[j % 3] / CHUNKS, 256}}, slices + j));
 	} else if (block) {
 		for (unsigned a = 0; a < arenas; a++)
-			CHECK(vrx_gring_alloc_block(ring, a ? VRX_BUFFER_VERTEX : VRX_BUFFER_STORAGE, n / arenas, size, align, blocks + a));
+			CHECK(vrx_gring_alloc_block(ring, n / arenas, &(vrx_allocation_t){a ? VRX_ALLOC_VERTEX : VRX_ALLOC_STORAGE, 1, {0, size, align}}, blocks + a));
 	} else {
 		for (unsigned j = 0; j < n; j++) {
 			bool vertex = (s->work == FRAGMENTS || s->work == ALTERNATING) && j % 2;
-			CHECK(vrx_gring_alloc(ring, vertex ? VRX_BUFFER_VERTEX : VRX_BUFFER_STORAGE, size, align, slices + j));
+			CHECK(vrx_gring_alloc(ring, &(vrx_allocation_t){vertex ? VRX_ALLOC_VERTEX : VRX_ALLOC_STORAGE, 1, {0, size, align}}, slices + j));
 		}
 	}
 	uint64_t allocated = SDL_GetTicksNS();
@@ -251,7 +252,7 @@ static void check_draw(const series_t *s, vrx_backend_t *b, const uint8_t *data)
 	for (unsigned j = 0; j < n; j++) {
 		unsigned        rank  = offsets[s->scene == PHASES ? j % 4 : material_id(order, j)]++;
 		const uint32_t *entry = records + 4 * rank;
-		CHECK(entry[0] == b->ring.frame_index * b->transforms.capacity + j && !(entry[1] | entry[2] | entry[3]));
+		CHECK(entry[0] == b->ring.frame_index * (b->ring.uploads->limits.storage_bytes / 64) + j && !(entry[1] | entry[2] | entry[3]));
 	}
 }
 
@@ -362,7 +363,7 @@ static void measure(const series_t *s, vrx_backend_t *b)
 		CHECK(vrx_backend_begin(b));
 		if (reference && s->work == SPARSE)
 			prime(b, device);
-		CHECK(vrx_frame_begin(&frame, b->resources, &b->transforms, &desc));
+		CHECK(vrx_frame_begin(&frame, b->resources, &b->ring, &desc));
 		if (s->work == GRID || s->work == GEOMETRY)
 			draw(s, b, r);
 		else
@@ -419,7 +420,7 @@ static void measure(const series_t *s, vrx_backend_t *b)
 static void initialize(vrx_backend_t *b, const vrx_frame_limits_t *limits)
 {
 	CHECK(vrx_sdlgpu_init(b, device, window, limits));
-	*vrx_sdlgpu_views(b) = (vrx_sdlgpu_views_t){graphics, graphics[1] ? 2 : 1, materials, MATERIALS, target};
+	*vrx_sdlgpu_views(b) = (vrx_sdlgpu_views_t){graphics, graphics[1].pipeline ? 2 : 1, materials, MATERIALS, target};
 }
 
 #ifndef VRX_BENCH_MEMORY
@@ -549,9 +550,9 @@ int main(int argc, char **argv)
 	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){
 	                                               .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = 64 * MIB});
 	CHECK(target && download);
-	graphics[0] = pipeline(device, window);
+	graphics[0] = (vrx_sdlgpu_pipeline_t){pipeline(device, window), {1, 64, 64}};
 #ifdef VRX_BENCH_REPLAY
-	graphics[1]   = pipeline(device, window);
+	graphics[1]   = (vrx_sdlgpu_pipeline_t){pipeline(device, window), {1, 64, 64}};
 	reverse_order = getenv("REVERSE") != NULL;
 #endif
 	SDL_GPUTextureSamplerBinding pairs[MATERIALS];
@@ -571,9 +572,9 @@ int main(int argc, char **argv)
 	printf("teardown=vrx rss_B=%lu\n", resident_bytes());
 	experiments();
 #endif
-	SDL_ReleaseGPUGraphicsPipeline(device, graphics[0]);
+	SDL_ReleaseGPUGraphicsPipeline(device, graphics[0].pipeline);
 #ifdef VRX_BENCH_REPLAY
-	SDL_ReleaseGPUGraphicsPipeline(device, graphics[1]);
+	SDL_ReleaseGPUGraphicsPipeline(device, graphics[1].pipeline);
 #endif
 	for (unsigned j = 0; j < MATERIALS; j++)
 		SDL_ReleaseGPUTexture(device, pairs[j].texture);

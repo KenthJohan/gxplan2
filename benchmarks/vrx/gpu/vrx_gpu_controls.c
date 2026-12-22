@@ -98,9 +98,9 @@ static void draw_grid(const scene_t *s, vrx_frame_t *frame, vrx_backend_t *backe
 	for (unsigned j = 0; j < DRAWS; ++j) {
 		unsigned local = j % group;
 		if (!local) {
-			CHECK(vrx_gring_alloc(&backend->ring, VRX_BUFFER_VERTEX, group * sizeof(triangle), 4, &v));
-			CHECK(vrx_gring_alloc(&backend->ring, VRX_BUFFER_INDEX, group * sizeof(indices), 4, &i));
-			CHECK(vrx_transforms_alloc(&backend->transforms, group, &m));
+			CHECK(vrx_gring_alloc(&backend->ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, group, {0, sizeof(triangle), 4}}, &v));
+			CHECK(vrx_gring_alloc(&backend->ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, group, {0, sizeof(indices), 4}}, &i));
+			CHECK(vrx_gring_alloc(&backend->ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, group, {1, 64, 64}}, &m));
 		}
 		memcpy((uint8_t *)v.cpu_ptr + local * sizeof(triangle), triangle, sizeof(triangle));
 		memcpy((uint8_t *)i.cpu_ptr + local * sizeof(indices), indices, sizeof(indices));
@@ -114,7 +114,7 @@ static void draw_grid(const scene_t *s, vrx_frame_t *frame, vrx_backend_t *backe
 		.vertex_stride = sizeof(vertex_t),
 		.index_format  = VRX_INDEX_U16,
 		.count         = 3},
-		.transforms     = {m.destination.buffer, m.destination.byte_offset + local * sizeof(matrix), sizeof(matrix)},
+		.instances      = {m.destination.buffer, m.destination.byte_offset + local * sizeof(matrix), sizeof(matrix)},
 		.instance_count = 1,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 		};
@@ -129,14 +129,14 @@ static void upload(const scene_t *s, vrx_gring_allocator_t *ring, uint8_t seed)
 	if (s->kind == SWEEP) {
 		unsigned bytes = 65536 / s->size;
 		for (unsigned i = 0; i < s->size; ++i) {
-			CHECK(vrx_gring_alloc(ring, VRX_BUFFER_STORAGE, bytes, 4, &slice));
+			CHECK(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, bytes, 4}}, &slice));
 			memset(slice.cpu_ptr, i + seed, bytes);
 		}
 		return;
 	}
 	if (s->kind == BULK) {
 		if (s->size) {
-			CHECK(vrx_gring_alloc(ring, VRX_BUFFER_STORAGE, s->size, 4, &slice));
+			CHECK(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, s->size, 4}}, &slice));
 			memset(slice.cpu_ptr, seed, s->size);
 		}
 		return;
@@ -145,8 +145,7 @@ static void upload(const scene_t *s, vrx_gring_allocator_t *ring, uint8_t seed)
 		unsigned arenas = s->kind == INTERLEAVED ? 2 : 1;
 		for (unsigned a = 0; a < arenas; ++a) {
 			vrx_gring_block_t block;
-			CHECK(vrx_gring_alloc_block(ring, a ? VRX_BUFFER_VERTEX : VRX_BUFFER_STORAGE,
-			WRITES / arenas, 5, s->kind == FRAGMENTED ? 16 : 8, &block));
+			CHECK(vrx_gring_alloc_block(ring, WRITES / arenas, &(vrx_allocation_t){a ? VRX_ALLOC_VERTEX : VRX_ALLOC_STORAGE, 1, {0, 5, s->kind == FRAGMENTED ? 16 : 8}}, &block));
 			for (unsigned i = 0; i < WRITES / arenas; ++i)
 				memset((uint8_t *)block.first.cpu_ptr + i * block.stride, i * arenas + a + seed, 5);
 		}
@@ -156,7 +155,7 @@ static void upload(const scene_t *s, vrx_gring_allocator_t *ring, uint8_t seed)
 		/* Group each 256-write job into two runs in its original destinations. */
 		unsigned j      = grouped && s->kind == INTERLEAVED ? (i & ~255u) + 2 * (i % 128) + (i % 256) / 128 : i;
 		bool     vertex = s->kind == INTERLEAVED && j % 2;
-		CHECK(vrx_gring_alloc(ring, vertex ? VRX_BUFFER_VERTEX : VRX_BUFFER_STORAGE, 5, s->kind == FRAGMENTED ? 16 : 8, &slice));
+		CHECK(vrx_gring_alloc(ring, &(vrx_allocation_t){vertex ? VRX_ALLOC_VERTEX : VRX_ALLOC_STORAGE, 1, {0, 5, s->kind == FRAGMENTED ? 16 : 8}}, &slice));
 		memset(slice.cpu_ptr, j + seed, 5);
 	}
 }
@@ -208,7 +207,7 @@ SDL_GPUTransferBuffer *download, uint32_t *reference, bool first, uint8_t seed)
 			/* Absolute matrix indices include the slot. Check and normalize. */
 			const uint32_t *records = (const uint32_t *)(data + compare - 16 * DRAWS);
 			for (unsigned j = 0; j < DRAWS; ++j) {
-				CHECK(records[4 * j] == backend->ring.frame_index * backend->transforms.capacity + j);
+				CHECK(records[4 * j] == backend->ring.frame_index * (backend->ring.uploads->limits.storage_bytes / 64) + j);
 				CHECK(!(records[4 * j + 1] | records[4 * j + 2] | records[4 * j + 3]));
 			}
 			compare -= 16 * DRAWS;
@@ -282,7 +281,7 @@ int main(int argc, char **argv)
 			}
 		}
 		CHECK(vrx_sdlgpu_init(&backend, device, window, &limits));
-		*vrx_sdlgpu_views(&backend)     = (vrx_sdlgpu_views_t){pipelines, 2, &material, 1, target};
+		*vrx_sdlgpu_views(&backend)     = (vrx_sdlgpu_views_t){(vrx_sdlgpu_pipeline_t[]){{pipelines[0], {1, 64, 64}}, {.pipeline = pipelines[1]}}, 2, &material, 1, target};
 		const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}, {VRX_PHASE_OPAQUE}};
 		const vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}},
 		     .phases                              = phases,
@@ -296,7 +295,7 @@ int main(int argc, char **argv)
 			CHECK(vrx_backend_begin(&backend));
 			if (ref && s->kind == FRAGMENTED)
 				prime(&backend, device);
-			CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
+			CHECK(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
 			uint64_t produce = experiment ? SDL_GetTicksNS() : 0;
 			if (s->kind <= PHASES || s->kind == MIXED)
 				draw_grid(s, &frame, &backend);

@@ -43,7 +43,10 @@ static void run(bool reader, enum ordering ordering)
 {
 	vrx_backend_t b;
 	test_backend_init(&b, 1024);
-	bool boundary = ordering == DIRECT || ordering == BRIDGE;
+	vrx_sdlgpu_views_t *views = vrx_sdlgpu_views(&b);
+	views->pipelines += TEST_ARRAY_PIPELINE;
+	views->pipeline_count = 1;
+	bool boundary         = ordering == DIRECT || ordering == BRIDGE;
 	copies = draws          = 0;
 	source                  = (SDL_GPUBuffer *)&gpu.buffers[3];
 	destination             = (SDL_GPUBuffer *)&gpu.buffers[4];
@@ -85,12 +88,12 @@ static void run(bool reader, enum ordering ordering)
 		snprintf(expected, sizeof(expected), "%s", vrx_logical_error());
 		assert(strstr(expected, "cycle") && strstr(expected, "dead"));
 		vrx_logical_free(logical);
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.transforms, &desc));
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
 		assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !strcmp(vrx_logical_error(), expected));
 		assert(vrx_backend_cancel(&b));
 		desc.edge_count = 2;
 	}
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.transforms, &desc));
+	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
 	if (reader) {
 		for (unsigned i = 0; i < 2; ++i) {
 			vrx_geometry_t geometry = {.vertices = extent.buffer, .vertex_stride = 20, .count = 3};
@@ -186,9 +189,9 @@ static void invalid_ranges(void)
 		UNOWNED,
 		OVERSTATED_ROOT };
 	for (unsigned i = TAIL; i <= OVERSTATED_ROOT; ++i) {
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.transforms, &desc));
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
 		vrx_gring_slice_t slice;
-		assert(vrx_gring_alloc(&b.ring, VRX_BUFFER_VERTEX, 5, 4, &slice));
+		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 5, 4}}, &slice));
 		memset(slice.cpu_ptr, 0, 5);
 		assert(vrx_frame_producer_version(&f, slice.request, 1, v));
 		uint32_t size = (uint32_t[]){8, 5, 4, 4, 4, 4}[i];

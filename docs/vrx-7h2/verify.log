@@ -1,0 +1,11 @@
+g3 ok
+build ok
+recurse ok
+flecs ok
+flecs-check ok
+smoke2 ok
+gpu2 ok
+placement ok
+radeon ok
+after ok
+repeat ok

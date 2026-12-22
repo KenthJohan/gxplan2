@@ -540,7 +540,7 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	}
 	static vrx_vulkan_pipeline_t      graphics;
 	VkVertexInputAttributeDescription attributes[] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(vertex_t, position)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)}};
-	REQUIRE(vrx_vulkan_build_pipeline(b, &(vrx_vulkan_pipeline_desc_t){native_vert, sizeof native_vert, fragment, sizeof fragment, attributes, 2, sizeof(vertex_t), 1, true}, &graphics));
+	REQUIRE(vrx_vulkan_build_pipeline(b, &(vrx_vulkan_pipeline_desc_t){native_vert, sizeof native_vert, fragment, sizeof fragment, attributes, 2, sizeof(vertex_t), 1, {1, 64, 64}}, &graphics));
 	pipeline             = graphics.pipeline;
 	*vrx_vulkan_views(b) = (vrx_vulkan_views_t){&graphics, 1, bindings, MATERIALS};
 	if (s->resident) {

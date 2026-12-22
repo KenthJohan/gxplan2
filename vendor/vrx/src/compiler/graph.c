@@ -15,7 +15,7 @@ static bool same_view(vrx_texture_view_t a, vrx_texture_view_t b)
 static bool inputs(const vrx_recording_t *r)
 {
 	const vrx_logical_desc_t    *d    = r->graph;
-	const vrx_gring_allocator_t *ring = r->transforms->ring;
+	const vrx_gring_allocator_t *ring = r->ring;
 	/* T1 group indices are meaningful only in the work table indexed at begin. */
 	if (d->work_count != r->group_count)
 		return vrx_logical_fail("work count changed during recording", NULL, 0, NULL, 0);
@@ -53,10 +53,10 @@ static bool matches(const vrx_packet_t *p, const vrx_logical_draw_t *d, const vr
 	vrx_pipeline_inputs_t pipeline;
 	vrx_material_views_t  material;
 	bool                  indexed = p->tag == VRX_INDEXED;
-	if (!device->pipeline(device->context, p->pipeline, &pipeline) ||
+	if (!device->pipeline(device->context, p->pipeline, &pipeline) || !!pipeline.instances.id != indexed ||
 	    !device->material(device->context, p->material, &material) ||
 	    material.count != d->material.count || (material.count && !material.views) ||
-	    (pipeline.stride && (pipeline.stride != d->geometry.vertex_stride || pipeline.indexed != indexed || pipeline.samplers != material.count)))
+	    (pipeline.stride && (pipeline.stride != d->geometry.vertex_stride || pipeline.samplers != material.count)))
 		return false;
 	for (uint32_t i = 0; i < material.count; ++i)
 		if (!same_view(material.views[i], d->material.views[i]))
@@ -64,12 +64,12 @@ static bool matches(const vrx_packet_t *p, const vrx_logical_draw_t *d, const vr
 
 	if (!indexed) {
 		const vrx_gcmd_array_t *a = vrx_payload(p);
-		return !d->matrices && !d->indexed_flags && a->instance_count == d->instance_count && vrx_same_geometry(&a->geometry, &d->geometry);
+		return !d->instance_version && !d->indexed_flags && a->instance_count == d->instance_count && vrx_same_geometry(&a->geometry, &d->geometry);
 	}
-	const vrx_indexed_packet_t *a        = vrx_payload(p);
-	vrx_buffer_slice_t          matrices = {s->uploads->buffers[VRX_FRAME_STORAGE], a->matrix_offset, a->matrix_bytes};
+	const vrx_indexed_packet_t *a         = vrx_payload(p);
+	vrx_buffer_slice_t          instances = {s->uploads->buffers[VRX_FRAME_STORAGE], a->instance_offset, a->instance_bytes};
 	return a->flags == d->indexed_flags && a->instance_count == d->instance_count &&
-	       vrx_same_geometry(&a->geometry, &d->geometry) && vrx_same_slice(matrices, d->transforms);
+	       vrx_same_geometry(&a->geometry, &d->geometry) && vrx_same_slice(instances, d->instances);
 }
 
 /* Check the complete joined recording before removing dead branches.
@@ -98,7 +98,7 @@ static bool check_groups(vrx_schedule_t *s, const vrx_logical_t *logical, const 
 				for (uint32_t a = 0; a < n; ++a) {
 					const vrx_logical_draw_t *draw = w->render->draws + a;
 					if (!matches(span.entries[a].packet, draw, r->bindings, snapshot))
-						return vrx_logical_fail("recorded draw differs from declaration", w, draw->vertices, NULL, draw->matrices);
+						return vrx_logical_fail("recorded draw differs from declaration", w, draw->vertices, NULL, draw->instance_version);
 				}
 				next = (uint64_t)span.entries[n - 1].packet->sequence + 1;
 				if (span.entries != s->entries + first)
@@ -128,7 +128,7 @@ static bool reserve(vrx_schedule_t *s, uint32_t count)
 /* Preserve every live group at its exact index in the graph schedule. */
 static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
 {
-	vrx_upload_plan_t *plan    = r->transforms->ring->uploads;
+	vrx_upload_plan_t *plan    = r->ring->uploads;
 	uint32_t           renders = 0;
 	for (uint32_t i = 0; i < graph->count; ++i)
 		renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;

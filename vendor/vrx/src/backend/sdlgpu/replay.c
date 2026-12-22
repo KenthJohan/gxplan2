@@ -26,7 +26,7 @@ const uint8_t *data)
 	case VRX_T2OP_BIND_PIPELINE: {
 		vrx_t2cmd_bind_handle_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
-		SDL_BindGPUGraphicsPipeline(*pass, views->pipelines[cmd.handle]);
+		SDL_BindGPUGraphicsPipeline(*pass, views->pipelines[cmd.handle].pipeline);
 		break;
 	}
 	case VRX_T2OP_BIND_MATERIAL:

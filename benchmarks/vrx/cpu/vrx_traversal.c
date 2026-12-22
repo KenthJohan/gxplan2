@@ -31,10 +31,10 @@ static void measure(bool unique)
 	vrx_phase_desc_t phase = {VRX_PHASE_OPAQUE};
 	vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
 	assert(vrx_backend_begin(&backend));
-	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_encoder_t     worker = vrx_frame_encoder(&frame, 0);
 	vrx_gring_slice_t matrices;
-	assert(vrx_transforms_alloc(&backend.transforms, N, &matrices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, N, {1, 64, 64}}, &matrices));
 	memset(matrices.cpu_ptr, 0, N * 64);
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, N * 60), 0, 60},
@@ -42,11 +42,11 @@ static void measure(bool unique)
 	      .vertex_stride         = 20,
 	      .index_format          = VRX_INDEX_U16,
 	      .count                 = 3},
-	.transforms     = {matrices.destination.buffer, 0, 64},
+	.instances      = {matrices.destination.buffer, 0, 64},
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 	for (uint32_t i = N; i--;) {
-		draw.transforms.byte_offset        = i * 64;
+		draw.instances.byte_offset         = i * 64;
 		draw.geometry.vertices.byte_offset = unique ? i * 60 : 0;
 		draw.geometry.indices.byte_offset  = unique ? i * 6 : 0;
 		vrx_draw_t meta                    = {.sequence = i, .material = (mix(i + 0x12345678u) >> 8) & 255};
@@ -89,11 +89,10 @@ static void measure(bool unique)
 	vrx_registry_resolve(backend.resources, &snapshot);
 	for (int trial = -1; trial < 101; trial++) {
 		for (int j = 0; j < ORDERS; j++) {
-			int              k = (trial + ORDERS + j) % ORDERS;
-			bool             shared_indexed;
-			uint64_t         start      = SDL_GetTicksNS();
-			vrx_validation_t validation = vrx_validation(&snapshot, &backend.transforms);
-			assert(vrx_validate_packets(views[k], N, &validation, &shared_indexed));
+			int      k = (trial + ORDERS + j) % ORDERS;
+			bool     shared_indexed;
+			uint64_t start = SDL_GetTicksNS();
+			assert(vrx_validate_packets(views[k], N, &snapshot, &shared_indexed));
 			uint64_t ns = SDL_GetTicksNS() - start;
 			assert(shared_indexed == !unique);
 			if (trial >= 0)

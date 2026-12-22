@@ -21,9 +21,9 @@ static void test_ranges(void)
 		test_begin(&backend, &frame);
 
 		memset(backend.ring.mapped_base, 0xab, 256);
-		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 5, 4, &a));
-		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 16, &b));
-		assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 8, 4, &c));
+		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 5, 4}}, &a));
+		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 16}}, &b));
+		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 8, 4}}, &c));
 		assert(b.destination.byte_offset == 16 && c.destination.byte_offset == 20);
 		memset(a.cpu_ptr, 1, 5);
 		memset(b.cpu_ptr, 2, 4);
@@ -83,7 +83,7 @@ static void test_compiler_reservations(void)
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
 	test_begin(&backend, &frame);
 	vrx_gring_slice_t matrices;
-	assert(vrx_transforms_alloc(&backend.transforms, 2, &matrices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &matrices));
 	memset(matrices.cpu_ptr, 0, 128);
 	vrx_gcmd_indexed_t draw = {
 	.geometry = {
@@ -93,13 +93,13 @@ static void test_compiler_reservations(void)
 	.index_format  = VRX_INDEX_U16,
 	.count         = 3,
 	},
-	.transforms     = matrices.destination,
+	.instances      = matrices.destination,
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
-	draw.transforms.byte_size = 64;
+	draw.instances.byte_size = 64;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
-	draw.transforms.byte_offset += 64;
+	draw.instances.byte_offset += 64;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &draw));
 
 	/* Reference needs three requests. A failure on the second table
@@ -127,12 +127,12 @@ static void test_compiler_reservations(void)
 	assert(!vrx_upload_version(&second, 0, 7, writes));
 	test_begin(&backend, &frame);
 	vrx_gring_slice_t storage;
-	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 257, 4, &storage));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 255, 4, &storage));
-	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 1, 4, &storage));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, 4, 4, &storage));
+	assert(!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 257, 4}}, &storage));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 255, 4}}, &storage));
+	assert(!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 1, 4}}, &storage));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 4, 4}}, &storage));
 	assert(storage.cpu_ptr == backend.ring.mapped_base + 256);
-	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 4, &storage));
+	assert(!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 4}}, &storage));
 	vrx_t2cmd_list_free(&first);
 	vrx_t2cmd_list_free(&second);
 	vrx_frame_fini(&frame);
@@ -142,7 +142,7 @@ static void test_compiler_reservations(void)
 enum { WORKERS = 4,
 	EACH       = 96,
 	WORDS      = WORKERS * EACH / 3 };
-static const vrx_buffer_usage_t usages[] = {VRX_BUFFER_VERTEX, VRX_BUFFER_INDEX, VRX_BUFFER_STORAGE};
+static const vrx_allocation_kind_t kinds[] = {VRX_ALLOC_VERTEX, VRX_ALLOC_INDEX, VRX_ALLOC_STORAGE};
 typedef struct {
 	vrx_gring_allocator_t *ring;
 	unsigned               id;
@@ -154,7 +154,7 @@ static void *produce(void *arg)
 	producer_t *p = arg;
 	for (unsigned i = 0; i < EACH; ++i) {
 		vrx_gring_slice_t slice;
-		assert(vrx_gring_alloc(p->ring, usages[i % 3], 4, 4, &slice));
+		assert(vrx_gring_alloc(p->ring, &(vrx_allocation_t){kinds[i % 3], 1, {0, 4, 4}}, &slice));
 		p->slices[i]               = slice.destination;
 		*(uint32_t *)slice.cpu_ptr = p->id * EACH + i + 1;
 	}
@@ -221,12 +221,12 @@ static void test_blocks(void)
 	uint8_t               *base = r->mapped_base;
 	memset(base, 0xcd, 768);
 	vrx_gring_block_t block;
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 0, 5, 8, &block));
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, 5, 3, &block));
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, UINT32_MAX, 5, 8, &block));
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, UINT32_MAX, 8, &block));
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, 5, 256, &block));
-	assert(vrx_gring_alloc_block(r, VRX_BUFFER_STORAGE, 2, 5, 16, &block));
+	assert(!vrx_gring_alloc_block(r, 0, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 8}}, &block));
+	assert(!vrx_gring_alloc_block(r, 2, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 3}}, &block));
+	assert(!vrx_gring_alloc_block(r, UINT32_MAX, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 8}}, &block));
+	assert(!vrx_gring_alloc_block(r, 2, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, UINT32_MAX, 8}}, &block));
+	assert(!vrx_gring_alloc_block(r, 2, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 256}}, &block));
+	assert(vrx_gring_alloc_block(r, 2, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 16}}, &block));
 	assert(block.first.cpu_ptr == base + 512 && block.stride == 16);
 	assert(!block.first.destination.byte_offset && block.first.destination.byte_size == 5);
 	memset(block.first.cpu_ptr, 1, 5);
@@ -237,17 +237,17 @@ static void test_blocks(void)
 		assert(base[512 + i] == expected);
 	}
 	/* A request limit failure cannot move either head. */
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_VERTEX, 5, 1, 4, &block));
-	assert(vrx_gring_alloc_block(r, VRX_BUFFER_VERTEX, 3, 1, 4, &block));
+	assert(!vrx_gring_alloc_block(r, 5, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 1, 4}}, &block));
+	assert(vrx_gring_alloc_block(r, 3, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 1, 4}}, &block));
 	assert(block.first.cpu_ptr == base && block.stride == 4);
 	for (unsigned i = 0; i < 3; ++i)
 		base[4 * i] = i + 1;
 	vrx_gring_slice_t last;
-	assert(vrx_gring_alloc(r, VRX_BUFFER_STORAGE, 232, 4, &last));
+	assert(vrx_gring_alloc(r, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 232, 4}}, &last));
 	assert(last.cpu_ptr == base + 536 && last.destination.byte_offset == 24);
 	memset(last.cpu_ptr, 3, 232);
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
-	assert(!vrx_gring_alloc_block(r, VRX_BUFFER_INDEX, 1, 4, 4, &block));
+	assert(!vrx_gring_alloc_block(r, 1, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 4, 4}}, &block));
 	assert(list.staging_size == 768 && list.stats.emitted_copies == 3 && list.stats.requested_copies == 6);
 	assert(list.stats.useful_bytes == 245 && list.stats.transferred_bytes == 260);
 	vrx_t2cmd_upload_buffer_t copies[3];

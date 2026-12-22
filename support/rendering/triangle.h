@@ -1,5 +1,5 @@
 #pragma once
-#include <vrx.h>
+#include "model.h"
 #include <vrx/vrx_sdlgpu.h>
 #include "pipelines.h"
 
@@ -14,7 +14,7 @@ static inline bool triangle_pipeline(vrx_renderer_t *renderer, SDL_Window *windo
 	if (fragment) {
 		SDL_GPUColorTargetDescription     color = {.format = SDL_GetGPUSwapchainTextureFormat(device, window)};
 		SDL_GPUGraphicsPipelineCreateInfo info  = triangle_pipeline_info(&color, vertex, fragment);
-		ok                                      = vrx_sdlgpu_pipeline(renderer, &info, out);
+		ok                                      = vrx_sdlgpu_pipeline(renderer, &info, shader->indexed ? model_layout : (vrx_layout_t){0}, out);
 		SDL_ReleaseGPUShader(device, fragment);
 	}
 	SDL_ReleaseGPUShader(device, vertex);

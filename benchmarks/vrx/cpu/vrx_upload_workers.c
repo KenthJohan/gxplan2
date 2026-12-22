@@ -54,10 +54,10 @@ static void *produce(void *arg)
 			for (unsigned i = first; i < first + count; i += p->step) {
 				vrx_gring_block_t *block = p->blocks + i / p->step;
 				if (p->policy == SINGLE) {
-					assert(vrx_gring_alloc(p->ring, VRX_BUFFER_STORAGE, p->bytes, 8, &block->first));
+					assert(vrx_gring_alloc(p->ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}}, &block->first));
 					block->stride = 8;
 				} else {
-					assert(vrx_gring_alloc_block(p->ring, VRX_BUFFER_STORAGE, p->step, p->bytes, 8, block));
+					assert(vrx_gring_alloc_block(p->ring, p->step, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}}, block));
 				}
 			}
 		}
@@ -103,7 +103,7 @@ static void run(unsigned workers)
 			uint64_t reserve = 0;
 			if (pool.policy == BULK) {
 				uint64_t t = SDL_GetTicksNS();
-				assert(vrx_gring_alloc_block(pool.ring, VRX_BUFFER_STORAGE, N, pool.bytes, 8, pool.blocks));
+				assert(vrx_gring_alloc_block(pool.ring, N, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, pool.bytes, 8}}, pool.blocks));
 				reserve = SDL_GetTicksNS() - t;
 			}
 			sync_pool(&pool);

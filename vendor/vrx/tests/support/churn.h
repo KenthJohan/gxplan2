@@ -52,15 +52,15 @@ static void test_churn(churn_observer_t observe)
 		vrx_buffer_handle_t v    = test_buffer(&backend, VRX_BUFFER_VERTEX, 12);
 		vrx_buffer_handle_t i    = test_buffer(&backend, VRX_BUFFER_INDEX, 6);
 		vrx_gring_slice_t   matrices;
-		assert(vrx_transforms_alloc(&backend.transforms, n, &matrices));
+		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, n, {1, 64, 64}}, &matrices));
 		memset(matrices.cpu_ptr, j, 64 * n);
 		vrx_gcmd_indexed_t draw = {
 		.geometry       = {.vertices = {v, 0, 12}, .indices = {i, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3, .vertex_stride = 4},
-		.transforms     = matrices.destination,
+		.instances      = matrices.destination,
 		.instance_count = 1};
-		draw.transforms.byte_size = 64;
+		draw.instances.byte_size = 64;
 		for (unsigned k = 0; k < n; ++k) {
-			draw.transforms.byte_offset = matrices.destination.byte_offset + k * 64;
+			draw.instances.byte_offset = matrices.destination.byte_offset + k * 64;
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, k % WORKERS), (vrx_draw_t){.sequence = k}, &draw));
 		}
 		assert(vrx_buffer_release(backend.resources, v) && vrx_buffer_release(backend.resources, i));

@@ -3,7 +3,7 @@
 # measurement layer as the current executable via its $ORIGIN runpath.
 set -euo pipefail
 case ${2:-} in
-    validation|layout) exec bash benchmarks/external/validation.sh "$1" "$2" ;;
+    validation|layout|allocation) exec bash benchmarks/external/validation.sh "$1" "$2" ;;
 esac
 out=$(realpath "$1")
 export BGFX_DIR=$(realpath "${BGFX_DIR:?Set BGFX_DIR as in the integrated build}")

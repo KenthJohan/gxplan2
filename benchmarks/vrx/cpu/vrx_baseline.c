@@ -55,8 +55,8 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 	for (int trial = -1; trial < count; ++trial) {
 		uint64_t start = SDL_GetTicksNS();
 		assert(vrx_backend_begin(&ctx.backend));
-		assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.transforms, &ctx.desc));
-		targets_t targets = produce(s, &ctx.frame, &ctx.backend.transforms, ctx.buffers, &pool, persistent);
+		assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.ring, &ctx.desc));
+		targets_t targets = produce(s, &ctx.frame, &ctx.backend.ring, ctx.buffers, &pool, persistent);
 		uint64_t  serial  = SDL_GetTicksNS();
 		if (parallel)
 			assert(vrx_frame_compile_parallel(&ctx.frame, &ctx.list, mode, &pool.pool.executor));

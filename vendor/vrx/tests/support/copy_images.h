@@ -75,10 +75,10 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 		assert(vrx_renderer_begin_graph(r, &desc));
 		vrx_gring_slice_t input[6];
 		for (unsigned i = 0; i < 3; ++i)
-			assert(vrx_renderer_alloc(r, VRX_BUFFER_VERTEX, i == 2 ? 4 : 64, 4, input + i));
-		assert(vrx_renderer_alloc(r, VRX_BUFFER_VERTEX, 24, 4, input + 3));
-		assert(vrx_renderer_alloc(r, VRX_BUFFER_INDEX, 6, 2, input + 4));
-		assert(vrx_renderer_transforms(r, 4, input + 5));
+			assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, i == 2 ? 4 : 64, 4}}, input + i));
+		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 24, 4}}, input + 3));
+		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, input + 4));
+		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}, input + 5));
 		float old[64], final[64];
 		memset(old, 0x35, sizeof(old));
 		old[16] = 0;
@@ -109,7 +109,7 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 		matrices.byte_offset += 64;
 		matrices.byte_size = 128;
 		vrx_geometry_t g   = {.vertices = input[3].destination, .indices = input[4].destination, .vertex_stride = 8, .count = 3, .index_format = VRX_INDEX_U16};
-		d                  = (vrx_logical_draw_t){.geometry = g, .vertices = 4, .indices = 5, .material = red_pair, .samples = (vrx_version_id_t[]){9, 9}, .transforms = matrices, .matrices = between ? 7 : 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
+		d                  = (vrx_logical_draw_t){.geometry = g, .vertices = 4, .indices = 5, .material = red_pair, .samples = (vrx_version_id_t[]){9, 9}, .instances = matrices, .instance_version = between ? 7 : 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
 		draw.work          = 9;
 		draw.sequence      = 0;
 		assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, matrices, 2, 0}));

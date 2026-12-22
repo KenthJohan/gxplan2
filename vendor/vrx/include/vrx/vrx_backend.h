@@ -29,7 +29,6 @@ typedef struct {
 	struct vrx_backend_state *state;                  /**< Private execution state. */
 	vrx_resources_t          *resources;              /**< Owned registry. */
 	vrx_gring_allocator_t     ring;                   /**< Staging reservations during recording. */
-	vrx_transforms_t          transforms;             /**< Matrix reservations during recording. */
 	uint32_t                  max_instances_per_draw; /**< Effective instance limit for the next begin. */
 	uint64_t                  cpu_frame_ns;           /**< Begin through submission including slot wait. */
 	vrx_frame_outcome_t       outcome;                /**< Current submission outcome. */
@@ -44,7 +43,7 @@ vrx_capabilities_t vrx_backend_capabilities(const vrx_backend_t *backend);
 /** @brief Begin a frame, waiting for slot reuse and mapping staging storage.
  *
  *  A previous fence may block this call. On success, producers may allocate
- *  through `ring` and `transforms` and write into returned CPU slices.
+ *  through `ring` and write into returned CPU slices.
  *  The backend rotates the slot only after obtaining a completion token.
  *
  *  @param[in,out] backend Initialized, inactive backend.

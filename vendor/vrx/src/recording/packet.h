@@ -18,7 +18,7 @@ typedef struct {
  * it. All other slices retain their complete generational identity. */
 typedef struct {
 	vrx_geometry_t geometry;
-	uint32_t       matrix_offset, matrix_bytes, instance_count, flags;
+	uint32_t       instance_offset, instance_bytes, instance_count, flags;
 } vrx_indexed_packet_t;
 _Static_assert(sizeof(vrx_indexed_packet_t) == 64, "indexed T1 payload budget");
 _Static_assert(sizeof(vrx_packet_t) == 16, "T1 header budget");
@@ -48,7 +48,7 @@ typedef struct {
 typedef struct vrx_recording {
 	vrx_bindings_t           *bindings;
 	vrx_resources_t          *resources;
-	vrx_transforms_t         *transforms;
+	vrx_gring_allocator_t    *ring;
 	uint64_t                  generation;
 	vrx_encoder_desc_t        limits;
 	vrx_worker_t             *workers;

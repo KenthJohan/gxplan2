@@ -17,14 +17,14 @@ VkResult __wrap_vkWaitForFences(VkDevice device, uint32_t n, const VkFence *fenc
 	return __real_vkWaitForFences(device, n, fences, all, timeout);
 }
 
-bool __wrap_vrx_gather_instances(const vrx_workspace_t *w, const vrx_transforms_t *t, uint32_t first, uint32_t end)
+bool __wrap_vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *t, const vrx_snapshot_t *snapshot, uint32_t first, uint32_t end)
 {
 	if (!corrupt_generation)
-		return __real_vrx_gather_instances(w, t, first, end);
-	assert(t->allocated[1]);
-	t->allocated[1] = 0;
-	bool ok         = __real_vrx_gather_instances(w, t, first, end);
-	t->allocated[1] = 1;
+		return __real_vrx_gather_instances(w, t, snapshot, first, end);
+	assert(t->uploads->used.owners == 1);
+	t->uploads->owners[0].layout.id++;
+	bool ok = __real_vrx_gather_instances(w, t, snapshot, first, end);
+	t->uploads->owners[0].layout.id--;
 	return ok;
 }
 
@@ -50,7 +50,7 @@ static vrx_renderer_t *placement_renderer(vrx_compile_mode_t mode)
 static void marker(vrx_renderer_t *r, uint8_t tag)
 {
 	vrx_gring_slice_t slice;
-	assert(vrx_renderer_alloc(r, VRX_BUFFER_STORAGE, 3, 4, &slice));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 3, 4}}, &slice));
 	memset(slice.cpu_ptr, tag, 3);
 }
 
@@ -114,11 +114,11 @@ static void reject_corruption(vrx_renderer_t *r)
 	const vrx_upload_request_t *table  = plan->requests + plan->producers.count;
 	vrx_instance_record_t      *record = (void *)vrx_record_address(&b->ring, table->source_offset);
 	vrx_instance_record_t       saved  = record[1];
-	uint32_t                    base   = b->ring.frame_index * b->transforms.capacity;
+	uint32_t                    base   = b->ring.frame_index * (b->ring.uploads->limits.storage_bytes / 64);
 	/* Unallocated slot, adjacent partitions, overflow and all three
 	 * forbidden words of the index-only layout. */
 	vrx_instance_record_t invalid[] = {
-	{base, 0, 0, 0}, {base - 1, 0, 0, 0}, {base + b->transforms.capacity, 0, 0, 0}, {UINT32_MAX, 0, 0, 0},
+	{base, 0, 0, 0}, {base - 1, 0, 0, 0}, {base + (b->ring.uploads->limits.storage_bytes / 64), 0, 0, 0}, {UINT32_MAX, 0, 0, 0},
 	{base + 1, 1, 0, 0}, {base + 1, 0, 1, 0}, {base + 1, 0, 0, 1}};
 	for (unsigned i = 0; i < SDL_arraysize(invalid); i++) {
 		record[1] = invalid[i];

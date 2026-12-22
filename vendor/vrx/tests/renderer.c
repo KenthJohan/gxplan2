@@ -56,10 +56,11 @@ void SDLCALL SDL_BindGPUFragmentSamplers(SDL_GPURenderPass *pass, Uint32 first, 
 	sampled = *pairs;
 }
 
-static vrx_render_draw_t register_draw(vrx_renderer_t *r, unsigned token)
+static vrx_render_draw_t register_draw(vrx_renderer_t *r, unsigned token, vrx_layout_t layout)
 {
 	vrx_render_draw_t draw = {0};
-	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){0}, &draw.pipeline));
+	assert(!vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){0}, (vrx_layout_t){0, 64, 64}, &draw.pipeline));
+	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){0}, layout, &draw.pipeline));
 	SDL_GPUTextureSamplerBinding pair = {(SDL_GPUTexture *)&tokens[token], (SDL_GPUSampler *)&tokens[token + 1]};
 	vrx_texture_view_t           view = {vrx_texture_identity(), 1, 2, 2, 3, VRX_ASPECT_COLOR};
 	assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){&pair, 1, &view}, &draw.material));
@@ -75,7 +76,7 @@ static void test_lifetime(void)
 	assert(r && claims && vrx_sdlgpu_device(r) == device);
 	vrx_capabilities_t caps = vrx_renderer_capabilities(r);
 	assert(caps.presentation && caps.offscreen && caps.max_instances_per_draw == UINT32_MAX);
-	vrx_render_draw_t            draw = register_draw(r, 1);
+	vrx_render_draw_t            draw = register_draw(r, 1, (vrx_layout_t){0});
 	vrx_material_handle_t        plain;
 	SDL_GPUTextureSamplerBinding borrowed = {(SDL_GPUTexture *)&tokens[1], (SDL_GPUSampler *)&tokens[2]};
 	vrx_texture_view_t           invalid  = {.texture = vrx_texture_identity(), .layer_count = 1, .aspects = VRX_ASPECT_COLOR};
@@ -108,7 +109,7 @@ static void test_lifetime(void)
 	assert(vrx_renderer_submit(r) && !released && draws == 2);
 	assert(bound_pipeline == (SDL_GPUGraphicsPipeline *)tokens);
 	assert(sampled.texture == (SDL_GPUTexture *)&tokens[1] && sampled.sampler == (SDL_GPUSampler *)&tokens[2]);
-	vrx_render_draw_t replacement = register_draw(r, 3);
+	vrx_render_draw_t replacement = register_draw(r, 3, (vrx_layout_t){0});
 	assert(replacement.pipeline.id != draw.pipeline.id && replacement.material.id != draw.material.id);
 	assert(vrx_renderer_begin(r, &test_desc));
 	vrx_encoder_t fresh = vrx_renderer_encoder(r, 0);
@@ -160,15 +161,15 @@ static void test_recovery(void)
 {
 	vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .renderer.limits = test_limits(256), .renderer.encoders = {1, 1, 128}});
 	assert(r);
-	vrx_render_draw_t draw = register_draw(r, 4);
+	vrx_render_draw_t draw = register_draw(r, 4, (vrx_layout_t){0});
 	vrx_buffer_desc_t desc = {12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
 	vrx_gcmd_array_t  cmd  = {.geometry = {.vertices.byte_size = 12, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	assert(vrx_renderer_buffer(r, &desc, NULL, &cmd.geometry.vertices.buffer));
 	assert(vrx_renderer_begin(r, &test_desc));
 	vrx_encoder_t     e = vrx_renderer_encoder(r, 0);
 	vrx_gring_slice_t slice;
-	assert(!vrx_renderer_transforms(r, 5, &slice) && strstr(SDL_GetError(), "storage"));
-	assert(vrx_renderer_transforms(r, 4, &slice));
+	assert(!vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 5, {1, 64, 64}}, &slice) && strstr(SDL_GetError(), "storage"));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}, &slice));
 	assert(vrx_renderer_cancel(r) && !vrx_render_array(e, draw, &cmd));
 	assert(!vrx_renderer_cancel(r));
 	assert(vrx_renderer_begin(r, &test_desc));
@@ -211,15 +212,15 @@ static void test_reference_executor(void)
 	vrx_renderer_t *r     = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .device = device, .renderer.mode = VRX_COMPILE_REFERENCE, .renderer.executor = &pool, .renderer.encoders = {2, N / 2, N / 2 * sizeof(vrx_gcmd_indexed_t)}, .renderer.limits.max_uploads = N + 1});
 	assert(r);
 	outcome                 = PRESENT;
-	vrx_render_draw_t  draw = register_draw(r, 2);
+	vrx_render_draw_t  draw = register_draw(r, 2, (vrx_layout_t){1, 64, 64});
 	vrx_gcmd_indexed_t cmd  = {.geometry = {.vertices.byte_size = 12, .indices.byte_size = 6, .vertex_stride = 4, .index_format = VRX_INDEX_U16, .count = 3}, .instance_count = 1, .flags = VRX_GCMD_INDEXED_BATCHABLE};
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, NULL, &cmd.geometry.vertices.buffer));
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){6, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, NULL}, NULL, &cmd.geometry.indices.buffer));
 	assert(vrx_renderer_begin(r, &test_desc));
 	vrx_gring_slice_t slice;
-	assert(vrx_renderer_transforms(r, 1, &slice));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &slice));
 	memset(slice.cpu_ptr, 0, 64);
-	cmd.transforms = slice.destination;
+	cmd.instances = slice.destination;
 	for (unsigned i = 0; i < N; ++i) {
 		draw.sequence = i;
 		assert(vrx_render_indexed(vrx_renderer_encoder(r, i % 2), draw, &cmd));
@@ -234,7 +235,7 @@ static void test_budget_diagnostics(void)
 {
 	vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .renderer.encoders.payload_bytes = 1});
 	assert(r);
-	vrx_render_draw_t     draw = register_draw(r, 1);
+	vrx_render_draw_t     draw = register_draw(r, 1, (vrx_layout_t){0});
 	vrx_material_handle_t next;
 	for (unsigned i = 1; i < 256; ++i)
 		assert(vrx_sdlgpu_material(r, &(vrx_sdlgpu_material_t){0}, &next));
@@ -252,10 +253,10 @@ static void graph_pins(void)
 	for (unsigned live = 0; live <= 2; ++live) {
 		vrx_renderer_t *r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window});
 		assert(r);
-		vrx_render_draw_t old = register_draw(r, 10);
+		vrx_render_draw_t old = register_draw(r, 10, (vrx_layout_t){0});
 		assert(vrx_renderer_release_material(r, old.material) && vrx_renderer_release_pipeline(r, old.pipeline));
 		unsigned          first = created;
-		vrx_render_draw_t draw  = register_draw(r, 10);
+		vrx_render_draw_t draw  = register_draw(r, 10, (vrx_layout_t){0});
 		draw.work               = 1;
 		vrx_material_views_t sampled;
 		assert(vrx_renderer_material_views(r, draw.material, &sampled));

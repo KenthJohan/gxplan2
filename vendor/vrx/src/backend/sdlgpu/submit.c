@@ -10,9 +10,12 @@ static bool offscreen(const vrx_backend_state_t *base)
 
 static bool pipeline(const void *context, uint32_t id, vrx_pipeline_inputs_t *inputs)
 {
-	*inputs                     = (vrx_pipeline_inputs_t){0};
 	const vrx_sdlgpu_views_t *v = context;
-	return v->pipelines && id < v->pipeline_count && v->pipelines[id];
+	if (!v->pipelines || id >= v->pipeline_count)
+		return false;
+	const vrx_sdlgpu_pipeline_t *p = v->pipelines + id;
+	*inputs                        = (vrx_pipeline_inputs_t){.instances = p->instances};
+	return p->pipeline && vrx_pipeline_layout(p->instances);
 }
 
 static bool material(const void *context, uint32_t id, vrx_material_views_t *views)

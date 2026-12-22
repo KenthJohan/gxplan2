@@ -26,6 +26,5 @@
 #include "vrx/vrx_backend.h"
 #include "vrx/vrx_gcmd.h"
 #include "vrx/vrx_gring.h"
-#include "vrx/vrx_transforms.h"
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_renderer.h"

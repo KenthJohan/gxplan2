@@ -70,9 +70,9 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 	vrx_logical_desc_t  desc    = {.versions = v, .version_count = 10, .work = work, .work_count = 5, .roots = roots, .root_count = 2, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1};
 	assert(vrx_renderer_begin_graph(r, &desc));
 	vrx_gring_slice_t vertices, indices, m;
-	assert(vrx_renderer_alloc(r, VRX_BUFFER_VERTEX, 24, 4, &vertices));
-	assert(vrx_renderer_alloc(r, VRX_BUFFER_INDEX, 6, 2, &indices));
-	assert(vrx_renderer_transforms(r, 2, &m));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 24, 4}}, &vertices));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, &indices));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &m));
 	memcpy(vertices.cpu_ptr, (float[]){0, 0, 1, 0, 2, 0}, 24);
 	memcpy(indices.cpu_ptr, (uint16_t[]){0, 1, 2}, 6);
 	memset(m.cpu_ptr, 0x55, 128);
@@ -80,7 +80,7 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 	draw.work        = 8;
 	draw.sequence    = 0;
 	assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, m.destination, 2, 0}));
-	d = (vrx_logical_draw_t){.geometry = g, .vertices = 5, .indices = 6, .material = red_pair, .samples = (vrx_version_id_t[]){3, 3}, .transforms = m.destination, .matrices = 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
+	d = (vrx_logical_draw_t){.geometry = g, .vertices = 5, .indices = 6, .material = red_pair, .samples = (vrx_version_id_t[]){3, 3}, .instances = m.destination, .instance_version = 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
 	assert(vrx_renderer_producer_version(r, vertices.request, 5, v + 4));
 	assert(vrx_renderer_producer_version(r, indices.request, 6, v + 5));
 	assert(vrx_renderer_producer_version(r, m.request, 7, v + 6));

@@ -8,6 +8,7 @@ static SDL_Window                  *window;
 static SDL_GPUTexture              *target;
 static SDL_GPUTransferBuffer       *download;
 static SDL_GPUGraphicsPipeline     *pipeline;
+static vrx_sdlgpu_pipeline_t        borrowed;
 static SDL_GPUTextureSamplerBinding pairs[MATERIALS];
 static vrx_sdlgpu_material_t        materials[MATERIALS];
 
@@ -154,7 +155,8 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 		}
 #endif
 		CHECK(vrx_sdlgpu_init(&backend, device, window, &limits));
-		*vrx_sdlgpu_views(&backend) = (vrx_sdlgpu_views_t){&pipeline, 1, materials, MATERIALS, target};
+		borrowed                    = (vrx_sdlgpu_pipeline_t){pipeline, model_layout};
+		*vrx_sdlgpu_views(&backend) = (vrx_sdlgpu_views_t){&borrowed, 1, materials, MATERIALS, target};
 	}
 	if (s->resident) {
 		for (unsigned a = 0; a < 2; a++) {
@@ -184,7 +186,7 @@ static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b
 	      .vertex_stride         = 20,
 	      .index_format          = VRX_INDEX_U16,
 	      .count                 = 3},
-	.transforms     = {m.buffer, m.byte_offset + 64 * first, 64 * count},
+	.instances      = {m.buffer, m.byte_offset + 64 * first, 64 * count},
 	.instance_count = count,
 	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0};
 	if (renderer)
@@ -230,17 +232,17 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		CHECK(vrx_renderer_begin(renderer, &desc));
 	else {
 		CHECK(vrx_backend_begin(&backend));
-		CHECK(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc));
+		CHECK(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
 	}
 	uint64_t begun = SDL_GetTicksNS();
 	if (!s->resident) {
 		vrx_gring_slice_t v, i;
 		if (renderer) {
-			CHECK(vrx_renderer_alloc(renderer, VRX_BUFFER_VERTEX, sizes[0], 4, &v));
-			CHECK(vrx_renderer_alloc(renderer, VRX_BUFFER_INDEX, sizes[1], 4, &i));
+			CHECK(vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, sizes[0], 4}}, &v));
+			CHECK(vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, sizes[1], 4}}, &i));
 		} else {
-			CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizes[0], 4, &v));
-			CHECK(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizes[1], 4, &i));
+			CHECK(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, sizes[0], 4}}, &v));
+			CHECK(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, sizes[1], 4}}, &i));
 		}
 		memcpy(v.cpu_ptr, s->vertices, sizes[0]);
 		memcpy(i.cpu_ptr, s->indices, sizes[1]);
@@ -249,9 +251,9 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	}
 	vrx_gring_slice_t m;
 	if (renderer)
-		CHECK(vrx_renderer_transforms(renderer, s->count, &m));
+		CHECK(vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->count, model_layout}, &m));
 	else
-		CHECK(vrx_transforms_alloc(&backend.transforms, s->count, &m));
+		CHECK(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->count, model_layout}, &m));
 	unsigned num_bins = 0;
 	if (s->binned)
 		num_bins = bin_opaque(s, bins, m.cpu_ptr, true);

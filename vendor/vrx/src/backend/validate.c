@@ -63,6 +63,7 @@ vrx_validated_frame_t *validated)
 	    plan->state != VRX_FROZEN || list->plan_revision != plan->revision || list->staging_size != plan->used.staging)
 		return "Stale VRX frame command list";
 	vrx_pipeline_inputs_t inputs = {0};
+	vrx_useful_range_t    owner  = {0};
 	vrx_validated_frame_t result = {.list = list, .slot = backend->state->slot};
 	if (vrx_uploads_empty(plan)) {
 		if (list->head)
@@ -195,6 +196,7 @@ vrx_validated_frame_t *validated)
 				if (bindings)
 					result.pipelines[cmd.handle / 64] |= UINT64_C(1) << (cmd.handle % 64);
 				pipeline = true;
+				owner    = (vrx_useful_range_t){0};
 				samplers = (sampler_state_t){0};
 				layout   = 0;
 				material = vertex = matrix = index = false;
@@ -289,7 +291,7 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_DRAW_ARRAY: {
 			vrx_t2cmd_draw_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			if ((inputs.stride && inputs.indexed != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
+			if ((!!inputs.instances.id != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
 			    (op.op == VRX_T2OP_DRAW_INDEXED ?
 			     (!index || !transform_table || !index_table || !instance_index_offset) :
 			     !matrix))
@@ -315,8 +317,8 @@ vrx_validated_frame_t *validated)
 				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
 					if (indices[i].reserved || (layout == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET && (indices[i].sequence || indices[i].local_id)))
 						goto invalid;
-					if (!vrx_matrix_owned(&backend->transforms, indices[i].index))
-						return "Invalid VRX transform index in instance list";
+					if (!vrx_matrix_owned(plan, inputs.instances, indices[i].index, &owner))
+						return "Invalid VRX instance ownership or layout";
 				}
 			}
 			instance_index_offset = false;

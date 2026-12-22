@@ -1,4 +1,4 @@
-/* Built only in archived benchmark trees. All diagnostic walks follow
+/* Built only in validation benchmark trees. All diagnostic walks follow
  * successful validation and discard their private result before replay. */
 #include "scene.h"
 #include <inttypes.h>
@@ -44,6 +44,14 @@ static void audit(const vrx_t2cmd_list_t *list, Validation *v)
 	}
 }
 
+#ifdef VRX_RESERVATIONS
+void observe_validation(const vrx_backend_t *b, const vrx_t2cmd_list_t *list, Validation *v)
+{
+	(void)b;
+	REQUIRE(validation_audit && !validation_stages);
+	audit(list, v);
+}
+#else
 /* Isolate the serial opcode/size dependency without instrumenting the loop. */
 static size_t decode(const vrx_t2cmd_list_t *list)
 {
@@ -89,6 +97,8 @@ void observe_validation(const vrx_backend_t *b, const vrx_t2cmd_list_t *list, Va
 	++rotation;
 	v->probes_ns = SDL_GetTicksNS() - start;
 }
+
+#endif
 
 void print_validation(Validation v)
 {

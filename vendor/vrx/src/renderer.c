@@ -125,8 +125,8 @@ static bool begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc, const vrx_log
 	if (!vrx_backend_begin(b))
 		return false;
 	vrx_t2cmd_list_clear(&r->commands);
-	bool ok = graph ? vrx_frame_begin_graph(&r->frame, b->resources, &b->transforms, graph) :
-	                  vrx_frame_begin(&r->frame, b->resources, &b->transforms, desc);
+	bool ok = graph ? vrx_frame_begin_graph(&r->frame, b->resources, &b->ring, graph) :
+	                  vrx_frame_begin(&r->frame, b->resources, &b->ring, desc);
 	if (!ok) {
 		vrx_backend_cancel(b);
 		return r->backend.state->ops->error("VRX pass declaration or allocation failed");
@@ -154,16 +154,10 @@ vrx_encoder_t vrx_renderer_encoder(vrx_renderer_t *r, size_t worker)
 	return vrx_frame_encoder(&r->frame, worker);
 }
 
-bool vrx_renderer_alloc(vrx_renderer_t *r, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *out)
+bool vrx_renderer_alloc(vrx_renderer_t *r, const vrx_allocation_t *array, vrx_gring_slice_t *out)
 {
-	return vrx_gring_alloc(&r->backend.ring, usage, bytes, alignment, out) ||
-	       r->backend.state->ops->error("VRX reservation failed for %u bytes (check recording, alignment, staging, destination and upload budgets)", bytes);
-}
-
-bool vrx_renderer_transforms(vrx_renderer_t *r, uint32_t count, vrx_gring_slice_t *out)
-{
-	return vrx_transforms_alloc(&r->backend.transforms, count, out) ||
-	       r->backend.state->ops->error("VRX reservation failed for %u matrices (check recording, storage, staging and upload budgets)", count);
+	return vrx_gring_alloc(&r->backend.ring, array, out) ||
+	       r->backend.state->ops->error("VRX reservation failed (check array, layout, storage, staging and upload budgets)");
 }
 
 bool vrx_renderer_compile(vrx_renderer_t *r)

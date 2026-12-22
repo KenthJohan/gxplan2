@@ -34,7 +34,7 @@ bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_a
 
 /* Pin only live identities. Validation and replay use the pinned snapshot. */
 bool  vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vrx_geometry_t *geometry,
- const vrx_buffer_slice_t *transforms);
+ const vrx_buffer_slice_t *instances);
 bool  vrx_registry_gpu_range(const vrx_resources_t *resources, vrx_buffer_slice_t slice);
 bool  vrx_registry_pin_compute(vrx_resources_t *, vrx_buffer_slice_t, uint32_t limit);
 bool  vrx_registry_compute(const vrx_snapshot_t *, vrx_buffer_slice_t, uint32_t limit);

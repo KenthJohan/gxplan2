@@ -59,9 +59,9 @@ SDL_GPURenderPass *__wrap_SDL_BeginGPURenderPass(SDL_GPUCommandBuffer *cmd, cons
 static void record(vrx_backend_t *b, vrx_encoder_t e, bool adverse, bool buckets)
 {
 	vrx_gring_slice_t v, i, m;
-	assert(vrx_gring_alloc(&b->ring, VRX_BUFFER_VERTEX, STATES * 3 * sizeof(vertex_t), 4, &v));
-	assert(vrx_gring_alloc(&b->ring, VRX_BUFFER_INDEX, 6, 4, &i));
-	assert(vrx_transforms_alloc(&b->transforms, N, &m));
+	assert(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, STATES * 3 * sizeof(vertex_t), 4}}, &v));
+	assert(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 4}}, &i));
+	assert(vrx_gring_alloc(&b->ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, N, {1, 64, 64}}, &m));
 	memcpy(i.cpu_ptr, (uint16_t[]){0, 1, 2}, 6);
 	for (unsigned state = 0; state < STATES; state++) {
 		float    green = state == 7 ? 1.f : 0.f;
@@ -79,7 +79,7 @@ static void record(vrx_backend_t *b, vrx_encoder_t e, bool adverse, bool buckets
 		      .vertex_stride         = sizeof(vertex_t),
 		      .index_format          = VRX_INDEX_U16,
 		      .count                 = 3},
-		.transforms     = {m.destination.buffer, m.destination.byte_offset + j * 64, 64},
+		.instances      = {m.destination.buffer, m.destination.byte_offset + j * 64, 64},
 		.instance_count = 1,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 		vrx_draw_t meta = {.sequence = j, .depth = layer, .material = state, .phase = buckets ? layer / 8 : 0};
@@ -143,7 +143,7 @@ int main(int argc, char **argv)
 	vrx_backend_t backend;
 	assert(vrx_sdlgpu_init(&backend, device, window, &(vrx_frame_limits_t){1048576, 1024, 256, 524288, N + 3}));
 	vrx_sdlgpu_material_t materials[STATES] = {0};
-	*vrx_sdlgpu_views(&backend)             = (vrx_sdlgpu_views_t){&pipeline, 1, materials, STATES, color};
+	*vrx_sdlgpu_views(&backend)             = (vrx_sdlgpu_views_t){&(vrx_sdlgpu_pipeline_t){pipeline, {1, 64, 64}}, 1, materials, STATES, color};
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, N, N * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_t2cmd_list_t list   = {0};
@@ -158,7 +158,7 @@ int main(int argc, char **argv)
 		for (int sample = -5; sample < 101; sample++) {
 			bool ref = sample == -5;
 			assert(vrx_backend_begin(&backend));
-			assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+			assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 			record(&backend, vrx_frame_encoder(&frame, 0), adverse, buckets);
 			assert(vrx_frame_compile(&frame, &list, ref ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
 			assert(vrx_backend_submit(&backend, &list));

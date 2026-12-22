@@ -90,7 +90,9 @@ static void readback(scene_t s)
 	printf("%s,%zu,%zu,%u,%u,%u,%u,%zu,%zu,%u,%u,%" PRIu64 ",%zu,%" PRIu64 ",%zu,%zu",
 	s.name, accesses, pairs, live, removed, p->producers.useful, p->table_bytes, regions, transfers,
 	a.emitted_draws, a.dispatches, a.t1_bytes, list->head, a.peak_bytes, capacity, spans);
+#ifndef CURRENT
 	audit_end();
+#endif
 	puts("");
 	vrx_backend_state_t *state = r->backend.state;
 	unsigned             slot  = (state->slot + VRX_FRAMES_IN_FLIGHT - 1) % VRX_FRAMES_IN_FLIGHT;

@@ -86,3 +86,12 @@ compact publication build must reproduce the archived traces and all
 scene hashes in both modes. Keep BUILD for full images and binary
 schedules, commands and generated tables. The ordinary full sweep uses
 the same frozen inputs.
+
+## Working tree verification
+
+Run `bash benchmarks/vrx/gpu/graph/current.sh OUT` with a fresh directory
+to compare the current library and fixtures with the [frozen control](../../../../docs/benchmarks/command-validation.md#frozen-graph-control).
+This checks portable traces, shader hashes, both backends in both modes,
+upload counters, command and output hashes and retirement. The audit
+reports compiler peak separately from equivalence checks. Historical
+builder allocation probes stay in the archived builds.

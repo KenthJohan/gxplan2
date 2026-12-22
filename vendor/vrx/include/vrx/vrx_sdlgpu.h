@@ -28,13 +28,19 @@ typedef struct {
 	const vrx_texture_view_t           *views;                  /**< Optional parallel portable views. Required for logical sampling. */
 } vrx_sdlgpu_material_t;
 
+/** @brief Native pipeline and application shader contract. */
+typedef struct {
+	SDL_GPUGraphicsPipeline *pipeline;  /**< Borrowed native object. */
+	vrx_layout_t             instances; /**< Indexed layout or all zero for arrays. */
+} vrx_sdlgpu_pipeline_t;
+
 /** @brief Borrowed explicit tables and target, configured between frames. */
 typedef struct {
-	SDL_GPUGraphicsPipeline *const *pipelines;        /**< Borrowed pipeline table. */
-	size_t                          pipeline_count;   /**< Number of pipeline handles. */
-	const vrx_sdlgpu_material_t    *materials;        /**< Borrowed material table. */
-	size_t                          material_count;   /**< Number of material handles. */
-	SDL_GPUTexture                 *offscreen_target; /**< Optional borrowed color target matching the pipeline. */
+	const vrx_sdlgpu_pipeline_t *pipelines;        /**< Borrowed pipeline table. */
+	size_t                       pipeline_count;   /**< Number of pipeline handles. */
+	const vrx_sdlgpu_material_t *materials;        /**< Borrowed material table. */
+	size_t                       material_count;   /**< Number of material handles. */
+	SDL_GPUTexture              *offscreen_target; /**< Optional borrowed color target matching the pipeline. */
 } vrx_sdlgpu_views_t;
 
 /** @brief Setup. Open the SDL backend and create a managed renderer.
@@ -61,10 +67,11 @@ bool vrx_sdlgpu_import_buffer(vrx_renderer_t *renderer, SDL_GPUBuffer *native, c
 /** @brief Setup. Create an owned pipeline.
  * @param renderer Live renderer.
  * @param info Application pipeline description.
+ * @param instances Indexed layout or all zero for arrays.
  * @param out New handle.
  * @return False on exhaustion or creation failure.
  */
-bool vrx_sdlgpu_pipeline(vrx_renderer_t *renderer, const SDL_GPUGraphicsPipelineCreateInfo *info, vrx_pipeline_handle_t *out);
+bool vrx_sdlgpu_pipeline(vrx_renderer_t *renderer, const SDL_GPUGraphicsPipelineCreateInfo *info, vrx_layout_t instances, vrx_pipeline_handle_t *out);
 
 /** @brief Setup. Copy a material and borrow its textures and samplers through completion.
  * @param renderer Live renderer.

@@ -171,10 +171,10 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	for (unsigned p = 0; p < pass_count; p++)
 		passes[p] = (vrx_pass_desc_t){.id = p, .phases = policies + p, .phase_count = phases / pass_count};
 	assert(vrx_backend_begin(&backend));
-	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes, pass_count}));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){passes, pass_count}));
 	vrx_gring_slice_t matrices;
 	unsigned          extra = shape == HEAVY ? N - n : 0;
-	assert(vrx_transforms_alloc(&backend.transforms, n + extra, &matrices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, n + extra, {1, 64, 64}}, &matrices));
 	memset(matrices.cpu_ptr, 0, (n + extra) * 64);
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, N * 60), 0, 60},
@@ -182,7 +182,7 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	      .vertex_stride         = 20,
 	      .index_format          = VRX_INDEX_U16,
 	      .count                 = 3},
-	.transforms     = {matrices.destination.buffer, 0, 64},
+	.instances      = {matrices.destination.buffer, 0, 64},
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
 	for (unsigned j = 0; j < n; j++) {
@@ -213,12 +213,12 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 			mat = rank % 2;
 		if (shape == DISTINCT)
 			draw.geometry.indices.byte_offset = i * 6;
-		expected[i]                 = (object_t){phase, fragmented ? rank : interval, mat, i, mesh, depth};
-		draw.transforms.byte_offset = (i ? i + extra : 0) * 64;
+		expected[i]                = (object_t){phase, fragmented ? rank : interval, mat, i, mesh, depth};
+		draw.instances.byte_offset = (i ? i + extra : 0) * 64;
 		if (extra) {
-			draw.flags                = VRX_GCMD_INDEXED_LOGICAL_IDS;
-			draw.instance_count       = i ? 1 : extra + 1;
-			draw.transforms.byte_size = 64 * draw.instance_count;
+			draw.flags               = VRX_GCMD_INDEXED_LOGICAL_IDS;
+			draw.instance_count      = i ? 1 : extra + 1;
+			draw.instances.byte_size = 64 * draw.instance_count;
 		}
 		draw.geometry.vertices.byte_offset = mesh * 60;
 		vrx_draw_t meta                    = {.depth = depth, .pass = fragmented ? phase : 0, .phase = fragmented ? 0 : phase, .sequence = i, .material = mat, .flags = flags};

@@ -37,9 +37,9 @@ int main(void)
 				int mode = (trial + 7 + (run == 1 ? k : 6 - k)) % 7;
 				CHECK(vrx_backend_begin(&b));
 				vrx_gring_slice_t chunks[3];
-				CHECK(vrx_gring_alloc(&b.ring, VRX_BUFFER_VERTEX, N * 60, 4, chunks));
-				CHECK(vrx_gring_alloc(&b.ring, VRX_BUFFER_INDEX, N * 6, 4, chunks + 1));
-				CHECK(vrx_transforms_alloc(&b.transforms, N, chunks + 2));
+				CHECK(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, N, {0, 60, 4}}, chunks));
+				CHECK(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, N, {0, 6, 4}}, chunks + 1));
+				CHECK(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, N, {1, 64, 64}}, chunks + 2));
 				if (mode < 2 || mode == 5) {
 					chunks[0].cpu_ptr = scratch;
 					chunks[1].cpu_ptr = scratch + N * 60;

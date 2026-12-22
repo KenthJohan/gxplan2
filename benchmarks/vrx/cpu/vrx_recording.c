@@ -68,12 +68,12 @@ static void *worker(void *arg)
 		case FRAME:
 		case STATIC:
 			for (uint32_t i = 0; i < n; ++i)
-				assert(vrx_registry_pin(p->resources, job->encoder.generation, &draw.geometry, &draw.transforms));
+				assert(vrx_registry_pin(p->resources, job->encoder.generation, &draw.geometry, &draw.instances));
 			break;
 		case ENCODE:
 			for (uint32_t i = 0; i < n; ++i) {
-				uint32_t id                 = N - 1 - job->id - i * p->workers;
-				draw.transforms.byte_offset = id * 64;
+				uint32_t id                = N - 1 - job->id - i * p->workers;
+				draw.instances.byte_offset = id * 64;
 				assert(vrx_encoder_indexed(job->encoder, (vrx_draw_t){.sequence = id}, &draw));
 			}
 			break;
@@ -114,14 +114,14 @@ static void measure(unsigned workers)
 			kernel_t k = (trial + 1 + j) % CASES;
 			test_begin(&backend, &frame);
 			vrx_gring_slice_t v, i, m;
-			assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 60, 4, &v));
-			assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, 6, 2, &i));
-			assert(vrx_transforms_alloc(&backend.transforms, N, &m));
+			assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 60, 4}}, &v));
+			assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, &i));
+			assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, N, {1, 64, 64}}, &m));
 			memset(v.cpu_ptr, 0, 60);
 			memset(i.cpu_ptr, 0, 6);
 			memset(m.cpu_ptr, 0, N * 64);
 			pool.kernel   = k;
-			pool.draws[k] = (vrx_gcmd_indexed_t){.geometry = geometry, .transforms = {m.destination.buffer, 0, 64}, .instance_count = 1, .flags = VRX_GCMD_INDEXED_BATCHABLE};
+			pool.draws[k] = (vrx_gcmd_indexed_t){.geometry = geometry, .instances = {m.destination.buffer, 0, 64}, .instance_count = 1, .flags = VRX_GCMD_INDEXED_BATCHABLE};
 			if (k == FRAME) {
 				pool.draws[k].geometry.vertices = v.destination;
 				pool.draws[k].geometry.indices  = i.destination;
@@ -147,7 +147,7 @@ static void measure(unsigned workers)
 						memcpy(&packet, base + a * sizeof(packet), sizeof(packet));
 						uint32_t id = N - 1 - w - a * workers;
 						assert(packet.header.sequence == id && packet.header.tag == VRX_INDEXED);
-						assert(packet.payload.matrix_offset == id * 64 && packet.payload.matrix_bytes == 64);
+						assert(packet.payload.instance_offset == id * 64 && packet.payload.instance_bytes == 64);
 						assert(packet.payload.geometry.vertices.buffer.id == geometry.vertices.buffer.id && packet.payload.geometry.indices.buffer.id == geometry.indices.buffer.id);
 						assert(packet.payload.instance_count == 1 && packet.payload.flags == VRX_GCMD_INDEXED_BATCHABLE);
 					}

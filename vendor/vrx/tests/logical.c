@@ -70,15 +70,17 @@ static void two_views(void)
     {.id = 10, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {{501}, 32, 96}}},
     {.id = 11, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {{600}, 0, 16}}},
     {.id = 12, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {{720}, 128, 128}}}};
-	vrx_logical_draw_t a     = {.geometry = {.vertices = {{501}, 40, 24}, .indices = {{600}, 2, 6}, .index_format = VRX_INDEX_U16, .vertex_stride = 8, .count = 3},
-	    .vertices                         = 10,
-	    .indices                          = 11,
-	    .transforms                       = {{720}, 128, 64},
-	    .matrices                         = 12,
-	    .material                         = {samples, 1},
-	    .samples                          = &shared};
-	vrx_logical_draw_t b     = a;
-	b.transforms.byte_offset = 192;
+	vrx_logical_draw_t a    = {.geometry = {.vertices = {{501}, 40, 24}, .indices = {{600}, 2, 6}, .index_format = VRX_INDEX_U16, .vertex_stride = 8, .count = 3},
+	   .vertices                         = 10,
+	   .indices                          = 11,
+	   .instances                        = {{720}, 128, 128},
+	   .instance_version                 = 12,
+	   .instance_count                   = 1,
+	   .material                         = {samples, 1},
+	   .samples                          = &shared};
+	vrx_logical_draw_t b    = a;
+	b.instances.byte_offset = 192;
+	b.instances.byte_size   = 64;
 	b.material.views++;
 	vrx_attachment_t load   = {.view = color, .load = VRX_LOAD, .input = 7, .output = 8};
 	vrx_attachment_t clear  = {.view = color, .load = VRX_CLEAR, .output = 7};
@@ -88,6 +90,12 @@ static void two_views(void)
 	vrx_logical_phase_t phases[] = {{57, VRX_PHASE_STRICT, (vrx_work_id_t[]){5}, 1}, {6, VRX_PHASE_OPAQUE, (vrx_work_id_t[]){710}, 1}};
 	vrx_logical_pass_t  passes[] = {{17, phases, 1}, {3, phases + 1, 1}};
 	vrx_logical_desc_t  d        = {.versions = versions, .version_count = 6, .passes = passes, .pass_count = 2, .work = work, .work_count = 2, .roots = &(vrx_root_t){VRX_ROOT_PRESENT, 8}, .root_count = 1};
+	b.instance_count             = 2;
+	assert(!vrx_logical_build(&d));
+	b.instance_count   = 1;
+	b.instance_version = 0;
+	assert(!vrx_logical_build(&d));
+	b.instance_version = 12;
 	for (unsigned i = 0; i < 2; ++i) {
 		vrx_logical_t *l = vrx_logical_build(&d);
 		assert(l);
@@ -99,7 +107,7 @@ static void two_views(void)
 		assert(x[1].version == 8 && x[1].intent == VRX_WRITE && y[0].intent == VRX_WRITE);
 		assert(x[2].role == VRX_ACCESS_VERTEX && x[2].range.buffer.byte_offset == 40);
 		assert(x[3].role == VRX_ACCESS_INDEX && x[3].range.buffer.byte_size == 6);
-		assert(x[4].role == VRX_ACCESS_STORAGE && !vrx_regions_overlap(x[4].range, y[3].range));
+		assert(x[4].role == VRX_ACCESS_STORAGE && x[4].range.buffer.byte_size == 64 && !vrx_regions_overlap(x[4].range, y[3].range));
 		assert(x[5].role == VRX_ACCESS_SAMPLED && x[5].version == shared && y[4].version == shared);
 		assert(vrx_regions_overlap(x[5].range, y[4].range));
 		vrx_graph_t *graph = vrx_graph_build(l);

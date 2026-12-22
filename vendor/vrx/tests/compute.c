@@ -188,13 +188,13 @@ int main(void)
 			b.state->compute.limits.storage_bytes = 12;
 			break;
 		}
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.transforms, &desc));
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
 		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && *vrx_logical_error());
 		assert(vrx_backend_cancel(&b));
 		b.state->compute.limits = limits;
 	}
 	vrx_logical_desc_t desc = adjacent_updates(&f, h, buffers);
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.transforms, &desc));
+	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
 	assert(vrx_backend_release_compute(&b, h) && !vrx_backend_release_compute(&b, h));
 	for (unsigned i = 0; i < 3; ++i)

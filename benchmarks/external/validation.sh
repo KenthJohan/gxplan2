@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Called by history.sh in a fresh directory, independent of bgfx and current VRX.
+# Called by history.sh in a fresh directory, independent of bgfx. Only allocation uses the working tree.
 set -euo pipefail
 out=$(realpath "$1")
 experiment=$2
@@ -33,8 +33,12 @@ validation_build() (
     local name=$1 dir="$tmp/$1" src=benchmarks/external lib=vendor/vrx/src
     echo "$name $2"
     mkdir "$dir"
-    git archive "$2" benchmarks/{external,flecs/src,support} support/rendering vendor/vrx/{include,src} |
-        tar -xf - -C "$dir"
+    local paths=(benchmarks/{external,flecs/src,support} support/rendering vendor/vrx/{include,src})
+    if [[ $2 == current ]]; then
+        cp -R --parents "${paths[@]}" "$dir"
+    else
+        git archive "$2" "${paths[@]}" | tar -xf - -C "$dir"
+    fi
     cd "$dir"
     patch -s -F0 -d "$src" -p1 < "$tools/validation.patch"
     cp "$tools"/validation.{c,h} "$src/"
@@ -42,6 +46,43 @@ validation_build() (
     cmp "$tmp/benchmarks/flecs/src/scaling_spv.h" benchmarks/flecs/src/scaling_spv.h
     sha256sum support/rendering/triangle_vert.h benchmarks/flecs/src/scaling_spv.h
     flags+=(-DNDEBUG -DFLECS_NDEBUG -DVRX_DIRECT_VULKAN -pthread -Ivendor/vrx/include -I"$flecs" -I"$out")
+    local wraps=(-Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
+    if [[ $experiment == allocation ]]; then
+        # Both builds record one input per object. Only the compiler may batch.
+        sed -i '/^static bool record_range(/,/^}/ { /if (s->resident)/,+2d; }' "$src/sdl.c"
+        sed -i '/measuring->validate =/a\    measuring->validation.compiler_validation_ns = list->stats.validate_ns;' "$src/probes.c"
+        sed -i '/print_validation(o.validation);/a\        printf("compiler_validation_ns=%" PRIu64 " ", o.validation.compiler_validation_ns);' "$src/main.c"
+        flags+=(-DVRX_RESERVATIONS)
+        local common=() file
+        for file in "$lib"/*.c "$lib"/{recording,resources,graph,compiler,backend,backend/sdlgpu,backend/vulkan}/*.c; do
+            case $file in
+                "$lib/compiler/validate.c"|"$lib/backend/validate.c") ;;
+                *) common+=("$file") ;;
+            esac
+        done
+        cc "${flags[@]}" "${wraps[@]}" -r "$src"/{main,sdl,vulkan,probes,validation}.c benchmarks/flecs/src/{Vrx,pool}.c \
+            "${common[@]}" -o common.o
+        for stage in compiler backend; do
+            cc "${flags[@]}" -c "$lib/$stage/validate.c" -o "$stage.o"
+        done
+        for offset in 0 16 32 48; do
+            for stage in compiler backend; do
+                local entry
+                entry=$(nm "$stage.o" | awk '/ T vrx_validate_(packets|commands)$/ {print $1}')
+                printf '.text\n.balign 64\n.fill %d,1,0x90\n.section .note.GNU-stack,"",@progbits\n' "$(((offset - 16#$entry) & 63))" |
+                    as -o "$stage-pad.o"
+            done
+            local bin="$out/$name-$offset"
+            cc common.o "$tmp/flecs.o" compiler-pad.o compiler.o backend-pad.o backend.o \
+                -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so -pthread "${libs[@]}" -lm -o "$bin"
+            for stage in packets commands; do
+                entry=$(nm "$bin" | awk -v sym="vrx_validate_$stage" '$3 == sym {print $1}')
+                echo "$name-$offset $entry vrx_validate_$stage"
+                (( 16#$entry % 64 == offset ))
+            done
+        done
+        exit 0
+    fi
     # Compile isolated copies. Leave the validator used for submission intact.
     local validator="$lib/backend/validate.c"
     sed '/^#include .*attachment.h/a #define vrx_registry_binding(...) true' "$validator" > no_registry.c
@@ -60,7 +101,6 @@ validation_build() (
         cc "${flags[@]}" -I"$lib/backend" -Dvrx_validate_commands="$variant" \
             -c "$variant.c" -o "$variant.o"
     done
-    local wraps=(-Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
     shopt -s nullglob
     if [[ $experiment == layout ]]; then
         # Compile each walk once. Reuse its machine code at four offsets
@@ -85,6 +125,11 @@ validation_build() (
         no_*.o "$tmp/flecs.o" "${wraps[@]}" \
         -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so "${libs[@]}" -lm -o "$out/$name"
 )
+if [[ $experiment == allocation ]]; then
+    validation_build 7g "$revision"
+    validation_build 7h2 current
+    exit 0
+fi
 validation_build 6l c505bb3f66e6fbfb0bd9eb506002181922f6ed34
 validation_build 7c c820dd93496421626f9a1c73ffc1400e47535eba
 validation_build 7d 2dc731402aa9ddfda9373ae1bcd1c58b3adfdfc1

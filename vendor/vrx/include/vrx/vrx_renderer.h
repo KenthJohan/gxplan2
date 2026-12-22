@@ -98,23 +98,13 @@ bool vrx_renderer_producer_version(const vrx_renderer_t *renderer, uint32_t requ
  */
 vrx_encoder_t vrx_renderer_encoder(vrx_renderer_t *renderer, size_t worker);
 
-/** @brief Hot path. Reserve consecutive matrices.
+/** @brief Hot path. Reserve one contiguous frame array.
  * @param renderer Live renderer.
- * @param count Number of matrices.
+ * @param array Kind, count and layout as for vrx_gring_alloc.
  * @param out Writable span and destination.
- * @return False on invalid input or exhaustion.
+ * @return False without consuming capacity on invalid input or exhaustion.
  */
-bool vrx_renderer_transforms(vrx_renderer_t *renderer, uint32_t count, vrx_gring_slice_t *out);
-
-/** @brief Hot path. Reserve a dynamic slice.
- * @param renderer Live renderer.
- * @param usage One GPU usage.
- * @param bytes Useful byte count.
- * @param alignment Power of two through 256.
- * @param out Writable span and destination.
- * @return False on invalid input or exhaustion.
- */
-bool vrx_renderer_alloc(vrx_renderer_t *renderer, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *out);
+bool vrx_renderer_alloc(vrx_renderer_t *renderer, const vrx_allocation_t *array, vrx_gring_slice_t *out);
 
 /** @brief Frame boundary. Seal and compile joined inputs.
  * @param renderer Live renderer.

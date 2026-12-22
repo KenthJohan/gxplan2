@@ -1,11 +1,11 @@
 #pragma once
-#include "vrx/vrx_buffer.h"
+#include "vrx/vrx_gring.h"
 #include "vrx/vrx_texture.h"
 
-/* A zero stride denotes an opaque native pipeline with caller-checked inputs. */
+/* A zero stride denotes an native pipeline with caller-checked vertex and sampler bindings. */
 typedef struct {
-	uint32_t stride, samplers;
-	bool     indexed;
+	uint32_t     stride, samplers;
+	vrx_layout_t instances;
 } vrx_pipeline_inputs_t;
 
 /* Opaque equality keys only. The compiler never dereferences native objects. */

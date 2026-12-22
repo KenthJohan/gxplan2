@@ -44,7 +44,7 @@ static vrx_pipeline_handle_t pipeline(bool is_array)
 	vrx_pipeline_handle_t h;
 	if (!device) {
 		VkVertexInputAttributeDescription attr = {.format = VK_FORMAT_R32G32_SFLOAT};
-		assert(vrx_vulkan_pipeline(r, &(vrx_vulkan_pipeline_desc_t){.vertex = code, .vertex_bytes = bytes, .fragment = fragment_code, .fragment_bytes = sizeof(fragment_code), .stride = 8, .attributes = &attr, .attribute_count = 1, .indexed = !is_array}, &h));
+		assert(vrx_vulkan_pipeline(r, &(vrx_vulkan_pipeline_desc_t){.vertex = code, .vertex_bytes = bytes, .fragment = fragment_code, .fragment_bytes = sizeof(fragment_code), .stride = 8, .attributes = &attr, .attribute_count = 1, .instances = is_array ? (vrx_layout_t){0} : (vrx_layout_t){1, 64, 64}}, &h));
 		return h;
 	}
 	SDL_GPUShader *vs = SDL_CreateGPUShader(device, &(SDL_GPUShaderCreateInfo){
@@ -55,7 +55,7 @@ static vrx_pipeline_handle_t pipeline(bool is_array)
 	SDL_GPUVertexBufferDescription buffer = {.pitch = 8};
 	SDL_GPUVertexAttribute         attr   = {.format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2};
 	SDL_GPUColorTargetDescription  color  = {.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
-	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .vertex_input_state = {.vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1, .vertex_attributes = &attr, .num_vertex_attributes = 1}, .target_info = {.color_target_descriptions = &color, .num_color_targets = 1}}, &h));
+	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .vertex_input_state = {.vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1, .vertex_attributes = &attr, .num_vertex_attributes = 1}, .target_info = {.color_target_descriptions = &color, .num_color_targets = 1}}, is_array ? (vrx_layout_t){0} : (vrx_layout_t){1, 64, 64}, &h));
 	SDL_ReleaseGPUShader(device, vs);
 	SDL_ReleaseGPUShader(device, fs);
 	return h;

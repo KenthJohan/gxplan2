@@ -18,6 +18,7 @@ typedef struct {
 } test_gpu_t;
 
 extern test_gpu_t gpu;
+enum { TEST_ARRAY_PIPELINE = 4 };
 
 static inline vrx_frame_limits_t test_limits(uint32_t bytes)
 {

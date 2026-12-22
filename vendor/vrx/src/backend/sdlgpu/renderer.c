@@ -25,12 +25,12 @@ SDL_GPUDevice *vrx_sdlgpu_device(vrx_renderer_t *r)
 	return m ? m->device : NULL;
 }
 
-bool vrx_sdlgpu_pipeline(vrx_renderer_t *r, const SDL_GPUGraphicsPipelineCreateInfo *info, vrx_pipeline_handle_t *out)
+bool vrx_sdlgpu_pipeline(vrx_renderer_t *r, const SDL_GPUGraphicsPipelineCreateInfo *info, vrx_layout_t instances, vrx_pipeline_handle_t *out)
 {
 	vrx_sdlgpu_state_t *m = managed(r);
 	if (!m)
 		return false;
-	if (!info || !out)
+	if (!info || !out || !vrx_pipeline_layout(instances))
 		return SDL_SetError("Invalid VRX pipeline arguments");
 	SDL_GPUGraphicsPipeline *p = SDL_CreateGPUGraphicsPipeline(m->device, info);
 	if (!p)
@@ -40,7 +40,7 @@ bool vrx_sdlgpu_pipeline(vrx_renderer_t *r, const SDL_GPUGraphicsPipelineCreateI
 		SDL_ReleaseGPUGraphicsPipeline(m->device, p);
 		return SDL_SetError("VRX pipeline allocation failed (%d slots)", VRX_BINDING_SLOTS);
 	}
-	m->tables->pipelines[vrx_binding_slot(id)] = p;
+	m->tables->pipelines[vrx_binding_slot(id)] = (vrx_sdlgpu_pipeline_t){p, instances};
 	out->id                                    = id;
 	return true;
 }

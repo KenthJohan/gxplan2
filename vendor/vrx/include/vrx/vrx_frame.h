@@ -28,20 +28,20 @@ bool vrx_frame_init(vrx_frame_t *frame, const vrx_encoder_desc_t *desc);
 /** @brief Frame boundary. Claim a fresh mapped generation and copy its declarations.
  * @param frame Initialized frame with joined workers.
  * @param resources Active registry.
- * @param transforms Active matrix allocator from the same backend.
+ * @param ring Active frame allocator from the same backend.
  * @param desc Ordered declarations for this generation.
  * @return False for invalid declarations, allocation failure or an unavailable generation.
  */
-bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms_t *transforms, const vrx_frame_desc_t *desc);
+bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_frame_desc_t *desc);
 
 /** @brief Frame boundary. Begin graph recording with a borrowed work table.
  * @param frame Initialized frame with joined workers.
  * @param resources Active registry.
- * @param transforms Active matrix allocator from the same backend.
+ * @param ring Active frame allocator from the same backend.
  * @param desc Keep work identities fixed. Complete inputs before the first compile and retain through the last.
  * @return False for invalid work names, allocation failure or an unavailable generation.
  */
-bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms_t *transforms, const vrx_logical_desc_t *desc);
+bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_logical_desc_t *desc);
 
 /** @brief Frame boundary. Describe a joined producer reservation before compilation.
  * @param frame Active frame after joining writers.

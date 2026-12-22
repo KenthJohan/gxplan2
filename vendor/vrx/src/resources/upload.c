@@ -76,6 +76,7 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 {
 	uint64_t bytes = (uint64_t)plan->used.count * sizeof(*plan->requests) + (uint64_t)plan->ordered * sizeof(*plan->order);
+	bytes += (uint64_t)plan->used.owners * sizeof(*plan->owners);
 	if (plan->graph)
 		bytes += (uint64_t)plan->operation_count * sizeof(*plan->operations);
 	if (plan->partitioned) {

@@ -47,21 +47,14 @@ extern const vrx_thresholds_t vrx_parallel_thresholds;
 bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode,
 const vrx_executor_t *executor, vrx_thresholds_t thresholds);
 
-/* One immutable coverage proof for all slices of the same snapshot. */
-typedef struct {
-	const vrx_snapshot_t   *snapshot;
-	const vrx_transforms_t *transforms;
-	vrx_useful_range_t      span;
-} vrx_validation_t;
-vrx_validation_t vrx_validation(const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms);
-bool             vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_validation_t *validation, bool *shared_indexed);
+bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
 /* A job may exchange its two spans. Downstream jobs use the plan, never the gather buffer. */
 bool vrx_sequence(vrx_phase_plan_t *phase, uint64_t *varying);
 bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
 bool vrx_allocate_tables(vrx_workspace_t *workspace, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats);
 /* Packet range in scheduled phase order. A single indexed record per packet permits arbitrary cuts. */
-bool vrx_gather_instances(const vrx_workspace_t *w, const vrx_transforms_t *transforms, uint32_t first, uint32_t end);
+bool vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, const vrx_snapshot_t *snapshot, uint32_t first, uint32_t end);
 bool vrx_emit(vrx_t2cmd_list_t *list, const vrx_snapshot_t *snapshot, const vrx_executor_t *executor);
 
 /* Prefix offsets and growable writes share the same size domain. */

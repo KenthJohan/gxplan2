@@ -111,17 +111,17 @@ typedef struct {
 
 /** @brief Common render reads derived from bindings. */
 typedef struct {
-	vrx_geometry_t          geometry;       /**< Geometry with the actual slices. */
-	vrx_version_id_t        vertices;       /**< Vertex version. */
-	vrx_version_id_t        indices;        /**< Index version or zero for arrays. */
-	vrx_material_views_t    material;       /**< Portable views of borrowed sampler slots. */
-	const vrx_version_id_t *samples;        /**< One selected version per slot. */
-	vrx_buffer_slice_t      transforms;     /**< Optional matrix range. */
-	vrx_version_id_t        matrices;       /**< Matrix version when supplied. */
-	uint32_t                flags;          /**< Ordering flags from vrx_order_flags_t. */
-	uint32_t                sequence;       /**< For execution, increasing across the phase's groups. */
-	uint32_t                instance_count; /**< For execution, exact number of input instances. */
-	uint32_t                indexed_flags;  /**< For execution, indexed layout and batching permissions. */
+	vrx_geometry_t          geometry;         /**< Geometry with the actual slices. */
+	vrx_version_id_t        vertices;         /**< Vertex version. */
+	vrx_version_id_t        indices;          /**< Index version or zero for arrays. */
+	vrx_material_views_t    material;         /**< Portable views of borrowed sampler slots. */
+	const vrx_version_id_t *samples;          /**< One selected version per slot. */
+	vrx_buffer_slice_t      instances;        /**< Indexed instance slice, zero for arrays. */
+	vrx_version_id_t        instance_version; /**< Selected instance input or zero for arrays. */
+	uint32_t                flags;            /**< Ordering flags from vrx_order_flags_t. */
+	uint32_t                sequence;         /**< For execution, increasing across the phase's groups. */
+	uint32_t                instance_count;   /**< For execution, exact number of input instances. */
+	uint32_t                indexed_flags;    /**< Logical ID and batching flags, independent of the instance layout. */
 	union {
 		struct {
 			uint32_t pipeline, material; /**< Low-level binding indices. */

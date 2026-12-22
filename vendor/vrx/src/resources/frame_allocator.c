@@ -31,17 +31,20 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limit
 	atomic_init(&plan->busy, false);
 	plan->limits = *limits;
 	/* Every reservation consumes at least one aligned transfer word. */
-	uint32_t count = limits->max_uploads < limits->staging_bytes / 4 ? limits->max_uploads : limits->staging_bytes / 4;
-	plan->requests = calloc(count, sizeof(*plan->requests));
-	plan->ranges   = calloc(count, sizeof(*plan->ranges));
+	uint32_t count    = limits->max_uploads < limits->staging_bytes / 4 ? limits->max_uploads : limits->staging_bytes / 4;
+	plan->requests    = calloc(count, sizeof(*plan->requests));
+	uint32_t capacity = limits->storage_bytes / 4;
+	plan->owners      = calloc(count < capacity ? count : capacity, sizeof(*plan->owners));
+	plan->ranges      = calloc(count, sizeof(*plan->ranges));
 	if ((uint64_t)limits->vertex_bytes + limits->index_bytes + limits->storage_bytes <= limits->staging_bytes) {
 		plan->partitioned                    = true;
 		plan->source_base[VRX_FRAME_INDEX]   = limits->vertex_bytes;
 		plan->source_base[VRX_FRAME_STORAGE] = limits->vertex_bytes + limits->index_bytes;
 		plan->order                          = calloc(count, sizeof(*plan->order));
 	}
-	if (!plan->requests || !plan->ranges || (plan->partitioned && !plan->order)) {
+	if (!plan->owners || !plan->requests || !plan->ranges || (plan->partitioned && !plan->order)) {
 		free(plan->order);
+		free(plan->owners);
 		free(plan->ranges);
 		free(plan->requests);
 		free(plan);
@@ -56,6 +59,7 @@ void vrx_gring_allocator_fini(vrx_gring_allocator_t *ring)
 	if (ring->uploads) {
 		free(ring->uploads->operations);
 		free(ring->uploads->order);
+		free(ring->uploads->owners);
 		free(ring->uploads->ranges);
 		free(ring->uploads->requests);
 		free(ring->uploads);
@@ -117,26 +121,34 @@ _Thread_local uint64_t vrx_failed_exchanges;
 
 /* Specialize the single-slice path so block arithmetic and the
  * per-element loop cost nothing for individual reservations. */
-static inline __attribute__((always_inline)) bool reserve(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
-uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
+static inline __attribute__((always_inline)) bool reserve(vrx_gring_allocator_t *ring, uint32_t count,
+const vrx_allocation_t *array, vrx_gring_slice_t *slice, uint32_t *step)
 {
-	if (!ring || !ring->mapped_base || !slice || !count || !bytes || !alignment ||
-	    alignment > 256 || (alignment & (alignment - 1)))
+	if (!array)
 		return false;
-	if (alignment < 4)
-		alignment = 4;
-	vrx_upload_plan_t *plan = ring->uploads;
-	if (bytes > plan->limits.staging_bytes)
+	vrx_layout_t layout = array->layout;
+	if (!ring || !ring->mapped_base || !slice || !count || !array->count || !layout.stride ||
+	    !vrx_alignment_valid(layout.alignment) || (array->kind == VRX_ALLOC_INSTANCE) != !!layout.id)
 		return false;
+	vrx_upload_plan_t *plan   = ring->uploads;
+	uint64_t           length = (uint64_t)array->count * layout.stride;
+	if (plan->state >= VRX_SEALED || length > plan->limits.staging_bytes)
+		return false;
+	uint32_t          bytes     = length;
+	uint32_t          alignment = layout.alignment < 4 ? 4 : layout.alignment;
 	vrx_frame_arena_t arena;
-	switch (usage) {
-	case VRX_BUFFER_VERTEX:
+	switch (array->kind) {
+	case VRX_ALLOC_VERTEX:
 		arena = VRX_FRAME_VERTEX;
 		break;
-	case VRX_BUFFER_INDEX:
+	case VRX_ALLOC_INDEX:
 		arena = VRX_FRAME_INDEX;
 		break;
-	case VRX_BUFFER_STORAGE:
+	case VRX_ALLOC_INSTANCE:
+		if (layout.stride & (layout.alignment - 1))
+			return false;
+		/* fall through */
+	case VRX_ALLOC_STORAGE:
 		arena = VRX_FRAME_STORAGE;
 		break;
 	default:
@@ -160,7 +172,10 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 #endif
 	}
 	vrx_reservation_t base;
-	bool              ok = claim(plan, arena, capacity, alignment, count, span, count * bytes, &base);
+	bool              ok    = claim(plan, arena, capacity, alignment, count, span, count * bytes, &base);
+	uint32_t          owner = plan->used.owners;
+	if (ok && layout.id)
+		plan->used.owners += count;
 	atomic_store_explicit(&plan->busy, false, memory_order_release);
 	if (!ok)
 		return false;
@@ -169,6 +184,8 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 	for (uint32_t i = 0; i < count; ++i) {
 		uint32_t offset           = i * stride;
 		plan->requests[index + i] = (vrx_upload_request_t){arena, src + offset, dst + offset, bytes};
+		if (layout.id)
+			plan->owners[owner + i] = (vrx_instance_owner_t){index + i, layout};
 		/* Initialize the final owned transfer word before publishing the
 		 * slice. The producer overwrites its useful prefix. */
 		if (size != bytes)
@@ -180,16 +197,38 @@ uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice, uint32_t *step)
 	return true;
 }
 
-bool vrx_gring_alloc(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t bytes, uint32_t alignment, vrx_gring_slice_t *slice)
+bool vrx_gring_alloc(vrx_gring_allocator_t *ring, const vrx_allocation_t *array, vrx_gring_slice_t *slice)
 {
-	return ring && ring->uploads && ring->uploads->state < VRX_SEALED && reserve(ring, usage, 1, bytes, alignment, slice, NULL);
+	return reserve(ring, 1, array, slice, NULL);
 }
 
-bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, vrx_buffer_usage_t usage, uint32_t count,
-uint32_t bytes, uint32_t alignment, vrx_gring_block_t *block)
+bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, uint32_t count, const vrx_allocation_t *array, vrx_gring_block_t *block)
 {
-	return ring && ring->uploads && ring->uploads->state < VRX_SEALED && block &&
-	       reserve(ring, usage, count, bytes, alignment, &block->first, &block->stride);
+	return block && reserve(ring, count, array, &block->first, &block->stride);
+}
+
+bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout, uint32_t offset, vrx_useful_range_t *range)
+{
+	uint32_t lo = 0, hi = plan->used.owners;
+	while (lo < hi) {
+		uint32_t                    mid     = lo + (hi - lo) / 2;
+		const vrx_instance_owner_t *owner   = plan->owners + mid;
+		const vrx_upload_request_t *request = plan->requests + owner->request;
+		uint32_t                    start   = request->destination_offset;
+		if (offset < start)
+			hi = mid;
+		else if (offset - start >= request->bytes)
+			lo = mid + 1;
+		else {
+			vrx_layout_t actual = owner->layout;
+			if (actual.id != layout.id || actual.stride != layout.stride || actual.alignment != layout.alignment ||
+			    (offset - start) % actual.stride)
+				return false;
+			*range = (vrx_useful_range_t){start, start + request->bytes};
+			return true;
+		}
+	}
+	return false;
 }
 
 bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t bytes, vrx_reservation_t *base)

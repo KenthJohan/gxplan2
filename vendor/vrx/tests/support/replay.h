@@ -99,7 +99,7 @@ typedef struct {
 typedef struct {
 	const scene_t     *scene;
 	mesh_buffers_t     buffers;
-	vrx_buffer_slice_t transforms;
+	vrx_buffer_slice_t instances;
 	vrx_encoder_t      encoder;
 	float (*matrices)[16];
 	uint16_t worker;
@@ -131,7 +131,7 @@ static void *record(void *arg)
 		.count         = 3,
 		},
 		.instance_count = 1,
-		.transforms     = {job->transforms.buffer, job->transforms.byte_offset + id * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES},
+		.instances      = {job->instances.buffer, job->instances.byte_offset + id * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES},
 		.flags          = (ordered || s->kind == DIRECT) ? 0 : VRX_GCMD_INDEXED_BATCHABLE,
 		};
 		assert(vrx_encoder_indexed(job->encoder, meta, &draw));
@@ -157,26 +157,26 @@ static bool record_worker(void *arg, uint32_t worker)
 	return true;
 }
 
-static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_transforms_t *transforms, mesh_buffers_t buffers, pool_t *p, bool persistent)
+static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_gring_allocator_t *ring, mesh_buffers_t buffers, pool_t *p, bool persistent)
 {
 	uint64_t          start = SDL_GetTicksNS();
 	vrx_gring_slice_t slice;
 	targets_t         targets = {0};
 	if (s->kind == MIXED) {
-		assert(vrx_gring_alloc(transforms->ring, VRX_BUFFER_VERTEX, 8 * MIB, 4, &slice));
+		assert(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 8 * MIB, 4}}, &slice));
 		memset(slice.cpu_ptr, 1, 8 * MIB);
 		targets.vertices = slice.destination.buffer;
-		assert(vrx_gring_alloc(transforms->ring, VRX_BUFFER_INDEX, 2 * MIB, 2, &slice));
+		assert(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 2 * MIB, 2}}, &slice));
 		memset(slice.cpu_ptr, 2, 2 * MIB);
 		targets.indices = slice.destination.buffer;
-		assert(vrx_gring_alloc(transforms->ring, VRX_BUFFER_STORAGE, 6 * MIB, 16, &slice));
+		assert(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 6 * MIB, 16}}, &slice));
 		memset(slice.cpu_ptr, 3, 6 * MIB);
 		targets.storage = slice.destination.buffer;
 	}
 	if (small_writes(s->kind)) {
 		for (uint32_t i = 0; i < UPLOADS; ++i) {
 			bool vertex = s->kind == INTERLEAVED && (i & 1);
-			assert(vrx_gring_alloc(transforms->ring, vertex ? VRX_BUFFER_VERTEX : VRX_BUFFER_STORAGE, 5, s->kind == FRAGMENTED ? 16 : 8, &slice));
+			assert(vrx_gring_alloc(ring, &(vrx_allocation_t){vertex ? VRX_ALLOC_VERTEX : VRX_ALLOC_STORAGE, 1, {0, 5, s->kind == FRAGMENTED ? 16 : 8}}, &slice));
 			memset(slice.cpu_ptr, i, 5);
 			if (vertex)
 				targets.vertices = slice.destination.buffer;
@@ -188,9 +188,9 @@ static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_transforms_t 
 		p->record = SDL_GetTicksNS() - start;
 		return targets;
 	}
-	assert(vrx_transforms_alloc(transforms, s->n, &slice));
+	assert(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->n, {1, 64, 64}}, &slice));
 	for (uint16_t w = 0; w < s->workers; ++w)
-		p->jobs[w] = (job_t){.scene = s, .buffers = buffers, .transforms = slice.destination, .encoder = vrx_frame_encoder(frame, w), .matrices = slice.cpu_ptr, .worker = w};
+		p->jobs[w] = (job_t){.scene = s, .buffers = buffers, .instances = slice.destination, .encoder = vrx_frame_encoder(frame, w), .matrices = slice.cpu_ptr, .worker = w};
 	uint64_t launched = SDL_GetTicksNS();
 	if (persistent) {
 		assert(dispatch(&p->pool, s->workers, record_worker, p->jobs));

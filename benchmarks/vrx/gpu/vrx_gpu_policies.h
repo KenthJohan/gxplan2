@@ -225,7 +225,7 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 		direct_sdl        = sweep && !reference;
 		upload_times      = (upload_times_t){0};
 		CHECK(vrx_backend_begin(b));
-		CHECK(vrx_frame_begin(frame, b->resources, &b->transforms, &(vrx_frame_desc_t){&pass, 1}));
+		CHECK(vrx_frame_begin(frame, b->resources, &b->ring, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t v, i, m;
 		uint64_t          start = SDL_GetTicksNS();
 		prepare(b, grid, &v, &i, &m);

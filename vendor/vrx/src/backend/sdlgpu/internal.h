@@ -3,8 +3,8 @@
 #include "vrx/vrx_sdlgpu.h"
 
 typedef struct {
-	SDL_GPUGraphicsPipeline *pipelines[VRX_BINDING_SLOTS];
-	vrx_sdlgpu_material_t    materials[VRX_BINDING_SLOTS];
+	vrx_sdlgpu_pipeline_t pipelines[VRX_BINDING_SLOTS];
+	vrx_sdlgpu_material_t materials[VRX_BINDING_SLOTS];
 } vrx_sdlgpu_tables_t;
 
 typedef struct {

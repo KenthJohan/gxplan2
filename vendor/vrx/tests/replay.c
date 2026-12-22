@@ -13,8 +13,8 @@ int main(void)
 			if (persistent)
 				pool_init(&pool.pool, scene->workers);
 			assert(vrx_backend_begin(&ctx.backend));
-			assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.transforms, &ctx.desc));
-			targets_t targets = produce(scene, &ctx.frame, &ctx.backend.transforms, ctx.buffers, &pool, persistent);
+			assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.ring, &ctx.desc));
+			targets_t targets = produce(scene, &ctx.frame, &ctx.backend.ring, ctx.buffers, &pool, persistent);
 			if (persistent)
 				pool_fini(&pool.pool);
 			assert(vrx_frame_compile(&ctx.frame, &ctx.list, modes[j]));

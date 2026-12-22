@@ -32,7 +32,7 @@ static bool record_sdl(const vrx_backend_t *b, SDL_GPUCommandBuffer *cmd, SDL_GP
 		const SDL_GPUTextureSamplerBinding *material = reset || replay_state == MATERIAL_STATE ?
 		                                               native->views.materials[replay_state == MATERIAL_STATE ? (j * 2654435761u) >> 24 : 0].fragment_samplers :
 		                                               NULL;
-		direct_draw(cmd, pass, buffers, reset ? native->views.pipelines[j % 2] : NULL, material, reset, vertex, index,
+		direct_draw(cmd, pass, buffers, reset ? native->views.pipelines[j % 2].pipeline : NULL, material, reset, vertex, index,
 		p->requests[0].destination_offset + (vertex ? 60 * mesh : 0),
 		p->requests[1].destination_offset + (index ? 6 * mesh : 0),
 		index ? 0 : 3 * mesh, vertex ? 0 : (int32_t)(3 * mesh),

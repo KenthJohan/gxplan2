@@ -110,8 +110,8 @@ static bool pipeline(const void *context, uint32_t id, vrx_pipeline_inputs_t *in
 	if (!v->pipelines || id >= v->pipeline_count)
 		return false;
 	const vrx_vulkan_pipeline_t *p = &v->pipelines[id];
-	*inputs                        = (vrx_pipeline_inputs_t){p->stride, p->samplers, p->indexed};
-	return p->pipeline && p->stride && p->samplers <= VKX_SAMPLERS;
+	*inputs                        = (vrx_pipeline_inputs_t){p->stride, p->samplers, p->instances};
+	return p->pipeline && vrx_pipeline_layout(p->instances) && p->stride && p->samplers <= VKX_SAMPLERS;
 }
 
 static bool material(const void *context, uint32_t id, vrx_material_views_t *views)

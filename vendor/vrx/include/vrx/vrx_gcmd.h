@@ -22,8 +22,8 @@ typedef enum {
 /** @brief Indexed draw payload recorded in a command stream. */
 typedef struct {
 	vrx_geometry_t     geometry;       /**< Indexed geometry. */
-	vrx_buffer_slice_t transforms;     /**< Current frame matrix range. */
-	uint32_t           instance_count; /**< Positive number of consecutive matrices. */
+	vrx_buffer_slice_t instances;      /**< Slice of one instance reservation. */
+	uint32_t           instance_count; /**< Positive number of consecutive records. */
 	/** Combination of @ref vrx_gcmd_indexed_flags_t values. */
 	uint32_t flags;
 } vrx_gcmd_indexed_t;

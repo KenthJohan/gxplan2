@@ -80,7 +80,7 @@ static void record(scene_t s, float camera)
 	unsigned          index_id = 0, vertex_id = 0, matrices = 0;
 	vrx_gring_slice_t models = {0};
 	if (s.indexed) {
-		assert(vrx_renderer_transforms(r, s.draws, &models));
+		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s.draws, {1, 64, 64}}, &models));
 		float *m = models.cpu_ptr;
 		memset(m, 0, s.draws * 64);
 		for (unsigned i = 0; i < s.draws; i++) {
@@ -137,13 +137,13 @@ static void record(scene_t s, float camera)
 		} else
 			assert(vrx_render_array(encoder, d, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1, .model_matrix = {1}}));
 		if (!s.explicit)
-			draws[i] = (vrx_logical_draw_t){.geometry = mesh, .vertices = vertex_id + writer, .indices = index_id, .matrices = matrices, .transforms = matrix, .flags = d.flags, .sequence = d.sequence, .instance_count = 1, .indexed_flags = flags, .handles = {d.pipeline, d.material}};
+			draws[i] = (vrx_logical_draw_t){.geometry = mesh, .vertices = vertex_id + writer, .indices = index_id, .instance_version = matrices, .instances = matrix, .flags = d.flags, .sequence = d.sequence, .instance_count = 1, .indexed_flags = flags, .handles = {d.pipeline, d.material}};
 	}
 	/* Every consumer precedes the dispatch declarations and their entry
 	 * upload. Even a removed branch has its own source reservation. */
 	for (unsigned i = 0; i < s.writers; i++) {
 		vrx_gring_slice_t input;
-		assert(vrx_renderer_alloc(r, VRX_BUFFER_STORAGE, 32, 4, &input));
+		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 32, 4}}, &input));
 		memcpy(input.cpu_ptr, points, sizeof(points));
 		float *data     = input.cpu_ptr;
 		data[6]         = 0;
@@ -217,7 +217,9 @@ static void frame(scene_t s, unsigned index)
 	record(s, camera(s, index));
 #ifdef AUDIT
 	reference(s);
+#ifndef CURRENT
 	audit_begin();
+#endif
 #endif
 	if (!vrx_renderer_compile(r)) {
 		fprintf(stderr, "%s: %s %s\n", s.name, vrx_logical_error(), SDL_GetError());
@@ -243,7 +245,9 @@ int main(int argc, char **argv)
 	vrx_compile_mode_t mode = atoi(argv[2]);
 	open_device(native, true, mode, points);
 	printf("scene,accesses,live_pairs,live,removed,entry_B,records_B,regions,transfer_B,draws,dispatches,t1_B,t2_B,compiler_B,graph_capacity_B,span_capacity_B");
+#ifndef CURRENT
 	audit_header();
+#endif
 	puts("");
 #else
 	open_device(native, false, VRX_COMPILE_OPTIMIZED, points);
@@ -254,7 +258,9 @@ int main(int argc, char **argv)
 	for (unsigned j = 0; j < sizeof(scenes) / sizeof(*scenes); j++) {
 		scene_t s = scenes[j];
 #ifdef AUDIT
+#ifndef CURRENT
 		audit_begin();
+#endif
 		transfers = regions = 0;
 		frame(s, 0);
 		readback(s);

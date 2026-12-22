@@ -327,11 +327,16 @@ static bool draw(expansion_t *e, const vrx_logical_draw_t *d, bool storage_write
 		return false;
 	if (indexed && !add(e, (vrx_access_t){.version = d->indices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_INDEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}}))
 		return false;
-	if (d->matrices || d->transforms.buffer.id || d->transforms.byte_size || d->transforms.byte_offset) {
-		if ((d->transforms.byte_offset | d->transforms.byte_size) % VRX_TRANSFORM_BYTES ||
-		    !add(e, (vrx_access_t){.version = d->matrices, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = d->transforms}}))
+	if (indexed) {
+		vrx_buffer_slice_t read = d->instances;
+		if (!d->instance_version || !d->instance_count || (read.byte_offset | read.byte_size) % VRX_TRANSFORM_BYTES ||
+		    d->instance_count > read.byte_size / VRX_TRANSFORM_BYTES)
 			return false;
-	}
+		read.byte_size = d->instance_count * VRX_TRANSFORM_BYTES;
+		if (!add(e, (vrx_access_t){.version = d->instance_version, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = read}}))
+			return false;
+	} else if (d->instance_version || d->instances.buffer.id || d->instances.byte_size || d->instances.byte_offset)
+		return false;
 	for (uint32_t i = 0; i < d->material.count; ++i) {
 		if (!d->material.views[i].texture.id ||
 		    !add(e, (vrx_access_t){.version = d->samples[i], .stage = VRX_STAGE_FRAGMENT, .role = VRX_ACCESS_SAMPLED, .range = {.kind = VRX_TEXTURE_RANGE, .texture = d->material.views[i]}}))

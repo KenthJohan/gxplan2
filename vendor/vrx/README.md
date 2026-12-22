@@ -149,8 +149,7 @@ return vrx_renderer_end(r);
 ```
 
 Begin acquires a slot and copies the explicit schedule or indexes the borrowed
-graph work names. Invalid begin declarations cancel the new mapping. Reserve transforms or dynamic geometry with `vrx_renderer_transforms`
-or `vrx_renderer_alloc`. Join producers before end or cancel. End runs
+graph work names. Invalid begin declarations cancel the new mapping. Reserve arrays with `vrx_renderer_alloc`. Join producers before end or cancel. End runs
 `vrx_renderer_compile` then `vrx_renderer_submit` and cancels any remaining
 mapping on failure. Calling those steps separately permits retry of sealed
 inputs and inspection of compilation statistics. Both use the configured
@@ -207,7 +206,7 @@ the same API to unregister it. External GPU work is outside this accounting.
   Producer uploads and generated tables precede rendering in both paths.
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
-  A pinned indexed packet stores matrix offset and length. Its unique frame
+  A pinned indexed packet stores instance offset and length. Its unique frame
   storage identity comes from the sealed generation.
 - **T2** contains ordered executable copies, dispatches, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
@@ -250,7 +249,7 @@ completion. Descriptions acquire no pins. Never pass ECS pointers or entity
 IDs as backing identities.
 
 Ranges are half-open in allocation coordinates. A whole-version access
-expands to the version extent. Draws derive vertex, index, matrix and
+expands to the version extent. Draws derive vertex, index, instance and
 sampled reads from their slices and material slots. Supply one portable
 view per borrowed sampler slot for logical use. Assign one
 `vrx_texture_identity` per image lifetime, shared across all its views,
@@ -370,8 +369,8 @@ logical draws in increasing sequence, continuing across groups of the
 same phase. Supply the draw's sequence, instance count, indexed flags,
 ordering flags and either low-level binding slots or managed handles.
 Compilation matches every packet, including culled work, against one
-declaration. It checks full geometry, matrix slices and sampled views
-in slot order. Array draws have no matrix slice or indexed flags.
+declaration. It checks full geometry, instance slices and sampled views
+in slot order. Array draws have no instance slice or indexed flags.
 Use one group per ordering interval and isolate effects. A group's phase
 policy controls sorting. Only individually permitted draws can batch.
 
@@ -514,24 +513,34 @@ This removes source fragmentation from alternating usages without any
 second payload copy. Smaller staging budgets use a shared linear source.
 Both layouts have independent destination heads and the same fence owner.
 
-Choose exactly one GPU usage. Supply a positive byte count and power-of-two
-alignment through 256. The mapped base must meet the effective alignment,
-at least four. A short critical section reserves the staging span, the
-independently aligned destination and an ordered request together. Exhaustion
-or invalid input consumes nothing. Write exactly `destination.byte_size`
-bytes at `cpu_ptr`. Each copy rounds its length up to four bytes. VRX
-initializes the final partial word before handing the slice to its writer. Alignment gaps are never transferred.
-Neither gaps nor padding are accessible through draw slices. Offsets in
-destination slices are absolute in the selected GPU buffer. They cannot
-be used to locate bytes in staging.
+Pass a pointer to a read-only `vrx_allocation_t` to `vrx_renderer_alloc` or `vrx_gring_alloc`.
+One array has a positive element count and one `vrx_layout_t` with
+application ID, positive byte stride and power-of-two base alignment through
+256. The single useful range is exactly count times stride, including any
+padding within records. Initialize all those bytes. Alignment applies to
+the array origin. Instance stride must also preserve the declared alignment.
 
-For equal writes, `vrx_gring_alloc_block` reserves all elements in one
-transaction. The result gives the first slice and the byte stride between
-elements in both address spaces. Add `i * stride` to the pointer and the
-destination offset for element `i`. Each element keeps its own useful length,
-zero tail, alignment and logical request. There is no trailing stride gap.
-Assign disjoint elements to workers after reservation for deterministic
-placement. Independent block reservations are ordered by lock acquisition.
+| Kind | GPU partition | Layout ID |
+|---|---|---|
+| `VRX_ALLOC_VERTEX` | Vertex | Zero |
+| `VRX_ALLOC_INDEX` | Index | Zero |
+| `VRX_ALLOC_STORAGE` | Storage | Zero |
+| `VRX_ALLOC_INSTANCE` | Storage | Nonzero application identity |
+
+The mapped base must meet the effective alignment, at least four. A short
+critical section claims both aligned spans, the original request and any
+instance ownership entry together. Overflow, exhaustion and invalid input
+consume nothing. Write `destination.byte_size` bytes at `cpu_ptr`. VRX
+initializes the last partial transfer word before returning. The transfer
+rounds up to four bytes. Gaps never transfer. Draws cannot use gaps or
+tails. GPU byte offsets include the slot base and cannot locate CPU bytes.
+
+For independent writes, `vrx_gring_alloc_block` reserves multiple equal
+arrays atomically. Each has one request, useful length and tail. Add
+`i * block.stride` to the first pointer and destination offset and add
+`i` to the request index. The block step includes inter-array alignment
+gaps. The last write has no trailing gap. Workers can initialize disjoint
+arrays concurrently. Independent claims follow lock acquisition order.
 
 After sealing, the compiler reserves a single contiguous suffix for all
 generated instance tables. Both heads align to 16 bytes once. Each indexed
@@ -569,12 +578,13 @@ const vrx_pass_desc_t pass = {
 };
 const vrx_frame_desc_t desc = {&pass, 1};
 if (!vrx_backend_begin(&backend) ||
-    !vrx_frame_begin(&frame, backend.resources, &backend.transforms, &desc))
+    !vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc))
     return false;
+const vrx_layout_t models = {1, sizeof(float[16]), 64}; /* Same declaration as pipeline 0. */
 vrx_gring_slice_t v, i, m;
-if (!vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, sizeof(vertices), 4, &v) ||
-    !vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, sizeof(indices), 2, &i) ||
-    !vrx_transforms_alloc(&backend.transforms, 1, &m))
+if (!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, sizeof(vertices) / sizeof(vertices[0]), {0, sizeof(vertices[0]), 4}}, &v) ||
+    !vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, sizeof(indices) / sizeof(indices[0]), {0, sizeof(indices[0]), 2}}, &i) ||
+    !vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, models}, &m))
     return false;
 memcpy(v.cpu_ptr, vertices, sizeof(vertices));
 memcpy(i.cpu_ptr, indices, sizeof(indices));
@@ -583,7 +593,7 @@ vrx_gcmd_indexed_t draw = {
     .geometry = {.vertices = v.destination, .indices = i.destination,
                  .vertex_stride = sizeof(vertices[0]), .index_format = VRX_INDEX_U16,
                  .count = sizeof(indices) / sizeof(indices[0])},
-    .transforms = m.destination, .instance_count = 1
+    .instances = m.destination, .instance_count = 1
 };
 vrx_encoder_t worker = vrx_frame_encoder(&frame, 0);
 if (!vrx_encoder_indexed(worker, (vrx_draw_t){.pass = 7, .sequence = 42}, &draw))
@@ -648,7 +658,7 @@ failure. Publish inputs before launch and results before return. Never retain
 a job or its context, reenter the frame, or race producer or registry changes.
 
 VRX decides per stage whether to dispatch. Contiguous slices of gathered
-references share a single pinned snapshot and matrix coverage proof.
+references share a single pinned snapshot and typed producer log.
 Each phase exclusively owns both ordering spans and its batch vector.
 Only the calling thread assigns requests in scheduled order. Instance jobs
 write disjoint ranges of the assigned tables. All writers finish before
@@ -658,7 +668,7 @@ layout, material slots, geometry and array uniform within the same pass.
 Each range first counts its exact bytes. The coordinator prefixes the sizes
 and reserves the list once. Workers encode into disjoint bounded ranges.
 The list becomes valid only after all writes agree with their sizes and join.
-Material and sampler tables must support concurrent immutable reads. Failure leaves the same sealed producer
+Pipeline, material and sampler tables must support concurrent immutable reads. Failure leaves the same sealed producer
 state as serial compilation. Both modes preserve serial command and table bytes.
 
 The current policy caps each dispatch at eight jobs. One worker runs inline.
@@ -691,17 +701,26 @@ first vertex or first instance that changes shader-visible IDs. The batching
 permission below covers record-preserving splits and combinations only.
 Counts and instance counts must be positive. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
 
-For indexed draws set `transforms` to `transform.destination` from a
-`vrx_transforms_alloc` reservation. Subranges must contain enough consecutive
-64-byte matrix slots for all instances. The encoder authenticates the
-storage handle. The compiler checks alignment, range and allocation coverage
-before gathering absolute matrix indices.
-Within one sealed snapshot the compiler can reuse a validated geometry
-only when both complete slices, stride, format, count and draw type match.
-Instance limits, permissions and matrix spans are always per draw. A single
-useful storage interval consisting entirely of allocated matrix slots can
-prove coverage in bulk. Mixed storage and disjoint uploads require exact
-per-slice checks. Initialize every referenced matrix.
+Set `instances` to a buffer slice within one current instance reservation.
+The encoder authenticates the storage handle. The compiler checks the
+complete slice against the original request and pipeline before culling
+or batching. Adjacent reservations remain distinct after physical merging.
+Ordinary storage never qualifies. The slice starts on a record boundary
+and contains whole records for at least `instance_count` instances. Graph
+draws select `instance_version` and read exactly the first `instance_count`
+records of that slice. A selected copy or compute result may replace those
+bytes without changing the allocation layout or generation.
+
+Declare the same nonzero ID, byte stride and alignment on every indexed
+pipeline that consumes the array. SDL takes this layout at registration
+and stores it beside the native handle in `vrx_sdlgpu_pipeline_t`.
+Vulkan uses the `instances` field on its description and borrowed entry.
+Use an all-zero layout for array pipelines. The ID names the application's
+shader interpretation. VRX compares all three fields independently of
+logical ID flags. Allocation accepts other strides, but indexed execution
+currently requires 64-byte records at absolute 64-byte boundaries for the
+matrix shader. Initialize every referenced matrix. Submission checks each
+stored index against the active reservation and bound pipeline again.
 
 Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
@@ -759,15 +778,11 @@ when the backend rotates slots. **Setup and teardown paths** allocate or release
 reusable resources and are never part of steady-state recording. Frame begin and compilation grow
 reusable declaration, scheduling and command storage on new peaks.
 
-For standalone use, initialize a `vrx_transforms_t` with an initialized ring,
-begin each frame with `vrx_transforms_begin`, and release it with
-`vrx_transforms_fini` followed by `vrx_gring_allocator_fini`. Do not
-reset the ring independently.
-Standalone allocation tests can use a ring without a backend. All draw
-compilation, including array-only work, needs a registry and its active ring
-so the compiler can check identities and bounds.
-The registry records one byte per possible 64-byte matrix slot. Begin/reset,
-validation, and finalization must not race with allocations or writes.
+Standalone allocation tests can initialize a ring with `vrx_gring_allocator_init`,
+start a generation with `vrx_gring_begin` and release with
+`vrx_gring_allocator_fini`. Compilation needs a registry and its active
+ring. The plan retains one layout and original request index per instance
+array. Join writers before lookup, reset or finalization.
 
 Each indexed pipeline declares two vertex storage buffers and a 4-byte
 vertex uniform. Array pipelines accept a model matrix at vertex uniform slot 0.
@@ -824,7 +839,7 @@ a gap, overlap or pass boundary. The backend checks each T2 upload
 against whole requests in the frozen order. Instance validation
 uses the original generated request indices in both modes. It checks every
 record in the actual writer mapping, including reserved fields, layout and
-typed matrix ownership, even when generation checks run. Logical sequence
+typed instance ownership, even when generation checks run. Logical sequence
 and local ID words carry application data in the logical layout.
 Submission has no independent copy of the selected matrix index.
 The [two-view test](tests/integration.c) demonstrates the limit in both
@@ -845,7 +860,7 @@ and each generated instance table. Useful bytes exclude padding and gaps. Transf
 bytes sum T2 uploads including initialized tails and scheduled device copies. Peak bytes
 cover occupied T1 packets, compiler references and scratch, phase ranges,
 staging high water per active partition, upload records, any frozen
-order indices, useful ranges, transform coverage, phase
+order indices, useful ranges, instance ownership entries, phase
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
 all recorded inputs, the work name index, live physical declarations,
 and the frozen sequence including original copy ranges and dispatch bindings.

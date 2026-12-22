@@ -5,7 +5,7 @@ static void setup(void)
 {
 	test_backend_init(&backend, 256);
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
-	assert(!vrx_frame_begin(&frame, backend.resources, &backend.transforms, &test_desc));
+	assert(!vrx_frame_begin(&frame, backend.resources, &backend.ring, &test_desc));
 	vrx_t2cmd_list_init(&list);
 	outcome = PRESENT;
 	bound   = NULL;
@@ -18,7 +18,7 @@ static bool record(vrx_buffer_handle_t handle)
 	.geometry       = {.vertices = {handle, 0, 12}, .vertex_stride = 4, .count = 3},
 	.instance_count = 1,
 	};
-	return vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw);
+	return vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = TEST_ARRAY_PIPELINE, .sequence = 0}, &draw);
 }
 
 static void test_descriptors(void)
@@ -72,11 +72,11 @@ static void test_indexed_pins(void)
 	test_buffer_t      *index = &gpu.buffers[gpu.created - 1];
 	test_begin(&backend, &frame);
 	vrx_gring_slice_t matrices;
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &matrices));
 	vrx_encoder_t      worker = vrx_frame_encoder(&frame, 0);
 	vrx_gcmd_indexed_t draw   = {
 	  .geometry       = {.vertices = {v, 0, 12}, .indices = {i, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3, .vertex_stride = 4},
-	  .transforms     = matrices.destination,
+	  .instances      = matrices.destination,
 	  .instance_count = 1};
 	assert(vrx_encoder_indexed(worker, (vrx_draw_t){0}, &draw));
 	assert(vrx_buffer_release(backend.resources, i) && !index->released);
@@ -178,9 +178,9 @@ static void test_abandoned_frames(void)
 static vrx_gcmd_indexed_t dynamic_draw(void)
 {
 	vrx_gring_slice_t vertices, indices, matrices;
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 12, 4, &vertices));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, 6, 2, &indices));
-	assert(vrx_transforms_alloc(&backend.transforms, 1, &matrices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 12, 4}}, &vertices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, &indices));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &matrices));
 	return (vrx_gcmd_indexed_t){
 	.geometry = {
 	.vertices      = vertices.destination,
@@ -189,7 +189,7 @@ static vrx_gcmd_indexed_t dynamic_draw(void)
 	.index_format  = VRX_INDEX_U16,
 	.count         = 3,
 	},
-	.transforms     = matrices.destination,
+	.instances      = matrices.destination,
 	.instance_count = 1,
 	};
 }
@@ -204,19 +204,19 @@ static void test_frame_identity(void)
 	assert(compile() && vrx_backend_cancel(&backend));
 	assert(vrx_backend_begin(&backend));
 	vrx_gcmd_indexed_t current = dynamic_draw();
-	assert(current.transforms.byte_offset == old.transforms.byte_offset);
+	assert(current.instances.byte_offset == old.instances.byte_offset);
 	assert(current.geometry.vertices.byte_offset == old.geometry.vertices.byte_offset);
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &current));
 	assert(!compile());
-	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &test_desc));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &test_desc));
 	vrx_gcmd_indexed_t stale = current;
 	stale.geometry.vertices  = old.geometry.vertices;
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &stale));
 	stale                  = current;
 	stale.geometry.indices = old.geometry.indices;
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &stale));
-	stale            = current;
-	stale.transforms = old.transforms;
+	stale           = current;
+	stale.instances = old.instances;
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &stale));
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &current));
 	assert(compile());
@@ -280,12 +280,12 @@ static void test_materials(void)
 	static int tokens[8];
 	for (unsigned i = 0; i < 3; ++i)
 		pairs[0][i] = pairs[1][i] = (SDL_GPUTextureSamplerBinding){(SDL_GPUTexture *)&tokens[i], (SDL_GPUSampler *)&tokens[i + 3]};
-	pairs[1][0].texture                  = (SDL_GPUTexture *)&tokens[6];
-	pairs[1][2].sampler                  = (SDL_GPUSampler *)&tokens[7];
-	vrx_sdlgpu_material_t    materials[] = {{pairs[0], 3, NULL}, {pairs[1], 3, NULL}, {pairs[1], 3, NULL}};
-	SDL_GPUGraphicsPipeline *pipelines[] = {(SDL_GPUGraphicsPipeline *)&tokens[0], (SDL_GPUGraphicsPipeline *)&tokens[1]};
-	*vrx_sdlgpu_views(&backend)          = (vrx_sdlgpu_views_t){pipelines, 2, materials, 3, NULL};
-	vrx_gcmd_array_t draw                = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
+	pairs[1][0].texture               = (SDL_GPUTexture *)&tokens[6];
+	pairs[1][2].sampler               = (SDL_GPUSampler *)&tokens[7];
+	vrx_sdlgpu_material_t materials[] = {{pairs[0], 3, NULL}, {pairs[1], 3, NULL}, {pairs[1], 3, NULL}};
+	vrx_sdlgpu_pipeline_t pipelines[] = {{.pipeline = (SDL_GPUGraphicsPipeline *)&tokens[0]}, {.pipeline = (SDL_GPUGraphicsPipeline *)&tokens[1]}};
+	*vrx_sdlgpu_views(&backend)       = (vrx_sdlgpu_views_t){pipelines, 2, materials, 3, NULL};
+	vrx_gcmd_array_t draw             = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 		test_begin(&backend, &frame);
 		const unsigned ids[] = {0, 0, 1, 2, 2};

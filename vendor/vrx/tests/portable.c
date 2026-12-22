@@ -131,7 +131,7 @@ int main(void)
 	vrx_t2cmd_list_t   list  = {0};
 	vrx_logical_desc_t empty = {0};
 	assert(vrx_backend_begin(&b));
-	assert(vrx_frame_begin_graph(&frame, b.resources, &b.transforms, &empty));
+	assert(vrx_frame_begin_graph(&frame, b.resources, &b.ring, &empty));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
 	assert(vrx_backend_submit(&b, &list) && !submissions && !mapped);
 	assert(b.outcome == VRX_FRAME_EMPTY);
@@ -142,9 +142,9 @@ int main(void)
 			fail_wait = false;
 		}
 		assert(vrx_backend_begin(&b) && b.ring.frame_index == j % 3);
-		assert(vrx_frame_begin(&frame, b.resources, &b.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		assert(vrx_frame_begin(&frame, b.resources, &b.ring, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t v;
-		assert(vrx_gring_alloc(&b.ring, VRX_BUFFER_VERTEX, 32, 4, &v));
+		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 32, 4}}, &v));
 		memset(v.cpu_ptr, 0, 32);
 		vrx_gcmd_array_t draw = {.geometry = {.vertices = v.destination, .vertex_stride = 8, .count = 3}, .instance_count = 2};
 		draw.geometry.vertices.byte_offset += 4;

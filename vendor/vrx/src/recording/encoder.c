@@ -108,12 +108,11 @@ static bool declare_graph(vrx_recording_t *r, const vrx_logical_desc_t *desc)
 	return true;
 }
 
-static bool begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms_t *transforms, const vrx_frame_desc_t *desc, const vrx_logical_desc_t *graph)
+static bool begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_frame_desc_t *desc, const vrx_logical_desc_t *graph)
 {
-	if (!frame || !frame->recording || !transforms || !transforms->allocated || !transforms->ring)
+	if (!frame || !frame->recording || !ring)
 		return false;
-	vrx_recording_t       *r    = frame->recording;
-	vrx_gring_allocator_t *ring = transforms->ring;
+	vrx_recording_t *r = frame->recording;
 	if (!vrx_registry_active(resources, ring, ring->generation) || !ring->mapped_base ||
 	    ring->uploads->state != VRX_MAPPED || !(graph ? declare_graph(r, graph) : declare_passes(r, desc)))
 		return false;
@@ -121,7 +120,7 @@ static bool begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms
 	ring->uploads->state = VRX_RECORDING;
 	r->resources         = resources;
 	r->generation        = ring->generation;
-	r->transforms        = transforms;
+	r->ring              = ring;
 	for (size_t w = 0; w < r->limits.workers; ++w) {
 		r->workers[w].bytes = 0;
 		r->workers[w].count = 0;
@@ -129,20 +128,20 @@ static bool begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms
 	return true;
 }
 
-bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms_t *transforms, const vrx_frame_desc_t *desc)
+bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_frame_desc_t *desc)
 {
-	return begin(frame, resources, transforms, desc, NULL);
+	return begin(frame, resources, ring, desc, NULL);
 }
 
-bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_transforms_t *transforms, const vrx_logical_desc_t *desc)
+bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_logical_desc_t *desc)
 {
-	return desc && begin(frame, resources, transforms, NULL, desc);
+	return desc && begin(frame, resources, ring, NULL, desc);
 }
 
 bool vrx_frame_producer_version(const vrx_frame_t *frame, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
 {
 	const vrx_recording_t *r = frame ? frame->recording : NULL;
-	return r && r->generation && vrx_producer_version(r->transforms->ring, r->generation, request, id, out);
+	return r && r->generation && vrx_producer_version(r->ring, r->generation, request, id, out);
 }
 
 vrx_encoder_t vrx_frame_encoder(const vrx_frame_t *frame, size_t worker)
@@ -168,13 +167,13 @@ static void *reject(const char *reason)
 /* Specialize tag, payload size and binding ownership at each typed
  * entry point. Keep graph lookup off the explicit draw path. */
 static inline __attribute__((always_inline)) void *reserve_packet(vrx_encoder_t encoder, vrx_draw_t draw, const vrx_render_draw_t *managed, vrx_packet_type_t tag, size_t size,
-const vrx_geometry_t *geometry, const vrx_buffer_slice_t *transforms)
+const vrx_geometry_t *geometry, const vrx_buffer_slice_t *instances)
 {
 	vrx_worker_t *w = encoder.worker;
 	if (!w || !encoder.generation)
 		return reject("Unavailable VRX encoder");
 	vrx_recording_t *r = w->owner;
-	if (encoder.generation != r->generation || r->transforms->ring->uploads->state != VRX_RECORDING || !r->transforms->ring->mapped_base)
+	if (encoder.generation != r->generation || r->ring->uploads->state != VRX_RECORDING || !r->ring->mapped_base)
 		return reject("Expired VRX encoder");
 	if (draw.pipeline > UINT16_MAX || draw.material > UINT16_MAX ||
 	    (draw.flags & ~(VRX_BOUNDARY_BEFORE | VRX_SIDE_EFFECT)))
@@ -202,8 +201,8 @@ const vrx_geometry_t *geometry, const vrx_buffer_slice_t *transforms)
 	if (managed && (!managed->pipeline.id || !managed->material.id ||
 	                b->pipelines.live[draw.pipeline] != managed->pipeline.id || b->materials.live[draw.material] != managed->material.id))
 		return reject("Invalid VRX pipeline or material handle");
-	if (!vrx_registry_pin(r->resources, encoder.generation, geometry, transforms))
-		return reject("Invalid VRX geometry or transform handle");
+	if (!vrx_registry_pin(r->resources, encoder.generation, geometry, instances))
+		return reject("Invalid VRX geometry or instance handle");
 	if (managed) {
 		vrx_pool_pin(&b->pipelines, draw.pipeline);
 		vrx_pool_pin(&b->materials, draw.material);
@@ -226,10 +225,10 @@ static inline __attribute__((always_inline)) bool record_indexed(vrx_encoder_t e
 		draw_error = "Missing VRX draw payload";
 		return false;
 	}
-	vrx_indexed_packet_t *out = reserve_packet(encoder, draw, managed, VRX_INDEXED, sizeof(*out), &cmd->geometry, &cmd->transforms);
+	vrx_indexed_packet_t *out = reserve_packet(encoder, draw, managed, VRX_INDEXED, sizeof(*out), &cmd->geometry, &cmd->instances);
 	if (!out)
 		return false;
-	*out = (vrx_indexed_packet_t){cmd->geometry, cmd->transforms.byte_offset, cmd->transforms.byte_size, cmd->instance_count, cmd->flags};
+	*out = (vrx_indexed_packet_t){cmd->geometry, cmd->instances.byte_offset, cmd->instances.byte_size, cmd->instance_count, cmd->flags};
 	return true;
 }
 

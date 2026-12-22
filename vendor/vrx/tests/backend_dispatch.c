@@ -186,15 +186,15 @@ int main(void)
     {.id = 1, .phases = phases, .phase_count = 1, .color = {.load = VRX_LOAD, .store = VRX_STORE_DISCARD}},
     };
 	assert(vrx_backend_begin(&backend));
-	assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){passes_desc, 2}));
+	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){passes_desc, 2}));
 	passes_desc[0].color.clear[0] = 1; /* caller declarations no longer borrowed */
 	assert(backend.ring.frame_index == 0);
 	vrx_gring_slice_t slice;
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 3, 1, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 3, 1}}, &slice));
 	memcpy(slice.cpu_ptr, "\1\2\3", 3);
 	vrx_gring_slice_t transform_a, transform_b;
-	assert(vrx_transforms_alloc(&backend.transforms, 2, &transform_a));
-	assert(vrx_transforms_alloc(&backend.transforms, 4, &transform_b));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &transform_a));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}, &transform_b));
 	memset(transform_a.cpu_ptr, 0, 2 * sizeof(float[16]));
 	memset(transform_b.cpu_ptr, 0, 4 * sizeof(float[16]));
 	((float *)transform_a.cpu_ptr)[0] = 1.0f;
@@ -227,16 +227,16 @@ int main(void)
 	.count         = 3,
 	},
 	.instance_count = 2,
-	.transforms     = transform_a.destination,
+	.instances      = transform_a.destination,
 	};
 	vrx_gcmd_array_t array = {
 	.model_matrix   = {2},
 	.geometry       = {.vertices = {vertices, 12, 116}, .vertex_stride = 4, .count = 7},
 	.instance_count = 3,
 	};
-	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 22, .phase = 1}, &array));
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = TEST_ARRAY_PIPELINE, .pass = 22, .phase = 1}, &array));
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 22}, &indexed));
-	indexed.transforms            = transform_b.destination;
+	indexed.instances             = transform_b.destination;
 	indexed.geometry.indices      = (vrx_buffer_slice_t){indices, 4, 20};
 	indexed.geometry.index_format = VRX_INDEX_U32;
 	indexed.geometry.count        = 5;
@@ -284,11 +284,11 @@ int main(void)
 	bad_pass.color.store = (vrx_store_op_t)42;
 	memcpy((uint8_t *)list.buffer, &bad_pass, sizeof(bad_pass));
 	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
-	assert(!vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 5, 1, &slice));
+	assert(!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 1}}, &slice));
 	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
 	memset(backend.ring.mapped_base, 0xff, CAPACITY);
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 5, 1, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 1}}, &slice));
 	memset(slice.cpu_ptr, 1, 5);
 	assert(slice.destination.byte_offset == CAPACITY && slice.destination.byte_size == 5);
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
@@ -335,7 +335,7 @@ int main(void)
 	memcpy((uint8_t *)list.buffer, &first, sizeof(first));
 	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 5, 1, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 1}}, &slice));
 	memset(slice.cpu_ptr, 2, 5);
 	assert(!vrx_backend_submit(&backend, &list));
 	assert(strstr(SDL_GetError(), "Stale") && gpu.mapped);
@@ -362,10 +362,10 @@ int main(void)
 	/* Separate stores with a source gap and a second destination, followed
 	 * by a destination alignment gap. All four must survive in order. */
 	vrx_gring_slice_t v, i;
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 4, &v));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_INDEX, 4, 4, &i));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 4, &slice));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_VERTEX, 4, 16, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 4}}, &v));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 4, 4}}, &i));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 4}}, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 16}}, &slice));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(stats->emitted_copies == 4 && stats->transferred_bytes == 16);
 	memcpy(&upload, list.buffer + sizeof(first), sizeof(upload));
@@ -390,7 +390,7 @@ int main(void)
 	assert(uploads == 4 && passes == 1);
 
 	test_begin(&backend, &frame);
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 4, 1, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 4, 1}}, &slice));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	uploads = passes = 0;
 	no_swapchain     = true;
@@ -404,9 +404,9 @@ int main(void)
 	assert(backend.ring.frame_index == 2);
 	array.geometry.vertices.buffer = test_buffer(&backend, VRX_BUFFER_VERTEX, 128);
 	test_buffer_t *partial         = &gpu.buffers[gpu.created - 1];
-	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
+	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = TEST_ARRAY_PIPELINE, .sequence = 0}, &array));
 	assert(vrx_buffer_release(backend.resources, array.geometry.vertices.buffer));
-	assert(vrx_gring_alloc(&backend.ring, VRX_BUFFER_STORAGE, 4, 1, &slice));
+	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 4, 1}}, &slice));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	fail_copy = true;
 	before    = submissions;

@@ -96,12 +96,14 @@ void test_backend_init(vrx_backend_t *backend, uint32_t capacity)
 
 void test_backend_init_limits(vrx_backend_t *backend, const vrx_frame_limits_t *limits)
 {
-	static SDL_GPUGraphicsPipeline    *pipeline                   = (SDL_GPUGraphicsPipeline *)&gpu;
+	static const vrx_sdlgpu_pipeline_t pipelines[] = {
+	[0 ... TEST_ARRAY_PIPELINE - 1] = {(SDL_GPUGraphicsPipeline *)&gpu, {1, 64, 64}},
+	[TEST_ARRAY_PIPELINE]           = {.pipeline = (SDL_GPUGraphicsPipeline *)&gpu}};
 	static const vrx_sdlgpu_material_t materials[UINT16_MAX + 1u] = {0};
 	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
 	gpu = (test_gpu_t){0};
 	assert(vrx_sdlgpu_init(backend, (SDL_GPUDevice *)&gpu, (SDL_Window *)&gpu, limits));
-	*vrx_sdlgpu_views(backend) = (vrx_sdlgpu_views_t){&pipeline, 1, materials, SDL_arraysize(materials), NULL};
+	*vrx_sdlgpu_views(backend) = (vrx_sdlgpu_views_t){pipelines, SDL_arraysize(pipelines), materials, SDL_arraysize(materials), NULL};
 }
 
 vrx_buffer_handle_t test_buffer(vrx_backend_t *backend, vrx_buffer_usage_t usage, uint32_t bytes)
@@ -119,5 +121,5 @@ const vrx_frame_desc_t        test_desc = {&pass, 1};
 void test_begin(vrx_backend_t *backend, vrx_frame_t *frame)
 {
 	assert(vrx_backend_begin(backend));
-	assert(vrx_frame_begin(frame, backend->resources, &backend->transforms, &test_desc));
+	assert(vrx_frame_begin(frame, backend->resources, &backend->ring, &test_desc));
 }

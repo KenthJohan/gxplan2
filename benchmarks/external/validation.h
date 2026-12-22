@@ -2,6 +2,9 @@
 
 typedef struct {
 	uint64_t decoded, records;
+#ifdef VRX_RESERVATIONS
+	uint64_t compiler_validation_ns;
+#endif
 	uint64_t decode_ns, full_ns, no_registry_ns, no_draw_ns, no_mask_ns, probes_ns;
 #ifdef VRX_LAYOUT
 	uint64_t offset;

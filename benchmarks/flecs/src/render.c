@@ -29,7 +29,7 @@ static bool pack(void *arg, unsigned lane)
 				while (end < n && items[j].table == items[end].table)
 					end++;
 			}
-			if (!vrx_transforms_alloc(&f->backend.transforms, end - j, &slice))
+			if (!vrx_gring_alloc(&f->backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, end - j, {1, 64, 64}}, &slice))
 				return false;
 			f->allocations[lane]++;
 			offset = 0;
@@ -39,7 +39,7 @@ static bool pack(void *arg, unsigned lane)
 			models[offset] = items[j].model;
 			items[j].slice = slice.destination;
 			items[j].slice.byte_offset += offset * sizeof(Matrix);
-			items[j].slice.byte_size = sizeof(Matrix);
+			items[j].slice.byte_size -= offset * sizeof(Matrix);
 		}
 	}
 	return true;
@@ -49,7 +49,7 @@ static bool compatible(const Instance *a, const Instance *b)
 {
 	return a->slot + 1 == b->slot && a->phase == b->phase && a->depth == b->depth &&
 	       a->binding.mesh == b->binding.mesh && a->binding.material == b->binding.material &&
-	       a->slice.byte_offset + sizeof(Matrix) == b->slice.byte_offset;
+	       a->slice.byte_size > sizeof(Matrix) && a->slice.byte_offset + sizeof(Matrix) == b->slice.byte_offset;
 }
 
 static bool record(void *arg, unsigned lane)
@@ -67,11 +67,11 @@ static bool record(void *arg, unsigned lane)
 		vrx_buffer_slice_t v = f->vertices.destination, k = f->indices.destination;
 		vrx_gcmd_indexed_t draw = {
 		.geometry       = {.vertices = {v.buffer, v.byte_offset + mesh * 60, 60}, .indices = {k.buffer, k.byte_offset + mesh * 6, 6}, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
-		.transforms     = i->slice,
+		.instances      = i->slice,
 		.instance_count = end - j,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS};
-		draw.transforms.byte_size = draw.instance_count * sizeof(Matrix);
-		vrx_draw_t meta           = {.phase = i->phase, .sequence = i->slot, .material = i->binding.material, .depth = i->depth};
+		draw.instances.byte_size = draw.instance_count * sizeof(Matrix);
+		vrx_draw_t meta          = {.phase = i->phase, .sequence = i->slot, .material = i->binding.material, .depth = i->depth};
 		if (!vrx_encoder_indexed(encoder, meta, &draw))
 			return false;
 		j = end;
@@ -84,8 +84,8 @@ static void geometry(Frame *f)
 	Scene    scene = f->world->config.scene;
 	unsigned n     = scene == ASTEROIDS ? MESHES : scene == MIXED_WORLD ? 16 :
 	                                                                      1;
-	REQUIRE(vrx_gring_alloc(&f->backend.ring, VRX_BUFFER_VERTEX, n * 60, 4, &f->vertices));
-	REQUIRE(vrx_gring_alloc(&f->backend.ring, VRX_BUFFER_INDEX, n * 6, 4, &f->indices));
+	REQUIRE(vrx_gring_alloc(&f->backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, n, {0, 60, 4}}, &f->vertices));
+	REQUIRE(vrx_gring_alloc(&f->backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, n, {0, 6, 4}}, &f->indices));
 	for (unsigned j = 0; j < n; j++) {
 		float    c          = shade(j) / 255.f;
 		vertex_t triangle[] = {{{0, -.8f}, {c, 0, c}}, {{.8f, .8f}, {c, 0, c}}, {{-.8f, .8f}, {c, 0, c}}};
@@ -104,12 +104,12 @@ void render(Frame *f, Sample *s, bool audit)
 		phases[0].order = VRX_PHASE_STRICT;
 	vrx_pass_desc_t pass = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = phases, .phase_count = c.scene == MIXED_WORLD ? 4 : w->views};
 	REQUIRE(vrx_backend_begin(&f->backend));
-	REQUIRE(vrx_frame_begin(&f->frame, f->backend.resources, &f->backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+	REQUIRE(vrx_frame_begin(&f->frame, f->backend.resources, &f->backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 	project(f, s);
 	uint64_t start = SDL_GetTicksNS();
 	geometry(f);
 	if (c.allocation == WHOLE || f->reference) {
-		REQUIRE(vrx_transforms_alloc(&f->backend.transforms, f->count, &f->whole));
+		REQUIRE(vrx_gring_alloc(&f->backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, f->count, {1, 64, 64}}, &f->whole));
 		s->allocations++;
 	}
 	REQUIRE(e->dispatch(e->user, e->workers, pack, f));
@@ -247,7 +247,7 @@ void run_case(Config c, int samples)
 	uint32_t           storage = (80 * n + 255) & ~255u;
 	vrx_frame_limits_t limits  = {storage + 73728, 65536, 8192, storage, n * 2 + 2};
 	REQUIRE(vrx_sdlgpu_init(&f.backend, device, window, &limits));
-	*vrx_sdlgpu_views(&f.backend)    = (vrx_sdlgpu_views_t){&pipeline, 1, materials, TEXTURES, target};
+	*vrx_sdlgpu_views(&f.backend)    = (vrx_sdlgpu_views_t){&(vrx_sdlgpu_pipeline_t){pipeline, {1, 64, 64}}, 1, materials, TEXTURES, target};
 	f.backend.max_instances_per_draw = 16384;
 	uint64_t last_tick               = 0;
 	int      end                     = samples == 1 ? samples : samples + 11;

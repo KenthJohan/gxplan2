@@ -349,7 +349,7 @@ The `light` runs disable only draw counting on selected native cases.
 | all-direct | Mapped destination | Mapped destination |
 | bulk-direct | Regular staging then mapped destination | Same |
 
-The range binary restores the general range lookup per record. The
+The range binary repeats the ownership search for every record. The
 generation binary also checks matrix ownership before storing each record.
 Every binary independently validates stored records at submission.
 Direct Vulkan `local-slices` keeps slice bindings and mapped local staging.
@@ -418,3 +418,14 @@ repeat the diagnostic walks at four function entry offsets. This needs
 GNU binutils on x86-64. The main validation and replay remain separate.
 See [7H.1](../../docs/benchmarks/command-validation.md) for timing
 boundaries, pairing and interpretation.
+
+## Frame allocation comparison
+
+Use `bash benchmarks/external/history.sh BUILD allocation` with a fresh
+build directory. This builds pinned 7G and the current sources, placing
+the two actual validators at four offsets. Run
+`python3 -B benchmarks/external/integrated.py allocation OUT BUILD`
+and `python3 -B benchmarks/external/validation.py --allocation OUT/summary.csv`
+for the paired differences. Both resident scenes keep 10k input packets.
+The shared mesh batches in the compiler. See the [matrix control](../../docs/benchmarks/frame-allocation.md)
+for affinity, flags, CPU probes and graph checks.

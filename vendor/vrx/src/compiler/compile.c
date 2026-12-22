@@ -1,5 +1,6 @@
 #include "plan.h"
 #include "../resources/compute.h"
+#include "../logical.h"
 #include <stdlib.h>
 #include <string.h>
 #include "../backend/device.h"
@@ -59,11 +60,11 @@ static bool prepare_phases(vrx_workspace_t *w)
 /* Keep the reduction bounded and independent of encoder count. Each
  * invocation owns its result slot. No compiler atomics or per-packet jobs. */
 typedef struct {
-	vrx_workspace_t *workspace;
-	vrx_validation_t validation;
-	vrx_inputs_t     inputs;
-	uint32_t         count;
-	bool             shared[VRX_MAX_JOBS];
+	vrx_workspace_t             *workspace;
+	const vrx_gring_allocator_t *ring;
+	vrx_inputs_t                 inputs;
+	uint32_t                     count;
+	bool                         shared[VRX_MAX_JOBS];
 } jobs_t;
 
 static uint32_t cut(uint32_t n, uint32_t i, uint32_t count)
@@ -88,10 +89,10 @@ static bool validate(void *context, uint32_t i)
 	jobs_t               *jobs = context;
 	const vrx_schedule_t *s    = &jobs->workspace->schedule;
 	if (jobs->count == 1)
-		return vrx_validate_packets(s->entries, s->count, &jobs->validation, &jobs->shared[0]);
+		return vrx_validate_packets(s->entries, s->count, jobs->inputs.snapshot, &jobs->shared[0]);
 	uint32_t start = cut(s->count, i, jobs->count);
 	uint32_t end   = cut(s->count, i + 1, jobs->count);
-	return vrx_validate_packets(s->entries + start, end - start, &jobs->validation, &jobs->shared[i]);
+	return vrx_validate_packets(s->entries + start, end - start, jobs->inputs.snapshot, &jobs->shared[i]);
 }
 
 static bool validate_all(jobs_t *jobs, const vrx_executor_t *executor, uint32_t threshold, bool *shared)
@@ -133,7 +134,7 @@ static bool instances(void *context, uint32_t i)
 {
 	jobs_t  *jobs = context;
 	uint32_t n    = jobs->workspace->schedule.count;
-	return vrx_gather_instances(jobs->workspace, jobs->validation.transforms, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
+	return vrx_gather_instances(jobs->workspace, jobs->ring, jobs->inputs.snapshot, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
 }
 
 /* Phases are indivisible and striped across jobs. Only the work off
@@ -183,7 +184,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	uint64_t    start    = now_ns(clock_ns);
 	vrx_t2cmd_list_clear(list);
 	const vrx_recording_t *r    = frame->recording;
-	vrx_gring_allocator_t *ring = r->transforms->ring;
+	vrx_gring_allocator_t *ring = r->ring;
 	if (!vrx_registry_active(r->resources, ring, r->generation) || !ring->mapped_base)
 		return false;
 	vrx_upload_plan_t *plan  = ring->uploads;
@@ -202,10 +203,13 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	vrx_snapshot_t snapshot;
 	vrx_registry_resolve(r->resources, &snapshot);
 	stats->resolve_ns = elapsed(clock_ns, &stage);
-	jobs_t jobs       = {.workspace = w, .validation = vrx_validation(&snapshot, r->transforms)};
+	jobs_t jobs       = {.workspace = w, .ring = ring, .inputs.snapshot = &snapshot};
 	bool   shared_indexed;
-	if (!validate_all(&jobs, executor, thresholds.validate, &shared_indexed))
+	if (!validate_all(&jobs, executor, thresholds.validate, &shared_indexed)) {
+		if (r->graph)
+			vrx_logical_fail("invalid draw geometry, instance range or pipeline layout", NULL, 0, NULL, 0);
 		goto fail;
+	}
 	stats->validate_ns = elapsed(clock_ns, &stage);
 	vrx_schedule_partition(&w->schedule);
 	if (r->graph && !vrx_schedule_graph(&w->schedule, r, &snapshot, stats))
@@ -275,7 +279,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 			stats->buffer_changes += snapshot.device.compute->reads[index] + snapshot.device.compute->writes[index];
 		}
 	}
-	stats->peak_bytes += vrx_uploads_working_bytes(plan) + r->transforms->capacity + list->head + w->copies.count * sizeof(*w->copies.commands);
+	stats->peak_bytes += vrx_uploads_working_bytes(plan) + list->head + w->copies.count * sizeof(*w->copies.commands);
 	stats->compile_ns = now_ns(clock_ns) - start;
 	return true;
 fail:

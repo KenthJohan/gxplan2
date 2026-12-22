@@ -44,7 +44,7 @@ static inline bool example_pipeline(vrx_renderer_t *r, SDL_Window *window, bool 
 	const vrx_vulkan_pipeline_desc_t desc = {
 	.vertex          = vertex->code,
 	.vertex_bytes    = vertex->bytes,
-	.indexed         = vertex->indexed,
+	.instances       = vertex->indexed ? model_layout : (vrx_layout_t){0},
 	.fragment        = triangle_frag,
 	.fragment_bytes  = sizeof(triangle_frag),
 	.attributes      = attributes,

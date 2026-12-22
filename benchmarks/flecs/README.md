@@ -10,7 +10,7 @@ from the repository root for a reference and an extracted frame. The
 |---|---|
 | Flecs world | Owns entity generations, mutable transforms and render components. Finish mutations and publish world transforms before borrowing table spans. Release all spans before structural changes. |
 | Application | Assigns stable destination slots independently of Flecs IDs and row order. Replacing an occupant invalidates that slot. Only CPU descriptions may survive a frame. |
-| View | Determines visibility and projection. A sequence identifies a slot in a phase. A packet may cover consecutive slots only with equal phase, depth, mesh and material. Shader identity is sequence plus local ID. |
+| View | Determines visibility and projection. A sequence identifies a slot in a phase. A packet may cover consecutive slots only within one instance reservation and with equal phase, depth, mesh and material. Shader identity is sequence plus local ID. |
 | Executor | One job owns each encoder. Join before compiling. Nested work on the same pool runs inline. Overlap simulation only on disjoint storage. |
 | VRX | Owns frame allocations, generated instance tables, command validation, submission and retirement. Every frame uploads fresh matrices, even when CPU extraction is incremental. |
 

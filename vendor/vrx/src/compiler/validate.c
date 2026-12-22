@@ -12,45 +12,14 @@ static bool geometry(const vrx_snapshot_t *snapshot, const vrx_geometry_t **last
 	return true;
 }
 
-/* A useful storage interval may also contain untyped producer writes.
- * Only certify it once all its bytes belong to matrix allocations. */
-static vrx_useful_range_t matrix_span(const vrx_upload_plan_t *plan, const vrx_transforms_t *transforms)
-{
-	if (plan->range_count[VRX_FRAME_STORAGE] == 1) {
-		vrx_useful_range_t span = plan->ranges[plan->range_start[VRX_FRAME_STORAGE]];
-		if ((span.start | span.end) % VRX_TRANSFORM_BYTES == 0 &&
-		    vrx_transforms_valid(transforms, span.start / VRX_TRANSFORM_BYTES, (span.end - span.start) / VRX_TRANSFORM_BYTES))
-			return span;
-	}
-	return (vrx_useful_range_t){0};
-}
-
-static bool matrices(const vrx_upload_plan_t *plan, const vrx_transforms_t *transforms,
-vrx_useful_range_t span, const vrx_indexed_packet_t *draw)
-{
-	uint32_t offset = draw->matrix_offset, bytes = draw->matrix_bytes;
-	if ((offset | bytes) % VRX_TRANSFORM_BYTES || draw->instance_count > bytes / VRX_TRANSFORM_BYTES)
-		return false;
-	if (span.end)
-		return offset >= span.start && (uint64_t)offset + bytes <= span.end;
-	vrx_buffer_slice_t slice = {plan->buffers[VRX_FRAME_STORAGE], offset, bytes};
-	return vrx_uploads_cover(plan, VRX_FRAME_STORAGE, slice) &&
-	       vrx_transforms_valid(transforms, offset / VRX_TRANSFORM_BYTES, bytes / VRX_TRANSFORM_BYTES);
-}
-
-vrx_validation_t vrx_validation(const vrx_snapshot_t *snapshot, const vrx_transforms_t *transforms)
-{
-	return (vrx_validation_t){snapshot, transforms, matrix_span(snapshot->uploads, transforms)};
-}
-
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_validation_t *validation, bool *shared_indexed)
+bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed)
 {
 	const vrx_geometry_t *indexed = NULL, *array = NULL;
-
-	const vrx_snapshot_t   *snapshot   = validation->snapshot;
-	const vrx_transforms_t *transforms = validation->transforms;
-	uint32_t                limit      = snapshot->device.max_instances;
-	vrx_useful_range_t      span       = validation->span;
+	const vrx_device_t   *device   = &snapshot->device;
+	uint32_t              limit    = device->max_instances;
+	uint32_t              pipeline = UINT32_MAX;
+	vrx_pipeline_inputs_t inputs   = {0};
+	vrx_useful_range_t    owner    = {0};
 	for (size_t i = 0; i < count; ++i) {
 		const vrx_packet_t *packet = entries[i].packet;
 		if (packet->tag == VRX_ARRAY) {
@@ -60,10 +29,19 @@ bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_va
 		} else {
 			const vrx_indexed_packet_t *draw = vrx_payload(packet);
 
+			if (pipeline != packet->pipeline) {
+				pipeline = packet->pipeline;
+				if (!device->pipeline(device->context, pipeline, &inputs) || !inputs.instances.id)
+					return false;
+				owner = (vrx_useful_range_t){0};
+			}
+			uint32_t offset = draw->instance_offset, bytes = draw->instance_bytes;
 			if (!draw->instance_count || (draw->instance_count > limit && !vrx_divisible(packet, draw)) ||
 			    (draw->flags & ~(VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS)) ||
 			    !geometry(snapshot, &indexed, &draw->geometry, true) ||
-			    !matrices(snapshot->uploads, transforms, span, draw))
+			    (offset | bytes) % VRX_TRANSFORM_BYTES || draw->instance_count > bytes / VRX_TRANSFORM_BYTES ||
+			    ((offset < owner.start || offset >= owner.end) && !vrx_instance_range(snapshot->uploads, inputs.instances, offset, &owner)) ||
+			    bytes > owner.end - offset)
 				return false;
 		}
 	}

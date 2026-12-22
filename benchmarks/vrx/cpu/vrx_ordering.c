@@ -111,7 +111,7 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 	}
 	vrx_backend_t backend;
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){N * 80, 256, 256, N * 80, N + 1});
-	SDL_GPUGraphicsPipeline *pipelines[4];
+	vrx_sdlgpu_pipeline_t pipelines[4];
 	for (unsigned i = 0; i < SDL_arraysize(pipelines); i++)
 		pipelines[i] = vrx_sdlgpu_views(&backend)->pipelines[0];
 	vrx_sdlgpu_views(&backend)->pipelines      = pipelines;
@@ -134,12 +134,12 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 	for (int trial = -2; trial < TRIALS; trial++) {
 		unsigned version = churn && (trial & 1);
 		assert(vrx_backend_begin(&backend));
-		assert(vrx_frame_begin(&frame, backend.resources, &backend.transforms, &(vrx_frame_desc_t){&pass, 1}));
+		assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &(vrx_frame_desc_t){&pass, 1}));
 		vrx_gring_slice_t matrices;
-		assert(vrx_transforms_alloc(&backend.transforms, N, &matrices));
+		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, N, {1, 64, 64}}, &matrices));
 		memset(matrices.cpu_ptr, 0, N * 64);
-		draw.transforms           = matrices.destination;
-		draw.transforms.byte_size = 64;
+		draw.instances           = matrices.destination;
+		draw.instances.byte_size = 64;
 		for (unsigned w = 0; w < WORKERS; w++) {
 			vrx_encoder_t encoder = vrx_frame_encoder(&frame, w);
 			for (unsigned j = 0; j < N / WORKERS; j++) {
@@ -151,7 +151,7 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 				const object_t *o                  = &objects[version][k];
 				draw.geometry.vertices.byte_offset = o->mesh * 60;
 				draw.geometry.indices.byte_offset  = o->mesh * 6;
-				draw.transforms.byte_offset        = k * 64;
+				draw.instances.byte_offset         = k * 64;
 				assert(vrx_encoder_indexed(encoder, (vrx_draw_t){.sequence = o->sequence, .phase = o->phase, .pipeline = o->pipeline, .material = o->material}, &draw));
 			}
 		}

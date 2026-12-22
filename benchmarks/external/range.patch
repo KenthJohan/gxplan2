@@ -1,7 +1,7 @@
 --- a/backend/validate.c
 +++ b/backend/validate.c
-@@ -229,3 +229,3 @@
+@@ -319,3 +319,4 @@
  						goto invalid;
--					if (!vrx_matrix_owned(&backend->transforms, indices[i].index))
-+					if (!vrx_transforms_valid(&backend->transforms, indices[i].index, 1))
- 						return "Invalid VRX transform index in instance list";
++					owner = (vrx_useful_range_t){0};
+ 					if (!vrx_matrix_owned(plan, inputs.instances, indices[i].index, &owner))
+ 						return "Invalid VRX instance ownership or layout";

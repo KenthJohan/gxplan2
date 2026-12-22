@@ -15,7 +15,7 @@ typedef struct {
 static bool submit_draws(vrx_renderer_t *renderer, const Scene *scene)
 {
 	vrx_gring_slice_t transform;
-	if (!vrx_renderer_transforms(renderer, 1, &transform))
+	if (!vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, model_layout}, &transform))
 		return false;
 	const float model_matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 	memcpy(transform.cpu_ptr, model_matrix, sizeof(model_matrix));
@@ -24,7 +24,7 @@ static bool submit_draws(vrx_renderer_t *renderer, const Scene *scene)
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
-	cmd.transforms        = transform.destination;
+	cmd.instances         = transform.destination;
 	vrx_encoder_t encoder = vrx_renderer_encoder(renderer, 0);
 	if (!vrx_render_indexed(encoder, (vrx_render_draw_t){.pipeline = scene->triangle, .material = scene->material}, &cmd))
 		return SDL_SetError("%s", vrx_encoder_error());

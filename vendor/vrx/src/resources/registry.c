@@ -263,13 +263,13 @@ static bool mark(const vrx_resources_t *r, vrx_buffer_handle_t buffer, uint32_t 
 }
 
 bool vrx_registry_pin(vrx_resources_t *r, uint64_t generation, const vrx_geometry_t *g,
-const vrx_buffer_slice_t *transforms)
+const vrx_buffer_slice_t *instances)
 {
 	uint32_t mask = 0;
 	if (!generation || r->generation != generation || !mark(r, g->vertices.buffer, &mask))
 		return false;
-	if (transforms && (transforms->buffer.id != r->live[VRX_FRAME_STORAGE].id ||
-	                   !mark(r, g->indices.buffer, &mask)))
+	if (instances && (instances->buffer.id != r->live[VRX_FRAME_STORAGE].id ||
+	                  !mark(r, g->indices.buffer, &mask)))
 		return false;
 	/* Registry mutation is serialized with workers. Only first-use marks
 	 * are shared. Joining workers publishes those marks and packet data. */

@@ -35,9 +35,9 @@ vrx_pipeline_handle_t array, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_
 	vrx_logical_desc_t desc     = {.versions = v, .version_count = 9, .work = work, .work_count = 4, .passes = passes, .pass_count = 2, .roots = &root, .root_count = 1};
 	assert(vrx_renderer_begin_graph(r, &desc));
 	vrx_gring_slice_t vertices, indices, matrices;
-	assert(vrx_renderer_alloc(r, VRX_BUFFER_VERTEX, 72, 4, &vertices));
-	assert(vrx_renderer_alloc(r, VRX_BUFFER_INDEX, 6, 2, &indices));
-	assert(vrx_renderer_transforms(r, 2, &matrices));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 72, 4}}, &vertices));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, &indices));
+	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &matrices));
 	memcpy(indices.cpu_ptr, (uint16_t[]){0, 1, 2}, 6);
 	memset(matrices.cpu_ptr, 0, 128);
 	float *models = matrices.cpu_ptr;
@@ -61,12 +61,12 @@ vrx_pipeline_handle_t array, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_
 				meta.material = alternate;
 			assert(vrx_render_array(worker, meta, &(vrx_gcmd_array_t){.geometry = g, .instance_count = 2, .model_matrix = {[5] = 1}}));
 		} else {
-			g.indices          = indices.destination;
-			g.index_format     = VRX_INDEX_U16;
-			d[i].indices       = 2;
-			d[i].transforms    = matrices.destination;
-			d[i].matrices      = 3;
-			d[i].indexed_flags = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0;
+			g.indices             = indices.destination;
+			g.index_format        = VRX_INDEX_U16;
+			d[i].indices          = 2;
+			d[i].instances        = matrices.destination;
+			d[i].instance_version = 3;
+			d[i].indexed_flags    = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0;
 			assert(vrx_render_indexed(worker, meta, &(vrx_gcmd_indexed_t){g, matrices.destination, 2, d[i].indexed_flags}));
 		}
 		d[i].geometry         = g;

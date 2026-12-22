@@ -44,15 +44,15 @@ typedef struct {
 	uint32_t                                 attribute_count; /**< Number of vertex attributes. */
 	uint32_t                                 stride;          /**< Vertex byte stride. */
 	uint32_t                                 samplers;        /**< Number of fragment samplers. */
-	bool                                     indexed;         /**< Indexed records or array matrix. */
+	vrx_layout_t                             instances;       /**< Indexed layout or all zero for arrays. */
 } vrx_vulkan_pipeline_desc_t;
 
 /** @brief Borrowed pipeline and its input contract. */
 typedef struct {
-	VkPipeline pipeline; /**< Pipeline built for this backend. */
-	uint32_t   stride;   /**< Vertex byte stride. */
-	uint32_t   samplers; /**< Fragment sampler count. */
-	bool       indexed;  /**< Uses indexed records. */
+	VkPipeline   pipeline;  /**< Pipeline built for this backend. */
+	uint32_t     stride;    /**< Vertex byte stride. */
+	uint32_t     samplers;  /**< Fragment sampler count. */
+	vrx_layout_t instances; /**< Indexed layout or all zero for arrays. */
 } vrx_vulkan_pipeline_t;
 
 /** @brief Immutable shader-readable texture and sampler pair. */
