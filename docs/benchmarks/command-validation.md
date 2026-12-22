@@ -213,8 +213,8 @@ swapped-group, upload and lifetime failures.
 Both 0 and 3 belong to the same four-matrix reservation. A valid slot
 and a matching table range establish ownership but cannot identify which
 matrix the first group selected. There is no independent frozen index
-to compare. [7H.3](../../TODO.md#7h3-instance-addressing-and-independent-validation)
-requires rejection before unmap. This control records current behavior.
+to compare. [7H.3](../../TODO-DONE.md#7h3-instance-addressing-and-independent-validation)
+added rejection before unmap. This control records the earlier behavior.
 
 ## Frozen graph control
 

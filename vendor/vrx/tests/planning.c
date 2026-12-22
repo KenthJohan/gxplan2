@@ -138,6 +138,85 @@ static void planned(enum failure failure)
 	assert(vrx_backend_fini(&backend));
 }
 
+/* One input split over two draws, an empty load, an array draw, then two
+ * inputs that can share a draw. Only the indexed packets advance the ends. */
+static void group_selections(void)
+{
+	vrx_backend_t b;
+	test_backend_init(&b, 1024);
+	b.max_instances_per_draw = 2;
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 512}));
+	vrx_geometry_t     mesh    = {.vertices = {test_buffer(&b, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3};
+	vrx_buffer_slice_t indices = {test_buffer(&b, VRX_BUFFER_INDEX, 6), 0, 6};
+	vrx_texture_view_t color   = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_version_t      v[7]    = {
+    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = mesh.vertices}},
+    {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = indices}}};
+	vrx_logical_draw_t d[4];
+	vrx_attachment_t   a[4];
+	vrx_render_group_t groups[] = {{a, 1, d, 1}, {a + 1, 1, NULL, 0}, {a + 2, 1, d + 1, 1}, {a + 3, 1, d + 2, 2}};
+	vrx_work_t         work[4];
+	vrx_work_id_t      ids[] = {4, 3, 2, 1};
+	for (unsigned i = 0; i < 4; ++i) {
+		v[3 + i]    = (vrx_version_t){.id = 4 + i, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}};
+		a[i]        = (vrx_attachment_t){.view = color, .load = i ? VRX_LOAD : VRX_CLEAR, .input = i ? 3 + i : 0, .output = 4 + i};
+		work[3 - i] = (vrx_work_t){.id = ids[i], .render = groups + i};
+	}
+	vrx_logical_phase_t phase = {1, VRX_PHASE_STRICT, ids, 4};
+	vrx_logical_desc_t  desc  = {.versions = v, .version_count = 7, .work = work, .work_count = 4, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1, .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 7}, .root_count = 1};
+	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
+	vrx_gring_slice_t matrices;
+	assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 5, {1, 64, 64}}, &matrices));
+	memset(matrices.cpu_ptr, 0, 320);
+	assert(vrx_frame_producer_version(&frame, matrices.request, 3, v + 2));
+	vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+	d[1]            = (vrx_logical_draw_t){.geometry = mesh, .vertices = 1, .sequence = 1, .instance_count = 1, .slots.pipeline = TEST_ARRAY_PIPELINE};
+	assert(vrx_encoder_array(e, (vrx_draw_t){.work = ids[2], .sequence = 1, .pipeline = TEST_ARRAY_PIPELINE}, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
+	mesh.indices            = indices;
+	mesh.index_format       = VRX_INDEX_U16;
+	vrx_buffer_slice_t next = matrices.destination;
+	for (unsigned i = 0; i < 3; ++i) {
+		unsigned seq = i ? i + 1 : 0, count = i ? 1 : 3;
+		next.byte_size = 64 * count;
+		d[seq]         = (vrx_logical_draw_t){.geometry = mesh, .vertices = 1, .indices = 2, .instances = next, .instance_stride = 64, .instance_version = 3, .sequence = seq, .instance_count = count, .indexed_flags = VRX_GCMD_INDEXED_BATCHABLE};
+		assert(vrx_encoder_indexed(e, (vrx_draw_t){.work = ids[i ? 3 : 0], .sequence = seq},
+		&(vrx_gcmd_indexed_t){mesh, next, count, d[seq].indexed_flags, matrices.instance_owner}));
+		next.byte_offset += next.byte_size;
+	}
+	vrx_t2cmd_list_t list = {0};
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+		assert(vrx_frame_compile(&frame, &list, mode));
+		vrx_upload_plan_t *plan = b.ring.uploads;
+		assert(plan->operation_count == 4 && plan->selection_count == 3);
+		assert(list.stats.batches == (mode == VRX_COMPILE_OPTIMIZED));
+		const unsigned draws[] = {2, 0, 1, mode == VRX_COMPILE_REFERENCE ? 2 : 1};
+		for (unsigned i = 0; i < 4; ++i) {
+			const vrx_scheduled_render_t *render = &plan->operations[i].render;
+			assert(render->work == ids[i] && render->draws == draws[i]);
+			assert(render->selection_end == (i == 3 ? 3u : 1u));
+		}
+		vrx_validated_frame_t checked;
+		assert(!vrx_validate_commands(&b, &list, &checked));
+		/* Place the same five consecutive records in inputs of 2+2+1
+		 * instead of 3+1+1. The first group still completes one input,
+		 * but has consumed half of the next. All addresses remain exact. */
+		vrx_selection_t *s = plan->selections;
+		s[0].count--;
+		s[1].first -= 64;
+		s[1].count++;
+		assert(!vrx_backend_submit(&b, &list) && gpu.mapped);
+		s[0].count++;
+		s[1].first += 64;
+		s[1].count--;
+		assert(!vrx_validate_commands(&b, &list, &checked));
+	}
+	assert(vrx_backend_cancel(&b));
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_backend_fini(&b));
+}
+
 /* Keep the 6G.3B instance distribution but put the largest draw one
  * over the device limit. Failure must join the pool and discard all tables. */
 static void reject_large_indivisible(void)
@@ -541,6 +620,7 @@ int main(void)
 	planned(SUCCESS);
 	planned(ALLOCATION);
 	planned(EMISSION);
+	group_selections();
 	reject_indivisible();
 	reject_large_indivisible();
 	reject_missing_pairs();

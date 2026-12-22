@@ -1,10 +1,12 @@
 # Instance addressing and independent validation
 
-7H.3 measurements, 2026-12-22 at `4a01bee`. [Benchmark index](../benchmarks.md) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Paired results](../vrx-7h3/comparison.csv) · [Reproduction](#reproduction) · [Graph selection boundaries](#graph-selection-boundaries)
+7H.3 measurements, 2026-12-22 at `4a01bee`. [Benchmark index](../benchmarks.md) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Paired results](../vrx-7h3/comparison.csv) · [Reproduction](#reproduction) · [Graph selection boundaries](#graph-selection-boundaries) · [Group verification](#group-verification)
 
 ## Decision
 
 Use **absolute payload byte offsets** in the existing 16-byte shader record. Carry a checked reservation ID from allocation through recording. Retain the intended selection from each live indexed input in the compiled plan. This closes the [two-view substitution gap](command-validation.md#two-view-substitution). The old check could establish that a record was legal for the pipeline even when the draw selected a different one.
+
+**Check complete inputs at each graph render group end.** An intervening write can change the version at a valid address. The [group verification](#group-verification) covers this case separately from the original timing experiment.
 
 On the shared mesh with 10k permuted reservations the final build delivered **1,831 / 1,809 completed FPS** on SDL GPU / Vulkan. The 7H.2 binary search delivered 515 / 522. One ordered array is the important counterexample. The final path cost about 10% of completed FPS against 7H.1 and retained 160 kB of independent selections. Prefer contiguous arrays and multi-instance inputs when their order and shader semantics permit grouping. Keep the validation even for one array.
 
@@ -105,7 +107,32 @@ The recursive build, explicit Flecs build, 75 Flecs cases and all three examples
 
 The independent evaluation extended the [compute image fixture](../../vendor/vrx/tests/support/compute_images.h) in a temporary build. The indexed draw reads version 8. A dispatch then overwrites the same bytes with zeros for version 9. A second group loads the first group's color output and issues one array draw. After compilation, the test exchanged the two T2 pass bodies, leaving the pass headers, work IDs, attachment actions, one draw per group, dispatch order and generated tables intact.
 
-At `4a01bee`, SDL GPU and Vulkan accepted the exchange in reference and optimized modes on both RTX and Radeon. The indexed row had 312 mismatched pixels in every exchanged frame and zero in each unmodified control. The same test reproduced at `561ae26` on RTX. This required deliberately changing the compiled commands. The [validator](../../vendor/vrx/src/backend/validate.c) checked each group's draw count but consumed [indexed selections](../../vendor/vrx/src/compiler/instances.c) across the entire frame. The address remained valid after the overwrite. [7H.3](../../TODO.md#7h3-instance-addressing-and-independent-validation) tracks the missing group check.
+At `4a01bee`, SDL GPU and Vulkan accepted the exchange in reference and optimized modes on both RTX and Radeon. The indexed row had 312 mismatched pixels in every exchanged frame and zero in each unmodified control. The same test reproduced at `561ae26` on RTX. This required deliberately changing the compiled commands. The [validator](../../vendor/vrx/src/backend/validate.c) checked each group's draw count but consumed [indexed selections](../../vendor/vrx/src/compiler/instances.c) across the entire frame. The address remained valid after the overwrite.
+
+### Group verification
+
+Verified 2026-12-22 on `80247d1` plus the group check. [Original exchanges](../vrx-7h3/groups/original.log) · [Suites and graph hashes](../vrx-7h3/groups/checks.log) · [CPU runs](../vrx-7h3/groups/cpu.csv) · [Smoke frames](../vrx-7h3/groups/smoke.log)
+
+The [permanent fixture](../../vendor/vrx/tests/support/compute_images.h) changes only the final overwrite between runs. A dispatch or scheduled copy zeros the same 128 bytes after work 8 reads two matrices. An edge places work 12 after that write. It loads the stored color and draws the next row with an inline matrix. The corruption exchanges only the bindings, pushes and draws. The original pass headers, work IDs, attachment actions, one draw per group, intervening commands and generated tables stay intact.
+
+| Library | Dispatch and copy exchanges on SDL GPU and Vulkan in both modes on both devices |
+|---|---|
+| `80247d1` | All 16 exchanges submitted. Each changed 312 pixels against its control while the entire final buffer still matched. |
+| With group checks | All exchanges were rejected with the same mapping and slot, before a fence was issued. Restoring T2 without recompiling reproduced all 4,096 pixels and all 128 final bytes. |
+
+The [compiler](../../vendor/vrx/src/compiler/instances.c) records the cumulative number of live indexed packets alongside the planned draw count for each render. The [planning fixture](../../vendor/vrx/tests/planning.c) splits a three-instance packet at two, loads an empty group, draws an array and finishes with two compatible indexed packets. The selection ends are 1, 1, 1 and 3 in both modes. Regrouping the same consecutive records as 2 + 2 + 1 in the frozen expectations leaves one completed input at the first group end, but one instance of the next input has already been consumed. Checking the local counter rejects that case.
+
+On x86-64 the render member grew from 36 to 40 B. The enclosing operation stayed at 96 B because its dispatch member is larger. Selections remain 16 B each. Publishing draw counts moved from `copy_ns` into `allocate_ns` with the selection walk. The [52 audit rows](../vrx-7h3/graph/audit.csv), [output hashes](../vrx-7h3/graph/outputs.sha256) including three portable traces, and [shader hashes](../vrx-7h3/graph/shaders.sha256) matched byte for byte, including reported compiler peak. T2 and native draws stayed unchanged.
+
+The [standard explicit frames](../benchmarks.md#sources-and-measurement-boundaries) preserved work, T1 and T2 byte counts, transfers and peak bytes across all 32 cases. Median per-case elapsed ratios for the two runs were 0.999 and 1.017 against the unchanged build, 0.991 and 1.006 against the [original repeat](../vrx-7h3/repeat.csv) and 0.719 and 0.755 across 22 common [M1](../vrx-baseline.csv) cases.
+
+The four-worker transparent reference rose from 55.35 to 78.15 and 64.28 µs, with 51.13, 73.24 and 58.69 µs in worker synchronization respectively. Repeating in both orders gave 54.62 vs 55.52 and 55.22 vs 53.76 µs for new vs unchanged. The direction did not repeat.
+
+Both RTX smoke runs matched 480,000 pixels. Median GPU times were 9.040 and 8.976 µs over 12 frames each, with 148 B in three regions. The paced CPU medians of 16.60 and 16.40 ms include presentation waits. These controls do not measure the graph check's submission cost. The [10k comparison](../../TODO.md#follow-up-from-7h3) remains in 8.1.
+
+The host and RTX configuration matched the matrix measurements. The second device was the integrated Radeon with Mesa RADV 26.2.4. The GPU and placement suites used GNU C11, GCC 15.3, `-O2` and synchronization validation. Both devices passed all eight placements. All 15 CPU suites passed address, leak and undefined behavior sanitizers. The recursive build, 75 Flecs cases, three examples on each backend, installed header comparisons, Clang checks, format, shell syntax, Doxygen, strict mypy, 17 external checks, placement bucket test and 11 Mermaid renders passed. The owner-only and frozen benchmark variants rebuilt at all four offsets. Rechecking the historical matrix samples reproduced the saved comparison.
+
+To repeat the group checks, use the shared commands below from `bash benchmarks/vrx/gpu/graph/current.sh` through the two `--gpu` benchmark runs. Compare the resulting graph directory with `docs/vrx-7h3/graph` using `diff -qr`. For the original failure, build the current `tests/ids.c` and fixtures against `vendor/vrx/{include,src}` from `80247d1` in a temporary tree. The first exchange fails the rejection assertion. To count changed pixels in that tree, submit the exchanged bytes once, omit the restored submission and count differing RGBA pixels against the control while retaining the final byte check. Run once per ICD. The extra CPU rows use `bash benchmarks/run.sh` in order `new1`, `base1`, `base2`, `new2`, with `base` from `80247d1`.
 
 ## Shared baselines
 

@@ -15,19 +15,13 @@
  	uint32_t owners;
 --- a/compiler/instances.c
 +++ b/compiler/instances.c
-@@ -22,8 +22,7 @@
- 			if (packet->tag == VRX_ARRAY)
- 				continue;
- 			const vrx_indexed_packet_t *draw          = vrx_payload(packet);
--			plan->selections[plan->selection_count++] = (vrx_selection_t){
--			.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
-+			plan->selections[plan->selection_count++] = (vrx_selection_t){draw->instance_owner, draw->instance_count};
- 		}
- 	}
- 	return true;
+@@ -12,2 +12 @@
+-		plan->selections[plan->selection_count++] = (vrx_selection_t){
+-		.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
++		plan->selections[plan->selection_count++] = (vrx_selection_t){draw->instance_owner, draw->instance_count};
 --- a/backend/validate.c
 +++ b/backend/validate.c
-@@ -322,14 +322,8 @@
+@@ -326,14 +326,8 @@
  					const vrx_instance_record_t *record = records + i;
  					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner))
  						return "Invalid VRX instance ownership or layout";

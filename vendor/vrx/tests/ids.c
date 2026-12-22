@@ -255,9 +255,10 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	if (native)
 		check_partitions(r);
 #endif
-	graph_images(r, draw, material(r, native, true, colors), pipeline(r, true, native), device, target, download);
+	array = pipeline(r, true, native);
+	graph_images(r, draw, material(r, native, true, colors), array, device, target, download);
 	copy_images(r, draw, device, target, download, mode);
-	compute_images(r, draw, device, target, download);
+	compute_images(r, draw, array, device, target, download);
 #ifndef VRX_TEST_PLACEMENT
 	instance_images(r, draw, device, target, download);
 #endif

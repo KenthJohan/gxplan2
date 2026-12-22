@@ -1,0 +1,18 @@
+[80247d1 RTX 5080]
+sdl reference dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+sdl reference copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+sdl optimized dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+sdl optimized copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan reference dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan reference copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan optimized dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan optimized copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+[80247d1 Radeon]
+sdl reference dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+sdl reference copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+sdl optimized dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+sdl optimized copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan reference dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan reference copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan optimized dispatch control=ok exchange=accepted wrong_pixels=312 final_buffer=ok
+vulkan optimized copy control=ok exchange=accepted wrong_pixels=312 final_buffer=ok

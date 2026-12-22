@@ -235,24 +235,17 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	stats->sort_ns = elapsed(clock_ns, &stage);
 	if (!run(&jobs, executor, work, thresholds.batch, s->phase_count, batch))
 		goto fail;
-	stats->batch_ns = elapsed(clock_ns, &stage);
+	stats->batch_ns    = elapsed(clock_ns, &stage);
+	plan->graph        = r->graph != NULL;
+	plan->render_count = s->pass_count;
 	if (!vrx_allocate_tables(w, ring, stats))
 		goto fail;
 	stats->allocate_ns = elapsed(clock_ns, &stage);
 	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
 		goto fail;
 	stats->instance_ns = elapsed(clock_ns, &stage);
-	plan->graph        = r->graph != NULL;
-	plan->render_count = s->pass_count;
-	if (plan->graph) {
-		unsigned phase = 0;
-		for (uint32_t i = 0; i < plan->operation_count; ++i) {
-			vrx_operation_t *op = plan->operations + i;
-			if (op->kind == VRX_WORK_RENDER)
-				op->render.draws = w->phases[phase++].used;
-		}
+	if (plan->graph)
 		vrx_plan_operations(plan, mode);
-	}
 	if (!vrx_uploads_freeze(plan, mode == VRX_COMPILE_OPTIMIZED) || !vrx_plan_copies(&w->copies, ring, mode))
 		goto fail;
 	stats->copy_ns     = elapsed(clock_ns, &stage);

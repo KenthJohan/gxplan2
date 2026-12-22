@@ -1,11 +1,22 @@
 #include "plan.h"
 #include <stdlib.h>
 
-/* Walk the sorted packets independently of the generated table and batch
- * cuts. Submission advances this stream by input count across draw limits. */
-static bool freeze_selections(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
+/* Walk the ordered inputs independently of batch cuts and generated records. */
+static void freeze_selections(const vrx_phase_plan_t *phase, vrx_upload_plan_t *plan)
 {
-	size_t count = w->schedule.count;
+	for (uint32_t j = 0; j < phase->count; ++j) {
+		const vrx_packet_t *packet = phase->entries[j].packet;
+		if (packet->tag == VRX_ARRAY)
+			continue;
+		const vrx_indexed_packet_t *draw          = vrx_payload(packet);
+		plan->selections[plan->selection_count++] = (vrx_selection_t){
+		.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
+	}
+}
+
+static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
+{
+	size_t count = plan->table_count ? w->schedule.count : 0;
 	if (count > plan->selection_capacity) {
 		if (count > SIZE_MAX / sizeof(vrx_selection_t))
 			return false;
@@ -15,16 +26,24 @@ static bool freeze_selections(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
 		plan->selections         = p;
 		plan->selection_capacity = count;
 	}
-	for (uint32_t i = 0; i < w->schedule.phase_count; ++i) {
-		const vrx_phase_plan_t *phase = w->phases + i;
-		for (uint32_t j = 0; j < phase->count; ++j) {
-			const vrx_packet_t *packet = phase->entries[j].packet;
-			if (packet->tag == VRX_ARRAY)
-				continue;
-			const vrx_indexed_packet_t *draw          = vrx_payload(packet);
-			plan->selections[plan->selection_count++] = (vrx_selection_t){
-			.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
-		}
+	if (!plan->graph) {
+		if (count)
+			for (uint32_t i = 0; i < w->schedule.phase_count; ++i)
+				freeze_selections(w->phases + i, plan);
+		return true;
+	}
+	/* Graph lowering assigns one ordered phase per live render group.
+	 * Publish both counts even when the group has no indexed inputs. */
+	uint32_t phase = 0;
+	for (uint32_t i = 0; i < plan->operation_count; ++i) {
+		vrx_operation_t *op = plan->operations + i;
+		if (op->kind != VRX_WORK_RENDER)
+			continue;
+		const vrx_phase_plan_t *p = w->phases + phase++;
+		if (count)
+			freeze_selections(p, plan);
+		op->render.draws         = p->used;
+		op->render.selection_end = plan->selection_count;
 	}
 	return true;
 }
@@ -45,11 +64,13 @@ bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_co
 		return false;
 	stats->emitted_draws = draws;
 	stats->peak_bytes += draws * sizeof(vrx_batch_t);
+	vrx_reservation_t base;
+	if (tables && !vrx_reserve_instances(ring, tables, bytes, &base))
+		return false;
+	if (!freeze_inputs(w, ring->uploads))
+		return false;
 	if (!tables)
 		return true;
-	vrx_reservation_t base;
-	if (!vrx_reserve_instances(ring, tables, bytes, &base) || !freeze_selections(w, ring->uploads))
-		return false;
 	/* Dense phase indices follow the final physical schedule.
 	 * All lengths are multiples of the record stride, including splits. */
 	vrx_upload_request_t *requests = ring->uploads->requests;

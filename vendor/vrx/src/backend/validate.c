@@ -179,9 +179,13 @@ vrx_validated_frame_t *validated)
 			break;
 		}
 		case VRX_T2OP_END_RENDER_PASS:
-			if (!pass || (plan->graph && draws != plan->operations[operation - 1].render.draws) ||
-			    (material && !inherited(device, &samplers, samplers.count)))
+			if (!pass || (material && !inherited(device, &samplers, samplers.count)))
 				goto invalid;
+			if (plan->graph) {
+				const vrx_scheduled_render_t *render = &plan->operations[operation - 1].render;
+				if (draws != render->draws || selection != render->selection_end || local)
+					return "Invalid VRX render group draw or instance boundary";
+			}
 			pass = false;
 			break;
 		case VRX_T2OP_BIND_PIPELINE:

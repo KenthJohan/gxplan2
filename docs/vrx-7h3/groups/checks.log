@@ -1,0 +1,48 @@
+[RTX 5080 --gpu]
+portable backend passed
+logical declarations passed
+graph dependencies and liveness passed
+stream passed
+compiler passed
+planning passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed
+SDL and Vulkan shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images passed
+Vulkan lifetime and recovery passed (4 swapchains, 11 present calls)
+[RTX 5080 --placement]
+portable backend passed
+logical declarations passed
+graph dependencies and liveness passed
+Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, compute dispatches, slot readbacks, corruption and wait failures
+[Radeon --placement]
+portable backend passed
+logical declarations passed
+graph dependencies and liveness passed
+Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, compute dispatches, slot readbacks, corruption and wait failures
+[CPU sanitizers]
+portable passed
+logical passed
+graph passed
+stream passed
+compiler passed
+planning passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed
+[RTX 5080 graph audit]
+316898408a0d46542071fcdb205ba7b3b3880844d4795fd8b5ffdabd9fedca3e  audit.csv
+c96a5c9903827d4ff49b861fe03fc43867699d684da8beb30e7c3b713b12ed24  outputs.sha256
+937524eadd88b51c7e2c9c8334a19007dce9a47f3e487ee7438c38ba7646e52f  shaders.sha256

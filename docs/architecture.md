@@ -147,7 +147,7 @@ flowchart TD
     Sort --> Batch
     Bin --> Batch
     Batch --> Plan[Join phase jobs and reserve ordered table storage]
-    Plan --> Selections[Snapshot ordered indexed inputs]
+    Plan --> Selections[Snapshot ordered indexed inputs and render group boundaries]
     Selections --> GatherData[Fill disjoint instance ranges and join before freeze]
     GatherData --> Copies[Coalesce dependency-safe copies]
     Copies --> Emit[Encode ordered T2 inline or in disjoint byte ranges]
@@ -247,7 +247,7 @@ flowchart TD
     Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     Full --> JoinPlans
     JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
-    Allocate --> Snapshot[Save one selection per ordered live indexed input]
+    Allocate --> Snapshot[Save ordered indexed inputs and cumulative counts per graph group]
     Snapshot --> Instances[Gather into disjoint table ranges]
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
@@ -261,7 +261,7 @@ flowchart TD
     Size -->|Failure| Fail
     Write -->|Failure| Fail
     Prefix -->|Overflow or exhaustion| Fail
-    Publish --> Check[Validate T2 and coverage while mapped]
+    Publish --> Check[Validate T2, coverage and group boundaries while mapped]
 ```
 
 | Current module under `vendor/vrx/src/` | Responsibility |
@@ -273,7 +273,7 @@ flowchart TD
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
-| `compiler/instances.c` | Reserve generated tables together, snapshot ordered inputs, assign one request per indexed draw and fill disjoint records |
+| `compiler/instances.c` | Reserve generated tables together, snapshot ordered inputs and group boundaries, assign one request per indexed draw and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
 | `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
@@ -346,7 +346,7 @@ flowchart TD
     Schedule -->|No live renders| Mode
     Schedule -->|Render work| Batch[Order phases and form batches]
     Batch --> Tables[Check counts and bytes then reserve the aligned suffix once]
-    Tables --> Inputs[Retain owner, first offset, count and IDs from ordered packets]
+    Tables --> Inputs[Retain ordered indexed inputs and cumulative counts per graph group]
     Inputs --> LogTables[Log each indexed table in scheduled order]
     LogTables --> Fill[Write records using assigned source spans]
     Fill --> Writers[Join all instance writers]
@@ -363,8 +363,8 @@ flowchart TD
     Freeze --> Device[Merge only compatible consecutive device copies in optimized mode]
     Device --> T2
     Plan --> T2[Emit upload prefix then ordered copies, dispatches and renders]
-    T2 --> Check[Validate T2 and every stored reference against its owner and selection]
-    Inputs -->|Independent selections| Check
+    T2 --> Check[Validate commands, stored references and complete inputs at group ends]
+    Inputs -->|Independent selections and group boundaries| Check
     Freeze -->|Exact required coverage| Check
     Check -->|Valid| Unmap[End writer access and acquire a target only for rendering]
     Unmap -->|Prefix| Resolve[Resolve each upload by physical source]
@@ -409,6 +409,8 @@ The staging high water in this example is 1,616 B. Occupied staging is 148 B. Un
 ### Scheduled buffer transfers
 
 The entry log publishes initial values and generated tables. A separate frozen array holds one entry per live group in graph order. Each [copy](../vendor/vrx/README.md#scheduled-copies) keeps its exact operands. The first request of a merged run records the emitted length and the others keep their original ranges for validation. Only consecutive eligible copies can join. A dispatch between adjacent updates prevents merging even with no renders. A graph pass begin carries the work ID so the validator can distinguish groups with equal attachment actions and draw counts.
+
+Each scheduled render also stores the exclusive end of its [indexed selections](../vendor/vrx/README.md#draw-contract). The compiler walks the ordered live packets and counts each indexed input once, regardless of how many physical draws consume it. At group end the validator checks the planned draw count and the number of completed inputs and requires the local instance counter to be zero. A valid address can refer to a different version across a copy or dispatch, so these checks run before unmap.
 
 Each [dispatch](../vendor/vrx/README.md#compute-and-synchronization) freezes a pipeline generation, group counts and storage slices. Submission walks the frozen sequence independently of T2, checks the operands against pinned resources and rejects missing, moved or extra operations before unmapping. The plan needs no application declarations after compilation. The explicit frame path retains its upload prefix and ordinary pass encoding.
 

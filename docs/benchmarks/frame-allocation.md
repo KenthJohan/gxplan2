@@ -4,7 +4,7 @@
 
 A byte of coverage per matrix could certify a draw spanning two unrelated arrays. It also lost the application's layout identity. VRX now records one owner per instance reservation alongside the original request log. The compiler checks every packet before culling. Submission checks actual indices against the bound pipeline before unmap. Both walks cache the last exact reservation and invalidate that proof on a pipeline change.
 
-**One large array is the favorable case.** Its ownership entry costs 16 active bytes and has good lookup locality. The tradeoffs are greater reserved capacity, slower individual small writes and [expensive lookups across many separate arrays](#reservation-count-and-frame-cost). The 64-byte matrix shader and absolute matrix indices stay fixed here. This is the matrix control for [7H.3](../../TODO.md#7h3-instance-addressing-and-independent-validation).
+**One large array is the favorable case.** Its ownership entry costs 16 active bytes and has good lookup locality. The tradeoffs are greater reserved capacity, slower individual small writes and [expensive lookups across many separate arrays](#reservation-count-and-frame-cost). The 64-byte matrix shader and absolute matrix indices stay fixed here. This is the matrix control for [7H.3](../../TODO-DONE.md#7h3-instance-addressing-and-independent-validation).
 
 ## Paired matrix workloads
 

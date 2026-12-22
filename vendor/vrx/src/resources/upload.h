@@ -85,6 +85,7 @@ typedef struct {
 typedef struct {
 	vrx_color_attachment_t color;
 	uint32_t               work, draws;
+	uint32_t               selection_end; /* Exclusive end in ordered indexed inputs, independent of draws. */
 } vrx_scheduled_render_t;
 
 typedef struct {
