@@ -147,7 +147,7 @@ gap is sensitive to binary layout even with unchanged inputs.
 | 7E → 7G | −0.1 / +0.8 | −0.2 / +2.0 | −2.0 / +1.1 | −1.1 / −1.0 |
 | 6L → 7G | +18.6 / +12.5 | +22.6 / +23.2 | +9.1 / +2.1 | +11.8 / +7.6 |
 
-**The strongest common increase is in the 7D → 7E validation loop.**
+**7D → 7E showed the strongest common increase in this placement sweep.**
 The full walk grew in 16 SDL and 10 Vulkan placement pairs. Removing
 either binding lookups or draw checks narrowed that step. Across the
 entire 6L → 7G interval, removing lookups still left every pair slower.
@@ -167,6 +167,39 @@ or other function addresses. The experiments isolate affected work
 and the revision interval, without assigning a unique instruction cost
 or establishing a portable alignment preference. Keep all checks and
 repeat whole validation alongside any future design comparison.
+
+## Independent repeat
+
+[Builds and shaders](../vrx-7h1/evaluation/build.log) ·
+[Samples](../vrx-7h1/evaluation/samples.log.gz) ·
+[Percentiles and windows](../vrx-7h1/evaluation/summary.csv.gz) ·
+[Pairs](../vrx-7h1/evaluation/pairs.csv)
+
+On 2026-12-22, a fresh build at `781a1ad` repeated the `validation`
+group on the same Ryzen and RTX system with the [original build flags
+and workload](#matched-work). The timing libraries had different hashes
+because they embed temporary source paths and build IDs. Their executable
+`.text` sections matched byte for byte. All 11 audits matched the original
+work and images. The 160 timed processes used the [same frame windows and
+order reversals](#uninstrumented-comparison). The repeat uses the median
+paired change in continuous validation P50 with stage probes off.
+
+| Change | SDL µs | Slower pairs | Vulkan µs | Slower pairs |
+|---|---:|---:|---:|---:|
+| 6L → 7C | +5.2 | 8/8 | +2.0 | 6/8 |
+| 7C → 7D | −4.3 | 3/8 | +12.1 | 8/8 |
+| 7D → 7E | +13.5 | 8/8 | +2.5 | 5/8 |
+| 7E → 7G | +2.9 | 7/8 | +1.8 | 5/8 |
+| **6L → 7G** | **+20.8** | **8/8** | **+20.1** | **8/8** |
+
+Both runs place the 6L → 7G increase near 2 ns per draw. SDL showed
+its largest increase at 7D → 7E in both runs. Vulkan showed a larger
+7C → 7D increase on repeat, and only five of eight 7D → 7E pairs
+slowed. The five diagnostic walks added 938.5 / 937.4 µs on 7G.
+The [placement sweep](#code-placement) was rechecked from its original
+samples. Use whole validation timings at each design change and vary
+code placement before attributing a small difference to one check.
+
 ## Two-view substitution
 
 [Joined views](../../vendor/vrx/tests/integration.c) generate matrix
@@ -262,7 +295,9 @@ python3 -B benchmarks/external/validation.py --layout "$out/layout/summary.csv.g
 python3 -B benchmarks/external/test_samples.py
 ```
 
-The saved `history` folder corresponds to `validation`. Follow the
+The saved `history` and `evaluation` folders both correspond to
+`validation`. To recheck the repeat, use `docs/vrx-7h1/evaluation` as
+the input directory for the summary and pair commands. Follow the
 [shared commands](asteroids.md#reproduction) from the full VRX suite
 through both demo runs. Run the [placement bucket test](../../benchmarks/external/test_placement.c)
 with GCC, GNU C11, `-O3 -Wall -Wextra -Werror`.

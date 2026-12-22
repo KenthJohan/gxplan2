@@ -40,7 +40,9 @@ Follow [7G](TODO-DONE.md#7g-flecs-render-graph-example) (`6372011`) before [8.1]
 
 **Milestone 7H is done when** all four subsections are verified, one allocation API handles all four kinds, and indexed rendering accepts application layouts without a fixed matrix requirement. Both backends must reproduce the reference outputs and reject invalid or substituted instance references before replay.
 
-[7H.1 Isolate the command validation regression](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified. Use the [frozen matrix control](docs/benchmarks/command-validation.md#frozen-graph-control) and [validation measurements](docs/benchmarks/command-validation.md#attribution) for the remaining work.
+[7H.1 Isolate the command validation regression](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified. Use the [frozen matrix control](docs/benchmarks/command-validation.md#frozen-graph-control) for correctness in both modes.
+
+For 7H.2 and 7H.3, pair optimized explicit frames on SDL GPU and Vulkan at 10k resident inputs with 64-byte matrices. Test unique meshes (10k draws) and one shared mesh (one batched draw). Within each workload, match images, physical draws, bindings, upload regions, bytes and placement. Repeat in both orders with both [counter settings](#permanent-external-comparisons). Measure compiler validation and whole submission validation separately with diagnostic walks disabled. [Vary validator code placement](docs/benchmarks/command-validation.md#independent-repeat) before attributing small differences to individual checks.
 
 ### 7H.2 Unified frame allocation and layout ownership
 
@@ -51,17 +53,19 @@ Requires 7H.1. Use the existing matrix payload and shader addressing as the inte
 - [ ] Replace `vrx_transforms_t` and the matrix bitmap with typed ownership in the [frame allocator](vendor/vrx/src/resources/frame_allocator.c). Preserve reservation boundaries and generation identity in the [original log](vendor/vrx/src/resources/upload.h) through upload coalescing.
 - [ ] Require an application-defined layout ID, stride and alignment contract on instance reservations and indexed pipelines, including managed and borrowed [SDL](vendor/vrx/include/vrx/vrx_sdlgpu.h) and [Vulkan](vendor/vrx/include/vrx/vrx_vulkan.h) tables. Keep logical-ID flags independent of payload layout.
 - [ ] Replace indexed `transforms` with an instance slice. Check it against the reservation and pipeline for explicit frames and all graph packets, including culled groups. Declare the exact instance reads and preserve [copy](vendor/vrx/tests/support/copy_images.h) and [compute](vendor/vrx/tests/support/compute_images.h) updates to those bytes through the selected versions.
+- [ ] Compare typed ownership with the [7H.1 matrix bitmap](docs/benchmarks/command-validation.md#matched-work) before changing matrix indices or shader addressing. Run the pinned 7G control alongside 7H.2 for both workloads, including a fresh batched timing baseline. Report validation times, ownership metadata bytes and lookup cost. Keep lookup probes separate and save the 7H.2 control for 7H.3.
 
 **Done when** the matrix control preserves output, upload coverage and slot lifetimes. Reject ordinary storage and different layouts even at identical size, stride and alignment. Verify failed reservations consume no capacity and report metadata bytes and allocation cost.
 
 ### 7H.3 Instance addressing and independent validation
 
-Requires 7H.2. Compare absolute byte offsets with matrix indices at equal 64-byte payloads before changing payload size. Hold physical draws, bindings and placement fixed. Keep the [6K controls](#follow-ups-from-6k) for any change to the native indexed draw.
+Requires 7H.2. Use the [paired matrix workloads](#7h-generic-instance-data-and-unified-frame-allocation) before changing payload size. Keep the [6K controls](#follow-ups-from-6k) for any change to the native indexed draw.
 
+- [ ] Compare the saved 7H.2 matrix indices with absolute byte offsets while keeping typed ownership and validation rules unchanged. Verify equivalent decoded selections and save the byte-offset results before adding independent reference checks.
 - [ ] Remove `VRX_TRANSFORM_BYTES` from VRX. Exercise mixed 16, 48, 64 and 80-byte payloads, subranges and nonzero slot bases in graphics and compute shaders. Check complete records relative to their reservation origin. For two 48-byte records with 16-byte alignment starting at byte 256, accept 256 and 304 and reject the aligned interior address 272.
 - [ ] Preserve batch compatibility, ordering boundaries, per-input order, sequence and local IDs through combinations and splits. Compare inline and parallel output within each mode. Verify exact reference selection across sealed retries, cancellation and slot reuse.
 - [ ] Freeze enough information to check each stored reference independently of the generated table and application memory. In the [two-view fixture](vendor/vrx/tests/integration.c), replace the first reference to record 0 with record 3 from the same allocation. Require rejection before unmap in both modes. Also test swapped references, invalid IDs, gaps, overflow, stale slices and obsolete revisions.
-- [ ] Measure compiler and submission validation separately, including the cost and retained bytes of the frozen metadata. Report T1, T2 and generated table sizes, GPU intervals and completed throughput against 7H.1.
+- [ ] At fixed byte addressing, measure the additional cost of freezing and checking the intended references against the preceding byte-offset results. Report retained metadata bytes. For each step and cumulatively against 7H.1, report compiler and submission validation, T1, T2 and generated table sizes, GPU intervals and completed throughput.
 
 **Done when** both backends fetch the intended records in both modes, reject corrupted references and preserve the selected graph reads. Document the addressing decision and any encoding changes.
 
