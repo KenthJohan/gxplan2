@@ -1,6 +1,6 @@
 # Instance addressing and independent validation
 
-7H.3, verified 2026-12-22 on `7652ee8` plus this change. [Benchmark index](../benchmarks.md) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Paired results](../vrx-7h3/comparison.csv) · [Reproduction](#reproduction)
+7H.3 measurements, 2026-12-22 at `4a01bee`. [Benchmark index](../benchmarks.md) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Paired results](../vrx-7h3/comparison.csv) · [Reproduction](#reproduction) · [Graph selection boundaries](#graph-selection-boundaries)
 
 ## Decision
 
@@ -101,11 +101,17 @@ With these optimized limits the typed owner log reserves 10,003 entries, compare
 
 The recursive build, explicit Flecs build, 75 Flecs cases and all three examples on both backends passed. The external original, first-index and fused test variants passed shader ID and image checks. The permanent five-path bgfx comparison was outside this matrix experiment. No pinned bgfx checkout was available here, so the changed bgfx shader source was not compiled. GCC sanitizers covered seven suites. Clang syntax, format, Doxygen, shell syntax, strict mypy, the placement bucket check and 17 external sample checks passed. All 11 architecture diagrams rendered locally.
 
+### Graph selection boundaries
+
+The independent evaluation extended the [compute image fixture](../../vendor/vrx/tests/support/compute_images.h) in a temporary build. The indexed draw reads version 8. A dispatch then overwrites the same bytes with zeros for version 9. A second group loads the first group's color output and issues one array draw. After compilation, the test exchanged the two T2 pass bodies, leaving the pass headers, work IDs, attachment actions, one draw per group, dispatch order and generated tables intact.
+
+At `4a01bee`, SDL GPU and Vulkan accepted the exchange in reference and optimized modes on both RTX and Radeon. The indexed row had 312 mismatched pixels in every exchanged frame and zero in each unmodified control. The same test reproduced at `561ae26` on RTX. This required deliberately changing the compiled commands. The [validator](../../vendor/vrx/src/backend/validate.c) checked each group's draw count but consumed [indexed selections](../../vendor/vrx/src/compiler/instances.c) across the entire frame. The address remained valid after the overwrite. [7H.3](../../TODO.md#7h3-instance-addressing-and-independent-validation) tracks the missing group check.
+
 ## Shared baselines
 
 [Before](../vrx-7h3/before.csv) · [After](../vrx-7h3/after.csv) · [Repeat](../vrx-7h3/repeat.csv) · [7H.2](../vrx-7h2/repeat.csv) · [M1](../vrx-baseline.csv)
 
-All 32 CPU cases preserved work, T1, T2 and transfer counts and bytes. The [standard harness](../benchmarks.md) times begin through compile with SDL doubles. Median per-case elapsed ratios were 1.012 / 1.034 against the fresh control, 1.027 / 1.031 against the prior 7H.2 repeat, and 0.739 / 0.731 across 22 common M1 cases. M1 differs in setup and upload accounting. On repeat, 100k unique optimized inputs took 13.71 ns to record and 30.39 ns to compile per input. Four workers reduced recording for identical inputs from 1.462 to 0.483 ms, a 3.03× speedup. The [follow-up](../../TODO.md#follow-up-from-7h3) tracks the single-array cost.
+All 32 CPU cases preserved work, T1, T2 and transfer counts and bytes. The [standard harness](../benchmarks.md) times begin through compile with SDL doubles. Median per-case elapsed ratios were 1.012 / 1.034 against the fresh control, 1.027 / 1.031 against the prior 7H.2 repeat, and 0.739 / 0.731 across 22 common M1 cases. M1 differs in setup and upload accounting. On repeat, 100k unique optimized inputs took 13.71 ns to record and 30.39 ns to compile per input. Four workers reduced recording for identical inputs from 1.462 to 0.483 ms, a 3.03× speedup. The [follow-up](../../TODO.md#follow-up-from-7h3) covers ordered and permuted reads across 1, 100 and 10k arrays.
 
 The [first](../vrx-7h3/after.log) and [second](../vrx-7h3/repeat.log) GPU smoke runs matched 480,000 pixels. Each timestamped frame moved 148 B in three regions. The two 12-frame windows had median GPU times of 8.720 / 9.040 µs versus [9.344 / 9.504 at 7H.2](frame-allocation.md#correctness-and-shared-checks) and [10.048 at M1](early.md#1-establish-correctness-and-performance-baselines). Paced CPU medians were 16.10 / 16.17 ms and include presentation waits. The additional [GPU controls](../vrx-7h3/controls/percentiles.csv) retain both [sample sets](../vrx-7h3/controls/samples.csv.gz), including isolated uploads.
 
