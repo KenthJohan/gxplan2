@@ -11,14 +11,8 @@
 
 enum { MAX_INPUT = 100000,
 	WARMUP       = 3,
-#ifdef VRX_BENCH_AUDIT
-	SAMPLES = 1,
-#elif defined(VRX_BENCH_MEMORY)
-	SAMPLES = 11,
-#else
-	SAMPLES = 101,
-#endif
-	CHECKS = 2 };
+	SAMPLES      = 101,
+	CHECKS       = 2 };
 typedef enum { IDENTICAL,
 	UNIQUE,
 	MATERIAL,
@@ -53,9 +47,6 @@ static vrx_gcmd_indexed_t grid_draw(unsigned j, unsigned mesh, vrx_buffer_slice_
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 }
 
-#ifdef VRX_BENCH_REPLAY
-static bool sweep;
-#endif
 static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_slice_t v, vrx_buffer_slice_t i, const vrx_gring_slice_t *matrices, unsigned per)
 {
 	CHECK(per && n % per == 0);
@@ -64,13 +55,6 @@ static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_
 			unsigned           mesh = mesh_id(scene, j);
 			vrx_gcmd_indexed_t draw = grid_draw(j - first, mesh, v, i, *matrices);
 			vrx_draw_t         meta = {.sequence = j, .phase = scene == PHASES ? j % 4 : 0, .material = material_id(scene, j)};
-#ifdef VRX_BENCH_REPLAY
-			if (sweep) {
-				draw.flags = 0;
-				if (replay_state == PIPELINE_STATE)
-					meta.pipeline = j % 2;
-			}
-#endif
 			CHECK(vrx_encoder_indexed(encoder, meta, &draw));
 		}
 	}

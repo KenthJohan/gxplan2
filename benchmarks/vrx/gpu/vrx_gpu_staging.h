@@ -31,11 +31,8 @@ typedef struct {
 typedef struct {
 	vrx_compile_stats_t stats;
 	upload_times_t      backend;
-#ifdef VRX_BENCH_VALIDATION
-	vrx_validation_cost_t cost;
-#endif
-	uint64_t reserve, fill, record, select, repack, compile, cpu, wait, latency, interval;
-	unsigned occupied, high, scratch, repacked, failures, t2;
-	unsigned used[3], budget[3];
-	bool     direct;
+	uint64_t            reserve, fill, record, select, repack, compile, cpu, wait, latency, interval;
+	unsigned            occupied, high, scratch, repacked, failures, t2;
+	unsigned            used[3], budget[3];
+	bool                direct;
 } observation_t;

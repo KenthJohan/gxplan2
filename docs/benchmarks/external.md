@@ -2,7 +2,7 @@
 
 **6I · 2026-12-18 · `fa3746b` plus this benchmark.** With equal indexed draws and uploads, direct SDL used the least renderer CPU time in all five scenes. VRX recovered much of its cost when it could collapse draws. With 256 varying materials, grouping matrices before VRX recording more than halved renderer time again. Unique meshes and strict UI kept 10,000 draws. No library policy changed.
 
-[Reproduction and dependency revisions](../../benchmarks/external/README.md#reproduction) · [Raw samples](../vrx-6i/samples.log.gz) · [All stages, medians and tails](../vrx-6i/summary.csv) · [Initial controls](../vrx-6i/initial/samples.log.gz) · [Initial summary](../vrx-6i/initial/summary.csv)
+[Reproduction and dependency revisions](../../benchmarks/external/README.md#reproduction) · [Raw samples](../data/vrx-6i/samples.log.gz) · [All stages, medians and tails](../data/vrx-6i/summary.csv) · [Initial controls](../data/vrx-6i/initial/samples.log.gz) · [Initial summary](../data/vrx-6i/initial/summary.csv)
 
 ## Equal physical work
 
@@ -18,7 +18,7 @@ Each pair below gives **forward / reverse** medians in µs for renderer wall tim
 
 The [6G.3A replay experiment](replay.md#direct-sdl-recording) paid for VRX compilation and validation on both paths. Here the [same SDL draw operations](../../benchmarks/support/gpu/direct_draw.h) run with independent uploads, commands and fences. For unique meshes in the first run, VRX spent 129 µs recording, 280 compiling and 1,298 validating, replaying and submitting. Direct SDL spent 1,052 recording native commands and 3 submitting. bgfx spent 261 building submissions and 1,032 in its synchronous frame call. Compare totals across APIs because the stages contain different work.
 
-The [initial run](../vrx-6i/initial/summary.csv) used the same matrix before the additional binned experiment and explicit separation of binding and draw offsets. Its direct unique medians were 928 / 926 µs. The slower forward repeat above limits precision. VRX and bgfx exchanged places on materials. Neither pair supports a general ranking between the libraries.
+The [initial run](../data/vrx-6i/initial/summary.csv) used the same matrix before the additional binned experiment and explicit separation of binding and draw offsets. Its direct unique medians were 928 / 926 µs. The slower forward repeat above limits precision. VRX and bgfx exchanged places on materials. Neither pair supports a general ranking between the libraries.
 
 ## What batching buys
 
@@ -45,7 +45,7 @@ With resident meshes, the direct and bgfx producers count opaque keys and scatte
 
 The table preserves the original resident strategies. VRX bins materials and groups consecutive asteroids. Direct SDL and bgfx visit asteroid bins in mesh order. The [independent evaluation](#independent-evaluation) also tested material order. Direct SDL uses first index and base vertex with fixed bindings, legal because the shader ignores vertex ID. bgfx selects subranges and uses sequential submission. Each path uploads one packed storage range, 800,000 B or 4,000,000 B for asteroids. The setup mesh payload is 660,000 B for grids, 66,000 B for asteroids and 68 B for UI. Repeated and material grids retain the original packed geometry control even though only mesh zero is selected.
 
-Times in µs are first-run medians except where marked. CPU is process time across threads for the renderer. Latency ends at device idle in a separate series. FPS counts completed frames including preparation and gaps. See the [summary](../vrx-6i/summary.csv) for both orders and P50/P95/P99 of every stage.
+Times in µs are first-run medians except where marked. CPU is process time across threads for the renderer. Latency ends at device idle in a separate series. FPS counts completed frames including preparation and gaps. See the [summary](../data/vrx-6i/summary.csv) for both orders and P50/P95/P99 of every stage.
 
 | Scene | API | Wall P50 / P99 | CPU | GPU | Latency P50 / P99 | FPS forward / reverse |
 |---|---|---:|---:|---:|---:|---:|
@@ -91,7 +91,7 @@ RSS includes the world, driver, runtime and readbacks. Vulkan bytes sum outstand
 
 ## Independent evaluation
 
-On 2026-12-18, a [full repeat](../vrx-6i/evaluation/summary.csv) at `b2c1d33` used the same [hardware, build and sampling protocol](#method-and-limits). All 15,318 frames matched expected native work and all 222 readbacks matched the original image signatures. [Raw samples](../vrx-6i/evaluation/samples.log.gz) · [CPU baseline](../vrx-6i/evaluation/baseline.csv) · [Probe medians](../vrx-6i/evaluation/probes.csv) · [Probe logs and source changes](../vrx-6i/evaluation/probes.tar.gz) · [Reproduction](../vrx-6i/evaluation/README.md)
+On 2026-12-18, a [full repeat](../data/vrx-6i/evaluation/summary.csv) at `b2c1d33` used the same [hardware, build and sampling protocol](#method-and-limits). All 15,318 frames matched expected native work and all 222 readbacks matched the original image signatures. [Raw samples](../data/vrx-6i/evaluation/samples.log.gz) · [CPU baseline](../data/vrx-6i/evaluation/baseline.csv) · [Probe medians](../data/vrx-6i/evaluation/probes.csv) · [Probe logs and source changes](../data/vrx-6i/evaluation/probes.tar.gz) · [Reproduction](../data/vrx-6i/evaluation/README.md)
 
 **Matched renderer cost.** Direct SDL led all five scenes again. The original VRX overhead of 42–76 ns/input reached 82 / 79 ns/input on unique meshes in the repeat. Direct SDL recording fell from 1,052 / 894 to 875 / 876 µs while its GPU medians stayed near 250 µs. The original range depends on control variability.
 
@@ -108,8 +108,8 @@ Material order reduced bgfx renderer wall time by **8.7%** using unrounded media
 
 ## Shared checks
 
-[Before](../vrx-6i/before.csv) · [After](../vrx-6i/after.csv) · [6H](../vrx-6h/after.csv) · [M1](../vrx-baseline.csv) · [Demo](../vrx-6i/demo.log) · [Binding audit](../vrx-6i/bindings.csv) · [Audit log](../vrx-6i/audit.log.gz)
+[Before](../data/vrx-6i/before.csv) · [After](../data/vrx-6i/after.csv) · [6H](../data/vrx-6h/after.csv) · [M1](../data/vrx-baseline.csv) · [Demo](../data/vrx-6i/demo.log) · [Binding audit](../data/vrx-6i/bindings.csv) · [Audit log](../data/vrx-6i/audit.log.gz)
 
 The unchanged CPU harness uses `-O2` and SDL doubles. All 32 cases preserved input, draws, instances, copies, transfer, T1, T2 and peak bytes against both 6H and the local control. All 22 M1 overlaps preserved inputs, draws, instances and useful bytes. For optimized 100k unique, M1 / 6H / 6I CPU medians were 7.35 / 4.14 / 4.17 ms and sorted took 3.23 / 2.10 / 2.11 ms. M1 replicated uploads and used different setup boundaries. Small writes still cost 49 µs versus M1's 28 µs and 6H's 49 µs. The local before run overlapped dependency compilation and is useful only for counts. No production performance change is claimed.
 
-Recursive Bake, explicit builds and smoke runs of both examples and the Flecs benchmark, all eight warnings-as-errors suites, formatting, shell syntax and Python type checks passed. The GPU smoke matched 480,000 pixels and returned 12 timestamp pairs. The 53 rows from `VRX_REPLAY_AUDIT=1 bash benchmarks/run.sh --gpu-replay DIR` matched the [original binding audit](../vrx-6g3a/bindings.csv) byte for byte. Keep the matched and resident cases separate for 6J and repeat these scenes with indirect execution in Milestone 9.
+Recursive Bake, explicit builds and smoke runs of both examples and the Flecs benchmark, all eight warnings-as-errors suites, formatting, shell syntax and Python type checks passed. The GPU smoke matched 480,000 pixels and returned 12 timestamp pairs. The 53 rows from `VRX_REPLAY_AUDIT=1 bash benchmarks/run.sh --gpu-replay DIR` matched the [original binding audit](../data/vrx-6g3a/bindings.csv) byte for byte. Keep the matched and resident cases separate for 6J and repeat these scenes with indirect execution in Milestone 9.

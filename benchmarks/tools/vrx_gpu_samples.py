@@ -9,7 +9,6 @@ from vrx_percentiles import percentiles
 
 SCENES = {"unique", "batched", "phases", "uploads", "fragmented", "interleaved",
           "no_copy", "1MiB", "4MiB", "16MiB", "32MiB", "64MiB"}
-OVERDRAW = {"cluster_state": 8, "cluster_buckets": 2, "cycle_state": 8, "cycle_buckets": 8}
 UPLOADS = {"no_copy", "uploads", "fragmented", "interleaved",
            "mixed_4", "mixed_64", "mixed_1024",
            *(f"copy_{n}" for n in (1, 4, 16, 64, 256, 1024, 4096, 8192))}
@@ -20,16 +19,13 @@ COUNTS = ("input", "draws", "instances", "requests", "copies", "useful_B",
 Row = dict[str, str]
 
 
-def paired_frames(path: Path) -> tuple[str, list[int], list[Row]]:
+def paired_frames(path: Path) -> tuple[str, list[Row]]:
     devices: list[str] = []
-    areas: list[int] = []
     frames: dict[int, Row] = {}
     timestamps: dict[int, Row] = {}
     for line in path.read_text().splitlines():
         if line.startswith("timestamp_device="):
             devices.append(line.split("=", 1)[1])
-        elif line.startswith("covered="):
-            areas.append(int(line.split("=")[1]))
         elif line.startswith(("frame=", "gpu_frame=")):
             fields = dict(item.split("=", 1) for item in line.split())
             key = "frame" if "frame" in fields else "gpu_frame"
@@ -49,11 +45,11 @@ def paired_frames(path: Path) -> tuple[str, list[int], list[Row]]:
         if (row["copies"], row["transfer_B"]) != (gpu["regions"], gpu["bytes"]):
             raise ValueError(f"{path} Vulkan copy mismatch for {row} vs {gpu}")
         row.update(gpu)
-    return device, areas, list(frames.values())
+    return device, list(frames.values())
 
 
-def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str, dict[str, list[Row]]]:
-    device, areas, frames = paired_frames(path)
+def parse(path: Path, uploads: bool, probes: bool) -> tuple[str, dict[str, list[Row]]]:
+    device, frames = paired_frames(path)
     groups: dict[str, list[Row]] = defaultdict(list)
     for row in frames:
         if uploads:
@@ -64,44 +60,33 @@ def parse(path: Path, uploads: bool, probes: bool, overdraw: bool) -> tuple[str,
             if (not probes and any(stages)) or (probes and int(row["sample"]) >= 0 and min(stages) <= 0):
                 raise ValueError(f"{path} invalid backend probes for {row}")
         groups[row["scene"]].append(row)
-    if set(groups) != (set(OVERDRAW) if overdraw else UPLOADS if uploads else SCENES):
+    if set(groups) != (UPLOADS if uploads else SCENES):
         raise ValueError(f"{path} has unexpected scenes")
-    if overdraw:
-        covered, = areas
-        for row in frames:
-            passed = int(row["passed"])
-            if (row["draws"] != row["native_draws"] or row["instances"] != row["native_instances"]
-                    or covered <= 0 or passed != covered * OVERDRAW[row["scene"]]):
-                raise ValueError(f"{path} invalid depth passes on frame {row['frame']}")
-            row["covered"] = str(covered)
-            row["passed"] = str(passed)
-            row["layers"] = str(passed // covered)
     for scene, rows in groups.items():
         if [int(r["sample"]) for r in rows] != list(range(-5, 101)):
             raise ValueError(f"{path} missing or repeated frames for {scene}")
     return device, groups
 
 
-def summarize(directory: Path, paths: list[Path], overdraw: bool) -> None:
+def summarize(directory: Path, paths: list[Path]) -> None:
     uploads = len(paths) == 4
     times = (*TIMES, "pack_ns", "producer_ns", "copy_ns", *BACKEND) if uploads else TIMES
-    counts_fields = (*COUNTS, "covered", "passed", "layers") if overdraw else COUNTS
     signatures: dict[str, tuple[str, ...]] = {}
     with (directory / "samples.csv").open("w", newline="") as raw, \
             (directory / "percentiles.csv").open("w", newline="") as summary:
         samples = csv.writer(raw, lineterminator="\n")
         stats = csv.writer(summary, lineterminator="\n")
-        samples.writerow(["run", "scene", "sample", "frame", *counts_fields, *times])
-        stats.writerow(["run", "scene", "samples", *counts_fields,
+        samples.writerow(["run", "scene", "sample", "frame", *COUNTS, *times])
+        stats.writerow(["run", "scene", "samples", *COUNTS,
                         *(f"{t[:-3]}_{p}_ns" for t in times for p in ("median", "p95", "p99"))])
         for run, path in enumerate(paths, 1):
             probes = uploads and run % 2 == 0
-            device, groups = parse(path, uploads, probes, overdraw)
+            device, groups = parse(path, uploads, probes)
             print(f"GPU control run {run} on {device}", file=sys.stderr)
             for scene, rows in groups.items():
                 measured = rows[5:]  # Omit two verification frames and three warm-ups.
                 for row in measured:
-                    counts = tuple(row[c] for c in counts_fields)
+                    counts = tuple(row[c] for c in COUNTS)
                     if signatures.setdefault(scene, (device, *counts)) != (device, *counts):
                         raise ValueError(f"{path} device or workload changed for {scene}")
                     samples.writerow([run, scene, row["sample"], row["frame"], *counts,
@@ -113,8 +98,7 @@ def summarize(directory: Path, paths: list[Path], overdraw: bool) -> None:
 
 
 if __name__ == "__main__":
-    depth = sys.argv[1:2] == ["--overdraw"]
-    args = sys.argv[2:] if depth else sys.argv[1:]
-    if len(args) != 3 and (depth or len(args) != 5):
-        sys.exit("Usage: python3 benchmarks/tools/vrx_gpu_samples.py [--overdraw] OUTPUT_DIR RUN1.log RUN2.log [RUN3.log RUN4.log]")
-    summarize(Path(args[0]), list(map(Path, args[1:])), depth)
+    args = sys.argv[1:]
+    if len(args) not in (3, 5):
+        sys.exit("Usage: python3 benchmarks/tools/vrx_gpu_samples.py OUTPUT_DIR RUN1.log RUN2.log [RUN3.log RUN4.log]")
+    summarize(Path(args[0]), list(map(Path, args[1:])))

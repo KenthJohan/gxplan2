@@ -33,14 +33,11 @@ static PFN_vkGetDeviceProcAddr   next_device;
 static VkInstance                instance;
 static VkDevice                  device;
 static VkQueryPool               pool;
-#ifdef VRX_BENCH_OVERDRAW
-static VkQueryPool occlusion;
-#endif
-static VkCommandBuffer active;
-static double          ns_per_tick;
-static uint64_t        mask;
-static uint32_t        recordings;
-static unsigned        rendered[MAX_RECORDINGS];
+static VkCommandBuffer           active;
+static double                    ns_per_tick;
+static uint64_t                  mask;
+static uint32_t                  recordings;
+static unsigned                  rendered[MAX_RECORDINGS];
 
 #define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
 #define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
@@ -51,10 +48,6 @@ static unsigned        rendered[MAX_RECORDINGS];
 #endif
 
 #ifdef VRX_BENCH_SCALING
-#if defined(VRX_BENCH_POLICIES) && defined(VRX_BENCH_AUDIT)
-static VkBuffer     vertex_buffer, index_buffer;
-static VkDeviceSize first_vertex, first_index, vertex_offset, index_offset;
-#endif
 #ifndef VRX_BENCH_NO_DRAW_COUNTER
 static PFN_vkCmdDrawIndexed next_draw;
 static uint32_t             draws[MAX_RECORDINGS];
@@ -66,15 +59,6 @@ uint32_t first, int32_t base, uint32_t instance_base)
 	assert(cmd == active && indices == 3 && !instance_base);
 #ifdef VRX_BENCH_EXTERNAL
 	assert(first % 3 == 0 && base >= 0 && base % 3 == 0);
-#elif defined(VRX_BENCH_POLICIES)
-	uint32_t element = 3 * draws[recordings];
-	assert((!first || first == element) && (!base || base == (int32_t)element));
-#ifdef VRX_BENCH_AUDIT
-	/* Every mesh uses the same three local index values. Images alone
-	 * cannot detect a stale first index. Check both byte addresses. */
-	assert(count == 1 && vertex_offset + 20 * base == first_vertex + 20 * element);
-	assert(index_offset + 2 * first == first_index + 2 * element);
-#endif
 #else
 	assert(!first && !base);
 #endif
@@ -116,10 +100,6 @@ static void VKAPI_CALL bind_sets(VkCommandBuffer cmd, VkPipelineBindPoint point,
 }
 static void VKAPI_CALL bind_vertices(VkCommandBuffer cmd, uint32_t first, uint32_t count, const VkBuffer *buffers, const VkDeviceSize *offsets)
 {
-#ifdef VRX_BENCH_POLICIES
-	assert(first == 0 && count == 1 && buffers[0] == vertex_buffer);
-	vertex_offset = offsets[0];
-#endif
 #ifdef EXTERNAL_AUDIT
 	if (audit.enabled) {
 		assert(!first && count == 1 && *buffers == audit.vertices);
@@ -132,10 +112,6 @@ static void VKAPI_CALL bind_vertices(VkCommandBuffer cmd, uint32_t first, uint32
 }
 static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize offset, VkIndexType type)
 {
-#ifdef VRX_BENCH_POLICIES
-	assert(type == VK_INDEX_TYPE_UINT16 && buffer == index_buffer);
-	index_offset = offset;
-#endif
 #ifdef EXTERNAL_AUDIT
 	if (audit.enabled) {
 		assert(type == VK_INDEX_TYPE_UINT16 && buffer == audit.indices);
@@ -146,10 +122,6 @@ static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDevi
 	DEVICE_FN(CmdBindIndexBuffer)
 	(cmd, buffer, offset, type);
 }
-#endif
-
-#ifdef VRX_BENCH_MEMORY
-#include "vrx_gpu_memory.h"
 #endif
 
 static VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *allocator, VkInstance *out)
@@ -180,9 +152,6 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	if (result != VK_SUCCESS)
 		return result;
 	device = *out;
-#ifdef VRX_BENCH_MEMORY
-	adapter = physical;
-#endif
 #if defined(VRX_BENCH_SCALING) && !defined(VRX_BENCH_NO_DRAW_COUNTER)
 	next_draw = DEVICE_FN(CmdDrawIndexed);
 	assert(next_draw);
@@ -214,11 +183,6 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	.queryCount = MAX_RECORDINGS * QUERIES,
 	};
 	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &pool) == VK_SUCCESS);
-#ifdef VRX_BENCH_OVERDRAW
-	desc.queryType  = VK_QUERY_TYPE_OCCLUSION;
-	desc.queryCount = MAX_RECORDINGS;
-	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &occlusion) == VK_SUCCESS);
-#endif
 	printf("timestamp_device=%s\n", props.deviceName);
 	return VK_SUCCESS;
 }
@@ -333,10 +297,6 @@ static VkResult VKAPI_CALL begin(VkCommandBuffer cmd, const VkCommandBufferBegin
 	VkResult result = DEVICE_FN(BeginCommandBuffer)(cmd, info);
 	if (result == VK_SUCCESS) {
 		active = cmd;
-#ifdef VRX_BENCH_OVERDRAW
-		DEVICE_FN(CmdResetQueryPool)
-		(cmd, occlusion, recordings, 1);
-#endif
 		DEVICE_FN(CmdResetQueryPool)
 		(cmd, pool, recordings * QUERIES, QUERIES);
 		DEVICE_FN(CmdWriteTimestamp)
@@ -362,9 +322,6 @@ static void mark_render(VkCommandBuffer cmd)
 	if (!rendered[recordings] && regions[recordings])
 		copy_stamp(cmd, 3);
 #endif
-#ifdef VRX_BENCH_MEMORY
-	track_render(cmd);
-#endif
 #ifdef VRX_BENCH_SPLIT
 	/* End of pre-render commands, including barriers and transitions.
 	 * Measure the cost against the original pair of timestamps. */
@@ -388,20 +345,7 @@ static void VKAPI_CALL render(VkCommandBuffer cmd, const VkRenderPassBeginInfo *
 	mark_render(cmd);
 	DEVICE_FN(CmdBeginRenderPass)
 	(cmd, info, contents);
-#ifdef VRX_BENCH_OVERDRAW
-	DEVICE_FN(CmdBeginQuery)
-	(cmd, occlusion, recordings, VK_QUERY_CONTROL_PRECISE_BIT);
-#endif
 }
-#ifdef VRX_BENCH_OVERDRAW
-static void VKAPI_CALL end_render(VkCommandBuffer cmd)
-{
-	DEVICE_FN(CmdEndQuery)
-	(cmd, occlusion, recordings);
-	DEVICE_FN(CmdEndRenderPass)
-	(cmd);
-}
-#endif
 
 static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copies)
 {
@@ -412,17 +356,6 @@ static void VKAPI_CALL copy_buffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer d
 #ifdef VRX_BENCH_STAGING
 	if (!regions[recordings])
 		copy_stamp(cmd, 2);
-#endif
-#if defined(VRX_BENCH_POLICIES) && defined(VRX_BENCH_AUDIT)
-	/* Both reference and direct frames upload the complete vertex
-	 * and index arrays before the matrix and instance data. */
-	if (!regions[recordings]) {
-		vertex_buffer = dst;
-		first_vertex  = copies[0].dstOffset;
-	} else if (regions[recordings] == 1) {
-		index_buffer = dst;
-		first_index  = copies[0].dstOffset;
-	}
 #endif
 #ifdef EXTERNAL_AUDIT
 	audit_copy(src, dst, count, copies);
@@ -508,17 +441,8 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		printf(" end_interval_ns=%" PRIu64, interval);
 #endif
 #endif
-#ifdef VRX_BENCH_OVERDRAW
-		uint64_t passed;
-		assert(DEVICE_FN(GetQueryPoolResults)(device, occlusion, i, 1, sizeof(passed), &passed, sizeof(passed), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
-		printf(" passed=%" PRIu64, passed);
-#endif
 		putchar('\n');
 	}
-#ifdef VRX_BENCH_OVERDRAW
-	DEVICE_FN(DestroyQueryPool)
-	(device, occlusion, NULL);
-#endif
 #ifdef EXTERNAL_AUDIT
 	for (unsigned i = 0; i < recordings; ++i)
 		free(audit.uploads[i].pairs);
@@ -535,11 +459,6 @@ static PFN_vkVoidFunction intercept(const char *name)
 #define HOOK(symbol, fn)             \
 	if (!strcmp(name, "vk" #symbol)) \
 	return (PFN_vkVoidFunction)fn
-#ifdef VRX_BENCH_MEMORY
-	HOOK(AllocateCommandBuffers, allocate_commands);
-	HOOK(FreeCommandBuffers, free_commands);
-	HOOK(DestroyCommandPool, destroy_pool);
-#endif
 #ifdef VRX_BENCH_EXTERNAL
 	if (getenv("VRX_ASYNC_SUBMIT")) {
 		HOOK(QueueSubmit, submit_queue);
@@ -566,9 +485,6 @@ static PFN_vkVoidFunction intercept(const char *name)
 	HOOK(CmdBindVertexBuffers, bind_vertices);
 	HOOK(CmdBindIndexBuffer, bind_indices);
 #endif
-#endif
-#ifdef VRX_BENCH_OVERDRAW
-	HOOK(CmdEndRenderPass, end_render);
 #endif
 	HOOK(EndCommandBuffer, end);
 	HOOK(DestroyDevice, destroy);

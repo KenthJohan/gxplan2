@@ -71,7 +71,7 @@ def summarize(directory: Path, paths: list[Path]) -> None:
                         "submitted_fps", "completed_fps"])
         for index, (mode, path) in enumerate(zip(MODES, paths, strict=True)):
             run = 1 + index // 2
-            device, _, frames = paired_frames(path)
+            device, frames = paired_frames(path)
             devices.add(device)
             if len(devices) != 1:
                 raise ValueError(f"Device changed across runs: {devices}")

@@ -90,8 +90,8 @@ case ${3:-all} in
         arms=(7e live)
         bash "$bench/build.sh" "$build" "${arms[@]}"
         audit
-        grep -E '^(arm|7e|live),' docs/vrx-7f2/frames/audit.csv | cmp - "$out/audit.csv"
-        cmp docs/vrx-7f2/frames/outputs.sha256 "$out/outputs.sha256"
+        grep -E '^(arm|7e|live),' docs/data/vrx-7f2/frames/audit.csv | cmp - "$out/audit.csv"
+        cmp docs/data/vrx-7f2/frames/outputs.sha256 "$out/outputs.sha256"
         (cd "$build" && sha256sum *_spv.h) > "$out/shaders.sha256"
         ;;
     all)

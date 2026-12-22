@@ -1,13 +1,40 @@
-/* Only the installed, portable API. Expected live schedules and dependency
- * pairs are independent of declaration and access array positions. */
+/* Expected schedules and dependency pairs are independent of
+ * declaration and access array positions. */
 #include "variable_work.h"
 #include "copies.h"
+#include "../src/graph/execution.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+/* Both projections must agree even on diagnostics and copy intervals. */
+static vrx_graph_t *checked_graph(const vrx_logical_t *logical)
+{
+	vrx_graph_t *g = vrx_graph_build(logical);
+	char         expected[512];
+	snprintf(expected, sizeof(expected), "%s", vrx_logical_error());
+	vrx_execution_t *live = vrx_execution_build(logical);
+	assert(!!g == !!live && !strcmp(vrx_logical_error(), expected));
+	if (!g)
+		return NULL;
+	assert(live->count == g->live_count);
+	for (uint32_t i = 0; i < live->count; ++i) {
+		const vrx_step_t       *step  = live->steps + i;
+		const vrx_work_group_t *group = g->schedule[i];
+		assert(logical->groups + step->group == group);
+		bool cut = false;
+		if (group->work->kind == VRX_WORK_COPY)
+			for (size_t j = 0; j < g->dependency_count; ++j)
+				if (g->dependencies[j].before == group->work->id && (g->dependencies[j].reasons & VRX_DEP_ORDER))
+					cut = true;
+		assert(cut == step->order_after);
+	}
+	free(live);
+	return g;
+}
 
 static vrx_region_t bytes(uint64_t backing, uint32_t first, uint32_t count)
 {
@@ -23,7 +50,7 @@ static void verify(const vrx_logical_desc_t *d, const vrx_work_id_t *order, size
 const vrx_dependency_t *deps, size_t pairs)
 {
 	vrx_logical_t *l = vrx_logical_build(d);
-	vrx_graph_t   *g = l ? vrx_graph_build(l) : NULL;
+	vrx_graph_t   *g = l ? checked_graph(l) : NULL;
 	if (!g)
 		fprintf(stderr, "%s\n", vrx_logical_error());
 	assert(g && g->live_count == count && g->dependency_count == pairs);
@@ -40,7 +67,7 @@ const vrx_dependency_t *deps, size_t pairs)
 static void reject(const vrx_logical_desc_t *d, const char *reason, const char *a, const char *b)
 {
 	vrx_logical_t *l = vrx_logical_build(d);
-	assert(l && !vrx_graph_build(l));
+	assert(l && !checked_graph(l));
 	vrx_logical_free(l);
 	const char *error = vrx_logical_error();
 	assert(strstr(error, reason) && strstr(error, a) && strstr(error, b));
@@ -302,7 +329,7 @@ static void partial_ranges(void)
 		uses[6]          = storage(3, VRX_READ, bytes(4, read * 4, 4));
 		vrx_logical_t *l = vrx_logical_build(&d);
 		assert(l);
-		vrx_graph_t *g = vrx_graph_build(l);
+		vrx_graph_t *g = checked_graph(l);
 		assert(g);
 		unsigned seen = 0;
 		for (size_t i = 0; i < g->live_count; ++i) {
@@ -465,9 +492,9 @@ static void combined_reasons(void)
 	uses[0].range          = v.extent;
 	vrx_logical_t *logical = vrx_logical_build(&d);
 	assert(logical);
-	vrx_graph_t *first = vrx_graph_build(logical);
+	vrx_graph_t *first = checked_graph(logical);
 	assert(first);
-	vrx_graph_t *second = vrx_graph_build(logical);
+	vrx_graph_t *second = checked_graph(logical);
 	assert(second && second->live_count == 2);
 	vrx_graph_free(second);
 	assert(first->live_count == 2 && first->schedule[0]->work->id == 3 && first->schedule[1]->work->id == 1);

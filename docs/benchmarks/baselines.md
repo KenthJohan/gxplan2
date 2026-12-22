@@ -23,7 +23,7 @@ Times are nanoseconds. Positive deltas mean more elapsed time. The table uses ar
 
 ### Milestone 4 comparison
 
-The instrumented before build used revision `6ac46f7` with producer, dispatch and gather timestamps. M4 used the working tree based on that revision on 2026-12-13. Both used the same compiler flags, machine, SDL doubles and verification loop. The original snapshots remain unchanged. The old reference mode used a comparison sort and the optimized path used global radix, with ranked comparison sorting in both modes for alpha and painter cases. M4 uses the same phase scheduler for both modes, with the CPU oracle providing an independent order check. The additional clock reads are visible on very short frames.
+The [instrumented before build](../data/vrx-milestone-4-before.csv) used revision `6ac46f7` with producer, dispatch and gather timestamps. M4 used the working tree based on that revision on 2026-12-13. Both used the same compiler flags, machine, SDL doubles and verification loop. The original snapshots remain unchanged. The old reference mode used a comparison sort and the optimized path used global radix, with ranked comparison sorting in both modes for alpha and painter cases. M4 uses the same phase scheduler for both modes, with the CPU oracle providing an independent order check. The additional clock reads are visible on very short frames.
 
 | CSV scene | Workers | M1 ns | M3 ns | Instrumented before ns | M4 ns | M4 vs M3 | M4 vs M1 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -50,10 +50,10 @@ The [runner](../../benchmarks/README.md#cpu-baseline) uses a persistent pool eve
 
 | Raw trials | First run | Repeat |
 |---|---|---|
-| Instrumented global radix | [Before 1](../vrx-milestone-4-before-1.csv.gz) | [Before 2](../vrx-milestone-4-before-2.csv.gz) |
-| Phase compiler | [After 1](../vrx-milestone-4-after-1.csv.gz) | [After 2](../vrx-milestone-4-after-2.csv.gz) |
+| Instrumented global radix | [Before 1](../data/vrx-milestone-4-before-1.csv.gz) | [Before 2](../data/vrx-milestone-4-before-2.csv.gz) |
+| Phase compiler | [After 1](../data/vrx-milestone-4-after-1.csv.gz) | [After 2](../data/vrx-milestone-4-after-2.csv.gz) |
 
-The [per-run summary](../vrx-milestone-4-percentiles.csv) reports independent medians, nearest-rank P95 and P99 for all nine intervals. The [summary script](../../benchmarks/tools/vrx_percentiles.py) uses sorted observations 51, 96 and 100. Avoid adding stage medians. Startup is a single creation-to-ready duration per group outside the steady-state interval. Recording measures the longest worker loop. Synchronization measures remaining dispatch and completion time, including skew. Speedup divides that build's one-worker recording median by its N-worker median.
+The [per-run summary](../data/vrx-milestone-4-percentiles.csv) reports independent medians, nearest-rank P95 and P99 for all nine intervals. The [summary script](../../benchmarks/tools/vrx_percentiles.py) uses sorted observations 51, 96 and 100. Avoid adding stage medians. Startup is a single creation-to-ready duration per group outside the steady-state interval. Recording measures the longest worker loop. Synchronization measures remaining dispatch and completion time, including skew. Speedup divides that build's one-worker recording median by its N-worker median.
 
 Both workloads use 100,000 indexed draws and a single physical pass. The identical scene has one phase and one state. The phases scene has four interleaved groups, one pipeline per group and 256 deterministic materials. The old global key used pipeline, material and logical ID. M4 declares phases in pipeline order with constant depth and uses the same IDs for ties. Both produce the identical expanded sequence and 1,024 optimized draws in the four-phase workload. Alpha and painter order have separate [correctness tests](../../vendor/vrx/tests/compiler.c) and use dedicated policies in the standard series.
 
@@ -105,7 +105,7 @@ The mixed scene used 8 MiB of vertices, 2 MiB of indices and 6 MiB of storage. T
 
 ## Milestone 5 comparison
 
-The code baseline was `ce4fd9a` on 2026-12-13. The working tree based on `fadd9ad` used the same machine, SDL doubles and flags. The [standard snapshot](../vrx-milestone-5.csv) adds fragmented and interleaved writes and two small draw cases. The original 24 rows match [M4](../vrx-milestone-4.csv) for logical work, emitted draws, batches, pipeline and material changes, requests, physical copies and bytes. All 22 shared [M1](../vrx-baseline.csv) rows retain the same inputs, draw counts, instances and useful payload. The GPU runner's CPU repeat reproduced command counts and footprints for all 32 rows.
+The code baseline was `ce4fd9a` on 2026-12-13. The working tree based on `fadd9ad` used the same machine, SDL doubles and flags. The [standard snapshot](../data/vrx-milestone-5.csv) adds fragmented and interleaved writes and two small draw cases. The original 24 rows match [M4](../data/vrx-milestone-4.csv) for logical work, emitted draws, batches, pipeline and material changes, requests, physical copies and bytes. All 22 shared [M1](../data/vrx-baseline.csv) rows retain the same inputs, draw counts, instances and useful payload. The GPU runner's CPU repeat reproduced command counts and footprints for all 32 rows.
 
 Optimized begin-through-compile times in ns, median CPU trial of five after one warm-up. These parallel rows include thread creation and join.
 
@@ -128,7 +128,7 @@ One-worker identical recording rose from 14.00 to 17.97 ns per draw and compilat
 
 ### Compiler timing and trust boundaries
 
-Before any restructuring we saved an [unchanged control](../vrx-milestone-5-control.csv.gz), [instrumented persistent trials](../vrx-milestone-5-before-1.csv.gz) and [instrumented standard trials](../vrx-milestone-5-before.csv). The old implementation interleaved operations. Its lookup timer surrounded each registry lookup in slice validation. Its reservation timer surrounded each generated table reservation. Its copy timer surrounded each physical copy decision. We subtracted these nested times from validation, instance gathering and emission respectively. The old timing build was retained for a [repeat](../vrx-milestone-5-before-2.csv.gz) between [M5 run 1](../vrx-milestone-5-after-1.csv.gz) and [M5 run 2](../vrx-milestone-5-after-2.csv.gz).
+Before any restructuring we saved an [unchanged control](../data/vrx-milestone-5-control.csv.gz), [instrumented persistent trials](../data/vrx-milestone-5-before-1.csv.gz) and [instrumented standard trials](../data/vrx-milestone-5-before.csv). The old implementation interleaved operations. Its lookup timer surrounded each registry lookup in slice validation. Its reservation timer surrounded each generated table reservation. Its copy timer surrounded each physical copy decision. We subtracted these nested times from validation, instance gathering and emission respectively. The old timing build was retained for a [repeat](../data/vrx-milestone-5-before-2.csv.gz) between [M5 run 1](../data/vrx-milestone-5-after-1.csv.gz) and [M5 run 2](../data/vrx-milestone-5-after-2.csv.gz).
 
 Per-lookup timing adds 600,000 clock reads for 100k indexed draws. At eight workers the old identical serial median changed from 2.484 ms to 16.256 ms and four phases from 3.736 ms to 17.182 ms. Those instrumented lookup and validation figures include substantial clock overhead. Use the unchanged control for elapsed-time comparisons. The M5 compiler times whole stages.
 
@@ -160,7 +160,7 @@ The remainder includes sealing, useful-range indexing, list setup, final account
 
 ### Persistent compiler workloads
 
-Same [100k workload definitions](#persistent-worker-comparison), with 1, 2, 4 and 8 persistent recording workers and serial compilation throughout. The [percentiles](../vrx-milestone-5-percentiles.csv) cover 4,040 trials across five runs. Startup is separate. Times below are milliseconds for the first M5 run. Speedup measures recording alone.
+Same [100k workload definitions](#persistent-worker-comparison), with 1, 2, 4 and 8 persistent recording workers and serial compilation throughout. The [percentiles](../data/vrx-milestone-5-percentiles.csv) cover 4,040 trials across five runs. Startup is separate. Times below are milliseconds for the first M5 run. Speedup measures recording alone.
 
 | Scene | Workers | Speedup | Control serial | M5 serial | Total median | P95 | P99 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -177,7 +177,7 @@ At eight workers the repeat measured 2.455 ms serial and 2.837 ms total for iden
 
 ### Draw choice and representation
 
-The [pre-change pair test](../vrx-milestone-5-pairs-before.csv) used the M4 harness with two identical inputs, toggling only permission to combine. Both optimized paths transferred 160 bytes in one copy. Median CPU time over 101 trials after one warm-up went from 821 to 661 ns. On M5 the corresponding medians were 852 and 842 ns. The small M5 difference is close to clock resolution. Combining saves one draw, one request and 20 command bytes after binding deduplication. Use two compatible inputs as the threshold. This measures CPU cost and command size. It does not establish a GPU crossover.
+The [pre-change pair test](../data/vrx-milestone-5-pairs-before.csv) used the M4 harness with two identical inputs, toggling only permission to combine. Both optimized paths transferred 160 bytes in one copy. Median CPU time over 101 trials after one warm-up went from 821 to 661 ns. On M5 the corresponding medians were 852 and 842 ns. The small M5 difference is close to clock resolution. Combining saves one draw, one request and 20 command bytes after binding deduplication. Use two compatible inputs as the threshold. This measures CPU cost and command size. It does not establish a GPU crossover.
 
 Indexed T1 shrank from 88 to 80 B. Array T1 remains 136 B. Full 64-bit vertex and index handles and both byte ranges remain in T1 and T2. Frame storage identity is implicit in the sealed indexed packet. [Lifetime tests](../../vendor/vrx/tests/resources.c) reject old slices even at identical offsets and verify retirement after slot reuse. [Range tests](../../vendor/vrx/tests/stream.c) check alignment, usage, count and coverage. Each phase uses 64 B plus 20 B per planned draw on this machine. A physical copy plan uses 32 B per copy in addition to encoded commands. Unused capacity is excluded.
 
@@ -192,7 +192,7 @@ The unique case has no combined batches. In the other three rows each emitted dr
 
 ### Destination patterns
 
-All three [write patterns](../vrx-milestone-5.csv) contain 8,192 five-byte writes, 40,960 useful bytes and 65,536 transferred bytes with initialized tails (62.5% useful). The independent oracle replays each request into destination images and compares every byte, including untouched gap sentinels. Both modes preserve write order.
+All three [write patterns](../data/vrx-milestone-5.csv) contain 8,192 five-byte writes, 40,960 useful bytes and 65,536 transferred bytes with initialized tails (62.5% useful). The independent oracle replays each request into destination images and compares every byte, including untouched gap sentinels. Both modes preserve write order.
 
 | Pattern | Reference copies | Optimized copies | Reference planning ns | Optimized planning ns | Optimized peak B |
 |---|---:|---:|---:|---:|---:|
@@ -206,7 +206,7 @@ Copy planning includes freezing requests and constructing the physical plan. T2 
 
 The SDL Vulkan demo ran at 800 × 600 on a GeForce RTX 5080 with driver 620.73.04. Each milestone reports medians across twelve frames. CPU frame time includes waits. GPU timestamps span the command buffer, including rendering.
 
-| Metric | M1 | M2 | M3 | [M4 samples](../vrx-milestone-4-gpu.csv) | [M5 samples](../vrx-milestone-5-gpu.csv) |
+| Metric | M1 | M2 | M3 | [M4 samples](../data/vrx-milestone-4-gpu.csv) | [M5 samples](../data/vrx-milestone-5-gpu.csv) |
 |---|---:|---:|---:|---:|---:|
 | GPU command buffer (ns) | 10,048 | 9,984 | 10,832 | 8,208 | 9,088 |
 | CPU frame (ms) | 15.19 | 16.55 | 14.85 | 16.03 | 15.00 |

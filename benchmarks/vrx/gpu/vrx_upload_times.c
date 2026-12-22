@@ -1,11 +1,6 @@
 #include "vrx_upload_times.h"
 #include "../../../vendor/vrx/src/backend/sdlgpu/internal.h"
 #include <SDL3/SDL_timer.h>
-#ifdef VRX_BENCH_REPLAY
-#include "vrx_direct_sdl.h"
-replay_state_t replay_state;
-bool           direct_sdl;
-#endif
 
 extern __typeof__(SDL_WaitForGPUFences)                      __real_SDL_WaitForGPUFences;
 extern __typeof__(SDL_SubmitGPUCommandBufferAndAcquireFence) __real_SDL_SubmitGPUCommandBufferAndAcquireFence;
@@ -40,10 +35,7 @@ bool __wrap_vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuf
 {
 	uint64_t start = SDL_GetTicksNS();
 	bool     ok =
-#ifdef VRX_BENCH_REPLAY
-	direct_sdl ? record_sdl(backend, cmd, target) :
-#endif
-	             __real_vrx_t2_sdlgpu_replay(backend, cmd, target, frame);
+	__real_vrx_t2_sdlgpu_replay(backend, cmd, target, frame);
 	upload_times.replay = SDL_GetTicksNS() - start;
 	return ok;
 }

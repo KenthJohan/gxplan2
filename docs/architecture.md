@@ -25,25 +25,23 @@ flowchart TD
 
 ## Target layout
 
-The following tree shows the target layout under `vendor/vrx/`. File names illustrate where responsibilities belong. Introduce files when the implementation needs them.
+Under `vendor/vrx/`, keep portable contracts separate from native setup.
+The [implemented modules](#current-recording-and-ordering) share one compiler.
+Lifetime analysis and transient pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
 
 ```text
-include/
-  vrx.h
-  vrx/
-    vrx_frame.h       vrx_encoder.h    vrx_pass.h      vrx_phase.h
-    vrx_resource.h    vrx_buffer.h     vrx_texture.h   vrx_geometry.h   vrx_logical.h   vrx_graph.h   vrx_compute.h
-    vrx_renderer.h     vrx_backend.h    vrx_sdlgpu.h    vrx_vulkan.h    vrx_pipeline.h
+include/vrx.h           portable entry point
+include/vrx/            public contracts and backend-specific headers
 src/
-  recording/    encoder.c   logical.c   stream.c     arena.c
-  compiler/     compile.c   schedule.c   graph.c   validate.c   sort.c       batch.c   instances.c   coalesce.c   emit.c
-  resources/    registry.c  bindings.c  compute.c  versions.c   upload.c     frame_allocator.c      retirement.c   transient.c
-  graph/        graph.c     dependencies.c   execution.h    lifetime.c
-  renderer.c
-  backend/      device.h    internal.h   compute.c   submit.c    validate.c
-    sdlgpu/     renderer.c   submit.c     replay.c
-    vulkan/     device.c     target.c     renderer.c   descriptors.c   compute.c   submit.c   replay.c
-  vrx_t2.h      t2.c
+  recording/            logical descriptions and typed worker packets
+  graph/                dependencies, live order and future lifetime analysis
+  compiler/             ordering, batching, physical planning and T2 emission
+  resources/            identity, allocation, uploads and future transient pools
+  backend/              common validation, submission and retirement
+    sdlgpu/             SDL GPU execution
+    vulkan/             Vulkan execution
+  renderer.c            managed frame and registration ownership
+  vrx_t2.h, t2.c        private command definitions
 ```
 
 ## Target system architecture
@@ -89,11 +87,16 @@ flowchart TD
 
 For example, the main view can sample a completed minimap texture while its refresh waits. The composition draw still runs each frame. Skipping that draw after clearing the target would remove the minimap.
 
-**Selection.** The application identifies a logical update and declares which newer requests can supersede it. A deadline limits how long the request may wait. Each reader independently bounds the age of its input, measured from the frame whose data produced it. Reuse and late completion do not reset age. A missing, invalidated or expired result forces a fresh producer for a required reader. If execution fails, report failure and leave the invalid result unavailable.
+Resolve deadlines, permitted supersession and freshness for every reader before
+ranking legal choices. Age starts at the source frame. Late completion and
+reuse never reset it. Missing, invalidated or expired input forces fresh work
+for a required reader. Count shared prerequisites once. Budget CPU and GPU
+separately. Preserve order and side effects.
 
-Resolve these requirements across all readers before spending the remaining budget. Include the cost of prerequisites and count shared producers once. Priority only ranks legal choices. It cannot change painter order, cross a side effect or discard a required write. Use the selected versions to determine live work and verify the resulting accesses against recorded bindings. Compare estimated CPU and GPU demand separately because execution can overlap.
-
-**Ownership.** Retain logical descriptions, pending request identities and versioned outputs. Record fresh T1 packets and compile fresh T2 commands using the current frame's inputs, slots and pins. Only successful completion makes a produced version eligible for reuse in later frames. Reject obsolete completions after invalidation or replacement. Keep each allocation alive until its last in-flight reader or writer retires, even after a newer version becomes available. See the [current frame lifecycle](#current-frame-lifecycle).
+Retain requests, descriptions and versioned outputs across frames. Rebuild
+T1, T2 and bindings for the [current generation](#current-frame-lifecycle).
+Only successful, still-valid completions become reusable. Even superseded
+allocations survive their last in-flight reader or writer.
 
 ## Target module dependencies
 
@@ -130,28 +133,11 @@ flowchart LR
 
 ## Target compilation pipeline
 
-Join producers before gathering packets. Resolve legal pass order before sorting within phases. Strict phases still allow adjacent batches that preserve observable order. The compiler uses the explicit sequence or the live graph schedule. Physical pass merging remains future work.
-
-```mermaid
-flowchart TD
-    Gather[Gather keys and phase counts in worker order] --> Validate[Validate contiguous ranges against one pinned snapshot and join]
-    Validate --> Schedule[Schedule live work]
-    Schedule -->|Copies and compute| Positions[Pin buffers and pipelines at each operation index]
-    Positions --> Copies
-    Schedule -->|Render work| Partition[Partition by phase and ordering boundary]
-    Partition --> Policy{Phase policy}
-    Policy -->|Strict| Keep[Preserve logical sequence]
-    Policy -->|Sorted| Sort[Sort by phase key]
-    Policy -->|Order independent| Bin[Group by compatible state]
-    Keep --> Batch[Batch compatible draws]
-    Sort --> Batch
-    Bin --> Batch
-    Batch --> Plan[Join phase jobs and reserve ordered table storage]
-    Plan --> Selections[Snapshot ordered indexed inputs and render group boundaries]
-    Selections --> GatherData[Fill disjoint instance ranges and join before freeze]
-    GatherData --> Copies[Coalesce dependency-safe copies]
-    Copies --> Emit[Encode ordered T2 inline or in disjoint byte ranges]
-```
+Extend the [current compiler](#current-recording-and-ordering) after it has a
+legal live order. [Milestone 8](../TODO.md#8-optimize-physical-passes-and-transient-memory)
+adds lifetime intervals and physical planning before merging passes or
+reusing transient storage. Preserve logical group boundaries through emission
+and independent submission validation.
 
 ## Current logical declarations
 
@@ -192,13 +178,17 @@ flowchart TD
 | [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
 | [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a joined host request or a frozen upload in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
 
-The [graph API](../vendor/vrx/README.md#dependencies-and-liveness) first matches accesses by version, even before allocation. Disjoint producers let the graph sum their intersections with each read. A complete image read requires coverage of the mip and layer rectangle for each selected aspect. The [visibility fixture](../vendor/vrx/tests/support/variable_work.h) selects both a count and a guarded prefix. Their producer stays live even without a draw because the overflow flag is observable.
+[Version coverage](../vendor/vrx/README.md#dependencies-and-liveness) determines
+which producers survive. Only uncovered fragments of a partial update reach
+the predecessor. Roots include observable effects such as the [visibility
+overflow flag](../vendor/vrx/tests/support/variable_work.h). After culling,
+overlapping uses of the same allocation constrain reuse. Entry values must
+exist at entry and exported ranges must survive through exit.
 
-A [partial update](../vendor/vrx/README.md#scheduled-copies) names the previous version of the same buffer extent. Analysis visits descendants before their parents. For each read or root it intersects the requested range with the new writes in offset order. Only uncovered fragments propagate to the parent. This preserves the dependencies of untouched bytes and allows a completely superseded producer to disappear.
-
-Different versions can share backing storage. The graph compares live uses by allocation and subrange after culling. An earlier writer and each reader of the overwritten region must precede reuse. An initialized input is available at entry and a rooted output must survive through exit. Ambiguous overwrites fail. A second topological traversal includes the storage constraints. The result retains logical pass, phase and group identities.
-
-The public query sorts live dependencies and combines reason bits per pair. The [compiler](#current-recording-and-ordering) takes the same live order. Before releasing adjacency, analysis marks each copy with an outgoing order edge to live work, including paths across culled groups. Lowering uses those marks to end copy merges. Explicit frames skip analysis.
+Public inspection publishes sorted pairs with combined reasons. The compiler
+receives only live indices and copy cuts, including order paths across dead
+groups. [Graph tests](../vendor/vrx/tests/graph.c) compare both projections.
+Explicit frames bypass analysis.
 
 ## Current recording and ordering
 
@@ -297,31 +287,36 @@ Phase plan on x86-64
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
 ```
 
-For [graph frames](../vendor/vrx/README.md#graph-compilation) the header indexes the work table. At producer join the compiler checks the complete recording in logical sequence, including culled groups. The [graph schedule](#current-logical-declarations) fixes live order before physical phase assignment. The compiler copies only live references to the other span and rebuilds offsets. An intervening pass, copy or dispatch can separate two groups belonging to the same phase. They can never sort or batch together. Each load names the version currently stored on the single frame color target.
+**Scheduling.** After the producer join, seal packets and reservations. Check
+references in arena order against a pinned snapshot. [Graph compilation](../vendor/vrx/README.md#graph-compilation)
+matches packet sequences, versions and effects before lowering live groups.
+The explicit path uses array order. Sequence numbers must be unique within
+the applicable ordering scope. Preserve strict order, phase cuts and isolated
+effects. Compatible adjacent draws can batch up to the device limit. Retain
+bindings across phases only while compatible.
 
-Each plan references an ordered half-open packet range. Its first packet supplies immutable bindings. The skip and count select a subrange of the expanded instances. This lets a split start partway through a packet. [Shader permissions](../vendor/vrx/README.md#draw-contract) govern both splitting and combining. Only ordered assembly writes shared allocation heads or publishes the T2 list. A phase job writes exclusively to its own span and result vector. The [executor contract](../vendor/vrx/README.md#parallel-compilation) lets applications reuse joined producer threads. The [planning tests](../vendor/vrx/tests/planning.c) rotate assignments and delay a worker, including on failure. There is no process-global pool. The coordinator joins the entire dispatch before reading results or reclaiming reservations.
+**Planning.** Each batch references a half-open packet span. Its first packet
+supplies immutable bindings. Assign generated tables in execution order.
+Keep the [original indexed selections](../vendor/vrx/README.md#draw-contract)
+on the CPU across splits and combinations. Check owner, generation, layout,
+useful coverage and record alignment relative to the reservation origin even
+on cache hits. See [scheduled validation](#scheduled-buffer-transfers).
 
-Validation and instance jobs divide the packet count into up to eight contiguous slices. Validation reads the original arena order. Instance generation uses the same range arithmetic on the ordered phase spans after allocation. When all packets are indexed and have one validated instance, ordered packet rank gives the exact output rank. Jobs write from the first request of each nonempty phase and can cut through a long batch even with depth sorting or different meshes. Otherwise the job containing a batch’s first packet owns all its records, including splits. This can leave imbalance on variable-size inputs. The first owned general batch is found by binary search. No shared cursor advances during gathering.
+**Parallel work.** The caller supplies a synchronous executor. Independent
+phase jobs own ordering and batching. Validation slices follow arena order.
+Instance writers split by rank for one instance per packet. Otherwise the
+job owning the batch start writes its records, which can create imbalance.
+Join all started jobs before consuming results or rolling back. See
+[dispatch decisions](engineering-findings.md#which-optimizations-earned-their-place)
+and [failure tests](../vendor/vrx/tests/planning.c).
 
-The [emitter](../vendor/vrx/src/compiler/emit.c) uses one encoding walk for inline growth, exact counting and bounded writes. The [measured policy](benchmarks/emission.md#parallel-emission) selects by planned draw count and worker budget. Each interior cut is immediately after a draw, before any following pass transitions. Its cursor points to the next batch in that phase, possibly one past the end. The previous packet and immutable sampler count fully describe the established bindings. A change of pipeline or layout invalidates the snapshot. The first range owns the upload prefix and all operations through the first pass begin. Each cut saves the next operation index. The range after a pass’s last draw owns that pass end, following device copies, dispatches and any empty passes up to the next draw. The last range emits all trailing operations.
-
-Each sizing job counts exactly the same opcodes it will write. After the join, the coordinator computes checked exclusive byte offsets and reserves once. Writers have private counters and no authority to grow the list. Each must finish at its assigned end. The coordinator joins, reduces counts and publishes the length. Any failed dispatch joins all started jobs before rollback. The inline path can grow at any command and requires no counting pass.
-
-Ordering and batching stripe whole phases by physical index. The [measured thresholds](benchmarks/parallelism.md#dispatch-thresholds) use packets outside the largest stripe as an estimate of work that can overlap. A batch job builds counters in a local copy of the plan and publishes the vector and its ownership even on failure. The scheduler, validation reduction and allocation heads stay on the calling thread.
-
-The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal instance buffer before replacing its handle with the frame identity implicit in T1.
-
-The compiler validates each gathered reference once in worker arena order. Each worker can reuse an exact geometry match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For indexed inputs the worker resolves the pipeline and checks the full instance slice within a single reservation. An allocation supplies a one-based owner index into the sealed layout and request log. The storage handle supplies the generation. The compiler and submission validator each cache the last owner's bounds until the pipeline changes. Both check every address relative to the reservation origin, including cache hits. The graph selects the count times the declared stride and compilation checks that stride against the pipeline.
-
-A separate traversal of the ordered live packets retains the intended selections on the CPU. Submission advances through them across combined and split draws, checking actual payload offsets, sequence, local ID and zero fields before unmap. A valid record elsewhere in the same reservation cannot replace a selected one. Copy and compute operations can replace the selected bytes without changing their owner.
-
-Gathering also counts phases when there are several. It records whether the original order already follows the schedule. Validation always sees the unpermuted references. Interleaved inputs need one stable backward scatter using the prefix ends. Each phase owns two equal, disjoint slices of the reference arrays. The phase plan selects the live slice after placement and radix passes. A sorted subinterval must stay in the phase’s live slice.
-
-The low 32 bits of the gathered key establish unique sequence across all workers in a phase. A strict increase proves uniqueness immediately. Otherwise the compiler removes common low bits to compute an exact rank relative to the minimum ID. When the span fits exactly, a cleared slot per rank detects collisions. Sparse ranges use stable radix and adjacent comparisons. The upper 32 bits hold pipeline and material. With zero depth the compiler can use them directly. A boundary stays in effect even if its first draw moves.
-
-Optimized state runs require identical indexed geometry and batchable flags, one instance per packet and zero depth within the ordered interval. Validation proves geometry within each slice by tracking the last cache miss. Reduction compares the first geometry of each uniform slice. Gather supplies layout and depth facts. If the frame proof fails, a phase without cuts can check its own packets before sorting. With cuts, check the individual logical intervals after sequence ordering. Effects stay isolated even when the frame proof succeeds.
-
-Each ordered interval publishes its exclusive end and eligibility at its first offset in the unused span. Radix scratch for subsequent intervals starts at their own offsets. The batch job consumes these descriptors and compares adjacent state keys or the full packet fields up to each end. Both paths enforce the instance limit. Keys never appear in T1. A phase transition stops batching and can retain compatible bindings. The current backend supports one frame color target. All phases of one explicit pass share its attachment operations. An explicit load requires a stored result.
+**Emission.** One [encoding walk](../vendor/vrx/src/compiler/emit.c) supports
+inline growth, exact sizing and bounded writes. Parallel ranges cut after
+draws. Each starts with the binding snapshot and next operation index.
+The first owns entry uploads, the next owns any transitions after a cut and
+the last owns trailing operations. After sizing, reserve once and give each
+writer an exclusive byte range. Publish length only after every writer
+finishes at its assigned end.
 
 ## Current upload path
 
@@ -402,19 +397,37 @@ Index GPU         [0,6) indices  [6,8) zeros
 Storage GPU       [0,64) matrix  [64,80) instance record
 ```
 
-The [private Vulkan experiment](../vendor/vrx/README.md#native-vulkan) also supports different writer mappings for storage producers and the generated suffix. Setup requires mirrored source partitions and selects coherent memory for each mapped allocation. The resource plan records slot-relative pointers while Vulkan owns their buffers. Only frame storage can select a mapped GPU destination. Publication follows successful validation. A T2 upload crossing the producer high water splits there when the routes differ. No validated span crosses an unowned gap. Direct writes use the selected slot in the destination and finish before queue submission. Cancellation discards their logical contents. Slot fences cover every source and destination, including submissions with zero native copies.
+Here the staging high water is 1,616 B for 148 occupied bytes. Gaps never
+transfer. Producer reservations assign both heads and log indices. Only
+the coordinator can claim the sealed table suffix. The final claim certifies
+its own count and byte extent. Other joins require both addresses checked.
+Preserve ordering within each destination and keep the original logical
+requests for validation.
 
-The staging high water in this example is 1,616 B. Occupied staging is 148 B. Unused partition space never enters a transfer. Each block element owns its four-byte-rounded transfer extent. A stride gap is outside that extent. The producer lock assigns both heads and log indices. After sealing, only the coordinator can claim capacity. It checks the combined table count and byte extent before advancing either aligned head. The compiler records each table separately, advancing source and destination by whole 16-byte records. The allocator records the final claim's request count and length. Only that claim can use its first table offsets and exact total length. Earlier reservations need both addresses checked at every join. This excludes the gap before the first record. The backend still consumes the whole logical log and checks each table against its draw. Producer join publishes the disjoint writes. The compiler can change transfer order between distinct buffers because the three frame resources cannot alias and share one pre-render interval. It preserves order inside each buffer, including overlapping writes. The storage suffix follows scheduled draw order. The backend checks the frozen mapping while separately looking up tables in the original log.
+The [private Vulkan placement controls](../vendor/vrx/README.md#native-vulkan)
+can use separate coherent mappings for producers and generated tables.
+Split physical transfers at route changes. Only entry values can publish
+directly before submission. Fences protect each slot even with no native
+copies.
 
 ### Scheduled buffer transfers
 
-The entry log publishes initial values and generated tables. A separate frozen array holds one entry per live group in graph order. Each [copy](../vendor/vrx/README.md#scheduled-copies) keeps its exact operands. The first request of a merged run records the emitted length and the others keep their original ranges for validation. Only consecutive eligible copies can join. A dispatch between adjacent updates prevents merging even with no renders. A graph pass begin carries the work ID so the validator can distinguish groups with equal attachment actions and draw counts.
+Entry uploads publish initial values and generated tables. Graph compilation
+freezes one operation per live group. [Copies](../vendor/vrx/README.md#scheduled-copies)
+can merge only within an eligible uninterrupted interval. A dispatch can
+separate two copies even when there are no draws.
 
-Each scheduled render also stores the exclusive end of its [indexed selections](../vendor/vrx/README.md#draw-contract). The compiler walks the ordered live packets and counts each indexed input once, regardless of how many physical draws consume it. At group end the validator checks the planned draw count and the number of completed inputs and requires the local instance counter to be zero. A valid address can refer to a different version across a copy or dispatch, so these checks run before unmap.
+Before unmapping, submission checks the frozen operations independently
+against T2 and pinned resources. Render groups must match work ID, draw
+count and cumulative completed indexed inputs with no partial input. A
+correct address can hold the wrong version across an overwrite.
+[Compute checks](../vendor/vrx/README.md#compute-and-synchronization)
+cover pipeline generation, group counts and storage slices.
 
-Each [dispatch](../vendor/vrx/README.md#compute-and-synchronization) freezes a pipeline generation, group counts and storage slices. Submission walks the frozen sequence independently of T2, checks the operands against pinned resources and rejects missing, moved or extra operations before unmapping. The plan needs no application declarations after compilation. The explicit frame path retains its upload prefix and ordinary pass encoding.
-
-SDL GPU uses distinct copy, compute and render passes in one command buffer with destination cycling disabled. Vulkan orders transfers against preceding transfers and graphics fetches. Before each dispatch, a queue barrier waits for earlier readers and makes transfer and shader writes visible to compute. Afterward, shader writes become visible to transfers, indirect reads and graphics fetches. The next dispatch supplies the compute-to-compute barrier. These dependencies cover earlier submissions and also serialize independent operations. Only entry uploads may take a mapped route. Native indirect commands and cross-queue execution remain future work.
+SDL records separate copy, compute and render passes without destination
+cycling. Vulkan orders transfers, shader writes and subsequent readers
+with queue barriers. Both use a single queue. Cross-queue overlap and
+native indirect draws remain future work.
 
 ## Current renderer ownership
 
@@ -505,7 +518,13 @@ stateDiagram-v2
     Blocked --> [*] : Finalize after device idle
 ```
 
-Sealing rejects new packets and producer allocations even after a failed compile. Compiler reservations are legal only while sealed. Recompilation retains producer reservations, rebuilds the schedule and generated requests, and gives the plan a new revision. A missing swapchain texture skips the entire list, including independent exports and effects. The backend drops all recording pins, fences an empty submission and advances the slot. Both APIs report `VRX_FRAME_SKIPPED`. Graph submission returns false so a caller cannot publish a skipped result. Explicit frames retain their successful skip convention. Live schedules without renders bypass acquisition. Partial replay and failed presentation after submission retain references through the slot fence. A successful present can still be waiting on its semaphore after that fence signals. See the [native target lifecycle](#native-vulkan-target-lifecycle).
+Sealing survives compilation failure. A retry preserves producer reservations
+and pins, then rebuilds the schedule and tables under a new revision.
+A missing presentation image skips all effects and exports and fences an
+empty submission. Both paths report `VRX_FRAME_SKIPPED`. Graph submission
+returns false. Target-free work bypasses acquisition. Partial replay and
+post-submit failures keep references until the fence. See the [native target
+lifecycle](#native-vulkan-target-lifecycle) for presentation completion.
 
 ## Current buffer lifecycle
 

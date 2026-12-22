@@ -61,26 +61,17 @@ static vrx_pipeline_handle_t pipeline(bool is_array)
 	return h;
 }
 
-static void drain(void)
-{
-	if (device)
-		assert(SDL_WaitForGPUIdle(device));
-	else
-		assert(vkDeviceWaitIdle(images.context.gpu.device) == VK_SUCCESS);
-}
-
-/* No hidden window or renderer setup in a frame measurement. */
-static void open_device(bool native, bool audit, vrx_compile_mode_t mode, const float *points)
+static void open_device(bool native, vrx_compile_mode_t mode, const float *points)
 {
 	vrx_renderer_desc_t desc = {.mode = mode, .limits = {5 << 20, 1 << 18, 1 << 18, 4 << 20, MAX_DRAWS + 256}, .encoders = {1, MAX_DRAWS, MAX_DRAWS * 136}};
 	if (native) {
-		r = vrx_vulkan_create(&(vrx_vulkan_desc_t){.context.target.extent = {SIDE, SIDE}, .debug = audit, .renderer = desc});
+		r = vrx_vulkan_create(&(vrx_vulkan_desc_t){.context.target.extent = {SIDE, SIDE}, .debug = true, .renderer = desc});
 		assert(r);
 		test_images_init(&images, *vrx_vulkan_context(r));
 	} else {
 		assert(SDL_Init(SDL_INIT_VIDEO));
 		window = SDL_CreateWindow("VRX graph", SIDE, SIDE, SDL_WINDOW_HIDDEN);
-		device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, audit, "vulkan");
+		device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, "vulkan");
 		assert(window && device && SDL_ClaimWindowForGPUDevice(device, window));
 		target   = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){
 		                                        .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = SIDE, .height = SIDE, .layer_count_or_depth = 1, .num_levels = 1});

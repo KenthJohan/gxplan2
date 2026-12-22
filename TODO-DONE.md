@@ -8,41 +8,41 @@ Each entry below records a verified scope. To audit the original tasks, verifica
 
 Verified 2026-12-22 at `33e85b4` against the checklist in `79c87b0`. [Frame allocation](vendor/vrx/README.md#frame-allocation) · [Draw contract](vendor/vrx/README.md#draw-contract) · [Controls for 8.1](docs/benchmarks/compact-asteroids.md#graph-control-for-81)
 
-Acceptance required all four subsections, one allocator for vertex, index, storage and instance arrays, application-defined indexed layouts and the same outputs and selected versions on both backends. [7H.1](#7h1-isolate-the-command-validation-regression) established the controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified allocation and typed ownership. [7H.3](#7h3-instance-addressing-and-independent-validation) verified byte addressing and rejection of substituted records and graph groups before replay. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) verified the compact example, retained the inline array matrix and reproduced both compile modes. Shared checks passed. The [small-write](TODO.md#follow-up-from-7h2) and [selection cost](TODO.md#follow-up-from-7h3) investigations remain open.
+All four subsections and shared checks passed. [7H.1](#7h1-isolate-the-command-validation-regression) established validation controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified vertex, index, storage and instance allocation. [7H.3](#7h3-instance-addressing-and-independent-validation) verified application layouts, selected versions and independent rejection. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) matched outputs on both RTX backends and retained inline array matrices. [Small writes](TODO.md#84-upload-placement-and-staging-budgets) and [selection cost](TODO.md#81-execution-plans-and-lifetime-analysis) remain open.
 
 ## 7H.4 Compact asteroid data and integrated verification
 
-Verified 2026-12-22 at `33e85b4` against the checklist in `79c87b0`. [Example](examples/flecs_render_graph/) · [Results and reproduction](docs/benchmarks/compact-asteroids.md) · [Samples](docs/vrx-7h4/asteroids/) · [Graph control](docs/vrx-7h4/graph/)
+Verified 2026-12-22 at `33e85b4` against the checklist in `79c87b0`. [Example](examples/flecs_render_graph/) · [Results and reproduction](docs/benchmarks/compact-asteroids.md) · [Samples](docs/data/vrx-7h4/asteroids/) · [Graph control](docs/data/vrx-7h4/graph/)
 
-Acceptance required the 16 B and 64 B layouts to reproduce both roots through resize and population changes, separate payload and addressing costs with inspection off, verify callers and preserve rerunnable T2, tables and decoded references in both modes. All 1,344 attempts passed across SDL GPU and native Vulkan, including arrow alignment, skips and slot reuse. Paused images matched exactly. At 96 bodies the payload fell from 6,144 to 1,536 B while the table stayed at 1,536 B. A changed projection uploads a 476 B mesh outside the timed frames. Paused offscreen FPS varied at 96 and gained 5.4–7.6% by paired medians at 512 on one RTX system. Both runs of 52 graph audits, both eight-placement suites, 75 Flecs cases and shared checks passed.
+The 16 B and 64 B layouts reproduced both roots through resize and population changes on RTX. All 1,344 attempts passed, including arrows, skips and slot reuse. With inspection off, separating payload and addressing showed variable FPS at 96 bodies and gains at 512. Projection setup was outside timing. Caller, placement, Flecs and shared checks passed. Both runs preserved T2, tables and decoded references in both modes across 52 graph audits.
 
 The paused image results above cover RTX 5080. An [independent comparison](docs/benchmarks/compact-asteroids.md#cross-device-projection) found small color differences on Radeon Vulkan. The [shader follow-up](TODO.md#follow-up-from-7h4) leaves the 8.1 matrix control unchanged.
 
 ## 7H.3 Instance addressing and independent validation
 
-Addressing and record checks verified 2026-12-22 at `4a01bee` against the checklist in `7652ee8`. [Contract](vendor/vrx/README.md#draw-contract) · [Results and reproduction](docs/benchmarks/instance-addressing.md) · [Paired steps and cumulative costs](docs/vrx-7h3/comparison.csv) · [Graph audit](docs/vrx-7h3/graph/audit.csv)
+Addressing and record checks verified 2026-12-22 at `4a01bee` against the checklist in `7652ee8`. [Contract](vendor/vrx/README.md#draw-contract) · [Results and reproduction](docs/benchmarks/instance-addressing.md) · [Paired steps and cumulative costs](docs/data/vrx-7h3/comparison.csv) · [Graph audit](docs/data/vrx-7h3/graph/audit.csv)
 
-Acceptance required matched 10k-input controls in both modes and backends, ordered and permuted reads across 1, 100 and 10k arrays, a Flecs producer, matrix and byte addressing, three lookup designs, mixed strides, preservation of selected graph reads and exact pre-unmap rejection through splits, retries and reuse. Absolute byte offsets, checked owner IDs and a 16 B selection per live indexed packet preserved the audited graph outputs and rejected same-array and cross-array record substitutions. Both backends passed all 52 graph audits, mixed 16/48/64/80 B compute and graphics checks, both eight-placement suites, 75 Flecs cases and shared checks. On Ryzen and RTX, 10k permuted arrays reached 1,831 / 1,809 FPS on SDL / Vulkan against 515 / 522 for 7H.2. One ordered shared array lost about 10% against 7H.1. [Follow-up](TODO.md#follow-up-from-7h3). The optional bgfx toolchain was unavailable.
+Both modes and backends passed the 10k-input comparison with a Flecs producer, matrix and byte addressing, three lookup designs and ordered and permuted reads across 1, 100 and 10k arrays. Checked owner IDs and frozen selections rejected same-array and cross-array substitutions before unmap, including splits, retries and reuse. Mixed strides, graph, placement, Flecs and shared checks passed. On Ryzen and RTX, permuted arrays improved over binary search. Ordered shared input [lost throughput against 7H.1](TODO.md#81-execution-plans-and-lifetime-analysis). The optional bgfx toolchain was unavailable.
 
-Graph reads verified 2026-12-22 on `80247d1` plus this change. [Independent evaluation](docs/benchmarks/instance-addressing.md#graph-selection-boundaries) found that moving a draw across an overwrite could change its selected version at a valid address. [Group verification](docs/benchmarks/instance-addressing.md#group-verification) required rejecting exchanges across both dispatches and copies before unmap, retaining the mapping for retry and preserving the record checks. Each group now ends at its frozen cumulative input count with no partial input. Empty and array-only groups, splits and combinations passed. Both modes on SDL GPU and Vulkan on RTX and Radeon rejected the exchanges and restored the control images and bytes. All 52 graph audits and shared checks passed. Native draws stayed unchanged. The explicit timings do not isolate graph submission cost.
+Graph reads verified 2026-12-22 on `80247d1` plus this change. [Independent evaluation](docs/benchmarks/instance-addressing.md#graph-selection-boundaries) exposed valid addresses selecting the wrong version. [Cumulative group boundaries](docs/benchmarks/instance-addressing.md#group-verification) rejected draw exchanges across copies and dispatches before unmap while preserving retry and record checks. Empty groups, array draws, splits, combinations, restored bytes and images, graph audits and shared checks passed. Explicit timings cannot isolate graph submission cost.
 
 ## 7H.2 Unified frame allocation and layout ownership
 
-Verified 2026-12-22 on `441c529` plus this change. [Contracts](vendor/vrx/README.md#frame-allocation) · [Results and reproduction](docs/benchmarks/frame-allocation.md) · [Paired validation](docs/vrx-7h2/gpu/pairs.csv) · [Graph audit](docs/vrx-7h2/graph/audit.csv) · [CPU controls](docs/vrx-7h2/cpu/summary.csv)
+Verified 2026-12-22 on `441c529` plus this change. [Contracts](vendor/vrx/README.md#frame-allocation) · [Results and reproduction](docs/benchmarks/frame-allocation.md) · [Paired validation](docs/data/vrx-7h2/gpu/pairs.csv) · [Graph audit](docs/data/vrx-7h2/graph/audit.csv) · [CPU controls](docs/data/vrx-7h2/cpu/summary.csv)
 
-Acceptance required a common four-kind allocator, atomic failure, independent bulk writes, typed per-reservation checks through merging and culling, selected copy and compute reads, unchanged matrix output and lifetime, and matched 7G controls. All 52 graph audits, both eight-placement suites, 75 Flecs cases and shared checks passed. Both backends reject ordinary storage and incompatible layouts. With 10k inputs the single owner uses 16 B and reserves 160,048 B against a 12,500 B bitmap. Compiler validation added 6–9 µs. Submission differences reversed with placement. The 6L small-write and persistent-worker recheck found a [remaining regression](TODO.md#follow-up-from-7h2). Timings cover one Ryzen and RTX system. [7H.3](#7h3-instance-addressing-and-independent-validation) addressed absolute matrix indexing and same-layout substitution.
+One allocator preserved atomic failure, independent bulk writes, typed reservations through merging and culling, selected copy and compute reads, matrix output and lifetime. Both backends rejected ordinary storage and incompatible layouts. Matched 7G, graph, placement, Flecs and shared checks passed. On Ryzen and RTX, compiler validation cost increased and submission deltas reversed with placement. [Small writes](TODO.md#84-upload-placement-and-staging-budgets) still regressed. [7H.3](#7h3-instance-addressing-and-independent-validation) addressed absolute matrix indexing and same-layout substitution.
 
 ## 7H.1 Isolate the command validation regression
 
-Verified 2026-12-22 on `25474ed` plus this change. [Investigation](docs/benchmarks/command-validation.md) · [Pairs](docs/vrx-7h1/history/pairs.csv) · [Code placement](docs/vrx-7h1/layout/offsets.csv) · [Matrix control](docs/vrx-7h1/graph/)
+Verified 2026-12-22 on `25474ed` plus this change. [Investigation](docs/benchmarks/command-validation.md) · [Pairs](docs/data/vrx-7h1/history/pairs.csv) · [Code placement](docs/data/vrx-7h1/layout/offsets.csv) · [Matrix control](docs/data/vrx-7h1/graph/)
 
-Acceptance required matched explicit work across 6L, 7C, 7D, 7E and unchanged 7G, paired attribution and probe overhead, a substitution check and pinned 7F.2 outputs in both modes. All eight 7G pairs per backend regressed on 10k resident unique draws, by median 21.4 µs on SDL and 20.3 µs on Vulkan. The clearest increase was 7D to 7E. Draw checks and code placement affected the gap. Individual instruction costs remain unresolved. Five extra diagnostic walks cost about 0.94 ms. All 104 graph audits and shared checks passed. Both modes accepted a substituted owned index. [7H.3](#7h3-instance-addressing-and-independent-validation) added rejection. No production changes. Timings cover one GCC build configuration on Ryzen and RTX.
+Matched 6L, 7C, 7D, 7E and unchanged 7G explicit work, isolated probes and paired validation costs, checked substitution and reproduced 7F.2 outputs in both modes. Graph audits and shared checks passed. Unique resident validation regressed in all 7G pairs on Ryzen and RTX. Draw checks and code placement contributed. Instruction costs remain unresolved. Both modes accepted a substituted owned index until [7H.3](#7h3-instance-addressing-and-independent-validation). No production changes.
 
 ## 7G. Flecs render graph example
 
-Verified 2026-12-20 on `b0fd12c` plus this change. [Example](examples/flecs_render_graph/) · [Probe](benchmarks/vrx/gpu/asteroids/run.sh) · [Results and API observations](docs/benchmarks/asteroids.md) · [Samples](docs/vrx-7g/)
+Verified 2026-12-20 on `b0fd12c` plus this change. [Example](examples/flecs_render_graph/) · [Probe](benchmarks/vrx/gpu/asteroids/run.sh) · [Results and API observations](docs/benchmarks/asteroids.md) · [Samples](docs/data/vrx-7g/)
 
-Acceptance required the same paused scene and aligned velocity arrows on SDL GPU and native Vulkan, root-only culling with both draws recorded, and fresh geometry after population changes. Across 126 frame attempts per backend, all 16 paused image pairs matched. The overlay retained three groups and one dispatch. Selecting scene color retained one group and zero dispatches. Both plans transferred 8,456 B at 96 asteroids. Changing between 16 and 512 asteroids and returning to 96 restored both images. Inspection toggles, an injected presentation skip, slot reuse and shared checks passed. Window comparisons cover one RTX display. Inspection builds a second public schedule while enabled.
+Both RTX backends matched paused images, velocity arrows and fresh geometry across population changes. Root selection culled the overlay and dispatch while preserving recorded draws and entry transfers. Inspection toggles, skips, slot reuse and shared checks passed. Inspection adds a second schedule. Window coverage used one display.
 
 ## 7. Add dependency-driven scheduling and the render graph
 
@@ -56,23 +56,23 @@ Verified 2026-12-20 on `973d5b4` plus this change. [7F.1](#7f1-graph-constructio
 
 ## 7F.2 Integrated execution
 
-Verified 2026-12-20 on `973d5b4` plus this change. [Contract](vendor/vrx/README.md#graph-compilation) · [Report](docs/benchmarks/execution.md) · [Samples](docs/vrx-7f2/) · [Runner](benchmarks/vrx/gpu/graph/README.md)
+Verified 2026-12-20 on `973d5b4` plus this change. [Contract](vendor/vrx/README.md#graph-compilation) · [Report](docs/benchmarks/execution.md) · [Samples](docs/data/vrx-7f2/) · [Runner](benchmarks/vrx/gpu/graph/README.md)
 
-Compare publication, pair lookup, split fields, access sizing and sequence reuse in both orders. Count accesses, internal arcs, live pairs, concurrent peaks and retained capacity. Require identical scheduling, diagnostics, T2, generated tables, images, buffer contents, synchronization and retirement at equal work. Separate live graph overhead, culling, view sharing and entry transfers. Retain the dense grid, chain, small graph after a peak, explicit 6K and 6L controls and the five-path comparison.
+Compare publication, pair lookup, split fields, access sizing and sequence reuse in both orders at equal work. Verify schedules, diagnostics, T2, tables, outputs, synchronization and retirement. Separate culling, sharing and entry transfers. Compare access, arc and live pair counts, concurrent peaks and retention on repeated and unique inputs, chains and small frames after peaks. Include explicit 6K and 6L and five-path controls.
 
-All 364 scene audits and four timing rounds passed. Publishing only live indices and copy boundaries lowered completed 100k-read frames from 18.19 / 17.76 to 14.47 / 14.43 ms on SDL GPU / Vulkan. Publication fell from 1,200,048 to 20 B with unchanged 28.2 MB builder peak. Defer pair lookup and split fields given the unique-grid cost and mixed frame results. Exact sizing remained allocator-sensitive. Sequence reuse reduced ordering time without consistent frame gains. A 10k indexed live graph cost about 0.93 ms above explicit execution. Removing six of eight operations kept the 65,664 B entry prefix intact.
+All 364 audits and four timing rounds passed. Compact live publication improved repeated reads without lowering builder peak. Defer pair insertion and split fields given unique-grid costs, exact sizing given heap sensitivity and sequence reuse given mixed frame results. Entry uploads survived partial culling.
 
 ## 7F.1 Graph construction and storage
 
-Verified 2026-12-20 on `f627b52` plus this change. [Contract](vendor/vrx/README.md#dependencies-and-liveness) · [Graph tests](vendor/vrx/tests/graph.c) · [Report](docs/benchmarks/graph.md#graph-construction-and-storage) · [Samples](docs/vrx-7f1/) · [Runner](benchmarks/vrx/cpu/graph/run.sh)
+Verified 2026-12-20 on `f627b52` plus this change. [Contract](vendor/vrx/README.md#dependencies-and-liveness) · [Graph tests](vendor/vrx/tests/graph.c) · [Report](docs/benchmarks/graph.md#graph-construction-and-storage) · [Samples](docs/data/vrx-7f1/) · [Runner](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/cpu/graph/run.sh)
 
-Compare unchanged 7B and 7E at 1–100k repeated vertex reads. Confirm concurrent allocation peaks and isolate pair construction, scratch ownership, adjacency and field layout across shuffled shapes in both orders. Require exact live schedules and reasons, diagnostics, failure recovery and independent result lifetimes. Two sweeps of 101 samples per order and the shared checks passed. Both controls built 100k arcs for one published pair. Combining reasons during construction cut 100k medians from 8.31–8.54 to 4.09–4.20 ms but cost time and an extra 256 KiB for 16,384 unique pairs.
+Compared unchanged 7B and 7E at 1–100k reads, concurrent peaks, pair construction, scratch ownership, adjacency and field layout across shuffled shapes in both orders. Live schedules, reasons, diagnostics, failure recovery, independent lifetimes and shared checks passed in two 101-sample sweeps. Combining repeated pairs helped but added lookup time and storage on unique grids.
 
-Keep the library unchanged. [7F.2](#7f2-integrated-execution) compares pair insertion and exact access capacity separately against 7E, and split fields against combined pairs. Reusable scratch retained peak allocations. Row rebuilds and selective bitsets had workload-dependent costs. Exact reservation saved 14.4 MB but was sensitive to heap history. The candidates measure CPU construction only.
+No library change. [7F.2](#7f2-integrated-execution) tested the leading candidates in frames. These CPU results showed peak retention with reusable scratch, workload-dependent row and bitset costs and heap sensitivity with exact sizing.
 
 ## 7E. Compute and synchronization
 
-Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README.md#compute-and-synchronization) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/compute.md) · [Samples](docs/vrx-7e/)
+Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README.md#compute-and-synchronization) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/compute.md) · [Samples](docs/data/vrx-7e/)
 
 Freeze copies, dispatches and render groups in live order. Validate exact bindings, pipeline generations, queue and device limits, usage and ordered T2 independently. Both modes on SDL GPU and Vulkan read 20 and 3 between adjacent updates without a render pass and left 20 and 30 in place. Copies, successive writes and a draw consuming generated matrices matched the expected bytes and images with clean synchronization validation. Missing and reordered commands failed. Pins survived release, recompilation and failed waits through completion.
 
@@ -80,7 +80,7 @@ Freeze copies, dispatches and render groups in live order. Validate exact bindin
 
 ## 7D. Scheduled copies
 
-Verified 2026-12-20 on `350db6a` plus this change. [Contracts](vendor/vrx/README.md#scheduled-copies) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/scheduled-copies.md) · [Samples](docs/vrx-7d/)
+Verified 2026-12-20 on `350db6a` plus this change. [Contracts](vendor/vrx/README.md#scheduled-copies) · [Architecture](docs/architecture.md#scheduled-buffer-transfers) · [Checks and measurements](docs/benchmarks/scheduled-copies.md) · [Samples](docs/data/vrx-7d/)
 
 Plan, emit and validate transfers in live render order. On SDL GPU and Vulkan both modes matched every intermediate pixel and final byte, including untouched gaps. Two adjacent updates stayed separate across the reader and merged without it. Explicit writable ranges inherit only the uncovered portions from the selected predecessor. Independent allocation tests confirmed that only one contiguous reservation can certify the generated suffix. Explicit frames retain one upload interval.
 
@@ -90,31 +90,31 @@ The [6K scaling follow-up](docs/benchmarks/scheduled-copies.md#scaling-and-sdl-t
 
 ## 7C. Compiler integration
 
-Verified 2026-12-20 on `7152ca3` plus this change. [Contracts](vendor/vrx/README.md#graph-compilation) · [Architecture](docs/architecture.md#current-recording-and-ordering) · [Checks and measurements](docs/benchmarks/compiler-integration.md) · [Samples](docs/vrx-7c/)
+Verified 2026-12-20 on `7152ca3` plus this change. [Contracts](vendor/vrx/README.md#graph-compilation) · [Architecture](docs/architecture.md#current-recording-and-ordering) · [Checks and measurements](docs/benchmarks/compiler-integration.md) · [Samples](docs/data/vrx-7c/)
 
 Acceptance required work identities independent of physical order, exact packet, binding, range and effect checks, joined producer versions before compilation, sealed retries in both modes, stale table rejection and physical phase assignment from the live schedule. [Two views](vendor/vrx/tests/integration.c) shared a publication through the last reader, selected different visibility and order and preserved strict cuts and batching permissions across an intervening pass. Five reference draws became three optimized draws with the same instance order. [Images](vendor/vrx/tests/support/graph_images.h) verified selected attachment loads, a live clear and a fully culled graph. Dead pins retired at submission and live references survived through fence completion.
 
-Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. [7D](#7d-scheduled-copies) starts scheduled copies. Compute, integrated graph costs and the [small-write comparison](TODO.md#follow-ups-from-6l) remain open.
+Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. See [small-write controls](TODO.md#84-upload-placement-and-staging-budgets).
 
 ## 7B. Dependencies and liveness
 
-Verified 2026-12-19 on `adb70f8` plus this change. [Contracts](vendor/vrx/README.md#dependencies-and-liveness) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/graph.md) · [Samples](docs/vrx-7b/)
+Verified 2026-12-19 on `adb70f8` plus this change. [Contracts](vendor/vrx/README.md#dependencies-and-liveness) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/graph.md) · [Samples](docs/data/vrx-7b/)
 
 Acceptance required named failures for missing producers, ambiguous writes, undeclared reads and cycles, exact read and write hazards across reused storage, independent reads and disjoint ranges, observable roots, culling, deterministic topological order and unchanged explicit execution. [Portable tests](vendor/vrx/tests/graph.c) verified all four root types, partial buffer and image writes, multiple versions and identical live groups, dependencies and schedules across 128 permutations. Declaring the draw before culling and its camera upload produced the required order.
 
-Shared checks passed on both backends. All 32 explicit rows preserved work and storage counts. Graph analysis uses declared backing assignments and consumes no frame state. [7C](#7c-compiler-integration) feeds the schedule into compilation. Scheduled copies, synchronization and integrated performance remain open.
+Shared checks passed on both backends. All 32 explicit rows preserved work and storage counts. Graph analysis uses declared backing assignments and consumes no frame state. [7C](#7c-compiler-integration) feeds the schedule into compilation.
 
 ## 7A. Logical work and resources
 
-Verified 2026-12-19 on `a8756be` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/logical.md) · [Samples](docs/vrx-7a/)
+Verified 2026-12-19 on `a8756be` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Checks and measurements](docs/benchmarks/logical.md) · [Samples](docs/data/vrx-7a/)
 
 Acceptance required stable pass, phase, work and version IDs, forward references, edges, roots and explicit initialized imports. [Declaration tests](vendor/vrx/tests/logical.c) verified a load before its writer, two views sharing an input, copy and compute stages, derived geometry, material and attachment ranges, effect boundaries and subresource overlap. [Publication and extraction joins](docs/benchmarks/flecs.md#inputs-to-the-graph-design) stay with the application. The [variable-output fixture](vendor/vrx/tests/support/variable_work.h) separates potential accesses, guaranteed count, bounded prefix, observable overflow, ordering, scratch and capabilities from physical commands. Execution remains in 9.
 
-The [slot tests](vendor/vrx/tests/support/placement.h) verified versioned host and generated writes, readers, initialized tails, gaps and the record suffix across all eight Vulkan placements on both devices in both modes. Submission independently checked records and coverage. Shared checks passed with unchanged explicit work counts. [7B](#7b-dependencies-and-liveness) begins dependency and liveness analysis. Compiler integration and scheduled execution remain open.
+The [slot tests](vendor/vrx/tests/support/placement.h) verified versioned host and generated writes, readers, initialized tails, gaps and the record suffix across all eight Vulkan placements on both devices in both modes. Submission independently checked records and coverage. Shared checks passed with unchanged explicit work counts. [7B](#7b-dependencies-and-liveness) begins dependency and liveness analysis.
 
 ## 6L. GPU execution efficiency and upload placement
 
-Verified 2026-12-19 on `edb9e76` plus this change. [Report](docs/benchmarks/placement.md) · [Raw evidence](docs/vrx-6l/) · [Reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement)
+Verified 2026-12-19 on `edb9e76` plus this change. [Report](docs/benchmarks/placement.md) · [Raw evidence](docs/data/vrx-6l/) · [Reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement)
 
 Acceptance required unchanged five-path matched and resident controls on discrete and integrated GPUs, fixed asteroid bins, whole and split timestamps, CPU stages, memory, throughput and tails, independent matrix and record placement, actual memory and copy audits, corruption, range, image, shader ID, cancellation and reuse tests in both modes, paired shader, binding and synchronization controls, two orders, per-workload decisions and [shared checks](TODO.md#implementation-and-verification-checklist). All passed on the RTX 5080 and integrated Radeon offscreen. Keep independent single-index validation and resolve producer mappings once per slot. Direct matrices with cached records helped fixed bins on both devices. Cached coherent staging remains the public preference. The Radeon matched asteroid timing anomaly and small-write overhead remain documented. [7A](#7a-logical-work-and-resources) and [8](TODO.md#8-optimize-physical-passes-and-transient-memory) carry forward coverage and lifetime requirements.
 
@@ -124,21 +124,21 @@ Verified 2026-12-19 on `15d40fd` plus this change. Acceptance required [6K.1](#6
 
 ## 6K.4 Integrated comparison and regression coverage
 
-Verified 2026-12-19 on `15d40fd` plus this change. [Report](docs/benchmarks/backends.md) · [Raw evidence](docs/vrx-6k4/) · [Reproduction](benchmarks/external/README.md#integrated-controls)
+Verified 2026-12-19 on `15d40fd` plus this change. [Report](docs/benchmarks/backends.md) · [Raw evidence](docs/data/vrx-6k4/) · [Reproduction](benchmarks/external/README.md#integrated-controls)
 
 Acceptance required rejection of the 6K.1 placement mutations, full per-frame upload accounting, 207 CPU/GPU pairs including multi-pass rendering, matched first-index and T2 experiments with independent address, binding, image and shader ID checks, five-path core, threading and scaling runs, reversed orders, counter controls, regression investigation and the shared checks. Both backends passed both compile modes and index formats. Cached native staging reduced CPU validation at a GPU cost. Retain the shared stream and slice control. First index helped unique geometry but asteroid wall results varied. Measurements cover one RTX 5080. Three bgfx cases exceeded capacity and the 80 MB repeated upload changed placement.
 
 ## 6K.3 Native Vulkan execution
 
-Verified 2026-12-19 on `8df321c` plus this change. [API](vendor/vrx/README.md#native-vulkan) · [Execution and controls](docs/benchmarks/native-execution.md) · [Evidence](docs/vrx-6k3/) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
+Verified 2026-12-19 on `8df321c` plus this change. [API](vendor/vrx/README.md#native-vulkan) · [Execution and controls](docs/benchmarks/native-execution.md) · [Evidence](docs/data/vrx-6k3/) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
 
 Acceptance required one-queue Vulkan execution of the full graph-free T2 contract in both modes, equivalent output and lifetime checks on SDL GPU and Vulkan, both examples on both backends, clean validation and the shared checks. Native managed and explicit execution now support offscreen and swapchain targets, recreation, owned and borrowed resources, uploads, descriptors, attachment operations, array and indexed instancing and fenced retirement. All 12 image readbacks matched. Cancellation, stale identities, retries, skipped presentation, partial failures, reuse and teardown passed. Both examples ran on the RTX 5080 and validation reported no errors.
 
-The additional forced RADV test passed offscreen but this desktop rejected presentation on both backends. Comparative backend performance remains in 6K.4.
+The additional forced RADV test passed offscreen but this desktop rejected presentation on both backends. See [6K.4](#6k4-integrated-comparison-and-regression-coverage) for comparative performance.
 
 ## 6K.2 Shared renderer and backend contracts
 
-Verified 2026-12-19 on `c5954ef` plus this change. [Contracts](vendor/vrx/README.md#backend-selection-and-capabilities) · [API review and T2 audit](docs/benchmarks/contracts.md) · [Raw evidence](docs/vrx-6k2/) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
+Verified 2026-12-19 on `c5954ef` plus this change. [Contracts](vendor/vrx/README.md#backend-selection-and-capabilities) · [API review and T2 audit](docs/benchmarks/contracts.md) · [Raw evidence](docs/data/vrx-6k2/) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
 
 Acceptance required portable compiler and resource interfaces, common managed and explicit lifetimes, independent decisions on each T2 alternative, preserved slice and shader semantics, the existing SDL suites and both public examples. Shared code now validates T2, owns frame slots and retires pins from native submission outcomes. The portable suite linked without SDL. Nine SDL suites, both examples, shader ID readbacks in both modes and the shared checks passed. All 53 native binding summaries matched after unifying nested clocks.
 
@@ -146,7 +146,7 @@ Retain the current encoding. First index and descriptor caching are possible wit
 
 ## 6K.1 Direct Vulkan reference
 
-Verified 2026-12-19 on `e2927f7` plus this change. [Results](docs/benchmarks/vulkan.md) · [Raw samples](docs/vrx-6k1/) · [Reproduction](benchmarks/external/README.md#direct-vulkan-reference) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
+Verified 2026-12-19 on `e2927f7` plus this change. [Results](docs/benchmarks/vulkan.md) · [Raw samples](docs/data/vrx-6k1/) · [Reproduction](benchmarks/external/README.md#direct-vulkan-reference) · [Parent](#6k-add-a-permanent-native-vulkan-backend)
 
 Acceptance required an independent one-queue, three-slot offscreen reference, full strict VRX images, native work and offset audits, separate validation and reproducible wall, GPU and completed FPS comparisons. Resident asteroids isolated material and frame caching, uniform vs push base, shader math, placement and synchronization. Resident 10k unique meshes varied first index and base vertex independently on SDL and Vulkan. Both 6I follow-ups passed with fixed-placement order comparisons and frames 49, 50, 99 and 100 across the original eight strategies, including the 1,000 → 1,001 → 1,000 draw transition.
 
@@ -158,7 +158,7 @@ Verified 2026-12-18 through 6J. Acceptance required verified 6A–6J, measured b
 
 ## 6J. Renderer ownership and public API ergonomics
 
-Verified 2026-12-18 on `01241dd` plus this change. [Contracts](vendor/vrx/README.md#managed-renderer) · [Report](docs/benchmarks/ownership.md) · [Raw evidence](docs/vrx-6j/) · [Reproduction](benchmarks/external/README.md#renderer-ownership)
+Verified 2026-12-18 on `01241dd` plus this change. [Contracts](vendor/vrx/README.md#managed-renderer) · [Report](docs/benchmarks/ownership.md) · [Raw evidence](docs/data/vrx-6j/) · [Reproduction](benchmarks/external/README.md#renderer-ownership)
 
 Acceptance required managed examples without backend tables, T2 storage or repeated mesh uploads, safe owned and borrowed lifetimes through failure and reuse, and matched images and native work without a steady-state regression beyond control variability. The opaque renderer shares compilation and submission with explicit execution, including reference mode, executors and counters. It owns pipeline registrations and copied bindings. Initial data waits for a setup fence per buffer. Applications retain shader, layout, material, window, ECS and schedule choices.
 
@@ -166,7 +166,7 @@ Nine suites, sanitizer checks on the renderer, Bake rebuilds, both examples, for
 
 ## 6I. External renderer comparisons
 
-Controls verified 2026-12-18 at `b2c1d33`. Original checklist at `fa3746b`. [Report](docs/benchmarks/external.md) · [Raw controls and repeats](docs/vrx-6i/) · [Reproduction](benchmarks/external/README.md#reproduction)
+Controls verified 2026-12-18 at `b2c1d33`. Original checklist at `fa3746b`. [Report](docs/benchmarks/external.md) · [Raw controls and repeats](docs/data/vrx-6i/) · [Reproduction](benchmarks/external/README.md#reproduction)
 
 Acceptance covered equal physical work and equivalent images across VRX, independent direct SDL and bgfx on five scenes. Separate scene preparation, setup, warmed CPU stages, process CPU, device timestamps, serialized latency, tails, throughput, counts, transfer and memory measurements passed verification. All 15,318 frames and 222 readbacks passed in the final series, alongside the shared checks and original binding audit.
 
@@ -176,11 +176,11 @@ The [independent evaluation](docs/benchmarks/external.md#independent-evaluation)
 
 ## 6H. Flecs and VRX integration experiments
 
-Verified 2026-12-17 on `ed40035` plus this change. [Report and graph inputs](docs/benchmarks/flecs.md) · [Raw controls and repeats](docs/vrx-6h/) · [Application](benchmarks/flecs/README.md)
+Verified 2026-12-17 on `ed40035` plus this change. [Report and graph inputs](docs/benchmarks/flecs.md) · [Raw controls and repeats](docs/data/vrx-6h/) · [Application](benchmarks/flecs/README.md)
 
 All eight target sizes through 1M particles fit. The public-API app matched direct scene images and expanded instances across layouts, allocation policies, 1/2/4/8 workers, migration, deletion, two cameras and update densities. Verified 75 cases in both orders and under oversubscription. Independent builds, recursive Bake, eight CPU suites, GPU smoke and timing, formatting and Python checks passed.
 
-Grid generation and worker placement accounted for comparable historical gaps in isolation. Keep bulk reservations and joined worker counts. Group long compatible runs. A shared eight-worker pool beat the four/four split on frame rate with higher CPU and variable tick tails. Incremental CPU extraction helped through 10% changes. [Saved patterns](docs/vrx-6h/ranges.csv) cover the crossover for 8B. Matrix uploads remain frame-local. Results cover synthetic scenes on one GPU with one tick per frame for overlap.
+Grid generation and worker placement accounted for comparable historical gaps in isolation. Keep bulk reservations and joined worker counts. Group long compatible runs. A shared eight-worker pool beat the four/four split on frame rate with higher CPU and variable tick tails. Incremental CPU extraction helped through 10% changes. [Saved patterns](docs/data/vrx-6h/ranges.csv) cover the crossover for 8B. Matrix uploads remain frame-local. Results cover synthetic scenes on one GPU with one tick per frame for overlap.
 
 ## 6G. Real GPU performance and integration
 
@@ -188,7 +188,7 @@ Verified 2026-12-17 through 6G.6. The [integrated report](docs/benchmarks/integr
 
 ### 6G.6. Integrated regression evaluation
 
-Verified 2026-12-17 on `b0d384c` plus the test changes here. [Report and reproduction](docs/benchmarks/integrated.md) · [Raw samples](docs/vrx-6g6/). Acceptance covered M1/M5 controls, repeated 6C probes and all 25 ordering cases, two runs per mode of scaling and upload matrices, alternating replay and contention runs, independent binding rotations, three proof policies and repeated idle peaks. Reference output and physical work checks passed, as did eight C suites with warnings as errors, recursive Bake rebuild, demo verification and timestamps, shell syntax, formatting and Python type checks.
+Verified 2026-12-17 on `b0d384c` plus the test changes here. [Report and reproduction](docs/benchmarks/integrated.md) · [Raw samples](docs/data/vrx-6g6/). Acceptance covered M1/M5 controls, repeated 6C probes and all 25 ordering cases, two runs per mode of scaling and upload matrices, alternating replay and contention runs, independent binding rotations, three proof policies and repeated idle peaks. Reference output and physical work checks passed, as did eight C suites with warnings as errors, recursive Bake rebuild, demo verification and timestamps, shell syntax, formatting and Python type checks.
 
 Keep local proofs and sealed planning. Repacking still depends on device. Binding rank and pool leadership varied. RSS plateaued across repeated peaks. Historical comparisons include machine variation. See the [6H follow-up](docs/benchmarks/flecs.md#isolating-the-6g6-regressions) on persistent unique recording and grid preparation. No shipping policy changed.
 

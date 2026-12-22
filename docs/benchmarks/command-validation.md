@@ -1,7 +1,7 @@
 # Command validation history
 
 7H.1 on `25474ed`, 2026-12-22. [Benchmark index](../benchmarks.md) ·
-[7F.2 observation](execution.md#graph-free-history) · [Paired results](../vrx-7h1/history/pairs.csv)
+[7F.2 observation](execution.md#graph-free-history) · [Paired results](../data/vrx-7h1/history/pairs.csv)
 
 **The slowdown reproduced in all eight pairs per backend.** On 10k
 resident unique draws the median paired 7G increase over 6L was
@@ -11,8 +11,8 @@ command format and replay are unchanged.
 
 ## Matched work
 
-[Builds and shaders](../vrx-7h1/build.log) · [Samples](../vrx-7h1/history/samples.log.gz) ·
-[Percentiles and windows](../vrx-7h1/history/summary.csv.gz)
+[Builds and shaders](../data/vrx-7h1/build.log) · [Samples](../data/vrx-7h1/history/samples.log.gz) ·
+[Percentiles and windows](../data/vrx-7h1/history/summary.csv.gz)
 
 The [builder](../../benchmarks/external/validation.sh) uses each
 revision's own harness, headers, library and assets. The
@@ -113,8 +113,8 @@ had no mask. The apparent negative cost prompted a placement control.
 
 ### Code placement
 
-[Linked symbols](../vrx-7h1/layout/build.log) · [Raw samples](../vrx-7h1/layout/samples.log.gz) ·
-[Per-process results](../vrx-7h1/layout/summary.csv.gz) · [Offset medians](../vrx-7h1/layout/offsets.csv)
+[Linked symbols](../data/vrx-7h1/layout/build.log) · [Raw samples](../data/vrx-7h1/layout/samples.log.gz) ·
+[Per-process results](../data/vrx-7h1/layout/summary.csv.gz) · [Offset medians](../data/vrx-7h1/layout/offsets.csv)
 
 Link each of the four validator objects at entry offsets 0, 16, 32 and
 48 modulo 64, keeping the submitting validator fixed within a revision.
@@ -170,10 +170,10 @@ repeat whole validation alongside any future design comparison.
 
 ## Independent repeat
 
-[Builds and shaders](../vrx-7h1/evaluation/build.log) ·
-[Samples](../vrx-7h1/evaluation/samples.log.gz) ·
-[Percentiles and windows](../vrx-7h1/evaluation/summary.csv.gz) ·
-[Pairs](../vrx-7h1/evaluation/pairs.csv)
+[Builds and shaders](../data/vrx-7h1/evaluation/build.log) ·
+[Samples](../data/vrx-7h1/evaluation/samples.log.gz) ·
+[Percentiles and windows](../data/vrx-7h1/evaluation/summary.csv.gz) ·
+[Pairs](../data/vrx-7h1/evaluation/pairs.csv)
 
 On 2026-12-22, a fresh build at `781a1ad` repeated the `validation`
 group on the same Ryzen and RTX system with the [original build flags
@@ -218,8 +218,8 @@ added rejection before unmap. This control records the earlier behavior.
 
 ## Frozen graph control
 
-[Audits](../vrx-7h1/graph/audit.csv) · [Output hashes](../vrx-7h1/graph/outputs.sha256) ·
-[Shader headers](../vrx-7h1/graph/shaders.sha256)
+[Audits](../data/vrx-7h1/graph/audit.csv) · [Output hashes](../data/vrx-7h1/graph/outputs.sha256) ·
+[Shader headers](../data/vrx-7h1/graph/shaders.sha256)
 
 The [graph builder](../../benchmarks/vrx/gpu/graph/build.sh) now takes
 the 7F.2 runner, fixtures, test headers, patches and shaders from
@@ -244,8 +244,8 @@ separate from the external renderer comparison.
 
 ## Shared checks
 
-[Before](../vrx-7h1/before.csv) · [After](../vrx-7h1/after.csv) · [Repeat](../vrx-7h1/repeat.csv) ·
-[7G](../vrx-7g/repeat.csv) · [M1](../vrx-baseline.csv)
+[Before](../data/vrx-7h1/before.csv) · [After](../data/vrx-7h1/after.csv) · [Repeat](../data/vrx-7h1/repeat.csv) ·
+[7G](../data/vrx-7g/repeat.csv) · [M1](../data/vrx-baseline.csv)
 
 All 32 CPU cases agreed on work, command size, peak storage and
 transfers with the fresh control and 7G. Median per-case elapsed ratios
@@ -255,7 +255,7 @@ upload accounting. These SDL doubles time frame begin through compile.
 They exclude submission validation. On repeat, 100k unique optimized
 inputs took 1.312 ms to record and 2.850 ms to compile with one worker.
 
-[First](../vrx-7h1/after.log) and [repeat](../vrx-7h1/repeat.log)
+[First](../data/vrx-7h1/after.log) and [repeat](../data/vrx-7h1/repeat.log)
 matched 480,000 pixels. Twelve timestamped demo frames per run transferred
 148 B in three regions. GPU medians were 8.768 / 9.088 µs against 9.232
 at [7G](asteroids.md#shared-controls) and 10.048 at
@@ -263,9 +263,9 @@ at [7G](asteroids.md#shared-controls) and 10.048 at
 CPU medians with presentation waits were 16.57 / 11.87 ms.
 These short paced runs cannot rank validators.
 
-The [full suite](../vrx-7h1/gpu.log) including Vulkan lifetime and recovery
-passed. Eight placements passed in both modes on [RTX](../vrx-7h1/placement.log)
-and [Radeon](../vrx-7h1/radeon.log) offscreen. Bake rebuilt the recursive
+The [full suite](../data/vrx-7h1/gpu.log) including Vulkan lifetime and recovery
+passed. Eight placements passed in both modes on [RTX](../data/vrx-7h1/placement.log)
+and [Radeon](../data/vrx-7h1/radeon.log) offscreen. Bake rebuilt the recursive
 projects, Flecs benchmark and all three examples. Each example ran 12
 frames on both backends on RTX. Formatting, shell syntax, Doxygen,
 strict mypy, checker tests and the placement bucket test passed.
@@ -296,7 +296,7 @@ python3 -B benchmarks/external/test_samples.py
 ```
 
 The saved `history` and `evaluation` folders both correspond to
-`validation`. To recheck the repeat, use `docs/vrx-7h1/evaluation` as
+`validation`. To recheck the repeat, use `docs/data/vrx-7h1/evaluation` as
 the input directory for the summary and pair commands. Follow the
 [shared commands](asteroids.md#reproduction) from the full VRX suite
 through both demo runs. Run the [placement bucket test](../../benchmarks/external/test_placement.c)

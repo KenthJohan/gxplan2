@@ -19,7 +19,7 @@ bake run examples/flecs_render_graph -- --vulkan --frames 12
 | G | Toggle graph and renderer statistics in the title. |
 | Esc | Quit. |
 
-![Paused asteroid field with velocity arrows](../../docs/vrx-7g/overlay.png)
+![Paused asteroid field with velocity arrows](../../docs/data/vrx-7g/overlay.png)
 
 ## What to look for
 

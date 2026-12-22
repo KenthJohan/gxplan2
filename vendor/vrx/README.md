@@ -893,7 +893,7 @@ plans, batch records, physical copy plans and T2 bytes. Graph frames count
 all recorded inputs, the work name index, live physical declarations,
 and the frozen sequence including original copy ranges and dispatch bindings.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
-allocator overhead and driver memory. The [graph experiment](../../benchmarks/README.md#graph-construction)
+allocator overhead and driver memory. The [graph experiment](../../docs/benchmarks/graph.md#measurement-boundary)
 tracks concurrent analysis storage separately, including unused capacity.
 The [execution comparison](../../benchmarks/README.md#integrated-graph-execution)
 measures private schedule publication within partition time and reports
@@ -958,6 +958,8 @@ The portable run also builds [logical declarations](tests/logical.c) using
 only public headers. The [graph suite](tests/graph.c) checks dependency
 diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled schedules,
 including the [consumer-first visibility fixture](tests/support/variable_work.h).
+It compares public schedules with the compiler's compact projection for
+every graph build, including failures, live group identity and copy cuts.
 The portable device also verifies a zero-byte graph submission,
 [duplicate sequence rejection in dead work](tests/integration.c) and
 [copy boundaries across dead groups](tests/copies.c).

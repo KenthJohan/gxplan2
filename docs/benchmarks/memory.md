@@ -1,6 +1,8 @@
 # Resource lifetime and memory stress
 
-[Benchmark index](../benchmarks.md) · [Reuse contract](../../benchmarks/README.md#resource-lifetime-and-memory-stress)
+Use the [historical runner](../../benchmarks/README.md#historical-experiments) at `ff6a675` for the experiment commands below.
+
+[Benchmark index](../benchmarks.md) · [Reuse contract](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/README.md#resource-lifetime-and-memory-stress)
 
 **Keep explicit slot fences.** The three slots retained 45 MiB of upload capacity as demand fell. After returning to 1k draws the process still occupied 1.45 GB. The Vulkan counters cannot attribute that footprint to command storage.
 
@@ -13,9 +15,9 @@ bash benchmarks/run.sh --gpu-memory /tmp/vrx-memory
 python3 -B benchmarks/tools/vrx_gpu_memory.py /tmp/vrx-memory
 ```
 
-The [runner](../../benchmarks/vrx/gpu/vrx_gpu_staging.c) repeats the [6G.3A strict draw sweep](replay.md#direct-sdl-recording) in two fresh processes. Skip the 100k resident and dynamic prelude to observe first growth. Ascending runs VRX then direct SDL, descending reverses both size and path. Each size runs fixed, geometry, material and pipeline in that order. Both paths build T2. Each of 96 groups has two checked frames, three warm-ups and 11 samples. The last sample also gets readback. The [checker](../../benchmarks/tools/vrx_gpu_memory.py) reconciled all 1,536 frames including reference copies with Vulkan draw, instance, region and transfer counts. Checked images, geometry, matrices and instance records agreed.
+The [runner](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/vrx/gpu/vrx_gpu_staging.c) repeats the [6G.3A strict draw sweep](replay.md#direct-sdl-recording) in two fresh processes. Skip the 100k resident and dynamic prelude to observe first growth. Ascending runs VRX then direct SDL, descending reverses both size and path. Each size runs fixed, geometry, material and pipeline in that order. Both paths build T2. Each of 96 groups has two checked frames, three warm-ups and 11 samples. The last sample also gets readback. The [checker](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/tools/vrx_gpu_memory.py) reconciled all 1,536 frames including reference copies with Vulkan draw, instance, region and transfer counts. Checked images, geometry, matrices and instance records agreed.
 
-In the [raw samples](../vrx-6g5/samples.csv.gz), `memory=0` is after setup. Filter on `idle=0` for one row per submission. Each group ends with another snapshot after SDL device idle, before readback, retaining the final frame's counters. The slot fence still belongs to VRX. Polling, readbacks and drains disrupt cadence. These runs measure memory, with no throughput inference or change to production performance. For scale, 100k VRX geometry times below use the [replay boundaries](replay.md#reproducing-the-replay-comparison), in ms as median / P95. Nearest-rank P99 equals P95 at 11 trials.
+In the [raw samples](../data/vrx-6g5/samples.csv.gz), `memory=0` is after setup. Filter on `idle=0` for one row per submission. Each group ends with another snapshot after SDL device idle, before readback, retaining the final frame's counters. The slot fence still belongs to VRX. Polling, readbacks and drains disrupt cadence. These runs measure memory, with no throughput inference or change to production performance. For scale, 100k VRX geometry times below use the [replay boundaries](replay.md#reproducing-the-replay-comparison), in ms as median / P95. Nearest-rank P99 equals P95 at 11 trials.
 
 | Order | Compile | Replay | CPU through submit | GPU |
 |---|---:|---:|---:|---:|
@@ -35,9 +37,9 @@ The host T2 list reached 16,400,140 B used including reference work and retained
 
 ## Command buffers and process memory
 
-The [Vulkan layer](../../benchmarks/support/gpu/vrx_gpu_memory.h) counted successful command buffer allocations, explicit frees and implicit frees on pool destruction. Setup already held 258 handles. Cumulative allocations, peak live and post-idle live all stayed at 258. Only two distinct handles recorded render passes in each sweep. EXT_memory_budget heap usage estimates stayed at 105,054,208 B device-local and 124,080,128 B elsewhere. Neither counter exposes command pool backing bytes, internal driver allocations or SDL's own command metadata.
+The [Vulkan layer](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/support/gpu/vrx_gpu_memory.h) counted successful command buffer allocations, explicit frees and implicit frees on pool destruction. Setup already held 258 handles. Cumulative allocations, peak live and post-idle live all stayed at 258. Only two distinct handles recorded render passes in each sweep. EXT_memory_budget heap usage estimates stayed at 105,054,208 B device-local and 124,080,128 B elsewhere. Neither counter exposes command pool backing bytes, internal driver allocations or SDL's own command metadata.
 
-[Linux RSS](../../benchmarks/support/gpu/vrx_gpu_rss.h) in decimal MB, sampled after submission and idle, then at [teardown](../vrx-6g5/teardown.csv). Peaks are sampled maxima. The final three columns follow release of VRX storage, release of SDL resources after the cycling controls, and GPU device destruction before window teardown.
+[Linux RSS](../../benchmarks/support/gpu/vrx_gpu_rss.h) in decimal MB, sampled after submission and idle, then at [teardown](../data/vrx-6g5/teardown.csv). Peaks are sampled maxima. The final three columns follow release of VRX storage, release of SDL resources after the cycling controls, and GPU device destruction before window teardown.
 
 | Order | Setup | Peak | Idle at 100k | Idle at 1k | VRX freed | SDL resources released | Device destroyed |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -55,11 +57,11 @@ The 1k endpoints differ by about 1 GB. Device destruction released a substantial
 | Persistent and imported buffers | Recording pins survive release and recompilation. Submission retains allocation references through completion, cancellation drops pins. The external owner retains imports. |
 | T1, T2 and compiler jobs | Producers join before compilation. The synchronous executor joins before publication or reuse. SDL has recorded native work by submit return. SDL owns native command storage. |
 
-The [cycling control](../../benchmarks/vrx/gpu/vrx_gpu_cycle.h) compares three explicit transfer objects and three destination ranges with one cyclable transfer and one cyclable whole destination. Both throttle to three outstanding submissions. Every submission writes a complete 1 MiB pattern and copies it to a unique download offset. Both orders verified every byte across [192 submissions](../vrx-6g5/cycling.csv). Both observed three distinct mapped addresses per run. Addresses cannot prove the number or size of backing allocations. Cycling is viable for full replacement. It provides no independent retirement signal for registry references or preservation guarantee for partial updates.
+The [cycling control](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/vrx/gpu/vrx_gpu_cycle.h) compares three explicit transfer objects and three destination ranges with one cyclable transfer and one cyclable whole destination. Both throttle to three outstanding submissions. Every submission writes a complete 1 MiB pattern and copies it to a unique download offset. Both orders verified every byte across [192 submissions](../data/vrx-6g5/cycling.csv). Both observed three distinct mapped addresses per run. Addresses cannot prove the number or size of backing allocations. Cycling is viable for full replacement. It provides no independent retirement signal for registry references or preservation guarantee for partial updates.
 
 ## Lifetime and executor stress
 
-The [resource suite](../../vendor/vrx/tests/resources.c) uses SDL doubles to inspect exact native object identity and release timing independently of GPU speed. [60 generations](../vrx-6g5/churn.csv) created and released 120 owned buffers while recording, submitted 48 frames and cancelled 12. Outstanding pairs survived until their slot wait. Cancelled pairs retired immediately. All 48 fences retired and all created buffers were released. Four recording arenas interleaved strict sequences. After inline compilation the test poisoned T2 and the generated table, recompiled and compared the full command and staging spans byte for byte before submission or cancellation.
+The [resource suite](../../vendor/vrx/tests/resources.c) uses SDL doubles to inspect exact native object identity and release timing independently of GPU speed. [60 generations](../data/vrx-6g5/churn.csv) created and released 120 owned buffers while recording, submitted 48 frames and cancelled 12. Outstanding pairs survived until their slot wait. Cancelled pairs retired immediately. All 48 fences retired and all created buffers were released. Four recording arenas interleaved strict sequences. After inline compilation the test poisoned T2 and the generated table, recompiled and compared the full command and staging spans byte for byte before submission or cancellation.
 
 | Draws | Trials | T1 B | Staging B | T2 B | T2 retained B | Working estimate B | Dispatches |
 |---|---:|---:|---:|---:|---:|---:|---:|

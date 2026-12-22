@@ -5,19 +5,18 @@ out=$(realpath "$1")
 mkdir "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-base=$PWD/docs/vrx-7h1/graph
+base=$PWD/docs/data/vrx-7h1/graph
 bench=benchmarks/vrx/gpu/graph
-cpu=benchmarks/vrx/cpu/graph
 lib=vendor/vrx
 tests=$lib/tests
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$cpu" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 glslc -mfmt=c "$bench/scene.vert" -o "$tmp/indexed_spv.h"
 glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"
 glslc -mfmt=c -DPLAIN "$tests/ids.frag" -o "$tmp/fragment_spv.h"
 glslc -mfmt=c "$bench/cull.comp" -o "$tmp/buffer_spv.h"
 cc "${flags[@]}" -r "$lib"/src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$tmp/library.o"
-cc "${flags[@]}" -DAUDIT -DCURRENT "$bench/run.c" "$tmp/library.o" "${libs[@]}" \
+cc "${flags[@]}" "$bench/run.c" "$tmp/library.o" "${libs[@]}" \
     -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer} -o "$tmp/audit"
 for suite in integration copies compute; do
     cc "${flags[@]}" "$tests/$suite.c" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \

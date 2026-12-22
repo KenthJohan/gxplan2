@@ -1,6 +1,6 @@
 # Instance addressing and independent validation
 
-7H.3 measurements, 2026-12-22 at `4a01bee`. [Benchmark index](../benchmarks.md) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Paired results](../vrx-7h3/comparison.csv) · [Reproduction](#reproduction) · [Graph selection boundaries](#graph-selection-boundaries) · [Group verification](#group-verification)
+7H.3 measurements, 2026-12-22 at `4a01bee`. [Benchmark index](../benchmarks.md) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Paired results](../data/vrx-7h3/comparison.csv) · [Reproduction](#reproduction) · [Graph selection boundaries](#graph-selection-boundaries) · [Group verification](#group-verification)
 
 ## Decision
 
@@ -20,7 +20,7 @@ A separate [walk of ordered packets](../../vendor/vrx/src/compiler/instances.c) 
 
 ## Matched matrix workloads
 
-[Lookup logs](../vrx-7h3/lookup.log.gz) · [Lookup processes](../vrx-7h3/lookup.csv.gz) · [Selection logs](../vrx-7h3/selection.log.gz) · [Selection processes](../vrx-7h3/selection.csv.gz) · [Validator positions and shader hashes](../vrx-7h3/positions.log)
+[Lookup logs](../data/vrx-7h3/lookup.log.gz) · [Lookup processes](../data/vrx-7h3/lookup.csv.gz) · [Selection logs](../data/vrx-7h3/selection.log.gz) · [Selection processes](../data/vrx-7h3/selection.csv.gz) · [Validator positions and shader hashes](../data/vrx-7h3/positions.log)
 
 Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, SDL 3.5.0, Vulkan 1.4.357, Flecs `fa6554710`, GCC 15.3.0 with GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread`. No affinity or clock lock. These are offscreen results for one system. The [producer](../../benchmarks/external/instances/producer.h) uses the [Flecs entity packer](../../benchmarks/flecs/src/pack.h) on a fixed grid with one producer, inline compilation and one explicit packet per entity. At 10k arrays it makes one reservation per entity. This isolates rendering from ECS queries and simulation. The separate Flecs check covers real worlds, per-entity allocation and multiple workers.
 
@@ -51,7 +51,7 @@ Tables give medians of eight optimized processes per cell. Stage times are media
 | `owner` | Checked owner index and byte units, retain owner and count for submission | 8 B |
 | `frozen` | Same lookup and byte units, independently check exact selection and IDs | 16 B |
 
-[All steps and cumulative changes](../vrx-7h3/comparison.csv) pair within a sweep by scene, backend, array count, read order, run, counter and entry position before taking median differences. Rates use paired percentage changes. The two lookup alternatives both use `bytes` as their baseline. The selection sweep compares `frozen` with its own `owner` repeat. Cumulative changes always use the local 7H.1 repeat. The two sweeps are independent. Ratios between their absolute medians are descriptive.
+[All steps and cumulative changes](../data/vrx-7h3/comparison.csv) pair within a sweep by scene, backend, array count, read order, run, counter and entry position before taking median differences. Rates use paired percentage changes. The two lookup alternatives both use `bytes` as their baseline. The selection sweep compares `frozen` with its own `owner` repeat. Cumulative changes always use the local 7H.1 repeat. The two sweeps are independent. Ratios between their absolute medians are descriptive.
 
 Changing only the address unit shifted paired median FPS between −2.4% and +3.0% across the 14 cells. The byte format permits a 48-byte stride starting at byte 256. The matrix shader converts the offset to its own array index. There is no universal record width in VRX.
 
@@ -94,12 +94,12 @@ With these optimized limits the typed owner log reserves 10,003 entries, compare
 
 ## Correctness
 
-[GPU suite](../vrx-7h3/gpu.log) · [RTX placement](../vrx-7h3/nv-place.log) · [Radeon placement](../vrx-7h3/amd-place.log) · [Sanitizers](../vrx-7h3/sanitizers.log) · [Private encoding checks](../vrx-7h3/variants.log)
+[GPU suite](../data/vrx-7h3/gpu.log) · [RTX placement](../data/vrx-7h3/nv-place.log) · [Radeon placement](../data/vrx-7h3/amd-place.log) · [Sanitizers](../data/vrx-7h3/sanitizers.log) · [Private encoding checks](../data/vrx-7h3/variants.log)
 
 - The [portable two-view fixture](../../vendor/vrx/tests/integration.c) and [native fixture](../../vendor/vrx/tests/support/graph_images.h) reject substituting record 3 for record 0 in the same reservation, a record from an adjacent compatible reservation, swaps and invalid IDs. The mapping remains live on failure. The native test clears the declaration array after recompilation and submits the restored records successfully on both backends in both modes.
 - [Range tests](../../vendor/vrx/tests/stream.c) accept bytes 256 and 304 and reject 272 for two 48-byte records aligned to 16. They exercise cold and warm caches in both walks and repeat after a pipeline switch. Gaps, overflowing counts, stale slices, owner mismatches and invalid layouts fail. [Planning](../../vendor/vrx/tests/planning.c) compares inline and parallel T2 and generated bytes in each mode, including local IDs through combinations, boundaries, splits and sealed retries.
 - The [mixed fixture](../../vendor/vrx/tests/support/instance_images.h) dispatches compute writes to the middle two records of each four-record reservation and checks the full storage readback. The [vertex shader](../../vendor/vrx/tests/instances.vert) checks all words and IDs for 16, 48, 64 and 80-byte payloads. Graph reads cover exactly two records even when the declared slice contains three. Four frames cover all three slots and reuse. Both eight-placement runs cover cancellation, recompile, invalid revisions, mapping changes and fence failures.
-- All [52 graph audits](../vrx-7h3/graph/audit.csv) matched the [7H.1 control](command-validation.md#frozen-graph-control) in public order, dependency pairs, T2, decoded selections, outputs, uploads and retirement. The three portable traces matched. The [checker](../../benchmarks/vrx/gpu/graph/current.sh) compares raw tables between backends and normalizes only the aligned byte offset to a matrix index for the historical comparison. The [hash list](../vrx-7h3/graph/outputs.sha256) includes both representations. Only the indexed vertex [shader hash](../vrx-7h3/graph/shaders.sha256) changed. Restoring the old address expression reproduced its original hash.
+- All [52 graph audits](../data/vrx-7h3/graph/audit.csv) matched the [7H.1 control](command-validation.md#frozen-graph-control) in public order, dependency pairs, T2, decoded selections, outputs, uploads and retirement. The three portable traces matched. The [checker](../../benchmarks/vrx/gpu/graph/current.sh) compares raw tables between backends and normalizes only the aligned byte offset to a matrix index for the historical comparison. The [hash list](../data/vrx-7h3/graph/outputs.sha256) includes both representations. Only the indexed vertex [shader hash](../data/vrx-7h3/graph/shaders.sha256) changed. Restoring the old address expression reproduced its original hash.
 
 The recursive build, explicit Flecs build, 75 Flecs cases and all three examples on both backends passed. The external original, first-index and fused test variants passed shader ID and image checks. The permanent five-path bgfx comparison was outside this matrix experiment. No pinned bgfx checkout was available here, so the changed bgfx shader source was not compiled. GCC sanitizers covered seven suites. Clang syntax, format, Doxygen, shell syntax, strict mypy, the placement bucket check and 17 external sample checks passed. All 11 architecture diagrams rendered locally.
 
@@ -111,7 +111,7 @@ At `4a01bee`, SDL GPU and Vulkan accepted the exchange in reference and optimize
 
 ### Group verification
 
-Verified 2026-12-22 on `80247d1` plus the group check. [Original exchanges](../vrx-7h3/groups/original.log) · [Suites and graph hashes](../vrx-7h3/groups/checks.log) · [CPU runs](../vrx-7h3/groups/cpu.csv) · [Smoke frames](../vrx-7h3/groups/smoke.log)
+Verified 2026-12-22 on `80247d1` plus the group check. [Original exchanges](../data/vrx-7h3/groups/original.log) · [Suites and graph hashes](../data/vrx-7h3/groups/checks.log) · [CPU runs](../data/vrx-7h3/groups/cpu.csv) · [Smoke frames](../data/vrx-7h3/groups/smoke.log)
 
 The [permanent fixture](../../vendor/vrx/tests/support/compute_images.h) changes only the final overwrite between runs. A dispatch or scheduled copy zeros the same 128 bytes after work 8 reads two matrices. An edge places work 12 after that write. It loads the stored color and draws the next row with an inline matrix. The corruption exchanges only the bindings, pushes and draws. The original pass headers, work IDs, attachment actions, one draw per group, intervening commands and generated tables stay intact.
 
@@ -122,27 +122,27 @@ The [permanent fixture](../../vendor/vrx/tests/support/compute_images.h) changes
 
 The [compiler](../../vendor/vrx/src/compiler/instances.c) records the cumulative number of live indexed packets alongside the planned draw count for each render. The [planning fixture](../../vendor/vrx/tests/planning.c) splits a three-instance packet at two, loads an empty group, draws an array and finishes with two compatible indexed packets. The selection ends are 1, 1, 1 and 3 in both modes. Regrouping the same consecutive records as 2 + 2 + 1 in the frozen expectations leaves one completed input at the first group end, but one instance of the next input has already been consumed. Checking the local counter rejects that case.
 
-On x86-64 the render member grew from 36 to 40 B. The enclosing operation stayed at 96 B because its dispatch member is larger. Selections remain 16 B each. Publishing draw counts moved from `copy_ns` into `allocate_ns` with the selection walk. The [52 audit rows](../vrx-7h3/graph/audit.csv), [output hashes](../vrx-7h3/graph/outputs.sha256) including three portable traces, and [shader hashes](../vrx-7h3/graph/shaders.sha256) matched byte for byte, including reported compiler peak. T2 and native draws stayed unchanged.
+On x86-64 the render member grew from 36 to 40 B. The enclosing operation stayed at 96 B because its dispatch member is larger. Selections remain 16 B each. Publishing draw counts moved from `copy_ns` into `allocate_ns` with the selection walk. The [52 audit rows](../data/vrx-7h3/graph/audit.csv), [output hashes](../data/vrx-7h3/graph/outputs.sha256) including three portable traces, and [shader hashes](../data/vrx-7h3/graph/shaders.sha256) matched byte for byte, including reported compiler peak. T2 and native draws stayed unchanged.
 
-The [standard explicit frames](../benchmarks.md#sources-and-measurement-boundaries) preserved work, T1 and T2 byte counts, transfers and peak bytes across all 32 cases. Median per-case elapsed ratios for the two runs were 0.999 and 1.017 against the unchanged build, 0.991 and 1.006 against the [original repeat](../vrx-7h3/repeat.csv) and 0.719 and 0.755 across 22 common [M1](../vrx-baseline.csv) cases.
+The [standard explicit frames](../benchmarks.md#sources-and-measurement-boundaries) preserved work, T1 and T2 byte counts, transfers and peak bytes across all 32 cases. Median per-case elapsed ratios for the two runs were 0.999 and 1.017 against the unchanged build, 0.991 and 1.006 against the [original repeat](../data/vrx-7h3/repeat.csv) and 0.719 and 0.755 across 22 common [M1](../data/vrx-baseline.csv) cases.
 
 The four-worker transparent reference rose from 55.35 to 78.15 and 64.28 µs, with 51.13, 73.24 and 58.69 µs in worker synchronization respectively. Repeating in both orders gave 54.62 vs 55.52 and 55.22 vs 53.76 µs for new vs unchanged. The direction did not repeat.
 
-Both RTX smoke runs matched 480,000 pixels. Median GPU times were 9.040 and 8.976 µs over 12 frames each, with 148 B in three regions. The paced CPU medians of 16.60 and 16.40 ms include presentation waits. These controls do not measure the graph check's submission cost. The [10k comparison](../../TODO.md#follow-up-from-7h3) remains in 8.1.
+Both RTX smoke runs matched 480,000 pixels. Median GPU times were 9.040 and 8.976 µs over 12 frames each, with 148 B in three regions. The paced CPU medians of 16.60 and 16.40 ms include presentation waits. These controls do not measure the graph check's submission cost. The [10k comparison](../../TODO.md#81-execution-plans-and-lifetime-analysis) remains in 8.1.
 
 The host and RTX configuration matched the matrix measurements. The second device was the integrated Radeon with Mesa RADV 26.2.4. The GPU and placement suites used GNU C11, GCC 15.3, `-O2` and synchronization validation. Both devices passed all eight placements. All 15 CPU suites passed address, leak and undefined behavior sanitizers. The recursive build, 75 Flecs cases, three examples on each backend, installed header comparisons, Clang checks, format, shell syntax, Doxygen, strict mypy, 17 external checks, placement bucket test and 11 Mermaid renders passed. The owner-only and frozen benchmark variants rebuilt at all four offsets. Rechecking the historical matrix samples reproduced the saved comparison.
 
-To repeat the group checks at `79c87b0`, use the shared commands below from `bash benchmarks/vrx/gpu/graph/current.sh` through the two `--gpu` benchmark runs. Compare the resulting graph directory with `docs/vrx-7h3/graph` using `diff -qr`. [7H.4](compact-asteroids.md#graph-control-for-81) adds separate streams and manifest entries.
+To repeat the group checks at `79c87b0`, use the shared commands below from `bash benchmarks/vrx/gpu/graph/current.sh` through the two `--gpu` benchmark runs. Compare the resulting graph directory with `docs/data/vrx-7h3/graph` using `diff -qr`. [7H.4](compact-asteroids.md#graph-control-for-81) adds separate streams and manifest entries.
 
 For the original failure, build the `79c87b0` version of `tests/ids.c` and fixtures against `vendor/vrx/{include,src}` from `80247d1` in a temporary tree. The first exchange fails the rejection assertion. To count changed pixels in that tree, submit the exchanged bytes once, omit the restored submission and count differing RGBA pixels against the control while retaining the final byte check. Run once per ICD. The extra CPU rows use `bash benchmarks/run.sh` in order `new1`, `base1`, `base2`, `new2`, with `base` from `80247d1`.
 
 ## Shared baselines
 
-[Before](../vrx-7h3/before.csv) · [After](../vrx-7h3/after.csv) · [Repeat](../vrx-7h3/repeat.csv) · [7H.2](../vrx-7h2/repeat.csv) · [M1](../vrx-baseline.csv)
+[Before](../data/vrx-7h3/before.csv) · [After](../data/vrx-7h3/after.csv) · [Repeat](../data/vrx-7h3/repeat.csv) · [7H.2](../data/vrx-7h2/repeat.csv) · [M1](../data/vrx-baseline.csv)
 
-All 32 CPU cases preserved work, T1, T2 and transfer counts and bytes. The [standard harness](../benchmarks.md) times begin through compile with SDL doubles. Median per-case elapsed ratios were 1.012 / 1.034 against the fresh control, 1.027 / 1.031 against the prior 7H.2 repeat, and 0.739 / 0.731 across 22 common M1 cases. M1 differs in setup and upload accounting. On repeat, 100k unique optimized inputs took 13.71 ns to record and 30.39 ns to compile per input. Four workers reduced recording for identical inputs from 1.462 to 0.483 ms, a 3.03× speedup. The [follow-up](../../TODO.md#follow-up-from-7h3) covers ordered and permuted reads across 1, 100 and 10k arrays.
+All 32 CPU cases preserved work, T1, T2 and transfer counts and bytes. The [standard harness](../benchmarks.md) times begin through compile with SDL doubles. Median per-case elapsed ratios were 1.012 / 1.034 against the fresh control, 1.027 / 1.031 against the prior 7H.2 repeat, and 0.739 / 0.731 across 22 common M1 cases. M1 differs in setup and upload accounting. On repeat, 100k unique optimized inputs took 13.71 ns to record and 30.39 ns to compile per input. Four workers reduced recording for identical inputs from 1.462 to 0.483 ms, a 3.03× speedup. The [follow-up](../../TODO.md#81-execution-plans-and-lifetime-analysis) covers ordered and permuted reads across 1, 100 and 10k arrays.
 
-The [first](../vrx-7h3/after.log) and [second](../vrx-7h3/repeat.log) GPU smoke runs matched 480,000 pixels. Each timestamped frame moved 148 B in three regions. The two 12-frame windows had median GPU times of 8.720 / 9.040 µs versus [9.344 / 9.504 at 7H.2](frame-allocation.md#correctness-and-shared-checks) and [10.048 at M1](early.md#1-establish-correctness-and-performance-baselines). Paced CPU medians were 16.10 / 16.17 ms and include presentation waits. The additional [GPU controls](../vrx-7h3/controls/percentiles.csv) retain both [sample sets](../vrx-7h3/controls/samples.csv.gz), including isolated uploads.
+The [first](../data/vrx-7h3/after.log) and [second](../data/vrx-7h3/repeat.log) GPU smoke runs matched 480,000 pixels. Each timestamped frame moved 148 B in three regions. The two 12-frame windows had median GPU times of 8.720 / 9.040 µs versus [9.344 / 9.504 at 7H.2](frame-allocation.md#correctness-and-shared-checks) and [10.048 at M1](early.md#1-establish-correctness-and-performance-baselines). Paced CPU medians were 16.10 / 16.17 ms and include presentation waits. The additional [GPU controls](../data/vrx-7h3/controls/percentiles.csv) retain both [sample sets](../data/vrx-7h3/controls/samples.csv.gz), including isolated uploads.
 
 ## Reproduction
 
@@ -174,7 +174,7 @@ Recheck the archived samples without a GPU or a build directory.
 
 ```bash
 set -euo pipefail
-data=docs/vrx-7h3
+data=docs/data/vrx-7h3
 for group in lookup selection; do
     python3 -B benchmarks/external/instances.py "$group" "$data" | cmp - <(gzip -dc "$data/$group.csv.gz")
 done

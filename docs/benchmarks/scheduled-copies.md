@@ -21,7 +21,7 @@ The [graph tests](../../vendor/vrx/tests/graph.c) select the exact producers of 
 
 ## Explicit frame controls
 
-[Fresh control](../vrx-7d/before.csv) · [First run](../vrx-7d/after.csv) · [Repeat](../vrx-7d/repeat.csv) · [7C](../vrx-7c/repeat.csv) · [Milestone 1](../vrx-baseline.csv)
+[Fresh control](../data/vrx-7d/before.csv) · [First run](../data/vrx-7d/after.csv) · [Repeat](../data/vrx-7d/repeat.csv) · [7C](../data/vrx-7c/repeat.csv) · [Milestone 1](../data/vrx-baseline.csv)
 
 The [standard CPU suite](../../benchmarks/README.md#cpu-baseline) uses GCC 15.3, GNU C11, `-O2` and SDL doubles. Elapsed time covers frame begin through compile with thread startup and join. Replay and cancellation follow the timer. Each row is the median trial of five after warm-up, or 101 trials for two draws. These explicit workloads skip graph construction. M1 excluded parts of begin and replicated uploads. See the [measurement boundaries](../benchmarks.md#sources-and-measurement-boundaries).
 
@@ -38,27 +38,27 @@ Both runs preserved work counts, T1, T2, upload and measured peak bytes across a
 
 ### Reservation checks
 
-The [initial run](../vrx-7d/initial/after.csv) and [repeat](../vrx-7d/initial/repeat.csv) checked the whole generated suffix against one reservation count in the upload iterator. Planning 8,192 small optimized writes took 13.0 / 13.3 µs against 11.4 µs on the fresh control. Recording the final claim's count and byte length at allocation lets the iterator subtract the certified count directly. Planning took 11.4 µs in both final runs. The 8,192 requests combined into one copy of 65,536 B with 40,960 B useful.
+The [initial run](../data/vrx-7d/initial/after.csv) and [repeat](../data/vrx-7d/initial/repeat.csv) checked the whole generated suffix against one reservation count in the upload iterator. Planning 8,192 small optimized writes took 13.0 / 13.3 µs against 11.4 µs on the fresh control. Recording the final claim's count and byte length at allocation lets the iterator subtract the certified count directly. Planning took 11.4 µs in both final runs. The 8,192 requests combined into one copy of 65,536 B with 40,960 B useful.
 
-In process order the [control](../vrx-7d/final-1.csv), [candidate](../vrx-7d/final-2.csv), [candidate](../vrx-7d/final-3.csv) and [control](../vrx-7d/final-4.csv) took 65.0, 65.6, 52.9 and 57.1 µs total on those small uploads. Median candidate/control ratios across all cases were 1.019 and 0.992. The 16 MB reference upload and four-worker transparent cases varied by more than 10% in one order each. Keep the [allocator follow-up](../../TODO.md#follow-ups-from-6l). These process runs cannot isolate the effect of a single instruction or estimate tails.
+In process order the [control](../data/vrx-7d/final-1.csv), [candidate](../data/vrx-7d/final-2.csv), [candidate](../data/vrx-7d/final-3.csv) and [control](../data/vrx-7d/final-4.csv) took 65.0, 65.6, 52.9 and 57.1 µs total on those small uploads. Median candidate/control ratios across all cases were 1.019 and 0.992. The 16 MB reference upload and four-worker transparent cases varied by more than 10% in one order each. Keep the [allocator follow-up](../../TODO.md#84-upload-placement-and-staging-budgets). These process runs cannot isolate the effect of a single instruction or estimate tails.
 
 ### GPU smoke checks
 
-The [first demo](../vrx-7d/after.log) and [repeat](../vrx-7d/repeat.log) matched all 480,000 pixels. Each of the next twelve presentation frames transferred 148 B in three regions. The SDL Vulkan Bake debug GPU command-buffer medians were 9.168 / 9.200 µs against [7C](compiler-integration.md#gpu-smoke-measurements) at 9.040 µs and [M1](early.md#1-establish-correctness-and-performance-baselines) at 10.048 µs. CPU medians including waits were 8.259 / 16.157 ms. Presentation pacing and startup limit this comparison.
+The [first demo](../data/vrx-7d/after.log) and [repeat](../data/vrx-7d/repeat.log) matched all 480,000 pixels. Each of the next twelve presentation frames transferred 148 B in three regions. The SDL Vulkan Bake debug GPU command-buffer medians were 9.168 / 9.200 µs against [7C](compiler-integration.md#gpu-smoke-measurements) at 9.040 µs and [M1](early.md#1-establish-correctness-and-performance-baselines) at 10.048 µs. CPU medians including waits were 8.259 / 16.157 ms. Presentation pacing and startup limit this comparison.
 
 ## Five-path comparison
 
 The [permanent controls](../../benchmarks/external/README.md#integrated-controls) exercise explicit frames. They check the shared replay and synchronization paths. The scheduled fixtures above measure correctness. End-to-end graph performance remains in [7F](../../TODO-DONE.md#7f-integrated-verification).
 
-Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, Vulkan 1.4.357 and SDL 3.5.0 at `d629eb3bf`. The [pinned dependencies](../../benchmarks/external/README.md#reproduction) were bgfx `480b30456`, bx `7aa5c5952`, bimg `8ac8ecf85` and Flecs `fa6554710`. [Shader header digests](../vrx-7d/shaders.sha256) agreed across builds. The [build script](../../benchmarks/external/build.sh) uses GCC 15.3, GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread` for renderer code and release64 bgfx.
+Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, Vulkan 1.4.357 and SDL 3.5.0 at `d629eb3bf`. The [pinned dependencies](../../benchmarks/external/README.md#reproduction) were bgfx `480b30456`, bx `7aa5c5952`, bimg `8ac8ecf85` and Flecs `fa6554710`. [Shader header digests](../data/vrx-7d/shaders.sha256) agreed across builds. The [build script](../../benchmarks/external/build.sh) uses GCC 15.3, GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread` for renderer code and release64 bgfx.
 
 The [6K.4 protocol](backends.md) uses three slots, an 800 × 600 offscreen target, one queue and a fresh process per trial. Each timing run has a cold frame, four warm-ups, 101 continuous and 101 individually drained frames. Reverse the order on repeat. Preparation is outside renderer wall time, which covers entry through submission including slot waits. GPU timestamps include uploads and rendering. Completion rate includes gaps. Drained latency ends at idle. The summaries include setup, RSS, Vulkan memory, process CPU, waits, bindings and P50/P95/P99. P99 is the second slowest of 101. Validation, counter audits and full image reads use separate processes.
 
 ### Core and encoding controls
 
-[Core summary](../vrx-7d/core/summary.csv) · [Raw samples](../vrx-7d/core/samples.log.gz) · [Encoding audits](../vrx-7d/modes/summary.csv) · [Audit samples](../vrx-7d/modes/samples.log.gz) · [6L control](../vrx-6l/nvidia/core/summary.csv)
+[Core summary](../data/vrx-7d/core/summary.csv) · [Raw samples](../data/vrx-7d/core/samples.log.gz) · [Encoding audits](../data/vrx-7d/modes/summary.csv) · [Audit samples](../data/vrx-7d/modes/samples.log.gz) · [6L control](../data/vrx-6l/nvidia/core/summary.csv)
 
-The [initial build](../vrx-7d/initial/) ran the core, encoding, thread and scale matrices before the final reservation bookkeeping and additional render validation. The final build repeated the core and encoding matrices. All six summaries regenerated byte for byte. The two core runs preserved the 6L counts for draws, bindings, T1, T2, measured peak, upload regions and bytes. All 142 timed rows and 26 encoding audits per build matched their path's memory placement. SDL and both VRX paths used 14 → 1, bgfx used 7 → 1 and direct Vulkan included the explicit 14, 6 and 7 source controls. The summaries give the complete region and byte breakdown.
+The [initial build](../data/vrx-7d/initial/) ran the core, encoding, thread and scale matrices before the final reservation bookkeeping and additional render validation. The final build repeated the core and encoding matrices. All six summaries regenerated byte for byte. The two core runs preserved the 6L counts for draws, bindings, T1, T2, measured peak, upload regions and bytes. All 142 timed rows and 26 encoding audits per build matched their path's memory placement. SDL and both VRX paths used 14 → 1, bgfx used 7 → 1 and direct Vulkan included the explicit 14, 6 and 7 source controls. The summaries give the complete region and byte breakdown.
 
 Renderer wall time in µs for matched / resident work, median of both orders with ordinary slice bindings. Inputs are 10k except for 50k asteroids.
 
@@ -76,7 +76,7 @@ Across matching cases, final VRX SDL and VRX Vulkan median wall ratios against 6
 
 ### Thread budgets
 
-[Summary](../vrx-7d/threads/summary.csv) · [Raw samples](../vrx-7d/threads/samples.log.gz) · [6K.4 control](../vrx-6k4/threads/summary.csv)
+[Summary](../data/vrx-7d/threads/summary.csv) · [Raw samples](../data/vrx-7d/threads/samples.log.gz) · [6K.4 control](../data/vrx-6k4/threads/summary.csv)
 
 At 50k inputs all 88 timed rows matched placement. The table gives completed FPS in forward / reverse order with the eight-thread simulation active. Five threads means four workers plus the coordinator. The separate bgfx render-thread case counts coordinator, three encoders and renderer.
 
@@ -90,7 +90,7 @@ Idle VRX throughput also improved in both orders with four workers. The cost mat
 
 ### Scaling and SDL tracking
 
-[Summary](../vrx-7d/scale/summary.csv) · [Raw samples](../vrx-7d/scale/samples.log.gz) · [Clock samples](../vrx-7d/clocks.csv) · [6K.4 control](../vrx-6k4/scale/summary.csv)
+[Summary](../data/vrx-7d/scale/summary.csv) · [Raw samples](../data/vrx-7d/scale/samples.log.gz) · [Clock samples](../data/vrx-7d/clocks.csv) · [6K.4 control](../data/vrx-6k4/scale/summary.csv)
 
 Median of the two renderer wall medians in µs, VRX SDL / VRX Vulkan. The [resident grids](backends.md#scaling) use the same visible inputs and a strict reference image at each size. At 1M the 100k grid repeats ten times. The last layer supplies the visible centers. The native counts and unique-address audits also cover hidden draws.
 
@@ -105,7 +105,7 @@ All VRX and direct points ran. The pinned bgfx draw limit of 65,535 excludes uni
 
 At 1M repeated, preparation took about 6 ms and packing 4.3 ms in the first order. Mixed and unique replay led individual VRX stages. Unique recording took 13–14 ms, compilation about 30 ms and replay 593–596 ms on SDL or 69–70 ms on Vulkan. Direct SDL wall was 592 / 590 ms and direct Vulkan 109 / 109 ms. The sweep used the initial 7D build and overlapped some low-priority builds and CPU checks. Use these timings to identify dominant costs, with no attribution of small differences.
 
-The [isolated SDL probe](../vrx-7d/tracking.log) counted calls, pointer comparisons and inclusive time inside ordinary Vulkan buffer tracking. Four frames per path at 100k and 1M unique inputs matched strict readbacks and covered every native address. With resident geometry, both VRX and direct SDL went from 200,228 calls and 22,597,114 comparisons to 2,002,242 calls and 2,241,646,445 comparisons per frame. The 1M tracking timer measured 506–520 ms on VRX and 503–513 ms on direct SDL. This supports the [earlier estimate](backends.md#scaling) that repeated backward searches become expensive. Per-call clocks and counters perturb this separate build. These times include instrumentation and cannot be subtracted from the ordinary timings.
+The [isolated SDL probe](../data/vrx-7d/tracking.log) counted calls, pointer comparisons and inclusive time inside ordinary Vulkan buffer tracking. Four frames per path at 100k and 1M unique inputs matched strict readbacks and covered every native address. With resident geometry, both VRX and direct SDL went from 200,228 calls and 22,597,114 comparisons to 2,002,242 calls and 2,241,646,445 comparisons per frame. The 1M tracking timer measured 506–520 ms on VRX and 503–513 ms on direct SDL. This supports the [earlier estimate](backends.md#scaling) that repeated backward searches become expensive. Per-call clocks and counters perturb this separate build. These times include instrumentation and cannot be subtracted from the ordinary timings.
 
 Unique 1M GPU P50 was 58.9 / 58.3 ms on VRX SDL and 19.4 / 19.2 ms on VRX Vulkan. VRX SDL GPU P99 reached 152 / 159 ms. The 111 coarse samples labeled unique 1M ranged from 682 to 2,865 MHz graphics and 405 to 15,001 MHz memory. Sampling began during the first VRX SDL order. The five-second cadence includes idle gaps and cannot associate an individual command buffer with a frequency or explain the tails.
 
@@ -161,6 +161,15 @@ For coarse clock samples, run `nvidia-smi --query-gpu=timestamp,clocks.gr,clocks
 
 ## Verification
 
-The [full suite](../vrx-7d/gpu.log) passed with warnings as errors, synchronization validation, full images, buffer readbacks and Vulkan lifetime and recovery checks. Both modes passed all eight placements on [RTX 5080](../vrx-7d/nvidia.log) and [integrated Radeon](../vrx-7d/radeon.log). [Four encoding builds](../vrx-7d/ids.log) passed the same image tests. [Address, undefined behavior and leak checks](../vrx-7d/sanitizers.log) covered all 14 CPU suites, with the expanded graph and allocator tests rerun.
+The [full suite](../data/vrx-7d/gpu.log) passed with warnings as errors, synchronization validation, full images, buffer readbacks and Vulkan lifetime and recovery checks. Both modes passed all eight placements on [RTX 5080](../data/vrx-7d/nvidia.log) and [integrated Radeon](../data/vrx-7d/radeon.log). [Four encoding builds](../data/vrx-7d/ids.log) passed the same image tests. [Address, undefined behavior and leak checks](../data/vrx-7d/sanitizers.log) covered all 14 CPU suites, with the expanded graph and allocator tests rerun.
 
-The library, recursive projects, both examples and Flecs benchmark rebuilt with Bake. Both [examples](../vrx-7d/validation.log) completed 12 frames on each backend. Installed header comparisons, Clang 19 module and consumer checks, installed logical and graph tests, benchmark caller syntax, formatting, shell syntax, strict mypy 2.5.0, 14 Python tests, placement bucket checks, SPIR-V validation, Doxygen and all 11 Mermaid renders passed. Standalone Clang analysis assumed an unchecked version lookup or a successful error return in the dependency builder. Analyzing the recording and dependency implementations together resolved those three diagnostics.
+The library, recursive projects, both examples and Flecs benchmark rebuilt with Bake. Both [examples](../data/vrx-7d/validation.log) completed 12 frames on each backend. Installed header comparisons, Clang 19 module and consumer checks, installed logical and graph tests, benchmark caller syntax, formatting, shell syntax, strict mypy 2.5.0, 14 Python tests, placement bucket checks, SPIR-V validation, Doxygen and all 11 Mermaid renders passed. Standalone Clang analysis assumed an unchecked version lookup or a successful error return in the dependency builder. Analyzing the recording and dependency implementations together resolved those three diagnostics.
+
+## Archived sweeps
+
+The local archive `~/Documents/VRX-archives/sweeps-068bca6.tar` has SHA-256
+`e535716a14ab1aa50a9b74493300610263db04eedfee51076529418ec5544aa4`. The
+[restore procedure](contention.md#archived-sweeps) also works from Git history.
+Use the original `docs/vrx-7d/initial/` paths inside the restored tree
+for the superseded core and modes sample logs. The summaries and
+final runs remain [in the checkout](../data/vrx-7d/).

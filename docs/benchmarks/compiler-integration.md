@@ -14,7 +14,7 @@ Each live render group gets its own pass on one frame color target. This keeps c
 
 ## Explicit frame controls
 
-[Fresh control](../vrx-7c/before.csv) · [First run](../vrx-7c/after.csv) · [Repeat](../vrx-7c/repeat.csv) · [7B](../vrx-7b/repeat.csv) · [Milestone 1](../vrx-baseline.csv)
+[Fresh control](../data/vrx-7c/before.csv) · [First run](../data/vrx-7c/after.csv) · [Repeat](../data/vrx-7c/repeat.csv) · [7B](../data/vrx-7b/repeat.csv) · [Milestone 1](../data/vrx-baseline.csv)
 
 Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0 doubles. The [standard runner](../../benchmarks/README.md#cpu-baseline) reports the median trial of five after one warm-up, 101 trials for two-draw cases. Times include frame begin through compilation, including thread startup and join. Replay checks and cancellation follow the timer. These controls skip graph analysis.
 
@@ -33,7 +33,7 @@ Both runs matched 7B and the fresh control for work counts, T1, T2, upload and m
 
 ## Recording regression
 
-The first integration increased the returned slice from 24 to 32 bytes on this host and added graph lookup to the typed recorder. GCC emitted calls to reservation helpers in the hot loops. Copy planning also tested for empty graphs on every request. In [alternating runs](../vrx-7c/recording.csv.gz) of 8,192 five-byte writes, recording rose from 40–41 to 59–62 µs and copy planning from 11.4 to 20–21 µs. The table gives optimized total CPU time in µs in process order.
+The first integration increased the returned slice from 24 to 32 bytes on this host and added graph lookup to the typed recorder. GCC emitted calls to reservation helpers in the hot loops. Copy planning also tested for empty graphs on every request. In [alternating runs](../data/vrx-7c/recording.csv.gz) of 8,192 five-byte writes, recording rose from 40–41 to 59–62 µs and copy planning from 11.4 to 20–21 µs. The table gives optimized total CPU time in µs in process order.
 
 | Change and case | Control 1 | Candidate 2 | Candidate 3 | Control 4 |
 |---|---:|---:|---:|---:|
@@ -47,11 +47,11 @@ The first integration increased the returned slice from 24 to 32 bytes on this h
 | Final, identical 100k, one worker | 2139.9 | 2115.4 | 2099.2 | 2114.5 |
 | Final, identical 100k, four workers | 1255.9 | 1284.9 | 1262.5 | 1235.7 |
 
-Keep the empty decision at the copy plan boundary. Inline the allocator and packet reservations and the two typed recorders so ownership, tag and payload size specialize at the call site. The final copy planning times were 11.4–11.5 µs in all four runs. Median CPU ratios for all 32 cases were 0.990 and 1.013 against the adjacent controls. The large regression disappeared. Small writes still varied, including the 65.3 µs standard repeat. Retain the [allocator follow-up](../../TODO.md#follow-ups-from-6l). These development variants combine changes and cannot isolate individual effects or establish speedups or latency tails.
+Keep the empty decision at the copy plan boundary. Inline the allocator and packet reservations and the two typed recorders so ownership, tag and payload size specialize at the call site. The final copy planning times were 11.4–11.5 µs in all four runs. Median CPU ratios for all 32 cases were 0.990 and 1.013 against the adjacent controls. The large regression disappeared. Small writes still varied, including the 65.3 µs standard repeat. Retain the [allocator follow-up](../../TODO.md#84-upload-placement-and-staging-budgets). These development variants combine changes and cannot isolate individual effects or establish speedups or latency tails.
 
 ## GPU smoke measurements
 
-[First demo](../vrx-7c/after.log) · [Repeat](../vrx-7c/repeat.log) · [7B demo](../vrx-7b/repeat.log) · [M1 demo](early.md#1-establish-correctness-and-performance-baselines)
+[First demo](../data/vrx-7c/after.log) · [Repeat](../data/vrx-7c/repeat.log) · [7B demo](../data/vrx-7b/repeat.log) · [M1 demo](early.md#1-establish-correctness-and-performance-baselines)
 
 Both explicit comparisons matched all 480,000 pixels. In the next 12 presentation frames per run, the Bake debug demo on SDL Vulkan, RTX 5080 driver 620.73.04, transferred 148 B in three regions. Median GPU command-buffer times were 9.152 and 9.040 µs against 9.120 µs at 7B and 10.048 µs at M1. CPU frame medians including waits were 16.173 and 16.124 ms. These short runs check images and timing instrumentation.
 

@@ -11,28 +11,36 @@
 2026-12-16 on `0ff34fc` plus test changes. Ryzen 7 7800X3D, eight cores and 16 hardware threads, Linux, GCC 15.3, SDL 3.5.0, Vulkan, RTX 5080 driver 620.73.04. GNU C11, `-O2`, pthreads, warnings as errors for the harness. No thread pinning. Flecs 4.2.0 distribution at `fa6554710d0ddf8b87282aadcad574202493f580`, compiled with `FLECS_NDEBUG`. Use fresh directories from the repository root.
 
 ```sh
-# Before the harness changes
-bash benchmarks/run.sh > /tmp/unchanged.csv
-bash benchmarks/run.sh --emission /tmp/control
-
-# With the scheduling fixtures
-export FLECS_DIR=../flecs
-bash benchmarks/run.sh --scheduling /tmp/cpu
-bash benchmarks/run.sh --gpu-scheduling /tmp/gpu
-bash benchmarks/run.sh > /tmp/standard.csv
+out=$(mktemp -d)
+export FLECS_DIR=$(realpath ../flecs)
+git worktree add --detach "$out/before" 0ff34fcd4c40a6d0839c524c9f64060746099075
+git worktree add --detach "$out/after" 90840fa9c5d6d354546de616400de1b00d631a8b
+(
+    cd "$out/before"
+    bash tests/vrx_baseline.sh > "$out/unchanged.csv"
+    bash tests/vrx_baseline.sh --emission "$out/control"
+)
+(
+    cd "$out/after"
+    bash tests/vrx_baseline.sh --scheduling "$out/cpu"
+    bash tests/vrx_baseline.sh --gpu-scheduling "$out/gpu"
+    bash tests/vrx_baseline.sh > "$out/standard.csv"
+)
+git worktree remove "$out/before"
+git worktree remove "$out/after"
 ```
 
-The [runner](../../benchmarks/tools/vrx_schedule_runs.py) brackets each series with two seconds of simulation alone. Rendering order is idle, busy, busy, idle. Busy means a separate [Flecs process](../../benchmarks/support/simulation/vrx_simulation.c) running without pacing on eight threads. After 100 warm-up ticks it signals readiness. One multithreaded system accelerates 100k entities toward the origin, integrates positions and writes 4×4 matrices each tick. On shutdown it checks all velocities, positions and matrices against scalar integer trajectories for 64 starting speeds. No ECS data enters VRX. This tests CPU competition across pools. It excludes shared task queues, scheduling dependencies and extraction.
+The [runner](https://github.com/KenthJohan/gxplan2/blob/90840fa9c5d6d354546de616400de1b00d631a8b/tests/vrx_schedule_runs.py) brackets each series with two seconds of simulation alone. Rendering order is idle, busy, busy, idle. Busy means a separate [Flecs process](https://github.com/KenthJohan/gxplan2/blob/90840fa9c5d6d354546de616400de1b00d631a8b/tests/vrx_simulation.c) running without pacing on eight threads. After 100 warm-up ticks it signals readiness. One multithreaded system accelerates 100k entities toward the origin, integrates positions and writes 4×4 matrices each tick. On shutdown it checks all velocities, positions and matrices against scalar integer trajectories for 64 starting speeds. No ECS data enters VRX. This tests CPU competition across pools. It excludes shared task queues, scheduling dependencies and extraction.
 
-[CPU samples](../vrx-6g3b/cpu/) and [GPU samples](../vrx-6g3b/gpu/) include `ticks-{alone,busy}-{1,2}.csv.gz`. The [checker](../../benchmarks/tools/vrx_scheduling.py) uses nearest ranks. Tick duration brackets only `ecs_progress`. Rates include logging, polling and scheduling gaps. Whole-process busy rates include renderer setup and untimed checks. GPU group rates count only ticks fully inside the monotonic interval from the last warm-up submission to the last measured submission. CPU trials interleave policies, so the [CPU simulation totals](../vrx-6g3b/cpu/simulation.csv) cover the entire sweep. To regenerate summaries, copy each directory to scratch, decompress only the GPU `*.log.gz` files and run `python3 -B benchmarks/tools/vrx_scheduling.py DIR` with `--gpu` for the GPU directory. The archived logs keep device and paired frame lines.
+[Restored CPU and GPU samples](#archived-sweeps) include `ticks-{alone,busy}-{1,2}.csv.gz`. The original checker uses nearest ranks. Tick duration brackets only `ecs_progress`. Rates include logging, polling and scheduling gaps. Whole-process busy rates include renderer setup and untimed checks. GPU group rates count only ticks fully inside the monotonic interval from the last warm-up submission to the last measured submission. CPU trials interleave policies, so the [CPU simulation totals](../data/vrx-6g3b/cpu/simulation.csv) cover the entire sweep.
 
 ### Dispatch latency and imbalance
 
-The [sealed fixture](../../benchmarks/vrx/cpu/vrx_parallel.c) retains [6E timing and replay checks](parallelism.md#parallel-measurement-method). Each of the [first idle](../vrx-6g3b/cpu/idle-1.csv.gz), [first busy](../vrx-6g3b/cpu/busy-1.csv.gz), [second busy](../vrx-6g3b/cpu/busy-2.csv.gz) and [second idle](../vrx-6g3b/cpu/idle-2.csv.gz) sweeps contains 39,116 observations in 316 groups. Rotate strategies and lane assignments after reference and optimized checks and one warm-up per strategy. Compare poisoned and rewritten T2 and staging bytes after every compile. Test 2, 4 and 8 persistent workers and an additional four-worker pool with 20 µs of coordinator spinning before each launch. This synthetic cost consumes CPU. A blocked queue may behave differently.
+The [sealed fixture](https://github.com/KenthJohan/gxplan2/blob/90840fa9c5d6d354546de616400de1b00d631a8b/tests/vrx_parallel.c) retains [6E timing and replay checks](parallelism.md#parallel-measurement-method). Each [idle and busy sweep](#archived-sweeps) contains 39,116 observations in 316 groups. Rotate strategies and lane assignments after reference and optimized checks and one warm-up per strategy. Compare poisoned and rewritten T2 and staging bytes after every compile. Test 2, 4 and 8 persistent workers and an additional four-worker pool with 20 µs of coordinator spinning before each launch. This synthetic cost consumes CPU. A blocked queue may behave differently.
 
-[Full percentiles](../vrx-6g3b/cpu/percentiles.csv.gz) include outer wall (`cpu_ns`), process CPU, summed pool thread CPU via `pthread_getcpuclockid`, each stage, launch to first worker, last worker to return and summed longest minus shortest job per dispatch. Worker clocks bracket process clocks outside wall time and can include barrier activity. Never add nested intervals or independent percentiles. Host scheduling and adjacent strategies affect tails.
+[Full percentiles](../data/vrx-6g3b/cpu/percentiles.csv.gz) include outer wall (`cpu_ns`), process CPU, summed pool thread CPU via `pthread_getcpuclockid`, each stage, launch to first worker, last worker to return and summed longest minus shortest job per dispatch. Worker clocks bracket process clocks outside wall time and can include barrier activity. Never add nested intervals or independent percentiles. Host scheduling and adjacent strategies affect tails.
 
-Four balanced random phases and four workers. Values in µs are automatic median / P95 / P99, first runs. [6E repeat](../vrx-6e/repeat/percentiles.csv.gz) used 101 trials throughout, before 6F and 6G.2. Compare inside a row against its own inline control for policy effects.
+Four balanced random phases and four workers. Values in µs are automatic median / P95 / P99, first runs. [6E repeat](../data/vrx-6e/repeat/percentiles.csv.gz) used 101 trials throughout, before 6F and 6G.2. Compare inside a row against its own inline control for policy effects.
 
 | Packets | Trials per group | Calls | 6E | Idle | Concurrent | Concurrent inline |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -47,16 +55,16 @@ Four balanced random phases and four workers. Values in µs are automatic median
 
 Ordering starts at 8,192 packets off the largest stripe, validation and instance generation at 16,384 total, batching at 49,152 off-stripe. The inline jump at 10,922 illustrates why adjacent sizes alone cannot establish a crossover. At 16,384 the repeat idle and busy automatic results were 150 / 184 / 226 and 174 / 219 / 283. First busy launch and join totaled about 24 µs across three calls. Worker CPU was 254 µs and process CPU rose from inline 210 to 362 µs. Two and eight workers took 218 and 187 µs wall, consuming 200 and 366 µs of worker CPU.
 
-With the slower executor, busy automatic took 238 / 277 / 351 µs and repeated at 236 / 277 / 343 versus inline medians 216 and 207. Launch alone rose to 72 µs. Even idle, delayed automatic lost 209 vs 201 and 220 vs 203. At 100k the same delayed pool still won under contention at 831 and 826 vs 1,182 and 1,165 µs. A [second full sweep](../vrx-6g3b/repeat/) after simplifying the untimed record check verified another 156,464 compilations. Busy medians at 16,384 were 177 and 175 vs inline 209 and 211. The delayed case won once, 239 vs 275, and lost once, 235 vs 208. The higher inline median did not persist. Prefer inline for marginal work if the executor is expensive, then measure both on the actual pool.
+With the slower executor, busy automatic took 238 / 277 / 351 µs and repeated at 236 / 277 / 343 versus inline medians 216 and 207. Launch alone rose to 72 µs. Even idle, delayed automatic lost 209 vs 201 and 220 vs 203. At 100k the same delayed pool still won under contention at 831 and 826 vs 1,182 and 1,165 µs. A [second sweep summary](../data/vrx-6g3b/repeat/percentiles.csv.gz) after simplifying the untimed record check verified another 156,464 compilations. Busy medians at 16,384 were 177 and 175 vs inline 209 and 211. The delayed case won once, 239 vs 275, and lost once, 235 vs 208. The higher inline median did not persist. Prefer inline for marginal work if the executor is expensive, then measure both on the actual pool.
 
 - **Skew.** With 92,500 of 100k packets in one phase, four-worker automatic dispatched validation and gathering only. First busy median / P95 / P99 was 1,375 / 1,787 / 1,835 µs. Forcing all stages including both emission walks took 1,456 / 1,706 / 1,798. Imbalance grew from 69 to 899 µs, repeating at 65 vs 975. The forced median lost despite somewhat better tails.
 - **Indivisible draw.** One packet owns 83,617 instances and the other 16,383 own one each. All forbid splitting. With four workers the first job owns 87,712 records and each other job owns 4,096. Automatic took 289 / 368 / 390 µs idle and 355 / 454 / 495 busy versus busy inline 396 / 615 / 648. Busy imbalance reached 91 µs and process CPU rose from 397 to 749 µs. Peak was 10,877,812 B with 327,852 B T2. [Planning tests](../../vendor/vrx/tests/planning.c) also lower the limit by one and require joined rejection with the producer log intact in both modes.
 
 ### Emission policy under load
 
-The [unchanged timed](../vrx-6g3b/control/emission-on.csv.gz) and [clock-free](../vrx-6g3b/control/emission-off.csv.gz) controls repeat [6F](emission.md#parallel-emission). Eight-worker 100k distinct / fragmented automatic medians were 1,392 / 1,886 µs timed, 1,376 / 1,860 clock-free and 1,350 / 1,829 in the first idle scheduling run. See [control percentiles](../vrx-6g3b/control/percentiles.csv). Occupied peaks remained 29,725,252 / 28,927,916 B at 68.00 / 60.02 B T2 per draw.
+The [unchanged timed](../data/vrx-6g3b/control/emission-on.csv.gz) and [clock-free](../data/vrx-6g3b/control/emission-off.csv.gz) controls repeat [6F](emission.md#parallel-emission). Eight-worker 100k distinct / fragmented automatic medians were 1,392 / 1,886 µs timed, 1,376 / 1,860 clock-free and 1,350 / 1,829 in the first idle scheduling run. See [control percentiles](../data/vrx-6g3b/control/percentiles.csv). Occupied peaks remained 29,725,252 / 28,927,916 B at 68.00 / 60.02 B T2 per draw.
 
-Serial runs everything inline. Front uses automatic preparation and inline emission. Automatic enables parallel emission from four workers and 16,384 planned draws. Forced enables it regardless of worker budget in the stream sweep. The [test-only emission probe](../../benchmarks/vrx/cpu/vrx_estimate.h) samples 32 evenly spaced adjacent pairs from the planned batches, inside emission time. Both candidates require four workers. Complexity weights each draw by one plus half the incoming sampler count on material change and compares the extrapolation to 16,384. Bytes estimates indexed draw, offset, changed geometry, material and changed sampler runs using private command sizes, with a 512 KiB cutoff. It excludes pass edges, initial binds and copies. These are exploratory thresholds on homogeneous binding patterns. Sampling can miss irregular changes.
+Serial runs everything inline. Front uses automatic preparation and inline emission. Automatic enables parallel emission from four workers and 16,384 planned draws. Forced enables it regardless of worker budget in the stream sweep. The [test-only emission probe](https://github.com/KenthJohan/gxplan2/blob/90840fa9c5d6d354546de616400de1b00d631a8b/tests/vrx_estimate.h) samples 32 evenly spaced adjacent pairs from the planned batches, inside emission time. Both candidates require four workers. Complexity weights each draw by one plus half the incoming sampler count on material change and compares the extrapolation to 16,384. Bytes estimates indexed draw, offset, changed geometry, material and changed sampler runs using private command sizes, with a 512 KiB cutoff. It excludes pass edges, initial binds and copies. These are exploratory thresholds on homogeneous binding patterns. Sampling can miss irregular changes.
 
 101 trials per group. Complete compile medians in µs. Pairs separate runs. CPU is first busy process CPU. Estimates include their own clocks and sample reads.
 
@@ -72,7 +80,7 @@ At 8,192 fragmented draws, complexity raised first busy P99 from 574 to 992 µs 
 
 ### Real frames with competing simulation
 
-[4,848 measured frames](../vrx-6g3b/gpu/frames.csv.gz), [percentiles and overlapping ticks](../vrx-6g3b/gpu/percentiles.csv), [simulation totals](../vrx-6g3b/gpu/simulation.csv). Use [6G.1 continuous boundaries](scaling.md#reproducing-the-draw-measurements) and its single recording thread, dynamic uploads, offscreen target and independent Vulkan counters. Run 2 reverses policy order. Each group checks a serial reference and optimized image, warms three slots and measures 101 frames. Recheck the last image after timing. All 144 readbacks passed, including expected centers and byte equality against each group's reference. The checker pairs all 5,088 render submissions with native counts. No presentation or serialized latency measurement.
+[4,848 measured frames](../data/vrx-6g3b/gpu/frames.csv.gz), [percentiles and overlapping ticks](../data/vrx-6g3b/gpu/percentiles.csv), [simulation totals](../data/vrx-6g3b/gpu/simulation.csv). Use [6G.1 continuous boundaries](scaling.md#reproducing-the-draw-measurements) and its single recording thread, dynamic uploads, offscreen target and independent Vulkan counters. Run 2 reverses policy order. Each group checks a serial reference and optimized image, warms three slots and measures 101 frames. Recheck the last image after timing. All 144 readbacks passed, including expected centers and byte equality against each group's reference. The checker pairs all 5,088 render submissions with native counts. No presentation or serialized latency measurement.
 
 100k inputs, 8 MB T1 and 14.6 MB useful and transferred in three copies. Phases / mixed / unique emitted 4 / 20,204 / 100,000 draws and 332 / 1,370,452 / 6,800,204 B T2. Occupied peaks were 25.93 / 28.03 / 36.33 MB excluding pool stacks, driver and simulation. Front and auto use eight workers. Restricted uses the public policy with two workers. CPU covers begin through submission, including slot wait. FPS uses consecutive GPU completion timestamps including idle gaps. Times in ms, first run except the paired rates.
 
@@ -97,6 +105,43 @@ Alone the simulation took 84.9 / 89.8 / 104.5 µs median / P95 / P99 over 23,249
 
 ### Scheduling regression checks
 
-The [unchanged](../vrx-6g3b/unchanged.csv), [final](../vrx-6g3b/standard.csv) and [6G.3A](../vrx-6g3a/standard.csv) standard runs agree on counts, traffic, T1, T2 and peak for all 32 rows. All 22 shared [M1](../vrx-baseline.csv) rows match on inputs, draws and instances. Optimized single-worker identical / unique CPU in ms was 3.243 / 7.354 in M1, 2.176 / 4.490 in 6G.3A, 2.100 / 4.136 before and 2.153 / 4.201 after. Final unique recording / compilation was 13.81 / 28.18 ns per input. Five trials cannot settle the [6G.6 regression questions](../../TODO-DONE.md#6g6-integrated-regression-evaluation).
+The [unchanged](../data/vrx-6g3b/unchanged.csv), [final](../data/vrx-6g3b/standard.csv) and [6G.3A](../data/vrx-6g3a/standard.csv) standard runs agree on counts, traffic, T1, T2 and peak for all 32 rows. All 22 shared [M1](../data/vrx-baseline.csv) rows match on inputs, draws and instances. Optimized single-worker identical / unique CPU in ms was 3.243 / 7.354 in M1, 2.176 / 4.490 in 6G.3A, 2.100 / 4.136 before and 2.153 / 4.201 after. Final unique recording / compilation was 13.81 / 28.18 ns per input. Five trials cannot settle the [6G.6 regression questions](../../TODO-DONE.md#6g6-integrated-regression-evaluation).
 
 Both Bake rebuilds, installed header comparison and consumer compilation, four demo frames, the eight CPU suites, 808 extended trials, 480,000 matching demo pixels and twelve timestamped frames passed. Use the [shared commands](../../vendor/vrx/README.md#tests), `bash benchmarks/run.sh --extended` and `bake run examples/triangle -- --frames 4`. Clang 19 warnings and syntax, clang-format, Bash syntax and strict mypy passed. No production code or execution contract changed.
+
+## Archived sweeps
+
+The local archive `~/Documents/VRX-archives/sweeps-068bca6.tar` has SHA-256
+`e535716a14ab1aa50a9b74493300610263db04eedfee51076529418ec5544aa4`. It
+contains the original 6G.3B logs, CPU trials and simulation ticks, the
+6G.6 scheduling controls and initial 7D and 7E comparisons. The [6G.6
+reference](integrated.md), 6G.3B frame table, unchanged controls, summary
+tables and final 7D and 7E comparisons remain in the checkout.
+
+To restore on any machine with the full Git history, run these commands
+from the repository root. To use the local copy, replace the `git archive`
+command with `cp ~/Documents/VRX-archives/sweeps-068bca6.tar "$out/sweeps.tar"`.
+
+```sh
+set -eo pipefail
+out=$(mktemp -d)
+git -c tar.umask=0002 archive --format=tar 068bca63e23a8bdb2be27fd3d7f39fe2241a422c -- \
+    docs/vrx-6g3b docs/vrx-6g6/{scheduling,gpu-scheduling} docs/vrx-7{d,e}/initial > "$out/sweeps.tar"
+echo "e535716a14ab1aa50a9b74493300610263db04eedfee51076529418ec5544aa4  $out/sweeps.tar" | sha256sum -c -
+tar -xf "$out/sweeps.tar" -C "$out"
+```
+
+Rebuild summaries on a scratch copy. The 6G.3B checker expects the original
+GPU policy order. The later integrated checker changed that order.
+
+```sh
+git archive 90840fa9c5d6d354546de616400de1b00d631a8b tests | tar -xf - -C "$out"
+cp -R "$out/docs/vrx-6g3b" "$out/check"
+for dir in cpu repeat; do
+    python3 -B "$out/tests/vrx_scheduling.py" "$out/check/$dir"
+    gzip -dc "$out/docs/vrx-6g3b/$dir/percentiles.csv.gz" | cmp - "$out/check/$dir/percentiles.csv"
+done
+gzip -d "$out/check/gpu/"*.log.gz
+python3 -B "$out/tests/vrx_scheduling.py" "$out/check/gpu" --gpu
+cmp "$out/docs/vrx-6g3b/gpu/percentiles.csv" "$out/check/gpu/percentiles.csv"
+```

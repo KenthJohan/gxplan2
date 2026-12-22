@@ -8,7 +8,7 @@ A byte of coverage per matrix could certify a draw spanning two unrelated arrays
 
 ## Paired matrix workloads
 
-[Raw samples](../vrx-7h2/gpu/samples.log.gz) · [Windows and percentiles](../vrx-7h2/gpu/summary.csv) · [Matched differences](../vrx-7h2/gpu/pairs.csv) · [Validator addresses and shader digests](../vrx-7h2/positions.log)
+[Raw samples](../data/vrx-7h2/gpu/samples.log.gz) · [Windows and percentiles](../data/vrx-7h2/gpu/summary.csv) · [Matched differences](../data/vrx-7h2/gpu/pairs.csv) · [Validator addresses and shader digests](../data/vrx-7h2/positions.log)
 
 Compare pinned 7G `6372011` with this tree. Both use the same Flecs `fa6554710`, 7G measurement layers and shaders. Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, SDL 3.5.0, Vulkan 1.4.357, GCC 15.3.0, GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread`. No GPU clock lock or process affinity. One producer records 10,000 indexed packets into an explicit frame. The optimized compiler runs inline. Producer grouping is disabled in both builds so the repeated mesh tests compiler batching.
 
@@ -38,7 +38,7 @@ Pair by scene, backend, order, counter and offset before taking differences. Com
 
 ## Allocation and lookup
 
-[Raw CPU samples](../vrx-7h2/cpu/) · [Percentiles](../vrx-7h2/cpu/summary.csv) · [Isolated probe](../../benchmarks/vrx/cpu/vrx_allocation.c)
+[Raw CPU samples](../data/vrx-7h2/cpu/) · [Percentiles](../data/vrx-7h2/cpu/summary.csv) · [Isolated probe](https://github.com/KenthJohan/gxplan2/blob/561ae26189cf616be5abe22beab915294a66bbd4/benchmarks/vrx/cpu/vrx_allocation.c)
 
 GCC `-O2 -pthread`, assertions enabled, CPUs 0–7. Run 7G then 7H.2, then the reverse order, one warm-up and 101 samples per configuration. Report the median of the two process percentiles. Slot 1 has a nonzero base. Allocate 10k matrices in equal arrays. The reservation timer includes checking the returned request, offset and size. Reset, allocation and the two 10k-index lookup walks use separate clocks. No payload fill, recording or replay. The walks start with an empty cache and verify every hit. The permutation visits `(7919 * i) % 10000`. Times below are µs per complete operation, 7G → 7H.2. Very short intervals approach the clock floor.
 
@@ -52,7 +52,7 @@ Reset fell from 110 to 30 ns with the bitmap clear removed. Each request still c
 
 ## Reservation count and frame cost
 
-[Paired results](../vrx-7h2/review/results.csv) · [One-array repeat](../vrx-7h2/review/gpu.log.gz) · [Reservation sweep](../vrx-7h2/review/fragment.log.gz) · [Next-owner experiment](../vrx-7h2/review/cursor-runs.log.gz) · [Validator addresses and shader digests](../vrx-7h2/review/positions.log) · [Reproduction](#reproducing-the-review)
+[Paired results](../data/vrx-7h2/review/results.csv) · [One-array repeat](../data/vrx-7h2/review/gpu.log.gz) · [Reservation sweep](../data/vrx-7h2/review/fragment.log.gz) · [Next-owner experiment](../data/vrx-7h2/review/cursor-runs.log.gz) · [Validator addresses and shader digests](../data/vrx-7h2/review/positions.log) · [Reproduction](#reproducing-the-review)
 
 The independent review of `561ae26` on 2026-12-22 used the [same machine, build flags and timing protocol](#paired-matrix-workloads). With one array, compiler validation again slowed in all 64 pairs. Completed FPS for the shared mesh fell by a median 4.18% on SDL and 2.28% on Vulkan. Unique meshes changed by less than 0.01% on SDL and −0.42% on Vulkan. The old `vrx_transforms_alloc` already made a single ring claim. Removing the bitmap saved about 0.14 µs across reset and one reservation in the [CPU control](#allocation-and-lookup). Each frame still validates 10k packets.
 
@@ -69,9 +69,9 @@ Pair within each experiment by backend, array count, counter, order and entry of
 
 The [packet](../../vendor/vrx/src/recording/packet.h) carries the instance offset and size. Both validation walks must [find the owning request](../../vendor/vrx/src/resources/frame_allocator.c) again when the last array no longer covers the offset. A separate experimental build probed the next owner first on each miss, retaining binary search and all layout and range checks. All 32 ordered pairs at 10k arrays improved. One-array FPS changed by +0.25% on SDL and −0.51% on Vulkan.
 
-In the [CPU lookup runs](../vrx-7h2/review/lookup.csv), 10k sequential checks across 10k owners fell from 307 to 31 µs, but permuted checks still took 493 µs versus 732 µs before. The probe used the [same permutation](#allocation-and-lookup), CPU 2 and 101 samples per process. Runs 1 and 4 used 7H.2 and runs 2 and 3 probed the next owner first. Full-frame results cover one ordered producer on RTX. Shuffled and worker-local frames remain unmeasured. The experimental lookup is unshipped.
+In the [CPU lookup runs](../data/vrx-7h2/review/lookup.csv), 10k sequential checks across 10k owners fell from 307 to 31 µs, but permuted checks still took 493 µs versus 732 µs before. The probe used the [same permutation](#allocation-and-lookup), CPU 2 and 101 samples per process. Runs 1 and 4 used 7H.2 and runs 2 and 3 probed the next owner first. Full-frame results cover one ordered producer on RTX. Shuffled and worker-local frames remain unmeasured. The experimental lookup is unshipped.
 
-The [corruption probe](../vrx-7h2/review/substitution.log) also changed a generated index to a valid record in a **different reservation with the same layout**. Both backend validators accepted it in both modes. Eligibility alone cannot establish the intended selection. This extends the [same-array case](../../vendor/vrx/tests/integration.c).
+The [corruption probe](../data/vrx-7h2/review/substitution.log) also changed a generated index to a valid record in a **different reservation with the same layout**. Both backend validators accepted it in both modes. Eligibility alone cannot establish the intended selection. This extends the [same-array case](../../vendor/vrx/tests/integration.c).
 
 ## Small writes and persistent workers
 
@@ -86,15 +86,15 @@ Keep [slot-resolved bases](placement.md#cpu-regression-investigation) and the [s
 | 8 | 128 | 3.93 → 4.13 | 30.61 → 32.00 | 15 → 15 |
 | 8 | 8,192 | 10.03 → 11.51 | 35.73 → 36.78 | 0 → 0 |
 
-For eight-byte writes on one worker, singles rose from 45.23 to 59.21 µs. The [series](../vrx-7h2/cpu/summary.csv) includes two and four workers. Bulk retains one request per independent write. It helps when producers know their demand up front.
+For eight-byte writes on one worker, singles rose from 45.23 to 59.21 µs. The [series](../data/vrx-7h2/cpu/summary.csv) includes two and four workers. Bulk retains one request per independent write. It helps when producers know their demand up front.
 
 The persistent recording suite enables compiler timers. The recording clock includes filling the spans. Optimized five-byte recording rose from 42.34 to 57.15 µs, while copy generation changed from 11.73 to 11.87 µs. Fragmented recording rose from 46.62 to 62.66 µs and interleaved from 45.23 to 62.26 µs. Their copy stages stayed within 0.4 µs. The four-worker transparent reference took 0.71 → 0.66 µs recording, 7.59 → 6.73 µs synchronization and 12.38 → 10.76 µs total through compile. Pool startup was separate at 101.65 → 97.71 µs. The single-write regression remains open.
 
-The initial [by-value build](../vrx-7h2/trials/cpu/) passed a 20 B descriptor. Single-worker reservation took 124.41 µs for 8,192 five-byte writes. Single-process trials with [separate arguments](../vrx-7h2/trials/fields/) and a [read-only pointer](../vrx-7h2/trials/pointer/) took 118.24 and 73.53 µs respectively. Retain the pointer and the paired measurements above. The trials also retain the [preliminary GPU samples](../vrx-7h2/trials/gpu/) and [positions](../vrx-7h2/trials/positions.log). These exploratory builds differ in code placement. They cannot establish a portable calling convention advantage.
+The initial [by-value build](../data/vrx-7h2/trials/cpu/) passed a 20 B descriptor. Single-worker reservation took 124.41 µs for 8,192 five-byte writes. Single-process trials with [separate arguments](../data/vrx-7h2/trials/fields/) and a [read-only pointer](../data/vrx-7h2/trials/pointer/) took 118.24 and 73.53 µs respectively. Retain the pointer and the paired measurements above. The trials also retain the [preliminary GPU samples](../data/vrx-7h2/trials/gpu/) and [positions](../data/vrx-7h2/trials/positions.log). These exploratory builds differ in code placement. They cannot establish a portable calling convention advantage.
 
 ### Ordinary write descriptors
 
-The [review samples](../vrx-7h2/review/writes.csv.gz) and [process medians](../vrx-7h2/review/writes.txt) compare fresh and reused descriptors for one worker using the reservation clock above. At `-O2` on CPUs 2 and 3, four processes per arm alternated build order with 101 samples each. Each cell gives median reservation time in µs for 8,192 individual writes.
+The [review samples](../data/vrx-7h2/review/writes.csv.gz) and [process medians](../data/vrx-7h2/review/writes.txt) compare fresh and reused descriptors for one worker using the reservation clock above. At `-O2` on CPUs 2 and 3, four processes per arm alternated build order with 101 samples each. Each cell gives median reservation time in µs for 8,192 individual writes.
 
 | Staging | Bytes per write | 7G | 7H.2 fresh | 7H.2 reused |
 |---|---:|---:|---:|---:|
@@ -107,17 +107,17 @@ There were no retries, instance lookups or changes to the single physical copy. 
 
 ## Correctness and shared checks
 
-[Graph audit](../vrx-7h2/graph/audit.csv) · [Output hashes](../vrx-7h2/graph/outputs.sha256) · [Tests](../vrx-7h2/tests.log) · [RTX](../vrx-7h2/placement.log) · [Radeon](../vrx-7h2/radeon.log) · [Build and run status](../vrx-7h2/verify.log)
+[Graph audit](../data/vrx-7h2/graph/audit.csv) · [Output hashes](../data/vrx-7h2/graph/outputs.sha256) · [Tests](../data/vrx-7h2/tests.log) · [RTX](../data/vrx-7h2/placement.log) · [Radeon](../data/vrx-7h2/radeon.log) · [Build and run status](../data/vrx-7h2/verify.log)
 
 All 13 scenes on SDL GPU and Vulkan in both modes matched the [frozen control](command-validation.md#frozen-graph-control). The 52 audits verify public order, dependency pairs, T2, generated bytes, images, produced data, physical uploads and retirement through slot reuse. The three portable traces also matched, including rejection text. The count-mismatch fixture now declares a valid two-record range so it still isolates disagreement with the packet. [Logical tests](../../vendor/vrx/tests/logical.c) separately reject a count exceeding the slice and check exact read lengths.
 
 [Allocation tests](../../vendor/vrx/tests/stream.c) cover failed claims without consumption, concurrent publication, bulk boundaries, mismatched IDs, strides and alignments, ordinary storage, culled packets, pipeline changes and corrupted references before unmap. Copy and compute results retain their selected versions on both backends. Both devices passed all eight native placement combinations in both modes. The 75-case Flecs check and all three examples passed. The [two-view test](../../vendor/vrx/tests/integration.c) still accepts another valid index in the same reservation. Independent selection checks belong to 7H.3.
 
-[Before](../vrx-7h2/before.csv) · [After](../vrx-7h2/after.csv) · [Repeat](../vrx-7h2/repeat.csv) · [7H.1](../vrx-7h1/repeat.csv) · [M1](../vrx-baseline.csv)
+[Before](../data/vrx-7h2/before.csv) · [After](../data/vrx-7h2/after.csv) · [Repeat](../data/vrx-7h2/repeat.csv) · [7H.1](../data/vrx-7h1/repeat.csv) · [M1](../data/vrx-baseline.csv)
 
 All 32 CPU cases preserved work, T1, T2 and upload counts and bytes. Median per-case elapsed ratios were 0.994 / 1.010 versus the fresh control, 1.019 / 1.021 versus 7H.1 and 0.652 / 0.665 across 22 common M1 cases. M1 differs in setup and upload accounting. These SDL doubles time begin through compile. On repeat, 100k unique optimized inputs took 13.78 ns to record and 27.63 ns to compile per input. Identical inputs improved from 1.395 to 0.464 ms recording with four workers, a 3.00× speedup.
 
-[First](../vrx-7h2/after.log) and [repeat](../vrx-7h2/repeat.log) matched 480,000 pixels. Twelve timestamped demo frames per run transferred 148 B in three regions. GPU medians were 9.344 / 9.504 µs versus [8.768 / 9.088 at 7H.1](command-validation.md) and [10.048 at M1](early.md#1-establish-correctness-and-performance-baselines). Paced CPU medians were 16.29 / 14.75 ms. These short windows include presentation waits on the CPU.
+[First](../data/vrx-7h2/after.log) and [repeat](../data/vrx-7h2/repeat.log) matched 480,000 pixels. Twelve timestamped demo frames per run transferred 148 B in three regions. GPU medians were 9.344 / 9.504 µs versus [8.768 / 9.088 at 7H.1](command-validation.md) and [10.048 at M1](early.md#1-establish-correctness-and-performance-baselines). Paced CPU medians were 16.29 / 14.75 ms. These short windows include presentation waits on the CPU.
 
 The stream, upload, coalescing and integration suites also passed GCC AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer on the host. Format, shell syntax, Doxygen, Clang syntax, strict mypy and 17 external sample checks passed. All 11 architecture diagrams rendered locally.
 
@@ -146,14 +146,14 @@ bash benchmarks/run.sh --gpu > "$out/after.out"
 bash benchmarks/run.sh --gpu > "$out/repeat.out"
 ```
 
-Omit the build argument to the integrated runner to recheck an existing sample archive and print its summary. The [CPU script](../../benchmarks/vrx/cpu/allocation.sh) uses `CPUS=0-7` by default. Keep the paired builds on the same cores. For later comparisons, preserve this revision's working tree as the typed matrix arm.
+Omit the build argument to the integrated runner to recheck an existing sample archive and print its summary. The [CPU script](../../benchmarks/vrx/cpu/allocation.sh) uses `CPUS=0-7` by default. Keep the paired builds on the same cores. The script extracts the typed matrix probe from `561ae26` for both builds. Use the [current owner probe](../../benchmarks/README.md#instance-allocation) for new lookup comparisons.
 
 ### Reproducing the review
 
-The [archived experiment](../vrx-7h2/review/reproduce.patch) applies only to a temporary copy of `561ae26`. From the repository root, recheck all four GPU series without running a GPU. The summary uses µs except for FPS, percentages and counts. The CPU tables preserve the source filename in `run_file`.
+The [archived experiment](../data/vrx-7h2/review/reproduce.patch) applies only to a temporary copy of `561ae26`. From the repository root, recheck all four GPU series without running a GPU. The summary uses µs except for FPS, percentages and counts. The CPU tables preserve the source filename in `run_file`.
 
 ```sh
-review=$(realpath docs/vrx-7h2/review)
+review=$(realpath docs/data/vrx-7h2/review)
 tree=$(mktemp -d)
 git archive 561ae26 benchmarks vendor/vrx support/rendering docs/vrx-7h2/gpu | tar -xf - -C "$tree"
 patch -s -F0 -p1 -d "$tree" < "$review/reproduce.patch"

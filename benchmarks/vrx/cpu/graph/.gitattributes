@@ -1,2 +1,0 @@
-# A unified diff prefixes unchanged tab-indented C lines with one space.
-*.patch whitespace=-space-before-tab

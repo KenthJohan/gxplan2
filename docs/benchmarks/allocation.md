@@ -6,7 +6,7 @@
 
 **Decision.** Mirror vertex, index and storage partitions in the existing mapping when their budgets fit. Let producers reserve equal elements in blocks. Keep the original request log and coalesce during compilation. These changes reduce the 8,192 alternating writes to two copies, preserve all zero tails and leave real gaps untouched. [Allocation contract](../../vendor/vrx/README.md#frame-allocation) and [upload path](../architecture.md#current-upload-path).
 
-On 2026-12-14 we captured the [unchanged CPU series](../vrx-6b/unchanged-standard.csv) and [two unchanged GPU runs](../vrx-6b/unchanged-gpu/samples.csv.gz) at `9e80722` before edits. The [unchanged GPU summary](../vrx-6b/unchanged-gpu/percentiles.csv) reproduced 6A at 5.312 µs contiguous, 7.521 ms fragmented and 6.670 ms alternating in run 1. We then added test probes and collected the full sweep and mixed controls before changing any library source. Same host and build as [6A](controls.md#milestone-6a-controls), Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 GNU C11 `-O2`, SDL 3.5.0 Vulkan on GeForce RTX 5080, driver 620.73.04. See [runner commands](../../benchmarks/README.md#upload-experiments).
+On 2026-12-14 we captured the [unchanged CPU series](../data/vrx-6b/unchanged-standard.csv) and [two unchanged GPU runs](../data/vrx-6b/unchanged-gpu/samples.csv.gz) at `9e80722` before edits. The [unchanged GPU summary](../data/vrx-6b/unchanged-gpu/percentiles.csv) reproduced 6A at 5.312 µs contiguous, 7.521 ms fragmented and 6.670 ms alternating in run 1. We then added test probes and collected the full sweep and mixed controls before changing any library source. Same host and build as [6A](controls.md#milestone-6a-controls), Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 GNU C11 `-O2`, SDL 3.5.0 Vulkan on GeForce RTX 5080, driver 620.73.04. See [runner commands](../../benchmarks/README.md#upload-experiments).
 
 ### Fixed 64 KiB sweep
 
@@ -62,7 +62,7 @@ Final run 2 stage medians. Copy planning includes freezing any stable permutatio
 
 ### Reservation cost and contention
 
-The [worker test](../../benchmarks/vrx/cpu/vrx_upload_workers.c) alternates policies and useful lengths on persistent threads with SDL doubles. [First run](../vrx-6b/workers-1.csv.gz), [second run](../vrx-6b/workers-2.csv.gz) and [checked percentiles](../vrx-6b/worker-percentiles.csv) cover 4,848 trials after one warm-up per group. Each frame compiles 8,192 requests to one 65,536 B copy and checks all bytes against the absolute destination pattern. Compiler clocks are off. Thread-local counters count failed atomic exchanges in this diagnostic build. Contention can change with instrumentation and scheduling. Use the standard and GPU runs for elapsed-time comparisons without spin counters.
+The [worker test](../../benchmarks/vrx/cpu/vrx_upload_workers.c) alternates policies and useful lengths on persistent threads with SDL doubles. [First run](../data/vrx-6b/workers-1.csv.gz), [second run](../data/vrx-6b/workers-2.csv.gz) and [checked percentiles](../data/vrx-6b/worker-percentiles.csv) cover 4,848 trials after one warm-up per group. Each frame compiles 8,192 requests to one 65,536 B copy and checks all bytes against the absolute destination pattern. Compiler clocks are off. Thread-local counters count failed atomic exchanges in this diagnostic build. Contention can change with instrumentation and scheduling. Use the standard and GPU runs for elapsed-time comparisons without spin counters.
 
 Reserve is the longest worker reservation loop, or the coordinator's single reservation before dispatch. It includes result storage, logging and tail initialization. The producer interval includes setup, dispatch, reservation, filling and join. It can overlap one worker's reservation with another's fill. Total adds the measured serial compile call. The matched 8 B case omits tail initialization at the same stride. Subtracting these medians cannot isolate padding cost under contention.
 
@@ -114,20 +114,20 @@ Each linked sweep has 6,060 measured frames. Early control files predate the sep
 
 | Experiment in execution order | Raw observations | Per-run percentiles |
 |---|---|---|
-| Unchanged library, direct comparison budgets | [control](../vrx-6b/control/samples.csv.gz) | [Summary](../vrx-6b/control/percentiles.csv) |
-| Unchanged library, shared comparison budgets | [shared](../vrx-6b/shared/samples.csv.gz) | [Summary](../vrx-6b/shared/percentiles.csv) |
-| Grouped producer | [grouped](../vrx-6b/grouped/samples.csv.gz) | [Summary](../vrx-6b/grouped/percentiles.csv) |
-| Post-join placement | [repack](../vrx-6b/repack/samples.csv.gz) | [Summary](../vrx-6b/repack/percentiles.csv) |
-| Initial destination partitions | [arenas](../vrx-6b/arenas/samples.csv.gz) | [Summary](../vrx-6b/arenas/percentiles.csv) |
-| Initial block API | [bulk](../vrx-6b/bulk/samples.csv.gz) | [Summary](../vrx-6b/bulk/percentiles.csv) |
-| Individual calls with the block implementation | [direct](../vrx-6b/direct/samples.csv.gz) | [Summary](../vrx-6b/direct/percentiles.csv) |
-| Incremental prototype | [incremental](../vrx-6b/incremental/samples.csv.gz) | [Summary](../vrx-6b/incremental/percentiles.csv) |
-| Final partitions and individual calls | [final](../vrx-6b/final/samples.csv.gz) | [Summary](../vrx-6b/final/percentiles.csv) |
-| Final partitions and block calls | [final-bulk](../vrx-6b/final-bulk/samples.csv.gz) | [Summary](../vrx-6b/final-bulk/percentiles.csv) |
-| Final shared cursor | [final-shared](../vrx-6b/final-shared/samples.csv.gz) | [Summary](../vrx-6b/final-shared/percentiles.csv) |
-| Conditional post-join placement | [conditional](../vrx-6b/conditional/samples.csv.gz) | [Summary](../vrx-6b/conditional/percentiles.csv) |
+| Unchanged library, direct comparison budgets | [control](../data/vrx-6b/control/samples.csv.gz) | [Summary](../data/vrx-6b/control/percentiles.csv) |
+| Unchanged library, shared comparison budgets | [shared](../data/vrx-6b/shared/samples.csv.gz) | [Summary](../data/vrx-6b/shared/percentiles.csv) |
+| Grouped producer | [grouped](../data/vrx-6b/grouped/samples.csv.gz) | [Summary](../data/vrx-6b/grouped/percentiles.csv) |
+| Post-join placement | [repack](../data/vrx-6b/repack/samples.csv.gz) | [Summary](../data/vrx-6b/repack/percentiles.csv) |
+| Initial destination partitions | [arenas](../data/vrx-6b/arenas/samples.csv.gz) | [Summary](../data/vrx-6b/arenas/percentiles.csv) |
+| Initial block API | [bulk](../data/vrx-6b/bulk/samples.csv.gz) | [Summary](../data/vrx-6b/bulk/percentiles.csv) |
+| Individual calls with the block implementation | [direct](../data/vrx-6b/direct/samples.csv.gz) | [Summary](../data/vrx-6b/direct/percentiles.csv) |
+| Incremental prototype | [incremental](../data/vrx-6b/incremental/samples.csv.gz) | [Summary](../data/vrx-6b/incremental/percentiles.csv) |
+| Final partitions and individual calls | [final](../data/vrx-6b/final/samples.csv.gz) | [Summary](../data/vrx-6b/final/percentiles.csv) |
+| Final partitions and block calls | [final-bulk](../data/vrx-6b/final-bulk/samples.csv.gz) | [Summary](../data/vrx-6b/final-bulk/percentiles.csv) |
+| Final shared cursor | [final-shared](../data/vrx-6b/final-shared/samples.csv.gz) | [Summary](../data/vrx-6b/final-shared/percentiles.csv) |
+| Conditional post-join placement | [conditional](../data/vrx-6b/conditional/samples.csv.gz) | [Summary](../data/vrx-6b/conditional/percentiles.csv) |
 
-The [standard series](../vrx-6b/standard.csv) preserves all 32 M5 and 6A command and transfer counts and all 22 shared M1 logical results. It retains the historical tight staging budget for alternating writes. Its 8,192 copies expose the remaining cost when independent full source partitions cannot fit. Begin-through-compile optimized CPU medians in ns follow. The [6A repeat](../vrx-6a/standard-repeat.csv) is shown beside the first run because small trials varied. See [historical boundaries](../benchmarks.md#sources-and-measurement-boundaries).
+The [standard series](../data/vrx-6b/standard.csv) preserves all 32 M5 and 6A command and transfer counts and all 22 shared M1 logical results. It retains the historical tight staging budget for alternating writes. Its 8,192 copies expose the remaining cost when independent full source partitions cannot fit. Begin-through-compile optimized CPU medians in ns follow. The [6A repeat](../data/vrx-6a/standard-repeat.csv) is shown beside the first run because small trials varied. See [historical boundaries](../benchmarks.md#sources-and-measurement-boundaries).
 
 | Workload | M1 | M5 | 6A / repeat | Unchanged | Final |
 |---|---:|---:|---:|---:|---:|
@@ -136,4 +136,4 @@ The [standard series](../vrx-6b/standard.csv) preserves all 32 M5 and 6A command
 | Interleaved | — | 104,455 | 104,295 / 110,668 | 113,673 | 95,378 |
 | Mixed 16 MiB | — | 139,621 | 134,632 / 134,331 | 147,406 | 136,796 |
 
-The contiguous individual path still costs 76% more CPU than M1, which replicated the transfer three times and lacked destination-aware requests. The [unchanged-budget GPU repeat](../vrx-6b/gpu/samples.csv.gz) and [summary](../vrx-6b/gpu/percentiles.csv) retain the original 6A workloads. Contiguous CPU fell to 64.85 µs with 5.312 µs GPU. Shared alternating and gapped storage still measured 6.78 and 7.67 ms GPU. The [twelve swapchain frames](../vrx-6b/demo.csv) measured 8,960 ns GPU and 16.32 ms CPU including waits versus 8,512 ns and 14.61 ms in 6A. This short paced series includes startup. The independent image check matched 480,000 pixels.
+The contiguous individual path still costs 76% more CPU than M1, which replicated the transfer three times and lacked destination-aware requests. The [unchanged-budget GPU repeat](../data/vrx-6b/gpu/samples.csv.gz) and [summary](../data/vrx-6b/gpu/percentiles.csv) retain the original 6A workloads. Contiguous CPU fell to 64.85 µs with 5.312 µs GPU. Shared alternating and gapped storage still measured 6.78 and 7.67 ms GPU. The [twelve swapchain frames](../data/vrx-6b/demo.csv) measured 8,960 ns GPU and 16.32 ms CPU including waits versus 8,512 ns and 14.61 ms in 6A. This short paced series includes startup. The independent image check matched 480,000 pixels.

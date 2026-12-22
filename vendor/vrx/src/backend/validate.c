@@ -91,13 +91,7 @@ vrx_validated_frame_t *validated)
 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
 	uint32_t                instance_index_base = 0;
 	size_t                  cursor              = 0;
-#ifdef VRX_BENCH_VALIDATION
-	vrx_validation_cost = (vrx_validation_cost_t){0};
-#endif
 	while (cursor < list->head) {
-#ifdef VRX_BENCH_VALIDATION
-		uint64_t start = device->clock_ns();
-#endif
 		vrx_t2cmd_op_t op;
 		if (list->head - cursor < sizeof(op))
 			goto invalid;
@@ -346,14 +340,6 @@ vrx_validated_frame_t *validated)
 		default:
 			goto invalid;
 		}
-#ifdef VRX_BENCH_VALIDATION
-		uint64_t elapsed = device->clock_ns() - start;
-		unsigned group   = (op.op == VRX_T2OP_UPLOAD_BUFFER || op.op == VRX_T2OP_COPY_BUFFER) ? UPLOAD_COST : op.op <= VRX_T2OP_END_RENDER_PASS ? PASS_COST :
-		                                                                                                      op.op >= VRX_T2OP_DRAW_INDEXED    ? DRAW_COST :
-		                                                                                                                                          BIND_COST;
-		vrx_validation_cost.ns[group] += elapsed;
-		vrx_validation_cost.count[group]++;
-#endif
 	}
 	if (pass || copy || passes != plan->render_count || selection != plan->selection_count ||
 	    operation != plan->operation_count ||

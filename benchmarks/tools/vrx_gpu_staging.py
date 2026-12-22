@@ -21,7 +21,7 @@ NESTED = ("allocate_ns", "instance_ns", "copy_ns")
 TIMES = (*CPU, *NESTED, "cpu_ns", "gpu_copy_ns", "gpu_ns", *LATENCY, *CADENCE)
 
 
-def check(row: Row, mode: str, strict_draws: int = 0) -> None:
+def check(row: Row, mode: str) -> None:
     def val(key: str) -> int:
         return int(row[key])
 
@@ -45,9 +45,9 @@ def check(row: Row, mode: str, strict_draws: int = 0) -> None:
     direct = cap >= sum(val(a + "_B") for a in ARENAS)
     failures = draws = inputs = repacked = 0
     useful = transfer = size
-    if strict_draws or scene in SCENES or scene == "grid":
-        inputs = strict_draws or (4096 if scene == "grid" else 100000)
-        draws = inputs if strict_draws or ref or scene == "grid" else expected(scene, inputs)[0]
+    if scene in SCENES or scene == "grid":
+        inputs = 4096 if scene == "grid" else 100000
+        draws = inputs if ref or scene == "grid" else expected(scene, inputs)[0]
         static = policy == "static"
         requests = draws + (1 if static else 3 * groups)
         useful = transfer = inputs * (80 if static else 146)
@@ -150,7 +150,7 @@ def summarize(directory: Path, paths: list[Path]) -> None:
                         "spikes_2x", "worst_ns"])
         for index, (mode, path) in enumerate(zip(MODES, paths, strict=True)):
             run = 1 + index // 2
-            device, _, frames = paired_frames(path)
+            device, frames = paired_frames(path)
             devices.add(device)
             if len(devices) != 1:
                 raise ValueError("Device changed")

@@ -37,7 +37,7 @@ static uint32_t pack_producers(vrx_gring_allocator_t *ring)
 	vrx_upload_plan_t          *plan   = ring->uploads;
 	vrx_frame_usage_t          *used   = &plan->used;
 	uint32_t                    start  = (used->staging + 255) & ~255u;
-	uint32_t                    cursor = start, count = 0;
+	uint32_t                    cursor = start, count = 0, owner = 0;
 	for (unsigned a = 0; a < VRX_FRAME_ARENAS; ++a) {
 		uint32_t base = ring->frame_index * vrx_frame_capacity(&plan->limits, a);
 		CHECK(used->destination[a] <= plan->limits.staging_bytes - cursor);
@@ -47,12 +47,15 @@ static uint32_t pack_producers(vrx_gring_allocator_t *ring)
 				continue;
 			uint32_t dst = cursor + (r.destination_offset - base);
 			memcpy(ring->mapped_base + dst, ring->mapped_base + r.source_offset, vrx_transfer_bytes(r.bytes));
+			/* The storage pass visits instance owners in reservation order. */
+			if (owner < used->owners && plan->owners[owner].request == j)
+				plan->owners[owner++].request = count;
 			r.source_offset  = dst;
 			scratch[count++] = r;
 		}
 		cursor += used->destination[a];
 	}
-	CHECK(count == used->count);
+	CHECK(count == used->count && owner == used->owners);
 	memcpy(plan->requests, scratch, count * sizeof(*scratch));
 	used->staging = cursor;
 	return count * sizeof(*scratch);

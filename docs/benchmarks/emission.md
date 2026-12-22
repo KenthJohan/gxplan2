@@ -1,5 +1,7 @@
 # Allocation planning and command emission
 
+Use the [historical runner](../../benchmarks/README.md#historical-experiments) at `ff6a675` for the experiment commands below.
+
 [Benchmark index and measurement boundaries](../benchmarks.md)
 
 ## Milestone 6F allocation planning and T2 emission
@@ -8,14 +10,14 @@
 
 ### Matched 6F results
 
-On 2026-12-16 we captured the [unchanged standard series](../vrx-6f/unchanged-standard.csv), both persistent controls and the standard streams before changing VRX. Code revision `ffc3bcf` with the roadmap edits subsequently committed in `6ceabca`. Linux 7.3.0-15-generic x86-64, Ryzen 7 7800X3D, 8 cores and 16 threads, GCC 15.3.0 GNU C11 `-O2 -Wall -Wextra -Werror -pthread`, SDL 3.5.0 doubles. OS placement except where specified. Each extended group has one warm-up and 101 measured frames. Median, P95 and P99 are independent nearest ranks 51, 96 and 100.
+On 2026-12-16 we captured the [unchanged standard series](../data/vrx-6f/unchanged-standard.csv), both persistent controls and the standard streams before changing VRX. Code revision `ffc3bcf` with the roadmap edits subsequently committed in `6ceabca`. Linux 7.3.0-15-generic x86-64, Ryzen 7 7800X3D, 8 cores and 16 threads, GCC 15.3.0 GNU C11 `-O2 -Wall -Wextra -Werror -pthread`, SDL 3.5.0 doubles. OS placement except where specified. Each extended group has one warm-up and 101 measured frames. Median, P95 and P99 are independent nearest ranks 51, 96 and 100.
 
 | Compiler | Normal stages | Compiler clocks off | Percentiles |
 |---|---|---|---|
-| 6E inline | [1](../vrx-6f/before-inline/on-1.csv.gz), [2](../vrx-6f/before-inline/on-2.csv.gz) | [1](../vrx-6f/before-inline/off-1.csv.gz), [2](../vrx-6f/before-inline/off-2.csv.gz) | [inline control](../vrx-6f/before-inline/percentiles.csv) |
-| 6E pool | [1](../vrx-6f/before-pool/on-1.csv.gz), [2](../vrx-6f/before-pool/on-2.csv.gz) | [1](../vrx-6f/before-pool/off-1.csv.gz), [2](../vrx-6f/before-pool/off-2.csv.gz) | [parallel control](../vrx-6f/before-pool/percentiles.csv) |
-| 6F inline | [1](../vrx-6f/after-inline/on-1.csv.gz), [2](../vrx-6f/after-inline/on-2.csv.gz) | [1](../vrx-6f/after-inline/off-1.csv.gz), [2](../vrx-6f/after-inline/off-2.csv.gz) | [inline result](../vrx-6f/after-inline/percentiles.csv) |
-| 6F pool | [1](../vrx-6f/after-pool/on-1.csv.gz), [2](../vrx-6f/after-pool/on-2.csv.gz) | [1](../vrx-6f/after-pool/off-1.csv.gz), [2](../vrx-6f/after-pool/off-2.csv.gz) | [parallel result](../vrx-6f/after-pool/percentiles.csv) |
+| 6E inline | [1](../data/vrx-6f/before-inline/on-1.csv.gz), [2](../data/vrx-6f/before-inline/on-2.csv.gz) | [1](../data/vrx-6f/before-inline/off-1.csv.gz), [2](../data/vrx-6f/before-inline/off-2.csv.gz) | [inline control](../data/vrx-6f/before-inline/percentiles.csv) |
+| 6E pool | [1](../data/vrx-6f/before-pool/on-1.csv.gz), [2](../data/vrx-6f/before-pool/on-2.csv.gz) | [1](../data/vrx-6f/before-pool/off-1.csv.gz), [2](../data/vrx-6f/before-pool/off-2.csv.gz) | [parallel control](../data/vrx-6f/before-pool/percentiles.csv) |
+| 6F inline | [1](../data/vrx-6f/after-inline/on-1.csv.gz), [2](../data/vrx-6f/after-inline/on-2.csv.gz) | [1](../data/vrx-6f/after-inline/off-1.csv.gz), [2](../data/vrx-6f/after-inline/off-2.csv.gz) | [inline result](../data/vrx-6f/after-inline/percentiles.csv) |
+| 6F pool | [1](../data/vrx-6f/after-pool/on-1.csv.gz), [2](../data/vrx-6f/after-pool/on-2.csv.gz) | [1](../data/vrx-6f/after-pool/off-1.csv.gz), [2](../data/vrx-6f/after-pool/off-2.csv.gz) | [parallel result](../data/vrx-6f/after-pool/percentiles.csv) |
 
 All 30,704 observations passed independent replay and the [paired checks](../../benchmarks/tools/vrx_percentiles.py) across the 16 files, including command counts, bytes and occupied peaks. Same [persistent workloads](parallelism.md#matched-6e-results) and timer boundaries. Eight recording workers, compiler clocks off, first run in µs except rates. Compile is the outer call including all worker activity. Total includes frame setup, matrix writes, recording and synchronization.
 
@@ -30,7 +32,7 @@ First pool run with clocks on, unique allocation / gathering / emission medians 
 
 ### Emission costs and serial choices
 
-[Separate kernels](../vrx-6f/kernels.csv) used the original compiler's ordered 100k distinct-geometry plan. Each draw changes both buffer slices and pushes a logical base. One warm-up, then 101 whole loops with the output checked outside the timers. The repeated group has four operands of 24, 8, 24 and 12 bytes. The first draw's extra binds and pass commands are outside this microbenchmark. These medians describe separate loops with different memory access patterns and cannot be summed to predict compilation.
+[Separate kernels](../data/vrx-6f/kernels.csv) used the original compiler's ordered 100k distinct-geometry plan. Each draw changes both buffer slices and pushes a logical base. One warm-up, then 101 whole loops with the output checked outside the timers. The repeated group has four operands of 24, 8, 24 and 12 bytes. The first draw's extra binds and pass commands are outside this microbenchmark. These medians describe separate loops with different memory access patterns and cannot be summed to predict compilation.
 
 | Kernel | Median µs | Scope |
 |---|---:|---|
@@ -43,26 +45,26 @@ First pool run with clocks on, unique allocation / gathering / emission medians 
 
 The old append function coupled overflow checks, growth and a variable-length copy. Moving growth off the hot path lets the compiler inline constant-size copies even at unaligned T2 offsets. **Keep checked incremental writes inline.** A separate full counting walk repeats all state tracking and sampler comparisons. Reserving once saves little on a reused list. Grouping fixed draw operands behind one check duplicated sizing rules and lost on mixed and fragmented inputs.
 
-The [compile-only runner](../../benchmarks/README.md#allocation-and-emission-experiments) timed the following serial candidates first, with original table allocation and generation. Values are emission / whole compilation in µs. All comparisons include setup inside the compile call, growth checks, state tracking, copy prefix, transitions and accounting. Warm-up pays initial allocation. The [experiment percentiles](../vrx-6f/percentiles.csv.gz) include tails and process CPU. The temporary kernels and rejected strategies are absent from production.
+The [compile-only runner](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/README.md#allocation-and-emission-experiments) timed the following serial candidates first, with original table allocation and generation. Values are emission / whole compilation in µs. All comparisons include setup inside the compile call, growth checks, state tracking, copy prefix, transitions and accounting. Warm-up pays initial allocation. The [experiment percentiles](../data/vrx-6f/percentiles.csv.gz) include tails and process CPU. The temporary kernels and rejected strategies are absent from production.
 
 | Candidate | Distinct 100k | Mixed 100k | Fragmented 100k |
 |---|---:|---:|---:|
-| [6E incremental](../vrx-6f/original.csv.gz) | 2,236 / 4,598 | 337 / 2,651 | 4,066 / 6,089 |
-| [Fixed-size inline copies](../vrx-6f/inline.csv.gz) | 1,279 / 3,581 | 207 / 2,498 | 2,660 / 4,662 |
-| [Exact sizing, one reservation, bounded writes](../vrx-6f/exact.csv.gz) | 1,941 / 4,227 | 410 / 2,725 | 5,204 / 7,188 |
-| [Grouped draw operands](../vrx-6f/grouped.csv.gz) | 1,180 / 3,521 | 237 / 2,531 | 2,787 / 4,806 |
+| [6E incremental](../data/vrx-6f/original.csv.gz) | 2,236 / 4,598 | 337 / 2,651 | 4,066 / 6,089 |
+| [Fixed-size inline copies](../data/vrx-6f/inline.csv.gz) | 1,279 / 3,581 | 207 / 2,498 | 2,660 / 4,662 |
+| [Exact sizing, one reservation, bounded writes](../data/vrx-6f/exact.csv.gz) | 1,941 / 4,227 | 410 / 2,725 | 5,204 / 7,188 |
+| [Grouped draw operands](../data/vrx-6f/grouped.csv.gz) | 1,180 / 3,521 | 237 / 2,531 | 2,787 / 4,806 |
 
-The [unchanged clock-free build](../vrx-6f/original-off.csv.gz) took 4,596 µs serial and 3,826 µs with the pool for distinct, compared with 4,598 / 3,765 µs instrumented. One draw took 0.21 vs 0.47 µs. The full process clock brackets wall timing in both builds. Its call overhead dominates sub-microsecond CPU samples. The persistent controls omit process timing entirely.
+The [unchanged clock-free build](../data/vrx-6f/original-off.csv.gz) took 4,596 µs serial and 3,826 µs with the pool for distinct, compared with 4,598 / 3,765 µs instrumented. One draw took 0.21 vs 0.47 µs. The full process clock brackets wall timing in both builds. Its call overhead dominates sub-microsecond CPU samples. The persistent controls omit process timing entirely.
 
 ### Table planning and locality
 
-**Keep one sealed reservation.** Producer locking remains necessary for concurrent writes. After sealing the coordinator already knows total bytes and table counts. A checked 64-bit reduction precedes one claim for the log and both aligned extents. A forward scan writes every logical request. With identical inline emission, [per-table](../vrx-6f/inline.csv.gz) → [bulk](../vrx-6f/bulk.csv.gz) cut serial allocation from 447 → 117 µs distinct, 119 → 21 µs mixed and 443 → 113 µs fragmented. Complete compilation fell from 3,581 → 3,227, 2,498 → 2,425 and 4,662 → 4,384 µs. Batch construction includes the count metadata. The 64-byte phase plan now stores two bounded 32-bit quantities in the previous 64-bit field. Requests still cost 16 B each, including 1.6 MB for 100k tables. No payload repack or extra heap range array.
+**Keep one sealed reservation.** Producer locking remains necessary for concurrent writes. After sealing the coordinator already knows total bytes and table counts. A checked 64-bit reduction precedes one claim for the log and both aligned extents. A forward scan writes every logical request. With identical inline emission, [per-table](../data/vrx-6f/inline.csv.gz) → [bulk](../data/vrx-6f/bulk.csv.gz) cut serial allocation from 447 → 117 µs distinct, 119 → 21 µs mixed and 443 → 113 µs fragmented. Complete compilation fell from 3,581 → 3,227, 2,498 → 2,425 and 4,662 → 4,384 µs. Batch construction includes the count metadata. The 64-byte phase plan now stores two bounded 32-bit quantities in the previous 64-bit field. Requests still cost 16 B each, including 1.6 MB for 100k tables. No payload repack or extra heap range array.
 
 **Keep direct gathering by ordered rank for all-indexed, one-instance inputs.** Gathering establishes the layout fact and validation checks every count. Geometry and depth do not alter record cardinality. The old gatherer repeated a batch lookup, followed table and packet pointers and expanded each packet. It could assign an entire depth-sorted batch to one worker. The new walk reads the ordered references and writes one consecutive output record per packet. Variable counts and array mixtures retain batch ownership and split handling.
 
 Same 100k single-instance geometry in ascending arena order, either unchanged, sorted by 256 materials or front-to-back by a deterministic 32-bit depth permutation. Times in µs include index and logical sequence extraction. Each serial cell gives gathering / full compilation. The last column shows gathering with eight workers.
 
-| Access | [Batch traversal](../vrx-6f/bulk.csv.gz) | [Direct](../vrx-6f/direct.csv.gz) | [Compact references](../vrx-6f/compact.csv.gz) | Pool batch / direct / compact |
+| Access | [Batch traversal](../data/vrx-6f/bulk.csv.gz) | [Direct](../data/vrx-6f/direct.csv.gz) | [Compact references](../data/vrx-6f/compact.csv.gz) | Pool batch / direct / compact |
 |---|---:|---:|---:|---:|
 | Sequential | 184 / 768 | 96 / 675 | 137 / 720 | 60 / 39 / 50 |
 | Material | 444 / 1,148 | 149 / 849 | 188 / 882 | 150 / 66 / 77 |
@@ -72,9 +74,9 @@ Reject the second stream. Constructing 8-byte index/sequence pairs used 800,000 
 
 ### Parallel emission
 
-The [initial parallel experiment](../vrx-6f/initial.csv.gz) followed the serial experiments. [Reducing the inherited state](../vrx-6f/refined.csv.gz) to the prior packet and immutable slot count also avoids comparing a known equal slot twice after a changed run. Eight-worker fragmented inline emission fell from 2,619 to 2,264 µs. The [final design](../architecture.md#current-recording-and-ordering) uses at most eight range starts plus the end sentinel. A worker counts or encodes its range using the same logic. Prefix sums and capacity checks finish before any writer runs. No worker reallocates the shared buffer or publishes the list.
+The [initial parallel experiment](../data/vrx-6f/initial.csv.gz) followed the serial experiments. [Reducing the inherited state](../data/vrx-6f/refined.csv.gz) to the prior packet and immutable slot count also avoids comparing a known equal slot twice after a changed run. Eight-worker fragmented inline emission fell from 2,619 to 2,264 µs. The [final design](../architecture.md#current-recording-and-ordering) uses at most eight range starts plus the end sentinel. A worker counts or encodes its range using the same logic. Prefix sums and capacity checks finish before any writer runs. No worker reallocates the shared buffer or publishes the list.
 
-[Final on](../vrx-6f/final.csv.gz), [off](../vrx-6f/final-off.csv.gz), [repeat on](../vrx-6f/repeat/emission-on.csv.gz), [repeat off](../vrx-6f/repeat/emission-off.csv.gz), [first percentiles](../vrx-6f/percentiles.csv.gz) and [repeat percentiles](../vrx-6f/repeat/percentiles.csv). Each final file has 14,544 observations over 2, 4 and 8 persistent workers. Strategies rotate in both directions. The normal build rotates worker assignments and times dispatch and joins. The off build removes compiler and worker profiling. Earlier candidates used eight workers, smaller sweeps and forward rotation until the refined run. Final trials additionally poison T2 before every call. Reference and optimized warm-ups use the independent logical ordering and SDL validation oracle. All timed calls compare the complete staging image and T2 against serial after timing. This excludes recording, poisoning, comparison and pool creation.
+[Final on](../data/vrx-6f/final.csv.gz), [off](../data/vrx-6f/final-off.csv.gz), [repeat on](../data/vrx-6f/repeat/emission-on.csv.gz), [repeat off](../data/vrx-6f/repeat/emission-off.csv.gz), [first percentiles](../data/vrx-6f/percentiles.csv.gz) and [repeat percentiles](../data/vrx-6f/repeat/percentiles.csv). Each final file has 14,544 observations over 2, 4 and 8 persistent workers. Strategies rotate in both directions. The normal build rotates worker assignments and times dispatch and joins. The off build removes compiler and worker profiling. Earlier candidates used eight workers, smaller sweeps and forward rotation until the refined run. Final trials additionally poison T2 before every call. Reference and optimized warm-ups use the independent logical ordering and SDL validation oracle. All timed calls compare the complete staging image and T2 against serial after timing. This excludes recording, poisoning, comparison and pool creation.
 
 Distinct changes both geometry slices per input. Mixed uses the [6E spread](parallelism.md#compatibility-by-frame-phase-and-interval) fixture with 10% incompatible geometry in four phases. Fragmented alternates two materials across 16 strict physical passes. Each change replaces two nonadjacent pairs among four sampler slots. In this series fragmentation refers to render commands. The standard fragmented upload workload remains separate.
 
@@ -110,9 +112,9 @@ All 100k cases use 80 T1 bytes per input, one optimized 8 MB transfer and 100,00
 
 ### Standard 6F comparison and correctness
 
-Optimized begin-through-compile ns including producer startup, [historical timing boundaries](../benchmarks.md#sources-and-measurement-boundaries). [M1](../vrx-baseline.csv) lacks backend begin and split timings. All 22 shared rows retain input and emitted draws, instances and useful payload. All 32 [6E](../vrx-6e/standard.csv), [unchanged](../vrx-6f/unchanged-standard.csv), [final](../vrx-6f/standard.csv) and [repeat](../vrx-6f/standard-repeat.csv) rows match on command and transfer counts, T2 sizes and peaks.
+Optimized begin-through-compile ns including producer startup, [historical timing boundaries](../benchmarks.md#sources-and-measurement-boundaries). [M1](../data/vrx-baseline.csv) lacks backend begin and split timings. All 22 shared rows retain input and emitted draws, instances and useful payload. All 32 [6E](../data/vrx-6e/standard.csv), [unchanged](../data/vrx-6f/unchanged-standard.csv), [final](../data/vrx-6f/standard.csv) and [repeat](../data/vrx-6f/standard-repeat.csv) rows match on command and transfer counts, T2 sizes and peaks.
 
-| Scene and workers | M1 | [M5](../vrx-milestone-5.csv) | 6E | Fresh | 6F | Repeat |
+| Scene and workers | M1 | [M5](../data/vrx-milestone-5.csv) | 6E | Fresh | 6F | Repeat |
 |---|---:|---:|---:|---:|---:|---:|
 | empty 1 | 160 | 632 | 632 | 511 | 641 | 641 |
 | tiny 1 | 350 | 872 | 832 | 671 | 812 | 831 |
@@ -131,8 +133,8 @@ Optimized begin-through-compile ns including producer startup, [historical timin
 | pair_direct 1 | — | 852 | 752 | 741 | 701 | 691 |
 | pair 1 | — | 842 | 732 | 721 | 692 | 691 |
 
-[Short inline controls](../vrx-6f/short.csv) on CPU 2, 101 samples after one warm-up in old/new/new/old order, gave interleaved 91.50 / 91.77 / 92.17 / 93.45 µs. The five-trial spike did not repeat. Contiguous 51.69 / 49.70 / 53.11 / 50.43 µs varied around the old medians. Empty 531 / 511 / 511 / 511 ns and one draw 701 / 651 / 651 / 671 ns still cost more than M1.
+[Short inline controls](../data/vrx-6f/short.csv) on CPU 2, 101 samples after one warm-up in old/new/new/old order, gave interleaved 91.50 / 91.77 / 92.17 / 93.45 µs. The five-trial spike did not repeat. Contiguous 51.69 / 49.70 / 53.11 / 50.43 µs varied around the old medians. Empty 531 / 511 / 511 / 511 ns and one draw 701 / 651 / 651 / 671 ns still cost more than M1.
 
-The first measured standard trial in both modes compared byte for byte with the original executable for all 32 streams. [SHA-256 manifest](../vrx-6f/replay.sha256). [Planning tests](../../vendor/vrx/tests/planning.c) delay and rotate workers, including cuts across phases, array uniforms, layout changes, split draws, sampler deltas, pipeline resets and empty passes. They verify exact T2 capacity, checked prefix overflow, exact and excessive suffix budgets in both staging layouts, preserved gaps, failed workers, rollback at both emission joins and successful retries. Submission still validates individual tables against the frozen request log.
+The first measured standard trial in both modes compared byte for byte with the original executable for all 32 streams. [SHA-256 manifest](../data/vrx-6f/replay.sha256). [Planning tests](../../vendor/vrx/tests/planning.c) delay and rotate workers, including cuts across phases, array uniforms, layout changes, split draws, sampler deltas, pipeline resets and empty passes. They verify exact T2 capacity, checked prefix overflow, exact and excessive suffix budgets in both staging layouts, preserved gaps, failed workers, rollback at both emission joins and successful retries. Submission still validates individual tables against the frozen request log.
 
-The standard SDL Vulkan demo on RTX 5080, driver 620.73.04, matched 480,000 pixels. [Twelve paced frames](../vrx-6f/demo.csv) gave 9,152 ns GPU and 16.58 ms CPU including waits vs 8,576 ns and 16.27 ms in 6E. This short serial smoke test cannot establish a GPU performance change.
+The standard SDL Vulkan demo on RTX 5080, driver 620.73.04, matched 480,000 pixels. [Twelve paced frames](../data/vrx-6f/demo.csv) gave 9,152 ns GPU and 16.58 ms CPU including waits vs 8,576 ns and 16.27 ms in 6E. This short serial smoke test cannot establish a GPU performance change.

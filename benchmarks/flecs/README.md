@@ -31,7 +31,7 @@ bake rebuild benchmarks/flecs
 bake run benchmarks/flecs
 bake run benchmarks/flecs -- check
 bash benchmarks/flecs/tools/run.sh /tmp/vrx-flecs-new
-python3 -B benchmarks/flecs/tools/samples.py docs/vrx-6h
+python3 -B benchmarks/flecs/tools/samples.py docs/data/vrx-6h
 python3 -B benchmarks/flecs/tools/patterns.py 5 10 scattered
 ```
 

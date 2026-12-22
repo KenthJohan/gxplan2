@@ -12,7 +12,7 @@ These tests cover declarations and explicit replay. Dependency analysis, livenes
 
 ## Explicit frame controls
 
-[Unchanged checkout](../vrx-7a/before.csv) · [First run](../vrx-7a/after.csv) · [Final repeat](../vrx-7a/repeat.csv) · [6L](../vrx-6l/after.csv) · [Milestone 1](../vrx-baseline.csv)
+[Unchanged checkout](../data/vrx-7a/before.csv) · [First run](../data/vrx-7a/after.csv) · [Final repeat](../data/vrx-7a/repeat.csv) · [6L](../data/vrx-6l/after.csv) · [Milestone 1](../data/vrx-baseline.csv)
 
 Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0 doubles. The [standard runner](../../benchmarks/README.md#cpu-baseline) reports the median trial of five after one warm-up, 101 trials for two-draw cases. Times include begin through compilation and any thread creation and join. Replay checks and cancellation follow the timer. The first run preceded the final group capability and effect checks. Neither explicit run calls the optional builder.
 
@@ -25,11 +25,11 @@ Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0 with `-O2`, SDL 3.5.0 doubles. The [st
 | Transparent 64, four workers | 54.1 | 49.9 | 56.5 | 50.5 | 63.9 |
 | 8192 five-byte uploads | 27.7 | 53.1 | 49.8 | 52.5 | 51.8 |
 
-The median of per-case CPU ratios across 32 rows was 1.004 and 0.988 against the fresh control, 1.005 and 0.987 against 6L. The 22 matching M1 rows gave 0.624 and 0.633. M1 excluded backend and stream begin and replicated uploads. See [measurement boundaries](../benchmarks.md#sources-and-measurement-boundaries). Four-worker transparent times varied in both directions. Small uploads were slower than the fresh control and faster than 6L. Keep the [existing controlled follow-up](../../TODO.md#follow-ups-from-6l). These short runs establish no timing improvement or tail ranking.
+The median of per-case CPU ratios across 32 rows was 1.004 and 0.988 against the fresh control, 1.005 and 0.987 against 6L. The 22 matching M1 rows gave 0.624 and 0.633. M1 excluded backend and stream begin and replicated uploads. See [measurement boundaries](../benchmarks.md#sources-and-measurement-boundaries). Four-worker transparent times varied in both directions. Small uploads were slower than the fresh control and faster than 6L. Keep the [existing controlled follow-up](../../TODO.md#84-upload-placement-and-staging-budgets). These short runs establish no timing improvement or tail ranking.
 
 All 32 cases matched 6L and the fresh control on work counts, T1 and T2 sizes, transfer bytes and measured peak bytes. For example, 100k unique draws kept 80 B of T1 per input and about 68 B of T2 per emitted draw. The repeat spent 1.32 ms recording and 2.76 ms compiling, including 0.70 ms validating. The 100,001 requests became one 8 MB copy and measured peak usage was 29,725,252 B. These counters exclude setup and optional declaration allocations. Managed materials now copy one portable range per described sampler slot. The builder owns expanded accesses per group and uses temporary name indices. Measure those costs separately with scheduling at 7F.
 
-[First demo](../vrx-7a/demo.log) · [Repeat](../vrx-7a/repeat.log) · [6L demo](../vrx-6l/demo.log) · [M1 demo](early.md#1-establish-correctness-and-performance-baselines)
+[First demo](../data/vrx-7a/demo.log) · [Repeat](../data/vrx-7a/repeat.log) · [6L demo](../data/vrx-6l/demo.log) · [M1 demo](early.md#1-establish-correctness-and-performance-baselines)
 
 Both SDL Vulkan image comparisons matched all 480,000 pixels. The 12 subsequent presentation frames per run on RTX 5080, driver 620.73.04, used three transfers totaling 148 B. Median GPU command-buffer time was 9.296 and 9.184 µs versus 9.008 µs at 6L and 10.048 µs at M1. One first-run sample reached 30.528 µs. CPU medians including waits were 16.12 and 16.07 ms. These are smoke measurements with the Bake debug build. The integrated device used Mesa RADV 26.2.4 for placement correctness only.
 

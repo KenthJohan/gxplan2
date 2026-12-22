@@ -40,8 +40,8 @@ make -C "$BGFX_DIR/.build/projects/gmake-linux-gcc" -j10 config=release64 bgfx b
 make -C "$BGFX_DIR" -j10 shaderc
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json bash benchmarks/external/run.sh "$deps/results"
 python3 -B benchmarks/external/test_samples.py
-python3 -B benchmarks/external/samples.py docs/vrx-6i | cmp - docs/vrx-6i/summary.csv
-python3 -B benchmarks/external/samples.py docs/vrx-6i/initial --initial | cmp - docs/vrx-6i/initial/summary.csv
+python3 -B benchmarks/external/samples.py docs/data/vrx-6i | cmp - docs/data/vrx-6i/summary.csv
+python3 -B benchmarks/external/samples.py docs/data/vrx-6i/initial --initial | cmp - docs/data/vrx-6i/initial/summary.csv
 ```
 
 Set `VK_DRIVER_FILES` to the target ICD on other systems. An existing sibling
@@ -89,10 +89,10 @@ bash benchmarks/external/ownership.sh "$out/first"
 bash benchmarks/external/ownership.sh "$out/repeat"
 bash benchmarks/external/ownership.sh "$out/rotation" --rotate
 bash benchmarks/external/ownership.sh "$out/paired" --paired
-python3 -B benchmarks/external/paired.py docs/vrx-6j/paired | cmp - docs/vrx-6j/paired/summary.csv
-python3 -B benchmarks/external/samples.py docs/vrx-6j/rotation --ownership --rotate | cmp - docs/vrx-6j/rotation/summary.csv
-python3 -B benchmarks/external/samples.py docs/vrx-6j --ownership | cmp - docs/vrx-6j/summary.csv
-python3 -B benchmarks/external/samples.py docs/vrx-6j/repeat --ownership | cmp - docs/vrx-6j/repeat/summary.csv
+python3 -B benchmarks/external/paired.py docs/data/vrx-6j/paired | cmp - docs/data/vrx-6j/paired/summary.csv
+python3 -B benchmarks/external/samples.py docs/data/vrx-6j/rotation --ownership --rotate | cmp - docs/data/vrx-6j/rotation/summary.csv
+python3 -B benchmarks/external/samples.py docs/data/vrx-6j --ownership | cmp - docs/data/vrx-6j/summary.csv
+python3 -B benchmarks/external/samples.py docs/data/vrx-6j/repeat --ownership | cmp - docs/data/vrx-6j/repeat/summary.csv
 ```
 
 Each full series runs matched and resident scenes four times. The additional
@@ -172,7 +172,7 @@ Recheck the [published runs](../../docs/benchmarks/vulkan.md) and shader
 header digests with the same shader compilers and build directory.
 
 ```sh
-saved=docs/vrx-6k1
+saved=docs/data/vrx-6k1
 for d in "$saved" "$saved/repeat"; do
     python3 -B benchmarks/external/native.py "$d" | cmp - "$d/summary.csv"
 done
@@ -182,6 +182,22 @@ tail -2 "$saved/shaders.sha256" | sha256sum -c -
 ```
 
 ## Integrated controls
+
+| Path | Question |
+|---|---|
+| Direct SDL GPU | What does SDL cost for the selected bindings and commands? |
+| VRX through SDL GPU | What do recording, compilation, validation and replay add or save? |
+| Direct Vulkan | What changes with explicit native command recording? |
+| VRX through Vulkan | What does VRX add or save relative to direct Vulkan? |
+| bgfx through Vulkan | How does an independent renderer perform on equivalent output? |
+
+- **Core matrix.** Repeat the five 6I scenes with matched physical work, then allow resident geometry and grouping. Report ordinary and producer-binned materials separately. Keep fixed asteroid bins alongside consecutive runs. Preserve strict UI order. Count logical inputs, native draws, instances, bindings, upload regions and bytes. Check full images against strict VRX and document legal work differences.
+- **Upload placement.** Summarize regions and bytes by audited source and destination memory flag pair for each path. Compare the full breakdown with the selected baseline for that workload, path and device. Report changed or unknown placement separately from matched results. Keep the [6K.1 staging variants](../../docs/benchmarks/vulkan.md#staging-placement) as explicit controls.
+- **Timing.** Reuse the [6I protocol](../../docs/benchmarks/external.md#method-and-limits) with fresh processes, one cold and four warm-up frames, 101 continuous and 101 individually drained frames. Alternate order and repeat small effects. Report P50/P95/P99, aggregate process CPU, preparation, renderer wall through submission, GPU timestamps, completed FPS, latency, setup, RSS and Vulkan allocations. Separate readbacks and validation runs. Flag short-series tails.
+- **Counter overhead.** For small recording or replay differences that could change a T2 or backend decision, repeat the paired comparison in both orders with only the [per-draw counter](../support/gpu/vrx_gpu_time.c) disabled. Keep timestamps and copy counters active. Verify equivalent work in separate audits and report whether the CPU ranking holds.
+- **Threading experiment.** Keep single-thread controls. Compare VRX worker recording and compilation against bgfx encoders and render-thread modes at matched total CPU budgets. Count coordinator and render threads, measure queue waits, drain outstanding work and report aggregate CPU. Repeat with fixed competing simulation and report tick tails. Use the results to select worker policies by workload.
+- **Scaling experiment.** Sweep 1k, 10k, 100k and 1M inputs for repeated, mixed and unique geometry. Record capacity, resolution, visibility and overdraw. Keep useful work matched at each size. Report unsupported points and allocation failures. Identify where preparation, recording, replay or GPU time takes over.
+- **Evidence.** Pin revisions and record hardware, driver, shader binaries, build flags and limitations. Save fresh samples separately and link reports from the [benchmark index](../../docs/benchmarks.md). Investigate repeatable regressions against paired controls before changing defaults.
 
 One primary command buffer holds every pass of a rendered frame. Setup and
 readback have no render passes. Pair one timestamp interval with each CPU
@@ -265,7 +281,7 @@ summary without writing to the archive.
 set -eo pipefail
 python3 -B -m unittest discover -s benchmarks/external
 for group in modes variants core bins scale threads; do
-    saved=docs/vrx-6k4/$group
+    saved=docs/data/vrx-6k4/$group
     gzip -cdf "$saved"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$saved")
 done
 ```
@@ -297,7 +313,7 @@ bash benchmarks/external/build.sh "$out/build" --vulkan
 # Reconstruct the original experiment before the CPU regression fix.
 mkdir "$out/sweep"
 tar --exclude=.bake -cf - benchmarks vendor support | tar -xf - -C "$out/sweep"
-patch -s -p1 -d "$out/sweep" < docs/vrx-6l/allocator/per-request.patch
+patch -s -p1 -d "$out/sweep" < docs/data/vrx-6l/allocator/per-request.patch
 (cd "$out/sweep" && bash benchmarks/external/build.sh "$out/experiment" --vulkan)
 for driver in radeon nvidia; do
     export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json
@@ -372,12 +388,12 @@ external libraries and physical bus traffic are outside the counters.
 set -eo pipefail
 for driver in radeon nvidia; do
     for group in core fixed resident dynamic confirm; do
-        path=docs/vrx-6l/$driver/$group
+        path=docs/data/vrx-6l/$driver/$group
         gzip -cdf "$path"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$path")
     done
-    python3 -B benchmarks/external/placement.py "docs/vrx-6l/$driver" | cmp - "docs/vrx-6l/$driver/comparison.csv"
+    python3 -B benchmarks/external/placement.py "docs/data/vrx-6l/$driver" | cmp - "docs/data/vrx-6l/$driver/comparison.csv"
 done
-python3 -B benchmarks/external/integrated.py recheck docs/vrx-6l/radeon/recheck | cmp - docs/vrx-6l/radeon/recheck/summary.csv
+python3 -B benchmarks/external/integrated.py recheck docs/data/vrx-6l/radeon/recheck | cmp - docs/data/vrx-6l/radeon/recheck/summary.csv
 ```
 
 ## Graph-free history

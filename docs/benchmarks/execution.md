@@ -7,17 +7,17 @@ Milestone 7F.2 on `973d5b4` plus this change, 2026-12-20.
 
 Compare each change with its own control. The [build script](../../benchmarks/vrx/gpu/graph/build.sh)
 uses the 7E archive (`3f5605b`) with identical stage probes and the same
-compiler settings in every arm. The [publication candidate](../../benchmarks/vrx/gpu/graph/live.patch)
+compiler settings in every arm. The [publication candidate](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/live.patch)
 keeps the existing graph algorithm through the last topological traversal.
 Only the public API needs sorted, folded pairs and their reason bits.
 Compilation needs live declaration indices and a boundary at each copy
 with an outgoing order edge to live work. Measure that change with and
-without [combining edges](../../benchmarks/vrx/cpu/graph/pair.patch).
-Measure [split fields](../../benchmarks/vrx/cpu/graph/split.patch) against
-combined edges and [exact access capacity](../../benchmarks/vrx/cpu/graph/exact.patch)
+without [combining edges](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/cpu/graph/pair.patch).
+Measure [split fields](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/cpu/graph/split.patch) against
+combined edges and [exact access capacity](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/cpu/graph/exact.patch)
 against 7E.
 
-The [ordering candidate](../../benchmarks/vrx/gpu/graph/reuse.patch)
+The [ordering candidate](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/reuse.patch)
 changes only the compiler. Declaration matching still places dense keys
 or radix sorts sparse keys before culling. It saves the varying state
 bits in a 32-bit word per input group, indexed by the packet's original
@@ -28,7 +28,7 @@ own digits. Explicit frames retain the sequence scan.
 
 Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, SDL 3.5.0,
 GCC 15.3.0, GNU C11, `-O2 -Wall -Wextra -Werror -pthread`. One producer
-and inline compilation on one queue. The [workload](../../benchmarks/vrx/gpu/graph/run.c)
+and inline compilation on one queue. The [workload](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/run.c)
 uses an offscreen 64 × 64 RGBA8 target, one renderer per process and
 the default three slots. Each scene warms up five times and drains.
 For the next 101 frames, frame time spans begin through submit including
@@ -56,9 +56,9 @@ vertices, native transfer counts and bytes, T2 and generated tables.
 Compare the public order to the compiler's frozen operations. Compare
 the entire public schedule, sorted reasons, T2 and table bytes across
 builds and backends within each mode. Both modes also match the same
-images. The [probe](../../benchmarks/vrx/gpu/graph/audit.h) observes SDL
+images. The [probe](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/audit.h) observes SDL
 upload calls and Vulkan copy regions. Releasing registrations and
-rotating three slots checks fence retirement. The [allocation audit](../../benchmarks/vrx/cpu/graph/workspace.c)
+rotating three slots checks fence retirement. The [allocation audit](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/cpu/graph/workspace.c)
 reports concurrent logical and graph storage, including scratch and
 published results. This peak cannot be added to the independent
 [compiler count](../../vendor/vrx/README.md#measurements) as if they were
@@ -68,7 +68,7 @@ memory or probe storage.
 
 ## Work and storage
 
-[Audit](../vrx-7f2/frames/audit.csv) · [Output hashes](../vrx-7f2/frames/outputs.sha256) · [Candidate tests](../vrx-7f2/arms.log)
+[Audit](../data/vrx-7f2/frames/audit.csv) · [Output hashes](../data/vrx-7f2/frames/outputs.sha256) · [Candidate tests](../data/vrx-7f2/arms.log)
 
 A consumer records before the producer dispatch and its camera upload.
 The [shader](../../benchmarks/vrx/gpu/graph/cull.comp) writes a translated
@@ -99,7 +99,7 @@ both backends and both modes passed 364 scene audits. Optimized transfers
 used one region per row. Reference kept separate requests, including
 10,001 regions for the indexed scene. Every audit checked the public
 result, physical operations, image and generated buffer contents. The
-[portable comparison](../../benchmarks/vrx/gpu/graph/equivalence.c) checks
+[portable comparison](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/equivalence.c) checks
 both projections on the graph suite, including combined reasons and
 rejected cycles. The [copy tests](../../vendor/vrx/tests/copies.c)
 distinguish an ordering path across a dead group from a path ending
@@ -131,7 +131,7 @@ only 72 B on the resident scene. Reservation savings do not predict RSS.
 
 ## Publication and frame cost
 
-[Frame samples](../vrx-7f2/frames/frames.csv.gz) · [Per-run percentiles and windows](../vrx-7f2/frames/summary.csv) · [CPU samples](../vrx-7f2/frames/cpu.csv.gz)
+[Frame samples](../data/vrx-7f2/frames/frames.csv.gz) · [Per-run percentiles and windows](../data/vrx-7f2/frames/summary.csv) · [CPU samples](../data/vrx-7f2/frames/cpu.csv.gz)
 
 **Keep compact publication for the compiler.** Leave the public result,
 edge representation, allocation policy and phase ordering unchanged.
@@ -256,7 +256,7 @@ Use the [five-path protocol](backends.md) with the
 [pinned checkouts](../../benchmarks/external/README.md#reproduction).
 Vulkan 1.4.357, bgfx `480b30456`, bx `7aa5c5952`, bimg `8ac8ecf85`,
 Flecs `fa6554710`, GCC 15.3 with GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread`
-and release64 bgfx. [Shader digests](../vrx-7f2/shaders.sha256)
+and release64 bgfx. [Shader digests](../data/vrx-7f2/shaders.sha256)
 include the integrated graph shaders. The permanent controls use explicit
 frames, no temporal scheduling and an 800 × 600 offscreen target. Scaling,
 threading, core and encoding used the unchanged 7E library from the
@@ -275,7 +275,7 @@ bindings and P50/P95/P99. Each P99 is a short-series observation.
 
 ### Thread budgets
 
-[Samples](../vrx-7f2/threads/samples.log.gz) · [Summary](../vrx-7f2/threads/summary.csv) · [7E](../vrx-7e/threads/summary.csv)
+[Samples](../data/vrx-7f2/threads/samples.log.gz) · [Summary](../data/vrx-7f2/threads/summary.csv) · [7E](../data/vrx-7e/threads/summary.csv)
 
 50k matched inputs. Each cell gives completed FPS / aggregate renderer
 process ms per continuous frame, averaged over both orders. Count the
@@ -302,7 +302,7 @@ and placement. Median wall ratios were 1.006 / 0.997 for VRX SDL / Vulkan.
 
 ### Five paths
 
-[Core](../vrx-7f2/core/summary.csv) · [Raw](../vrx-7f2/core/samples.log.gz) · [Encoding](../vrx-7f2/modes/summary.csv) · [Audits](../vrx-7f2/modes/samples.log.gz) · [7E](../vrx-7e/core/summary.csv)
+[Core](../data/vrx-7f2/core/summary.csv) · [Raw](../data/vrx-7f2/core/samples.log.gz) · [Encoding](../data/vrx-7f2/modes/summary.csv) · [Audits](../data/vrx-7f2/modes/samples.log.gz) · [7E](../data/vrx-7e/core/summary.csv)
 
 Median of the two renderer wall medians in µs for matched / resident work.
 Ordinary slice bindings, 10k inputs except for 50k asteroids.
@@ -329,7 +329,7 @@ VRX used 14 → 1, bgfx 7 → 1 and direct Vulkan included source flags
 
 ### Scaling
 
-[Samples](../vrx-7f2/scale/samples.log.gz) · [Percentiles](../vrx-7f2/scale/summary.csv) · [7E](../vrx-7e/scale/summary.csv) · [Visibility and overdraw](backends.md#scaling)
+[Samples](../data/vrx-7f2/scale/samples.log.gz) · [Percentiles](../data/vrx-7f2/scale/summary.csv) · [7E](../data/vrx-7e/scale/summary.csv) · [Visibility and overdraw](backends.md#scaling)
 
 Median of the two renderer wall medians in µs for VRX SDL / VRX Vulkan.
 The resident grid keeps the same visible inputs, with ten layers at 1M.
@@ -360,7 +360,7 @@ secondary GPU overlapped parts of the scaling run. Treat small timing difference
 
 ### Graph-free history
 
-[Paired runs](../vrx-7f2/history/summary.csv.gz) · [Raw](../vrx-7f2/history/samples.log.gz) · [Builds](../../benchmarks/external/history.sh) · [Checks](../../benchmarks/external/integrated.py)
+[Paired runs](../data/vrx-7f2/history/summary.csv.gz) · [Raw](../data/vrx-7f2/history/samples.log.gz) · [Builds](../../benchmarks/external/history.sh) · [Checks](../../benchmarks/external/integrated.py)
 
 Use the final library, 6L (`c505bb3`) and 6K (`d4e8d1c`) on the same
 host and GPU. Match all five scenes in strict and resident modes.
@@ -401,15 +401,13 @@ The [timer](../../benchmarks/external/probes.c) isolates
 [command validation](../../vendor/vrx/src/backend/validate.c), which
 precedes replay and is unchanged since 7E. The unmodified 7E core
 control here already took 239 / 239 µs on those resident draws and
-[archived 7E](../vrx-7e/core/summary.csv) took 240 / 238 µs. The
+[archived 7E](../data/vrx-7e/core/summary.csv) took 240 / 238 µs. The
 6K control took 255 / 254 µs with the counter enabled. The integrated comparison
-cannot isolate which change since 6L caused the cost. Keep the
-[validator follow-up](../../TODO.md#follow-up-from-7f2) separate from
-graph publication.
+cannot isolate which change since 6L caused the cost. The [7H.1 investigation](command-validation.md) isolated validation from graph publication.
 
 ## Shared checks
 
-[Fresh control](../vrx-7f2/before.csv) · [After](../vrx-7f2/after.csv) · [Repeat](../vrx-7f2/repeat.csv) · [7F.1](../vrx-7f1/repeat.csv) · [M1](../vrx-baseline.csv)
+[Fresh control](../data/vrx-7f2/before.csv) · [After](../data/vrx-7f2/after.csv) · [Repeat](../data/vrx-7f2/repeat.csv) · [7F.1](../data/vrx-7f1/repeat.csv) · [M1](../data/vrx-baseline.csv)
 
 The [explicit suite](../../benchmarks/README.md#cpu-baseline) times
 begin through compilation with SDL doubles. All 32 workloads matched
@@ -419,27 +417,27 @@ control and 0.997 / 0.997 against 7F.1. On the 22 shared M1 rows they
 were 0.641 / 0.643. M1 omitted part of begin and replicated uploads.
 The initial optimized empty and tiny frames took 0.64 and 0.83 µs, back
 to 0.50 and 0.67 µs on repeat. The 8,192 small writes took 53 / 53 µs
-against 28 at M1. Keep the [allocator follow-up](../../TODO.md#follow-ups-from-6l).
+against 28 at M1. Keep the [allocator follow-up](../../TODO.md#84-upload-placement-and-staging-budgets).
 
 On repeat, recording 100k unique draws took 1.346 ms and compilation
 2.689 ms. Each input used 80 B T1 and each output about 68 B T2. One
 8 MB transfer covered 100,001 requests at 29,725,252 B peak. For identical
 draws, four workers recorded in 441 µs against 1,403 µs inline.
 
-Both [smoke runs](../vrx-7f2/after.log) matched [480,000 pixels](../vrx-7f2/repeat.log).
+Both [smoke runs](../data/vrx-7f2/after.log) matched [480,000 pixels](../data/vrx-7f2/repeat.log).
 The 12 Bake debug presentation command buffers per run had GPU medians
-of 9.040 / 9.296 µs against 8.816 at [7F.1](../vrx-7f1/repeat.log)
+of 9.040 / 9.296 µs against 8.816 at [7F.1](../data/vrx-7f1/repeat.log)
 and 10.048 at [M1](early.md#1-establish-correctness-and-performance-baselines).
 Each transferred 148 B in three regions. CPU frame medians including
 presentation waits were 16.28 / 16.43 ms. These short runs include pacing.
 
-The [full suite](../vrx-7f2/gpu.log) passed on RTX with synchronization
+The [full suite](../data/vrx-7f2/gpu.log) passed on RTX with synchronization
 validation, Vulkan lifetime and recovery checks. All eight placements
-passed in both modes on [RTX](../vrx-7f2/nvidia.log) and
-[integrated Radeon](../vrx-7f2/radeon.log). [Sanitizers](../vrx-7f2/sanitizers.log)
+passed in both modes on [RTX](../data/vrx-7f2/nvidia.log) and
+[integrated Radeon](../data/vrx-7f2/radeon.log). [Sanitizers](../data/vrx-7f2/sanitizers.log)
 covered 15 CPU suites and the private/public schedule comparison.
 Both selected library objects matched the compact candidate byte for
-byte with probes disabled. Separate [portable traces](../../benchmarks/vrx/gpu/graph/compile_trace.c)
+byte with probes disabled. Separate [portable traces](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/compile_trace.c)
 of integration, copies and compute matched across all builds, including
 the rejected declarations. The graph checker rejected 22 damaged inputs
 including missing and duplicate trials and changed work or storage.

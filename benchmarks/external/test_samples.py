@@ -10,12 +10,13 @@ from native import RTX, UNIQUE, UNKNOWN, VULKAN, breakdown, placement_status, re
 from paired import summary as paired_summary
 from samples import summary
 
+DATA = Path(__file__).resolve().parents[2] / "docs/data"
+
 
 class Comparison(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        root = Path(__file__).resolve().parents[2]
-        with gzip.open(root / "docs/vrx-6i/samples.log.gz", "rt") as source:
+        with gzip.open(DATA / "vrx-6i/samples.log.gz", "rt") as source:
             cls.log = source.read()
 
     log: str
@@ -26,7 +27,7 @@ class Comparison(unittest.TestCase):
         self.assertTrue(all(r["n"] == 101 for r in rows))
 
     def test_ownership(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-6j"
+        root = DATA / "vrx-6j"
         with gzip.open(root / "samples.log.gz", "rt") as source:
             data = source.read()
         rows = list(summary(iter(data.splitlines()), ownership=True))
@@ -40,7 +41,7 @@ class Comparison(unittest.TestCase):
                 list(summary(iter(damaged.splitlines()), ownership=True))
 
     def test_direct_vulkan(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k1"
+        root = DATA / "vrx-6k1"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
         self.assertEqual(report(data), (root / "summary.csv").read_text())
         for old, new in [
@@ -60,7 +61,7 @@ class Comparison(unittest.TestCase):
                     report(damaged)
 
     def test_placement(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k1/placement"
+        root = DATA / "vrx-6k1/placement"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
         self.assertEqual(report(data, placement=True), (root / "summary.csv").read_text())
         for api, old, new in [(1, b"src_flags=14", b"src_flags=7"),
@@ -97,7 +98,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(placement(RTX, trial, {(14, 7): (3, 1460000)}), "changed")
 
     def test_validation_history(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-7h1/history"
+        root = DATA / "vrx-7h1/history"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
         expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
         self.assertEqual(integrated_report("validation", data), expected)
@@ -120,7 +121,7 @@ class Comparison(unittest.TestCase):
             integrated_report("validation", data.replace(b"validation_ns=", b"probes_ns=1 validation_ns=", 1))
 
     def test_validation_layout(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-7h1/layout"
+        root = DATA / "vrx-7h1/layout"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
         expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
         self.assertEqual(integrated_report("layout", data), expected)
@@ -128,7 +129,7 @@ class Comparison(unittest.TestCase):
             integrated_report("layout", data.replace(b"offset=0 ", b"offset=16 ", 1))
 
     def test_integrated(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-6k4/variants"
+        root = DATA / "vrx-6k4/variants"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
         expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
         self.assertEqual(integrated_report("variants", data), expected)
@@ -152,7 +153,7 @@ class Comparison(unittest.TestCase):
                     Checks().check("audit", 0, first, damaged_block)
 
     def check_plan(self, directory: str, cases: list[Trial]) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs" / directory
+        root = DATA / directory
         with gzip.open(root / "samples.log.gz", "rb") as stream:
             probes = bytearray()
             for line in stream:
@@ -228,7 +229,7 @@ class Comparison(unittest.TestCase):
             check_bindings(case._replace(variant="local-slices"), frame)
 
     def test_paired(self) -> None:
-        root = Path(__file__).resolve().parents[2] / "docs/vrx-6j/paired"
+        root = DATA / "vrx-6j/paired"
         with gzip.open(root / "samples.log.gz", "rt") as source:
             rows = list(paired_summary((line.rstrip() for line in source)))
         self.assertEqual([r["api"] for r in rows[::2]],

@@ -93,15 +93,3 @@ struct vrx_renderer {
 bool            vrx_backend_open(vrx_backend_t *, vrx_backend_state_t *, const vrx_frame_limits_t *, uint32_t limit);
 vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *, const vrx_renderer_desc_t *);
 const char     *vrx_validate_commands(const vrx_backend_t *, const vrx_t2cmd_list_t *, vrx_validated_frame_t *);
-#ifdef VRX_BENCH_VALIDATION
-enum { UPLOAD_COST,
-	PASS_COST,
-	BIND_COST,
-	DRAW_COST,
-	COST_COUNT };
-typedef struct {
-	uint64_t ns[COST_COUNT];
-	unsigned count[COST_COUNT];
-} vrx_validation_cost_t;
-extern vrx_validation_cost_t vrx_validation_cost;
-#endif

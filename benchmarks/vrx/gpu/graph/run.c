@@ -1,12 +1,9 @@
 #include "device.h"
-#include "probe.h"
 #include <inttypes.h>
 #include <stdio.h>
-#include <time.h>
 
 enum { PRODUCERS = 128,
-	VIEWS        = 4,
-	FRAMES       = 101 };
+	VIEWS        = 4 };
 typedef struct {
 	const char       *name;
 	unsigned          draws, writers, views, live;
@@ -180,31 +177,11 @@ static void verify_output(scene_t s, float camera)
 				expected[i][j] = s.hidden ? 0 : points[j] - ((j & 1) ? 0 : camera);
 		check_bytes(r, device, download, (vrx_buffer_slice_t){generated, 0, n * sizeof(points)}, expected);
 	}
-#ifdef AUDIT
 	FILE *out = fopen(s.name, "wb");
 	assert(out && fwrite(pixels, BYTES, 1, out) == 1 && !fclose(out));
-#endif
 }
 
-#ifdef AUDIT
 #include "audit.h"
-#else
-static uint64_t publish_start, publish_ns;
-void            mark_stage(enum stage next)
-{
-	if (next == PUBLISH)
-		publish_start = SDL_GetTicksNS();
-	if (next == CLEANUP)
-		publish_ns = SDL_GetTicksNS() - publish_start;
-}
-
-static uint64_t process(void)
-{
-	struct timespec t;
-	assert(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) == 0);
-	return UINT64_C(1000000000) * t.tv_sec + t.tv_nsec;
-}
-#endif
 
 /* Start every scene at the same camera, independent of slot history. */
 static float camera(scene_t s, unsigned index)
@@ -215,19 +192,12 @@ static float camera(scene_t s, unsigned index)
 static void frame(scene_t s, unsigned index)
 {
 	record(s, camera(s, index));
-#ifdef AUDIT
 	reference(s);
-#ifndef CURRENT
-	audit_begin();
-#endif
-#endif
 	if (!vrx_renderer_compile(r)) {
 		fprintf(stderr, "%s: %s %s\n", s.name, vrx_logical_error(), SDL_GetError());
 		abort();
 	}
-#ifdef AUDIT
 	inspect(s);
-#endif
 	assert(vrx_renderer_submit(r));
 	vrx_renderer_stats_t stats = vrx_renderer_stats(r);
 	assert(stats.outcome == VRX_FRAME_SUBMITTED && stats.compile.input_draws == s.draws);
@@ -241,59 +211,19 @@ int main(int argc, char **argv)
 	assert(argc == 3);
 	bool native = !strcmp(argv[1], "vulkan");
 	assert(native || !strcmp(argv[1], "sdl"));
-#ifdef AUDIT
 	vrx_compile_mode_t mode = atoi(argv[2]);
-	open_device(native, true, mode, points);
+	open_device(native, mode, points);
 	printf("scene,accesses,live_pairs,live,removed,entry_B,records_B,regions,transfer_B,draws,dispatches,t1_B,t2_B,compiler_B,graph_capacity_B,span_capacity_B");
-#ifndef CURRENT
-	audit_header();
-#endif
 	puts("");
-#else
-	open_device(native, false, VRX_COMPILE_OPTIMIZED, points);
-	puts("scene,frame,frame_ns,compile_ns,partition_ns,publish_ns,order_ns,draws,dispatches,transfer_B,window_ns,cpu_ns");
-#endif
 	dispatch    = (vrx_dispatch_t){compute, {6, 1, 1}};
 	target_view = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	for (unsigned j = 0; j < sizeof(scenes) / sizeof(*scenes); j++) {
 		scene_t s = scenes[j];
-#ifdef AUDIT
-#ifndef CURRENT
-		audit_begin();
-#endif
 		transfers = regions = 0;
 		frame(s, 0);
 		readback(s);
 		verify_output(s, camera(s, 0));
-#else
-		for (unsigned i = 0; i < 5; i++)
-			frame(s, i);
-		drain();
-		struct {
-			vrx_renderer_stats_t stats;
-			uint64_t             publication;
-		} samples[FRAMES];
-		uint64_t cpu = process(), start = SDL_GetTicksNS();
-		for (unsigned i = 0; i < FRAMES; i++) {
-			publish_ns = 0;
-			frame(s, i);
-			samples[i].stats       = vrx_renderer_stats(r);
-			samples[i].publication = publish_ns;
-		}
-		drain();
-		uint64_t elapsed = SDL_GetTicksNS() - start;
-		cpu              = process() - cpu;
-		verify_output(s, camera(s, FRAMES - 1));
-		for (unsigned i = 0; i < FRAMES; i++) {
-			vrx_compile_stats_t a = samples[i].stats.compile;
-			printf("%s,%u,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%u,%u,%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n",
-			s.name, i, samples[i].stats.cpu_frame_ns, a.compile_ns, a.partition_ns, samples[i].publication, a.sort_ns,
-			a.emitted_draws, a.dispatches, a.transferred_bytes, elapsed, cpu);
-		}
-#endif
 	}
-#ifdef AUDIT
 	retire();
-#endif
 	close_device();
 }

@@ -37,7 +37,7 @@ These tests exercise one queue. SDL uses separate passes without cycling. Vulkan
 
 ## Explicit frame controls
 
-[Fresh 7D control](../vrx-7e/before.csv) · [First run](../vrx-7e/after.csv) · [Repeat](../vrx-7e/repeat.csv) · [Archived 7D](../vrx-7d/repeat.csv) · [M1](../vrx-baseline.csv)
+[Fresh 7D control](../data/vrx-7e/before.csv) · [First run](../data/vrx-7e/after.csv) · [Repeat](../data/vrx-7e/repeat.csv) · [Archived 7D](../data/vrx-7d/repeat.csv) · [M1](../data/vrx-baseline.csv)
 
 The [standard suite](../../benchmarks/README.md#cpu-baseline) uses GCC 15.3, GNU C11, `-O2` and SDL doubles. Elapsed time spans frame begin through compile, including thread startup and join. Replay and cancellation follow the timer. Each row selects the median trial of five after warm-up, or 101 trials for two draws. M1 omitted part of begin and replicated uploads. See [measurement boundaries](../benchmarks.md#sources-and-measurement-boundaries).
 
@@ -54,25 +54,25 @@ All 32 cases preserved draws, batches, instances, bindings, requests, transfers,
 
 ### Paired controls
 
-The [base](../vrx-7e/final-1.csv), [candidate](../vrx-7e/final-2.csv), [candidate](../vrx-7e/final-3.csv) and [base](../vrx-7e/final-4.csv) processes gave median candidate/control ratios of 1.014 and 0.996 across all cases. For 8,192 small optimized uploads they took 52.7, 52.6, 53.2 and 56.8 µs including planning at 11.4–11.8 µs. All combined 40,960 useful bytes into one 65,536 B transfer. The four-worker transparent reference took 56.2, 78.6, 64.4 and 53.0 µs. Its [synchronization interval](../../vendor/vrx/tests/support/replay.h) alone took 51.1, 73.1, 60.2 and 48.8 µs. That field subtracts the longest worker recording time from the elapsed launch and join interval. It includes thread creation and scheduling.
+The [base](../data/vrx-7e/final-1.csv), [candidate](../data/vrx-7e/final-2.csv), [candidate](../data/vrx-7e/final-3.csv) and [base](../data/vrx-7e/final-4.csv) processes gave median candidate/control ratios of 1.014 and 0.996 across all cases. For 8,192 small optimized uploads they took 52.7, 52.6, 53.2 and 56.8 µs including planning at 11.4–11.8 µs. All combined 40,960 useful bytes into one 65,536 B transfer. The four-worker transparent reference took 56.2, 78.6, 64.4 and 53.0 µs. Its [synchronization interval](../../vendor/vrx/tests/support/replay.h) alone took 51.1, 73.1, 60.2 and 48.8 µs. That field subtracts the longest worker recording time from the elapsed launch and join interval. It includes thread creation and scheduling.
 
-A [16-process recheck](../vrx-7e/recheck.csv.gz) alternated the same binaries after GPU timing. Each workload retained its work and storage counters. The median of the 32 candidate/base ratios of process medians was 0.997. The four-worker transparent reference took 57.8 µs on 7D and 59.8 µs on 7E, with overlapping ranges of 55.6–62.1 and 54.8–72.5 µs. Its compile medians were 3.15 and 3.12 µs. Small optimized uploads took 54.4 and 53.3 µs. The large initial slowdowns did not repeat consistently. Keep the [persistent worker and allocator checks](../../TODO.md#follow-ups-from-6l) open. These process medians cannot isolate small implementation costs or estimate frame-time tails.
+A [16-process recheck](../data/vrx-7e/recheck.csv.gz) alternated the same binaries after GPU timing. Each workload retained its work and storage counters. The median of the 32 candidate/base ratios of process medians was 0.997. The four-worker transparent reference took 57.8 µs on 7D and 59.8 µs on 7E, with overlapping ranges of 55.6–62.1 and 54.8–72.5 µs. Its compile medians were 3.15 and 3.12 µs. Small optimized uploads took 54.4 and 53.3 µs. The large initial slowdowns did not repeat consistently. Keep the [persistent worker and allocator checks](../../TODO.md#84-upload-placement-and-staging-budgets) open. These process medians cannot isolate small implementation costs or estimate frame-time tails.
 
 ### GPU smoke checks
 
-The [first demo](../vrx-7e/after.log) and [repeat](../vrx-7e/repeat.log) matched all 480,000 pixels. Each of the next twelve presentation frames transferred 148 B in three regions. The SDL Vulkan Bake debug GPU command-buffer medians were 9.168 / 8.800 µs against [7D](scheduled-copies.md#gpu-smoke-checks) at 9.200 µs and [M1](early.md#1-establish-correctness-and-performance-baselines) at 10.048 µs. CPU medians including waits were 15.978 / 16.348 ms. Presentation pacing and startup limit the comparison.
+The [first demo](../data/vrx-7e/after.log) and [repeat](../data/vrx-7e/repeat.log) matched all 480,000 pixels. Each of the next twelve presentation frames transferred 148 B in three regions. The SDL Vulkan Bake debug GPU command-buffer medians were 9.168 / 8.800 µs against [7D](scheduled-copies.md#gpu-smoke-checks) at 9.200 µs and [M1](early.md#1-establish-correctness-and-performance-baselines) at 10.048 µs. CPU medians including waits were 15.978 / 16.348 ms. Presentation pacing and startup limit the comparison.
 
 ## Five-path comparison
 
-The [permanent controls](../../benchmarks/external/README.md#integrated-controls) use explicit frames. Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, Vulkan 1.4.357, SDL 3.5.0. [Pinned dependencies](../../benchmarks/external/README.md#reproduction) were bgfx `480b30456`, bx `7aa5c5952`, bimg `8ac8ecf85` and Flecs `fa6554710`. Both graphics builds reproduced the [7D shader digests](../vrx-7e/shaders.sha256). The [build script](../../benchmarks/external/build.sh) uses GCC 15.3 with GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread` and release64 bgfx.
+The [permanent controls](../../benchmarks/external/README.md#integrated-controls) use explicit frames. Linux x86-64, Ryzen 7 7800X3D, RTX 5080, NVIDIA 620.73.04, Vulkan 1.4.357, SDL 3.5.0. [Pinned dependencies](../../benchmarks/external/README.md#reproduction) were bgfx `480b30456`, bx `7aa5c5952`, bimg `8ac8ecf85` and Flecs `fa6554710`. Both graphics builds reproduced the [7D shader digests](../data/vrx-7e/shaders.sha256). The [build script](../../benchmarks/external/build.sh) uses GCC 15.3 with GNU C11, `-O3 -DNDEBUG -DFLECS_NDEBUG -pthread` and release64 bgfx.
 
 The [protocol](backends.md) uses three slots, an 800 × 600 offscreen target, one queue and a fresh process for each trial. One cold frame and four warm-ups precede 101 continuous and 101 individually drained frames. The second sweep reverses order. Renderer wall time starts after preparation and ends at submission, including slot waits. GPU timestamps include uploads and rendering. FPS includes gaps. Drained latency ends at idle. The summaries retain setup, RSS, Vulkan memory, process CPU, waits, bindings and P50/P95/P99. Each P99 is the second slowest observation. Image checks, validation and native counter audits run separately.
 
-The [first build](../vrx-7e/initial/) ran all four groups before the final graph pass ID, descriptor range and shader size checks. Some low-priority builds and tests overlapped this sweep. The final build repeated the thread, encoding and core groups in that order. No draw or placement policy changed.
+The [first build](../data/vrx-7e/initial/) ran all four groups before the final graph pass ID, descriptor range and shader size checks. Some low-priority builds and tests overlapped this sweep. The final build repeated the thread, encoding and core groups in that order. No draw or placement policy changed.
 
 ### Core and encoding controls
 
-[Core](../vrx-7e/core/summary.csv) · [Core samples](../vrx-7e/core/samples.log.gz) · [Encoding audits](../vrx-7e/modes/summary.csv) · [Audit samples](../vrx-7e/modes/samples.log.gz) · [7D](../vrx-7d/core/summary.csv)
+[Core](../data/vrx-7e/core/summary.csv) · [Core samples](../data/vrx-7e/core/samples.log.gz) · [Encoding audits](../data/vrx-7e/modes/summary.csv) · [Audit samples](../data/vrx-7e/modes/samples.log.gz) · [7D](../data/vrx-7d/core/summary.csv)
 
 All seven retained group summaries regenerated byte for byte. Both builds matched reference placement in all 142 core timing cases and 26 encoding audits. Draw counts, bindings, T1, T2, measured peak, regions and bytes matched 7D. The SDL and VRX paths used memory flags 14 → 1, bgfx used 7 → 1 and direct Vulkan included the 14, 6 and 7 source controls. The summaries give the complete breakdown per trial.
 
@@ -92,7 +92,7 @@ Median per-case renderer wall ratios against 7D were 1.002 on VRX SDL and 0.992 
 
 ### Thread budgets
 
-[Summary](../vrx-7e/threads/summary.csv) · [Samples](../vrx-7e/threads/samples.log.gz) · [First run](../vrx-7e/initial/threads/summary.csv) · [7D](../vrx-7d/threads/summary.csv)
+[Summary](../data/vrx-7e/threads/summary.csv) · [Samples](../data/vrx-7e/threads/samples.log.gz) · [First run](../data/vrx-7e/initial/threads/summary.csv) · [7D](../data/vrx-7d/threads/summary.csv)
 
 All 88 timed rows at 50k inputs matched the reference placement. The table gives completed FPS in forward / reverse order with eight competing simulation threads. Five threads means four workers and a coordinator. The separate bgfx render-thread test counts three encoders, one coordinator and one renderer.
 
@@ -106,7 +106,7 @@ Without competing simulation, four workers improved VRX throughput on both backe
 
 ### Scaling
 
-[Summary](../vrx-7e/scale/summary.csv) · [Samples](../vrx-7e/scale/samples.log.gz) · [7D](../vrx-7d/scale/summary.csv)
+[Summary](../data/vrx-7e/scale/summary.csv) · [Samples](../data/vrx-7e/scale/samples.log.gz) · [7D](../data/vrx-7d/scale/summary.csv)
 
 Median of both renderer wall medians in µs for VRX SDL / VRX Vulkan. The [resident grids](backends.md#scaling) keep visible inputs and overdraw equal across APIs at each size. At 1M the grid repeats ten times. The last layer supplies the visible centers. The native count and unique-address audits cover hidden draws too.
 
@@ -162,6 +162,15 @@ done
 
 ## Verification
 
-The [full suite](../vrx-7e/gpu.log) passed with warnings as errors, synchronization validation, both compiler modes, the forced acquisition cases and Vulkan lifetime and recovery checks. Offscreen validation covered all eight placements on the [RTX 5080](../vrx-7e/nvidia.log) and [integrated Radeon](../vrx-7e/radeon.log). The window cases also passed on software Vulkan under Xvfb. [Sanitizers](../vrx-7e/sanitizers.log) covered all 15 CPU suites with address, undefined behavior and leak detection.
+The [full suite](../data/vrx-7e/gpu.log) passed with warnings as errors, synchronization validation, both compiler modes, the forced acquisition cases and Vulkan lifetime and recovery checks. Offscreen validation covered all eight placements on the [RTX 5080](../data/vrx-7e/nvidia.log) and [integrated Radeon](../data/vrx-7e/radeon.log). The window cases also passed on software Vulkan under Xvfb. [Sanitizers](../data/vrx-7e/sanitizers.log) covered all 15 CPU suites with address, undefined behavior and leak detection.
 
-The [four encoding builds](../vrx-7e/ids.log) passed the offscreen checks. The library, recursive projects, examples and Flecs benchmark rebuilt with Bake. Both examples completed 12 frames on each backend. Installed header comparisons, installed-library logical and graph tests, Clang 19 module, example and benchmark caller checks, formatting, shell syntax, strict mypy 2.5.0, 14 Python tests, placement bucket checks, SPIR-V validation, Doxygen and all 11 Mermaid renders passed. Clang static analysis of dispatch, command validation, scheduling, copy planning and emission reported no diagnostics.
+The [four encoding builds](../data/vrx-7e/ids.log) passed the offscreen checks. The library, recursive projects, examples and Flecs benchmark rebuilt with Bake. Both examples completed 12 frames on each backend. Installed header comparisons, installed-library logical and graph tests, Clang 19 module, example and benchmark caller checks, formatting, shell syntax, strict mypy 2.5.0, 14 Python tests, placement bucket checks, SPIR-V validation, Doxygen and all 11 Mermaid renders passed. Clang static analysis of dispatch, command validation, scheduling, copy planning and emission reported no diagnostics.
+
+## Archived sweeps
+
+The local archive `~/Documents/VRX-archives/sweeps-068bca6.tar` has SHA-256
+`e535716a14ab1aa50a9b74493300610263db04eedfee51076529418ec5544aa4`. The
+[restore procedure](contention.md#archived-sweeps) also works from Git history.
+Use the original `docs/vrx-7e/initial/` paths inside the restored tree
+for the superseded core, modes and threads sample logs. The summaries and
+final runs remain [in the checkout](../data/vrx-7e/).

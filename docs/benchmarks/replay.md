@@ -1,5 +1,7 @@
 # Backend replay and validation
 
+Use the [historical runner](../../benchmarks/README.md#historical-experiments) at `ff6a675` for the experiment commands below.
+
 [Benchmark index and measurement boundaries](../benchmarks.md)
 
 ## Milestone 6G.3A backend replay and validation
@@ -15,7 +17,7 @@ bash benchmarks/run.sh --gpu-replay /tmp/replay
 VRX_REPLAY_AUDIT=1 bash benchmarks/run.sh --gpu-replay /tmp/bindings
 ```
 
-[12,726 measured frames](../vrx-6g3a/samples.csv.gz) and [nearest-rank medians, P95 and P99](../vrx-6g3a/percentiles.csv) cover 126 groups of 101. The [runner](../../benchmarks/vrx/gpu/vrx_gpu_staging.c) uses two checked frames and three warm-ups before each group. It checks all 480,000 pixels against the first reference in each pair, expected triangle centers, buffer contents and instance records before timing and on the last frame outside its timer. Sparse readback checks payloads, padding and untouched sentinels. The [checker](../../benchmarks/tools/vrx_gpu_replay.py) reconciles every frame including warm-ups with Vulkan copy regions, bytes, draws and instances. The separate [binding audit](../vrx-6g3a/bindings.csv) adds Vulkan pipeline, descriptor set, vertex and index counters for one forward sweep, checking five optimized frames per group. Discard its timings.
+[12,726 measured frames](../data/vrx-6g3a/samples.csv.gz) and [nearest-rank medians, P95 and P99](../data/vrx-6g3a/percentiles.csv) cover 126 groups of 101. The [runner](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/vrx/gpu/vrx_gpu_staging.c) uses two checked frames and three warm-ups before each group. It checks all 480,000 pixels against the first reference in each pair, expected triangle centers, buffer contents and instance records before timing and on the last frame outside its timer. Sparse readback checks payloads, padding and untouched sentinels. The [checker](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/tools/vrx_gpu_replay.py) reconciles every frame including warm-ups with Vulkan copy regions, bytes, draws and instances. The separate [binding audit](../data/vrx-6g3a/bindings.csv) adds Vulkan pipeline, descriptor set, vertex and index counters for one forward sweep, checking five optimized frames per group. Discard its timings.
 
 Ordinary processes run serialized, continuous, continuous, serialized. Run 2 reverses each geometry pair and the continuous sweep reverses both size and recording path order. State order stays fixed. Two additional continuous processes repeat the five staging controls with validation probes. Use [6G.2 timing boundaries](staging.md#reproducing-the-upload-measurements). Cadence applies only to continuous runs and current completion waits only to serialized runs. No presentation or concurrent simulation. CPU clocks and scheduling can vary. The host denied `perf stat -e cache-misses true` with `perf_event_paranoid=4`. These data cannot distinguish cache effects, SDL allocation behavior or driver costs.
 
@@ -36,7 +38,7 @@ Shared sparse issued 8,192 uploads for 65,536 transferred bytes. In run 1, conti
 
 ### Direct SDL recording
 
-The [direct loop](../../benchmarks/vrx/gpu/vrx_direct_sdl.h) derives three uploads and the storage base from producer ranges, then records the clear, bindings, uniform pushes and indexed draws without traversing T2. Both paths still record T1, compile, validate and submit normally. Compare only the replay interval for recording overhead. Strict ordering and disabled merging preserve one draw per transform. Fixed uses one mesh, material and pipeline. Geometry changes both offsets, material varies one texture among 256, and pipeline alternates two equivalent pipeline objects, forcing all bindings to be reissued. Each case uploads 146 bytes per input and uses the same shaders. At 100k, pipeline changes produced 400k T2 buffer binds but Vulkan recorded one vertex bind and 100k index binds on both paths. All four cases bound 400k descriptor sets.
+The [direct loop](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/vrx/gpu/vrx_direct_sdl.h) derives three uploads and the storage base from producer ranges, then records the clear, bindings, uniform pushes and indexed draws without traversing T2. Both paths still record T1, compile, validate and submit normally. Compare only the replay interval for recording overhead. Strict ordering and disabled merging preserve one draw per transform. Fixed uses one mesh, material and pipeline. Geometry changes both offsets, material varies one texture among 256, and pipeline alternates two equivalent pipeline objects, forcing all bindings to be reissued. Each case uploads 146 bytes per input and uses the same shaders. At 100k, pipeline changes produced 400k T2 buffer binds but Vulkan recorded one vertex bind and 100k index binds on both paths. All four cases bound 400k descriptor sets.
 
 Geometry replay in **ns per draw** including pass and copy recording. Tails are frame times divided by physical draws.
 
@@ -53,7 +55,7 @@ The [6G.1](scaling.md#scaling-interpretation-and-limits) 87→148 ns trend recur
 
 ### Validation cost and probe overhead
 
-The [validator](../../vendor/vrx/src/backend/validate.c) clocks each successful command from header decode through checks. Pass includes copy and render begin/end. Bindings include material selection, samplers and uniform pushes. Run 1 continuous unique full medians follow. Total divided by count gives the instrumented average per command.
+The [validator](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/vendor/vrx/src/backend/sdlgpu/validate.c) clocks each successful command from header decode through checks. Pass includes copy and render begin/end. Bindings include material selection, samplers and uniform pushes. Run 1 continuous unique full medians follow. Total divided by count gives the instrumented average per command.
 
 | Class | Count | Total ns | ns per command |
 |---|---:|---:|---:|
@@ -68,6 +70,6 @@ Ordinary versus instrumented validation in ms was 2.647 → 20.060 for unique fu
 
 ### Replay regression checks
 
-The [unchanged](../vrx-6g3a/unchanged.csv), [final](../vrx-6g3a/standard.csv) and [6G.2](../vrx-6g2/standard.csv) standard series matched all 32 rows on counts, useful and transferred bytes, T1, T2 and peak. Optimized single-worker identical / unique CPU in ms was 3.243 / 7.354 in [M1](../vrx-baseline.csv), 2.212 / 4.186 in 6G.2, 2.101 / 4.132 before and 2.176 / 4.490 after. The five-trial unique increase and second-run GPU replay drift warrant the [6G.6 repeat](../../TODO-DONE.md#6g6-integrated-regression-evaluation). Normal library code is unchanged.
+The [unchanged](../data/vrx-6g3a/unchanged.csv), [final](../data/vrx-6g3a/standard.csv) and [6G.2](../data/vrx-6g2/standard.csv) standard series matched all 32 rows on counts, useful and transferred bytes, T1, T2 and peak. Optimized single-worker identical / unique CPU in ms was 3.243 / 7.354 in [M1](../data/vrx-baseline.csv), 2.212 / 4.186 in 6G.2, 2.101 / 4.132 before and 2.176 / 4.490 after. The five-trial unique increase and second-run GPU replay drift warrant the [6G.6 repeat](../../TODO-DONE.md#6g6-integrated-regression-evaluation). Normal library code is unchanged.
 
 Both Bake rebuilds, installed header comparison and compilation, four demo frames, all eight warnings-as-errors suites, 808 extended trials, instrumented backend rejection tests, 480,000 equal demo pixels and twelve timestamped frames passed. Use the [shared commands](../../vendor/vrx/README.md#tests), `bash benchmarks/run.sh --extended`, `bash benchmarks/run.sh --gpu` and `bake run examples/triangle -- --frames 4`. Clang 19 syntax and warnings, clang-format, Bash syntax and strict mypy on both changed Python files passed.

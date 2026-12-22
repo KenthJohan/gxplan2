@@ -1,6 +1,8 @@
 # Integrated regression evaluation
 
-[Benchmark index](../benchmarks.md) · [Retained runs](../vrx-6g6/)
+Use the [historical runner](../../benchmarks/README.md#historical-experiments) at `ff6a675` for the experiment commands below.
+
+[Benchmark index](../benchmarks.md) · [Retained runs](../data/vrx-6g6/)
 
 ## Method and reproduction
 
@@ -28,11 +30,11 @@ python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{after,repeat-aft
 python3 -B benchmarks/tools/vrx_regression.py "$d"
 ```
 
-Each suite directory contains the observations and its percentile table. Retain the runs separately. Unless specified, timing groups have 101 post-warm-up observations with nearest ranks 51, 96 and 100. A single stall can move P99. The [comparison script](../../benchmarks/tools/vrx_regression.py) requires equal group dimensions, counts and footprints before subtracting archived values from current values. Delta columns use the original units. Percentage changes in the discussion use the archived value as denominator. Cross-date changes include driver state, code layout and background load.
+Each suite directory contains the observations and its percentile table. Retain the runs separately. Unless specified, timing groups have 101 post-warm-up observations with nearest ranks 51, 96 and 100. A single stall can move P99. The [comparison script](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/tools/vrx_regression.py) requires equal group dimensions, counts and footprints before subtracting archived values from current values. Delta columns use the original units. Percentage changes in the discussion use the archived value as denominator. Cross-date changes include driver state, code layout and background load.
 
 ## Scaling
 
-[Samples](../vrx-6g6/gpu-scaling/samples.csv.gz) · [Stage distributions](../vrx-6g6/gpu-scaling/percentiles.csv) · [All 80 differences](../vrx-6g6/scaling-delta.csv) · [6G.1 controls](scaling.md#scaling-results)
+[Samples](../data/vrx-6g6/gpu-scaling/samples.csv.gz) · [Stage distributions](../data/vrx-6g6/gpu-scaling/percentiles.csv) · [All 80 differences](../data/vrx-6g6/scaling-delta.csv) · [6G.1 controls](scaling.md#scaling-results)
 
 All five scenes at 1k, 10k, 50k and 100k passed image and native checks twice per mode. Draws, instances, materials, samplers, copies, bytes, command sizes and peak matched throughout. CPU spans preparation through submission including slot reuse. Latency waits for completion. Continuous FPS uses completed intervals after warm-up. Across matched rows, median relative changes for CPU median/P95/P99 were +6.0/+7.0/+7.4%. Median serialized latency rose 5.5% and completed FPS fell 5.7% across their respective 40 pairs. CPU P99 changes ranged from −73 to +283%.
 
@@ -48,23 +50,23 @@ Identical continuous preparation rose from 1.23/1.24 to 1.47/1.48 ms while compi
 
 ## Staging
 
-[RTX observations and summaries](../vrx-6g6/gpu-staging/) · [6G.2 differences](../vrx-6g6/rtx-delta.csv.gz) · [Original planner differences](../vrx-6g6/control-delta.csv.gz) · [Timing boundaries and gap checks](staging.md#planning-the-sealed-suffix)
+[RTX observations and summaries](../data/vrx-6g6/gpu-staging/) · [6G.2 differences](../data/vrx-6g6/rtx-delta.csv.gz) · [Original planner differences](../data/vrx-6g6/control-delta.csv.gz) · [Timing boundaries and gap checks](staging.md#planning-the-sealed-suffix)
 
 All 420 RTX groups matched both controls on work and memory. For 100k unique full uploads the three copies still moved 14.6 MB. Continuous planning median/P95/P99 in µs fell from 141.60/148.81/176.59 and 142.11/150.08/151.79 to 0.29/0.66/1.19 and 0.21/0.26/0.30. Compile ms moved from 3.19/3.28/3.37 and 3.19/3.27/3.30 to 3.08/3.48/3.84 and 3.06/3.11/3.14. Keep the sealed span for planning. Compile tails varied and throughput barely moved (42.84/44.04 → 42.79/43.59 FPS). GPU copy medians were 429/387 → 364/369 µs.
 
-[Radeon measurements](../vrx-6g6/amd/) and [differences](../vrx-6g6/amd-delta.csv.gz) used Mesa 26.2.4 RADV Raphael/Mendocino on the integrated GPU. Both devices passed reference readbacks, including sparse gaps, and all 420 Radeon groups matched archived work. For 8 MiB fragmented into 128 runs, packing cut copies from 128 to two. Serialized medians fell from 617/619 to 592/597 µs on RTX and 794/764 to 613/602 µs on Radeon. Continuous GB/s on RTX **fell** from 19.09/19.46 to 16.38/16.47 while Radeon **rose** from 13.70/13.79 to 16.10/15.69. Even this one point across the three sizes and five fragmentation levels rules out a general count-only rule. Keep repacking experimental.
+[Radeon measurements](../data/vrx-6g6/amd/) and [differences](../data/vrx-6g6/amd-delta.csv.gz) used Mesa 26.2.4 RADV Raphael/Mendocino on the integrated GPU. Both devices passed reference readbacks, including sparse gaps, and all 420 Radeon groups matched archived work. For 8 MiB fragmented into 128 runs, packing cut copies from 128 to two. Serialized medians fell from 617/619 to 592/597 µs on RTX and 794/764 to 613/602 µs on Radeon. Continuous GB/s on RTX **fell** from 19.09/19.46 to 16.38/16.47 while Radeon **rose** from 13.70/13.79 to 16.10/15.69. Even this one point across the three sizes and five fragmentation levels rules out a general count-only rule. Keep repacking experimental.
 
 ## CPU and replay
 
-[Standard comparisons](../vrx-6g6/standard.csv) · [Current CPU samples](../vrx-6g6/controls/) · [GPU controls](../vrx-6g6/gpu-controls/) · [Original boundaries](baselines.md#milestone-5-comparison)
+[Standard comparisons](../data/vrx-6g6/standard.csv) · [Current CPU samples](../data/vrx-6g6/controls/) · [GPU controls](../data/vrx-6g6/gpu-controls/) · [Original boundaries](baselines.md#milestone-5-comparison)
 
 The short standard series uses five trials for the large cases. Single-worker optimized 100k CPU medians in ms for identical/unique were 3.24/7.35 in M1, 4.34/7.61 in M5 and 2.09/4.18 here. M1 excluded frame begin and timed sorting separately from compilation. It replicated 8 MB across three copies (24 MB transferred), with fewer checks and smaller command and workspace footprints. M5 and current each copied 8 MB once with the same 19.33/29.73 MB peaks and 192/6,800,124 T2 bytes. M5 → current record ms were 1.80/1.74 → 1.37/1.29 and compile 2.54/5.86 → 0.72/2.88. These are historical totals. Only match the same scene, worker count, mode and input. M1 lacks separate recording clocks.
 
-The [12-frame demo](../vrx-6g6/demo.csv) passed reference readback. Against [M5](../vrx-milestone-5-gpu.csv), both issued two draws and transferred 148 bytes. Median compile rose from 2.80 to 3.73 µs, CPU including presentation changed from 15.00 to 14.02 ms and GPU from 9.09 to 8.93 µs. This short display-paced sample cannot establish tails or sustained throughput.
+The [12-frame demo](../data/vrx-6g6/demo.csv) passed reference readback. Against [M5](../data/vrx-milestone-5-gpu.csv), both issued two draws and transferred 148 bytes. Median compile rose from 2.80 to 3.73 µs, CPU including presentation changed from 15.00 to 14.02 ms and GPU from 9.09 to 8.93 µs. This short display-paced sample cannot establish tails or sustained throughput.
 
-The [ordering checker](../../benchmarks/tools/vrx_ordering.py) matched draws, T2 and peak for all 25 cases against both 6D after runs. All 5,050 current trials passed replay. Across cases, median relative compile changes for median/P95/P99 were −15.6/−17.7/−18.2% and −16.9/−17.8/−17.3%. Every matched rank improved. See the [100 paired rows](../vrx-6g6/matrix.csv) and [first](../vrx-6g6/ordering.csv.gz) and [second](../vrx-6g6/order2.csv.gz) raw series.
+The [ordering checker](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/tools/vrx_ordering.py) matched draws, T2 and peak for all 25 cases against both 6D after runs. All 5,050 current trials passed replay. Across cases, median relative compile changes for median/P95/P99 were −15.6/−17.7/−18.2% and −16.9/−17.8/−17.3%. Every matched rank improved. See the [100 paired rows](../data/vrx-6g6/matrix.csv) and [first](../data/vrx-6g6/ordering.csv.gz) and [second](../data/vrx-6g6/order2.csv.gz) raw series.
 
-[Fixed probes](../vrx-6g6/efficiency/) · [6C](../vrx-6c/after-probes/percentiles.csv) · [6D](../vrx-6d/after-probes/percentiles.csv) · [6E](../vrx-6e/after-probes/percentiles.csv)
+[Fixed probes](../data/vrx-6g6/efficiency/) · [6C](../data/vrx-6c/after-probes/percentiles.csv) · [6D](../data/vrx-6d/after-probes/percentiles.csv) · [6E](../data/vrx-6e/after-probes/percentiles.csv)
 
 Serial sequential validation ns/input for shared geometry was 3.36/3.37 → 3.38/3.40 → 3.54/3.48 → 3.43/3.40. The small increase over 6C remains. The second repeat matches 6D, and neither reaches 6E. Unique was 7.29/7.55 → 7.36/7.58 → 7.48/7.73 → 7.49/7.47. The traversal probe isolates the serial walk. Worker counts apply to recording. Encoder cost divides the longest worker interval by 100k inputs. Dispatch covers the full synchronized call. The final column includes frame begin through compile on the separate persistent unique workload, first clocks-off run.
 
@@ -77,7 +79,7 @@ Serial sequential validation ns/input for shared geometry was 3.36/3.37 → 3.38
 
 ### Single-worker unique regression
 
-The [pre-6G.3A control](../../benchmarks/tools/vrx_unique.sh) uses revision `09abae0`. Both versions used the same compiler options. [Persistent observations](../vrx-6g6/unique/) matched on work and footprints. Times in ms, median/P95/P99, 101 samples after one warm-up.
+The [pre-6G.3A control](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/tools/vrx_unique.sh) uses revision `09abae0`. Both versions used the same compiler options. [Persistent observations](../data/vrx-6g6/unique/) matched on work and footprints. Times in ms, median/P95/P99, 101 samples after one warm-up.
 
 | Execution order | Record | Compile | Total |
 |---|---|---|---|
@@ -86,11 +88,11 @@ The [pre-6G.3A control](../../benchmarks/tools/vrx_unique.sh) uses revision `09a
 | Current | 1.624/1.731/1.755 | 2.936/3.167/3.278 | 4.576/4.788/4.895 |
 | Control | 1.358/1.692/1.710 | 2.784/3.023/3.129 | 4.155/4.678/4.794 |
 
-The persistent worker increase repeated in both positions, concentrated in recording. The [standard calling-thread repeats](../vrx-6g6/caller/) instead gave control → current CPU 4.17 → 4.13 and 4.24 → 4.15 ms, record 1.40 → 1.37 and 1.37 → 1.37 ms, compile 2.77 → 2.76 and 2.87 → 2.78 ms. These are components of the five-trial median CPU frame. The original calling-thread increase did not repeat. The encoder source is unchanged between revisions. Pool layout and dispatch instrumentation changed. Separate placement, code layout and pool effects before assigning cause.
+The persistent worker increase repeated in both positions, concentrated in recording. The [standard calling-thread repeats](../data/vrx-6g6/caller/) instead gave control → current CPU 4.17 → 4.13 and 4.24 → 4.15 ms, record 1.40 → 1.37 and 1.37 → 1.37 ms, compile 2.77 → 2.76 and 2.87 → 2.78 ms. These are components of the five-trial median CPU frame. The original calling-thread increase did not repeat. The encoder source is unchanged between revisions. Pool layout and dispatch instrumentation changed. Separate placement, code layout and pool effects before assigning cause.
 
 ### Direct replay
 
-[Native binding audit](../vrx-6g6/audit/bindings.csv) · [Ordinary and profiled replay](../vrx-6g6/gpu-replay/) · [6G.3A](replay.md#replay-regression-checks)
+[Native binding audit](../data/vrx-6g6/audit/bindings.csv) · [Ordinary and profiled replay](../data/vrx-6g6/gpu-replay/) · [6G.3A](replay.md#replay-regression-checks)
 
 The ordinary 100k continuous pairs passed image, native draw/instance and command checks. Replay ns/draw, median/P95/P99, excludes backend validation and submission. First run ascends sizes with VRX first, second descends with SDL first.
 
@@ -103,7 +105,7 @@ The earlier geometry rise (149.7 → 160.2 VRX and 137.6 → 148.1 SDL) reversed
 
 ## Compiler contention
 
-[Raw trials and simulation windows](../vrx-6g6/scheduling/) · [All stage percentiles](../vrx-6g6/scheduling/percentiles.csv) · [6G.3B reference](contention.md#dispatch-latency-and-imbalance)
+[Raw trials and simulation windows](../data/vrx-6g6/scheduling/) · [All stage percentiles](../data/vrx-6g6/scheduling/percentiles.csv) · [6G.3B reference](contention.md#dispatch-latency-and-imbalance)
 
 At 16,384 random packets over four phases, each four-worker pool rotated inline, automatic and forced strategies for 501 trials each. Busy runs used independent eight-thread Flecs. Values below are wall µs median/P95/P99. Process CPU excludes Flecs. Dispatch spans launches to first worker, summed over calls.
 
@@ -118,7 +120,7 @@ Fast automatic won both medians at increased CPU cost. Adding 20 µs to each of 
 
 ## Frames with competing simulation
 
-[Frame and tick samples](../vrx-6g6/gpu-scheduling/) · [All frame and tick percentiles and rates by window](../vrx-6g6/gpu-scheduling/percentiles.csv) · [Standalone brackets](../vrx-6g6/gpu-scheduling/simulation.csv)
+[Frame and tick samples](../data/vrx-6g6/gpu-scheduling/) · [All frame and tick percentiles and rates by window](../data/vrx-6g6/gpu-scheduling/percentiles.csv) · [Standalone brackets](../data/vrx-6g6/gpu-scheduling/simulation.csv)
 
 4,848 continuous frames passed image and native checks. Each policy rendered phases, mixed and unique at 100k. Busy order was inline through eight workers then reversed. Idle runs surrounded the simulation series. The first standalone window used idle duration and the second used busy duration. Standalone 16.85/18.43 s versus busy 18.66/18.43 s includes process startup in renderer windows. Only complete ticks between warm-up and final submission count in each frame group. Tick times bracket Flecs progress. Rates include gaps.
 
@@ -133,13 +135,13 @@ The earlier two-worker mixed lead disappeared. Inline led once and eight workers
 
 ## Memory at repeated peaks
 
-[Snapshots, churn and teardown](../vrx-6g6/gpu-memory/) · [6G.5 boundaries](memory.md#command-buffers-and-process-memory)
+[Snapshots, churn and teardown](../data/vrx-6g6/gpu-memory/) · [6G.5 boundaries](memory.md#command-buffers-and-process-memory)
 
 Separate from timing, each process repeated eight identical blocks of 100k draws, four state patterns × two paths × 16 frames including checks and warm-up. The ascending and descending labels now distinguish VRX-first and SDL-first. After idle at each block end, RSS in MiB was 1374.24, 1397.50, 1374.25, 1374.26, 1374.26, 1374.26, 1374.27, 1374.27 and 1376.14, 1399.40, 1376.15, 1376.16, 1376.16, 1376.16, 1376.17, 1376.17. Both returned from the second-block excursion to a stable range. Each endpoint had 16 MiB T2 capacity, two render command handles, 258 allocated handles and 100.19/118.33 MiB local/other tracked memory. RSS includes allocator and driver storage. Neither the transient nor the retained plateau can be assigned to command storage from these counters.
 
 ## Local compatibility and bindings
 
-[11,312 measured frames](../vrx-6g6/policies/samples.csv.gz) · [Median/P95/P99 by order](../vrx-6g6/policies/percentiles.csv) · [64 native audits](../vrx-6g6/policies/bindings.csv) · [Scene definitions](policies.md#shared-geometry-in-mixed-frames)
+[11,312 measured frames](../data/vrx-6g6/policies/samples.csv.gz) · [Median/P95/P99 by order](../data/vrx-6g6/policies/percentiles.csv) · [64 native audits](../data/vrx-6g6/policies/bindings.csv) · [Scene definitions](policies.md#shared-geometry-in-mixed-frames)
 
 Local, full scan and frame-only ran forward then backward. Full clears eligibility after ordering. Frame-only retains the global proof and disables both local scans during ordering. All three still batch and passed expanded order, reference images and native work checks. Differences below are local minus frame-only, forward/reverse, µs for median stages and CPU through submission. Scan saved is full minus local batch time. Stage medians need not sum.
 

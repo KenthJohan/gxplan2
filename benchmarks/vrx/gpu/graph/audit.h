@@ -127,7 +127,10 @@ static void inspect(scene_t s)
 
 static void readback(scene_t s)
 {
-	drain();
+	if (device)
+		assert(SDL_WaitForGPUIdle(device));
+	else
+		assert(vkDeviceWaitIdle(images.context.gpu.device) == VK_SUCCESS);
 	const vrx_t2cmd_list_t  *list     = &r->commands;
 	const vrx_upload_plan_t *p        = r->backend.ring.uploads;
 	const vrx_schedule_t    *schedule = &list->workspace->schedule;
@@ -138,16 +141,10 @@ static void readback(scene_t s)
 	size_t   capacity = r->frame.recording->work_capacity * sizeof(vrx_name_t) +
 	                  schedule->graph_capacity * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t)) +
 	                  p->operation_capacity * sizeof(vrx_operation_t);
-#ifdef REUSE_KEYS
-	capacity += schedule->varying_capacity * sizeof(*schedule->varying);
-#endif
 	size_t spans = 2 * schedule->capacity * sizeof(vrx_entry_t) + schedule->phase_capacity * sizeof(uint32_t);
 	printf("%s,%zu,%zu,%u,%u,%u,%u,%zu,%zu,%u,%u,%" PRIu64 ",%zu,%" PRIu64 ",%zu,%zu",
 	s.name, accesses, pairs, live, removed, p->producers.useful, p->table_bytes, regions, transfers,
 	a.emitted_draws, a.dispatches, a.t1_bytes, list->head, a.peak_bytes, capacity, spans);
-#ifndef CURRENT
-	audit_end();
-#endif
 	puts("");
 	vrx_backend_state_t *state = r->backend.state;
 	unsigned             slot  = (state->slot + VRX_FRAMES_IN_FLIGHT - 1) % VRX_FRAMES_IN_FLIGHT;
