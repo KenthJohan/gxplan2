@@ -35,7 +35,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 7F.2 | [Integrated execution](benchmarks/execution.md) | Live dispatch consumers, graph publication and order, culling, view sharing and graph-free comparisons |
 | 7G | [Flecs render graph example](benchmarks/asteroids.md) | Paused images, velocity alignment, root selection, entry transfers and frame slot reuse |
 | 7H.1 | [Command validation history](benchmarks/command-validation.md) | Five revisions, decoded operands, validation and replay, code placement and frozen matrix controls |
-| 7H.2 | [Frame allocation and layout ownership](benchmarks/frame-allocation.md) | Matched matrix controls, typed ownership costs, small writes, persistent workers and frozen graph checks |
+| 7H.2 | [Frame allocation and layout ownership](benchmarks/frame-allocation.md) | Matched matrix controls, [reservation count and frame cost](benchmarks/frame-allocation.md#reservation-count-and-frame-cost), small writes, persistent workers and frozen graph checks |
 
 ## Using saved samples
 

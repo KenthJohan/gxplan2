@@ -1,0 +1,342 @@
+--- a/benchmarks/external/validation.sh
++++ b/benchmarks/external/validation.sh
+@@ -55,0 +56,6 @@
++        if [[ $name == cursor ]]; then
++            python3 -B "$tools/review/cursor.py"
++        fi
++        if [[ $series != repeat ]]; then
++            python3 -B "$tools/review/fragment.py" "$name"
++        fi
+@@ -129,2 +135,6 @@
+-    validation_build 7g "$revision"
+-    validation_build 7h2 current
++    if [[ $series == cursor-runs ]]; then
++        validation_build cursor current
++    else
++        validation_build 7g "$revision"
++        validation_build 7h2 current
++    fi
+--- /dev/null
++++ b/benchmarks/external/review/cursor.py
+@@ -0,0 +1,20 @@
++from pathlib import Path
++src=Path('vendor/vrx/src')
++h=src/'resources/upload.h'
++s=h.read_text()
++a,b=s.split('/* Return the exact reservation')
++h.write_text(a+'typedef struct { uint32_t start, end, next; } vrx_owner_cursor_t;\n\n/* Return the exact reservation'+b.replace('vrx_useful_range_t','vrx_owner_cursor_t'))
++for file in ('compiler/validate.c','compiler/instances.c','backend/validate.c','resources/frame_allocator.c'):
++    p=src/file
++    s=p.read_text().replace('vrx_useful_range_t','vrx_owner_cursor_t')
++    if 'frame_allocator.c' in file:
++        s=s.replace('while (lo < hi) {','uint32_t mid = range->next < hi ? range->next : hi / 2;\n\twhile (lo < hi) {',1)
++        s=s.replace('uint32_t                    mid     = lo + (hi - lo) / 2;','')
++        s=s.replace('start + request->bytes};','start + request->bytes, mid + 1};')
++        s=s.replace('return true;\n\t\t}\n\t}\n\treturn false;\n}', 'return true;\n\t\t}\n\t\tmid = lo + (hi - lo) / 2;\n\t}\n\treturn false;\n}')
++        assert 'mid = lo + (hi - lo)' in s
++    p.write_text(s)
++for file in ('vendor/vrx/tests/stream.c','benchmarks/vrx/cpu/vrx_allocation.c'):
++    p=Path(file)
++    if p.exists():
++        p.write_text(p.read_text().replace('vrx_useful_range_t','vrx_owner_cursor_t').replace(' range;\n',' range = {0};\n'))
+--- /dev/null
++++ b/benchmarks/external/review/extra.sh
+@@ -0,0 +1,23 @@
++set -eu
++d=$1
++for rev in 7h2 cursor; do
++    cd "$d/$rev"; lib=vendor/vrx
++    python3 -B "$d/nativecheck.py"
++    flags=(-O2 -std=gnu11 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support" -I.)
++    read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
++    cc "${flags[@]}" -r "$lib"/src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o library.o
++    glslc -mfmt=c "$lib/tests/buffer.comp" -o buffer_spv.h
++    glslc -mfmt=c -DINCREMENT "$lib/tests/buffer.comp" -o increment_spv.h
++    glslc -mfmt=c "$lib/tests/ids.vert" -o indexed_spv.h
++    glslc -mfmt=c -DARRAY "$lib/tests/ids.vert" -o array_spv.h
++    glslc -mfmt=c "$lib/tests/ids.frag" -o fragment_spv.h
++    cc "${flags[@]}" ids-extra.c library.o "${libs[@]}" -o ids-extra
++    cc "${flags[@]}" "$lib/tests/stream.c" "$lib/tests/support/test_gpu.c" library.o "${libs[@]}" -o stream
++    ./stream
++    cc "${flags[@]}" benchmarks/vrx/cpu/vrx_allocation.c library.o "${libs[@]}" -o lookup
++done
++run=0
++for rev in 7h2 cursor cursor 7h2; do
++  ((run+=1)) || true
++  taskset -c 2 "$d/$rev/lookup" > "$d/$rev/lookup-$run.csv"
++done
+--- /dev/null
++++ b/benchmarks/external/review/fragment.py
+@@ -0,0 +1,33 @@
++from pathlib import Path
++import sys
++build=sys.argv[1]
++p=Path("benchmarks/external/sdl.c")
++s=p.read_text()
++pos=s.index('static void setup_vrx(')
++s=s[:pos]+'static unsigned owner_count;\n'+s[pos:]
++s=s.replace('if (!native)\n\t\tsetup(s, false, managed);','''owner_count = s->resident ? (unsigned)atoi(getenv("EVAL_OWNERS")) : 1;
++    REQUIRE(owner_count && !(s->count % owner_count));
++    if (!native)
++        setup(s, false, managed);''')
++start=s.index('vrx_gring_slice_t m;',s.index("static void render_vrx("))
++end=s.index('uint64_t packed',start)
++alloc='vrx_transforms_alloc(&backend.transforms, per, &part)' if build=='7g' else 'vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, per, model_layout}, &part)'
++s=s[:start]+'''vrx_gring_slice_t m = {0};
++    REQUIRE(!s->binned && !renderer);
++    unsigned num_bins = 0, per = s->count / owner_count;
++    for (unsigned k = 0; k < owner_count; ++k) {
++        vrx_gring_slice_t part;
++        CHECK('''+alloc+''');
++        if (k == 0) m = part;
++        REQUIRE(part.destination.buffer.id == m.destination.buffer.id &&
++                part.destination.byte_offset == m.destination.byte_offset + k * per * 64 &&
++                part.destination.byte_size == per * 64);
++        for (unsigned j = 0; j < per; ++j)
++            ((Matrix *)part.cpu_ptr)[j] = s->items[k * per + j].model;
++    }
++    '''+s[end:]
++s=s.replace('o->emit  = stats.emit_ns;', '''REQUIRE(stats.requested_copies == owner_count + stats.emitted_draws + (s->resident ? 0u : 2u));
++    REQUIRE(stats.emitted_copies == (s->resident ? 1u : 3u));
++    o->emit  = stats.emit_ns;''')
++assert 'owner_count = s->resident' in s and 'REQUIRE(stats.requested_copies' in s
++p.write_text(s)
+--- /dev/null
++++ b/benchmarks/external/review/nativecheck.py
+@@ -0,0 +1,59 @@
++from pathlib import Path
++src=Path('vendor/vrx/tests/ids.c').read_text().replace('#include <vrx.h>', '#include <vrx.h>\n#include "backend/internal.h"\n#include <stdio.h>')
++pos=src.index('assert(vrx_renderer_begin(r, &desc));',src.index('static void run('))
++s=src[:pos]+'''
++    const vrx_allocation_t trials[] = {
++        {VRX_ALLOC_INSTANCE, 1, {1,64,64}},
++        {VRX_ALLOC_STORAGE, 1, {0,64,64}},
++        {VRX_ALLOC_INSTANCE, 1, {2,64,64}},
++        {VRX_ALLOC_INSTANCE, 1, {1,64,16}},
++        {VRX_ALLOC_INSTANCE, 2, {1,32,32}}
++    };
++    for (unsigned j = 0; j < SDL_arraysize(trials); ++j) {
++        assert(vrx_renderer_begin(r, &desc));
++        vrx_gring_slice_t v,i,m,t;
++        assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}}, &v));
++        assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}}, &i));
++        assert(vrx_renderer_alloc(r, trials, &m) && vrx_renderer_alloc(r, trials+j, &t));
++        assert(m.destination.byte_offset+64 == t.destination.byte_offset);
++        memset(v.cpu_ptr,0,24);
++        memset(i.cpu_ptr,0,6);
++        memset(m.cpu_ptr,0,64);
++        memset(t.cpu_ptr,0,64);
++        vrx_gcmd_indexed_t cmd = {.geometry={.vertices=v.destination,.indices=i.destination,.vertex_stride=8,.index_format=VRX_INDEX_U16,.count=3},.instances=t.destination,.instance_count=1};
++        assert(vrx_render_indexed(vrx_renderer_encoder(r,0),draw,&cmd));
++        assert(vrx_renderer_compile(r)==(j==0));
++        assert(vrx_renderer_cancel(r));
++        assert(vrx_renderer_begin(r, &desc));
++        assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}}, &v));
++        assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}}, &i));
++        assert(vrx_renderer_alloc(r, trials, &m) && vrx_renderer_alloc(r, trials+j, &t));
++        memset(v.cpu_ptr,0,24);
++        memset(i.cpu_ptr,0,6);
++        memset(m.cpu_ptr,0,64);
++        memset(t.cpu_ptr,0,64);
++        cmd.geometry.vertices=v.destination;
++        cmd.geometry.indices=i.destination;
++        cmd.instances=m.destination;
++        assert(vrx_render_indexed(vrx_renderer_encoder(r,0),draw,&cmd));
++        assert(vrx_renderer_compile(r));
++        vrx_validated_frame_t checked;
++        assert(!vrx_validate_commands(&r->backend, &r->commands, &checked));
++        vrx_version_t table;
++        assert(vrx_renderer_upload_version(r,4,100,&table));
++        vrx_instance_record_t *record=(void*)vrx_record_address(&r->backend.ring,table.write.source);
++        uint32_t saved=record->index;
++        record->index=t.destination.byte_offset/64;
++        const char *why=vrx_validate_commands(&r->backend,&r->commands,&checked);
++        if (!j) assert(!why);
++        else {
++            assert(why && strstr(why, "instance ownership or layout"));
++            assert(!vrx_renderer_submit(r) && r->backend.ring.mapped_base);
++        }
++        record->index=saved;
++        assert(!vrx_validate_commands(&r->backend,&r->commands,&checked));
++        assert(vrx_renderer_cancel(r));
++    }
++    printf("backend=%s mode=%u ordinary storage, mismatched layout ID, alignment and stride rejected. Other owned same-layout substitution passed.\\n",native?"Vulkan":"SDL",mode);
++    '''+src[pos:]
++Path('ids-extra.c').write_text(s)
+--- /dev/null
++++ b/benchmarks/external/review/review.py
+@@ -0,0 +1,96 @@
++"""Recheck the 7H.2 review logs, or collect one of the two additional sweeps."""
++import csv
++import gzip
++import io
++import os
++import sys
++import tempfile
++from collections import defaultdict
++from pathlib import Path
++from statistics import median
++
++sys.path.insert(0, "benchmarks/external")
++import integrated as i
++
++root = Path(sys.argv[1]).resolve()
++sweeps = {"fragment": (("7g", "7h2"), (1, 100, 10000)),
++          "cursor-runs": (("7h2", "cursor"), (1, 10000))}
++
++
++def matrix(group):
++    builds, counts = sweeps[group]
++    cases = [(n, i.Trial(0, 10000, api, binary=f"{b}-{offset}"))
++             for api in i.VRX_PATHS for offset in (0, 16, 32, 48)
++             for n in counts for b in builds]
++    yield "probe", 0, 1, i.Trial(0, 10000, i.VRX, i.MATCHED, "7g-0")
++    for n, case in cases:
++        yield "probe", 0, n, case
++    for run in (1, 2):
++        for phase in (("time", "light") if run == 1 else ("light", "time")):
++            for n, case in cases if run == 1 else reversed(cases):
++                yield phase, run, n, case
++
++
++def sweep(group, collect):
++    cases = list(matrix(group))
++    path = root / (group + ".log.gz")
++    if collect:
++        data = io.BytesIO()
++        with tempfile.TemporaryDirectory() as work:
++            for phase, run, n, case in cases:
++                os.environ["EVAL_OWNERS"] = str(n)
++                data.write(f"case={phase}-{run}-{n}-{case.name()}\n".encode())
++                data.write(i.collect(root / group, Path(work), phase, case))
++        i.save(path, data.getvalue())
++    samples = gzip.decompress(path.read_bytes()).split(b"case=")[1:]
++    assert len(samples) == len(cases)
++    checks = i.Checks(False, True, True)
++    for (phase, run, n, case), data in zip(cases, samples):
++        label, body = data.split(b"\n", 1)
++        assert label.decode() == f"{phase}-{run}-{n}-{case.name()}"
++        row = checks.check(phase, run, case, body)
++        if phase == "probe" and case.mode == i.RESIDENT:
++            bindings = checks.bindings[case]
++            assert bindings["breakdown"] == "14/1/1/800000"
++            assert bindings["vk_vertex"] == bindings["vk_index"] == 1
++            assert bindings["vk_sets"] == (4 if case.api == i.VRX else 3)
++        if row:
++            assert row["t1_B_p50"] == 800000 and row["t2_B_p50"] == 208 and row["draws_p50"] == 1
++            yield dict(row, owners=n)
++
++
++def summarize(tag, rows, builds):
++    pairs = defaultdict(dict)
++    for row in rows:
++        build, offset = row["binary"].split("-")
++        key = (row["scene"], row["api"], row.get("owners", 1), row["phase"], row["run"], offset)
++        assert build in builds and build not in pairs[key]
++        pairs[key][build] = row
++    for workload in sorted(set(k[:3] for k in pairs)):
++        both = [(v[builds[0]], v[builds[1]]) for k, v in pairs.items() if k[:3] == workload]
++        assert len(both) == 16
++        fields = ("pack", "record", "compiler_validation", "compile", "validation", "replay",
++                  "wall", "gpu", "latency", "fps", "window_cpu", "wall95", "wall99")
++        for field in fields:
++            name, scale = {"fps": ("fps", 1), "window_cpu": ("window_cpu", 101000),
++                           "wall95": ("wall_ns_p95", 1000), "wall99": ("wall_ns_p99", 1000)
++                           }.get(field, (field + "_ns_p50", 1000))
++            x, y = ([float(pair[j][name]) / scale for pair in both] for j in (0, 1))
++            delta = [b - a for a, b in zip(x, y)]
++            relative = [100 * (b - a) / a for a, b in zip(x, y)]
++            values = [round(median(series), 3) for series in (x, y, delta, relative)]
++            writer.writerow([tag, *workload, field, *builds, *values, sum(v > 0 for v in delta), len(delta)])
++
++
++if len(sys.argv) == 3:
++    list(sweep(sys.argv[2], True))
++    sys.exit(0)
++
++writer = csv.writer(sys.stdout, lineterminator="\n")
++writer.writerow(["source", "scene", "backend", "arrays", "metric", "base", "trial", "base_median",
++                 "trial_median", "median_delta", "median_change_pct", "increases", "pairs"])
++for tag, path in (("archive", Path("docs/vrx-7h2/gpu/samples.log.gz")), ("repeat", root / "gpu.log.gz")):
++    summary = i.report("allocation", gzip.decompress(path.read_bytes()))
++    summarize(tag, csv.DictReader(io.StringIO(summary.decode())), ("7g", "7h2"))
++for group, (builds, counts) in sweeps.items():
++    summarize(group, sweep(group, False), builds)
+--- /dev/null
++++ b/benchmarks/external/review/review.sh
+@@ -0,0 +1,32 @@
++#!/usr/bin/env bash
++# Run in the patched archive of 561ae26. Each run uses a fresh directory.
++set -euo pipefail
++here=$(realpath benchmarks/external/review)
++d=$(mktemp -d)
++echo "Output directory $d"
++for series in repeat fragment cursor-runs; do
++    series=$series bash benchmarks/external/validation.sh "$d/$series" allocation > "$d/$series.log"
++    if [[ $series == repeat ]]; then
++        python3 -B benchmarks/external/integrated.py allocation "$d/gpu" "$d/repeat"
++        cp "$d/gpu/samples.log.gz" "$d/gpu.log.gz"
++    else
++        if [[ $series == cursor-runs ]]; then
++            cp "$d/fragment"/{7g-0,7h2-*} "$d/cursor-runs/"
++        fi
++        python3 -B "$here/review.py" "$d" "$series"
++    fi
++done
++python3 -B "$here/review.py" "$d" > "$d/results.csv"
++mkdir "$d"/{7g,7h2,cursor,writes}
++git archive 6372011 vendor/vrx/{include,src,tests} benchmarks/vrx/cpu/vrx_upload_workers.c | tar -xf - -C "$d/7g"
++for variant in 7h2 cursor; do
++    git archive 561ae26 vendor/vrx/{include,src,tests} benchmarks/vrx/cpu/{vrx_upload_workers.c,vrx_allocation.c} | tar -xf - -C "$d/$variant"
++done
++(cd "$d/cursor" && python3 -B "$here/cursor.py")
++bash "$here/write-probe.sh" "$d" | tee "$d/writes/summary.txt"
++cp "$here/nativecheck.py" "$d/"
++bash "$here/extra.sh" "$d"
++for variant in 7h2 cursor; do
++    VK_LAYER_VALIDATE_SYNC=1 "$d/$variant/ids-extra" 2>&1 | tee "$d/$variant/extra.log"
++    if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$d/$variant/extra.log"; then exit 1; fi
++done
+--- /dev/null
++++ b/benchmarks/external/review/write-probe.sh
+@@ -0,0 +1,40 @@
++set -eu
++d=$1
++for rev in 7g 7h2; do
++  cd "$d/$rev"; lib=vendor/vrx
++  bench=benchmarks/vrx/cpu
++  flags=(-O2 -std=gnu11 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support" -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS)
++  read -ra libs <<<"$(pkg-config --cflags --libs sdl3)"
++  cc "${flags[@]}" -r "$lib"/src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c} "$lib"/tests/support/test_gpu.c -o "$d/$rev.o"
++  sed -e 's/for (unsigned w = 1; w <= MAX_THREADS; w \*= 2)/for (unsigned w = 1; w <= 1; w *= 2)/' -e 's/CAP + 512, 256, 256, CAP, N/CAP + ORIGIN, 256, 256, CAP, N/' -e 's/cmd.source_offset == 512/cmd.source_offset == ORIGIN/' "$bench/vrx_upload_workers.c" > "$bench/fresh.c"
++  opt=(fresh)
++  if [[ $rev == 7h2 ]]; then
++    sed -e '/if (p->policy != BULK) {/a\            const vrx_allocation_t same = {VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}};' -e 's/\&(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}}/\&same/g' "$bench/fresh.c" > "$bench/reuse.c"
++    opt+=(reuse)
++  fi
++  for origin in 0 512; do
++    for desc in "${opt[@]}"; do
++        cc "${flags[@]}" -DORIGIN=$origin "$d/$rev.o" "$bench/$desc.c" "${libs[@]}" -o "$d/writes/$origin-$rev-$desc"
++        nm -S "$d/writes/$origin-$rev-$desc" | grep ' T vrx_gring_alloc$'
++    done
++  done
++done
++cd "$d/writes"
++for n in 1 2 3 4; do
++  order=(7g-fresh 7h2-fresh 7h2-reuse)
++  if (( n % 2 == 0 )); then order=(7h2-reuse 7h2-fresh 7g-fresh); fi
++  for origin in 0 512; do
++    for name in "${order[@]}"; do
++        taskset -c 2,3 "./$origin-$name" > "$origin-$name-$n.csv"
++    done
++  done
++done
++python3 -B - <<'PY'
++from statistics import median
++import csv
++for origin in (0,512):
++    for size in (5,8):
++        for name in ('7g-fresh','7h2-fresh','7h2-reuse'):
++            times=[median(int(r['reserve_ns']) for r in csv.DictReader(open(f'{origin}-{name}-{n}.csv')) if int(r['bytes'])==size and r['policy']=='single')/1e3 for n in range(1,5)]
++            print(origin,size,name,median(times),times)
++PY

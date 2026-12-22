@@ -1,0 +1,4 @@
+backend=SDL mode=1 ordinary storage, mismatched layout ID, alignment and stride rejected. Other owned same-layout substitution passed.
+backend=SDL mode=0 ordinary storage, mismatched layout ID, alignment and stride rejected. Other owned same-layout substitution passed.
+backend=Vulkan mode=1 ordinary storage, mismatched layout ID, alignment and stride rejected. Other owned same-layout substitution passed.
+backend=Vulkan mode=0 ordinary storage, mismatched layout ID, alignment and stride rejected. Other owned same-layout substitution passed.
