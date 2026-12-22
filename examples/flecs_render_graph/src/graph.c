@@ -1,4 +1,3 @@
-#include "../../../support/rendering/model.h"
 #include "graph.h"
 #include "../../../support/rendering/vertex.h"
 #include <SDL3/SDL_error.h>
@@ -10,7 +9,7 @@ enum { OVERLAY = 1,
 	GENERATE };
 enum { MESH_VERTICES = 1,
 	MESH_INDICES,
-	MODELS,
+	BODIES,
 	MOTION,
 	ARROWS,
 	SCENE_COLOR,
@@ -41,7 +40,7 @@ static bool inspect(const vrx_logical_desc_t *desc, FrameStats *stats)
 	return true;
 }
 
-bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrows, FrameStats *stats)
+bool render_frame(const Scene *scene, const Field *field, bool arrows, FrameStats *stats)
 {
 	vrx_renderer_t *renderer = scene->renderer;
 	vrx_work_t      work[]   = {
@@ -74,17 +73,17 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 	if (!vrx_render_array(encoder, lines, &overlay))
 		goto rejected;
 
-	vrx_gring_slice_t models, motion;
-	if (!vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, field->count, model_layout}, &models) ||
+	vrx_gring_slice_t instances, motion;
+	if (!vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, field->count, asteroid_layout}, &instances) ||
 	    !vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_STORAGE, field->count + 1, {0, sizeof(Vec2), 8}}, &motion))
 		goto cancel;
 	Vec2 *vectors = motion.cpu_ptr;
-	vectors[0]    = scale;
-	field_extract(field, scale, models.cpu_ptr, vectors + 1);
+	vectors[0]    = scene->projection;
+	field_extract(field, instances.cpu_ptr, vectors + 1);
 	const vrx_gcmd_indexed_t rocks = {
 	.geometry       = scene->mesh,
-	.instance_owner = models.instance_owner,
-	.instances      = models.destination,
+	.instance_owner = instances.instance_owner,
+	.instances      = instances.destination,
 	.instance_count = field->count,
 	};
 	const vrx_render_draw_t bodies = {.work = SCENE, .pipeline = scene->scene, .material = scene->material};
@@ -100,7 +99,7 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
     {.id = ARROWS, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = overlay.geometry.vertices}},
     {.id = SCENE_COLOR, .extent = color},
     {.id = OVERLAY_COLOR, .extent = color}};
-	if (!vrx_renderer_producer_version(renderer, models.request, MODELS, &versions[0]) ||
+	if (!vrx_renderer_producer_version(renderer, instances.request, BODIES, &versions[0]) ||
 	    !vrx_renderer_producer_version(renderer, motion.request, MOTION, &versions[1])) {
 		SDL_SetError("Cannot publish the joined asteroid inputs");
 		goto cancel;
@@ -123,8 +122,8 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 	.vertices         = MESH_VERTICES,
 	.indices          = MESH_INDICES,
 	.instances        = rocks.instances,
-	.instance_stride  = model_layout.stride,
-	.instance_version = MODELS,
+	.instance_stride  = asteroid_layout.stride,
+	.instance_version = BODIES,
 	.instance_count   = rocks.instance_count,
 	.handles          = {bodies.pipeline, bodies.material},
 	};
@@ -133,7 +132,7 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 	work[1].render = &(vrx_render_group_t){.attachments = &clear, .attachment_count = 1, .draws = &read_mesh, .draw_count = 1};
 
 	const vrx_access_t bindings[] = {
-	{.version = MODELS, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ},
+	{.version = BODIES, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ},
 	{.version = MOTION, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ},
 	{.version = ARROWS, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_WRITE}};
 	work[2].accesses     = bindings;

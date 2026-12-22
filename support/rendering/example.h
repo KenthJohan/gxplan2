@@ -40,16 +40,17 @@ static inline bool example_pipeline(vrx_renderer_t *r, SDL_Window *window, bool 
 		return triangle_pipeline(r, window, vertex, triangle_frag, sizeof(triangle_frag), 0, out);
 	const VkVertexInputAttributeDescription attributes[] = {
 	{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(vertex_t, position)},
-	{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)}};
+	{1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)},
+	{2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(projected_vertex_t, projection)}};
 	const vrx_vulkan_pipeline_desc_t desc = {
 	.vertex          = vertex->code,
 	.vertex_bytes    = vertex->bytes,
-	.instances       = vertex->indexed ? model_layout : (vrx_layout_t){0},
+	.instances       = vertex->instances,
 	.fragment        = triangle_frag,
 	.fragment_bytes  = sizeof(triangle_frag),
 	.attributes      = attributes,
-	.attribute_count = SDL_arraysize(attributes),
-	.stride          = sizeof(vertex_t),
+	.attribute_count = vertex->projected ? 3 : 2,
+	.stride          = vertex->projected ? sizeof(projected_vertex_t) : sizeof(vertex_t),
 	};
 	return vrx_vulkan_pipeline(r, &desc, out);
 }

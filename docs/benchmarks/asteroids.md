@@ -78,6 +78,10 @@ short runs time the standard demo and cannot quantify asteroid performance.
 
 ## Reproduction
 
+Use `6372011` for the original probe and shader hashes below. For the
+matrix and compact layouts on the same renderer, use the
+[7H.4 instructions](compact-asteroids.md#reproduction).
+
 Linux x86-64, Ryzen 7 7800X3D, GCC 15.3.0, SDL 3.5.0, RTX 5080 driver
 620.73.04. CPU controls use `-O2` and SDL doubles from frame begin through
 compilation, one warm-up and five trials per row or 101 for pairs. GPU

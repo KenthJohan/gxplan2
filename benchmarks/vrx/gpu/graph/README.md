@@ -102,3 +102,19 @@ their hashes. The historical `.bin` comparison requires 64-byte alignment
 and converts only the first word of each generated record into a matrix
 index. It verifies the old shader hashes after undoing that conversion
 in the indexed vertex shader. The actual shaders have separate hashes.
+
+## 7H control for 8.1
+
+The [7H.4 archive](../../../../docs/vrx-7h4/graph/) keeps the actual T2,
+generated tables and decoded references before historical normalization.
+`current.sh` compares each scene across backends and saves one stream
+per mode (0 optimized, 1 reference). Read the SDL rows of `audit.csv` in
+file order for that mode. Consume `t2_B` and `records_B` bytes per scene
+from the decompressed command and table files respectively.
+
+Each reference row names the scene, graph work ID (0 for explicit),
+zero-based indexed draw in the scene, absolute table record, payload
+byte offset, matrix index in the frame, sequence and local ID. The
+[audit](audit.h) decodes the base and count from T2 and checks the
+selected records against the upload requests and scene inputs.
+See the [comparison commands](../../../../docs/benchmarks/compact-asteroids.md#graph-control-for-81).

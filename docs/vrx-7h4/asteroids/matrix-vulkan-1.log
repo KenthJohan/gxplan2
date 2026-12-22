@@ -1,0 +1,27 @@
+attempt=1 setup_bytes=444 regions=2
+1 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+4 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B | Skipped
+5 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+8 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 8456 B
+15 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+22 Flecs render graph | 112 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 9864 B
+29 Flecs render graph | 112 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 9864 B
+36 Flecs render graph | 80 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 7048 B
+43 Flecs render graph | 80 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 7048 B
+50 Flecs render graph | 16 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 1416 B
+57 Flecs render graph | 16 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 1416 B
+64 Flecs render graph | 512 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 45064 B
+71 Flecs render graph | 512 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 45064 B
+78 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 8456 B
+85 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+92 Flecs render graph | 96 asteroids | Paused
+99 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 8456 B
+106 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+113 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 8456 B
+120 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+127 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 8456 B
+134 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+141 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 1 live | Draws 2 recorded, 1 emitted | Dispatches 0 | 8456 B
+148 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+155 Flecs render graph | 96 asteroids | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B
+162 Flecs render graph | 96 asteroids | Paused | Groups 3 declared, 3 live | Draws 2 recorded, 2 emitted | Dispatches 1 | 8456 B

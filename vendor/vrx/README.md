@@ -346,6 +346,12 @@ The [Flecs render graph example](../../examples/flecs_render_graph/) records
 a draw that reads compute-generated vertices before it finishes declaring
 the dispatch. Selecting either stored color for presentation demonstrates
 which work and entry uploads survive. It uses the managed public API.
+Its indexed draw selects 16-byte application records containing world
+position and a scaled rotation axis. The mesh supplies projection as
+a vertex attribute. Compute reads the same records and the projection
+at the start of the velocity input. This keeps both projection reads
+inside declared ranges. A generated 16-byte reference still addresses
+each instance independently of the payload size.
 
 Use `vrx_frame_begin_graph` or `vrx_renderer_begin_graph` in place of
 explicit begin. Supply a logical description with at most 65,536 operations.

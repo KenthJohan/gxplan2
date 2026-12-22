@@ -114,8 +114,10 @@ static void test_images_init(test_images_t *t, vrx_vulkan_context_t context)
 
 static void test_download(test_images_t *t, uint8_t *pixels)
 {
+	VkExtent2D extent = t->context.target.extent;
+	assert((uint64_t)extent.width * extent.height * 4 == BYTES);
 	test_begin(t);
-	VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {SIDE, SIDE, 1}};
+	VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {extent.width, extent.height, 1}};
 	vkCmdCopyImageToBuffer(t->cmd, t->context.target.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->download, 1, &copy);
 	VkMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
 	vkCmdPipelineBarrier(t->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, NULL, 0, NULL);

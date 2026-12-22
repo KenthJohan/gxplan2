@@ -3,7 +3,7 @@
 #include "arrow_layout.h"
 
 layout(local_size_x = ARROW_THREADS) in;
-layout(set = 0, binding = 0, std430) readonly buffer Models { mat4 model[]; };
+layout(set = 0, binding = 0, std430) readonly buffer Asteroids { vec4 bodies[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Motion { vec2 motion[]; };
 layout(set = 1, binding = 0, std430) writeonly buffer Vertices { float vertices[]; };
 layout(set = 2, binding = 0, std140) uniform Ranges { uvec4 first; uvec4 count; };
@@ -20,12 +20,12 @@ void vertex(uint index, vec2 position, vec3 color) {
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
-    if (i >= count.x / 16u)
+    if (i >= count.x / 4u)
         return;
 
     // VRX supplies word offsets into whole buffers, including the frame slot.
-    vec2 center = model[first.x / 16u + i][3].xy;
     vec2 scale = motion[first.y / 2u];
+    precise vec2 center = scale * bodies[first.x / 4u + i].xy;
     vec2 velocity = motion[first.y / 2u + 1u + i];
     vec2 forward = normalize(velocity);
     vec2 side = scale * vec2(-forward.y, forward.x);

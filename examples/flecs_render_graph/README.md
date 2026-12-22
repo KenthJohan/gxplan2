@@ -37,7 +37,17 @@ arrow, even after reusing all three frame slots.
 ## How the frame works
 
 [Flecs](src/field.c) updates positions and velocities together. Extraction
-writes one matrix and one velocity per asteroid in the same query order.
+writes one 16-byte [asteroid](src/field.h) and one velocity per entity in
+the same query order. Each asteroid stores its world center and one rotation
+axis scaled by size. The [vertex shader](../../support/rendering/shaders/asteroids.vert)
+forms the perpendicular axis and projects both axes and the center.
+
+[Resizing](src/main.c) updates the projection from the drawable aspect
+ratio. A changed projection replaces the 476-byte mesh vertex buffer.
+Vertex attribute 2 and the first pair of floats in the compute motion
+input carry the same projection. Try both wide and tall windows while
+paused. The bodies should retain their shape and the arrows their alignment.
+
 The [graph](src/graph.c) fixes three work IDs and kinds at begin. It records
 the overlay first, before completing the [compute dispatch](../../support/rendering/shaders/arrows.comp).
 The scene clears and stores the first color. The overlay selects that
@@ -48,9 +58,10 @@ overlay. There are no explicit edges.
 **V** changes just the presentation root. Both draws and all three groups
 are always present. With the scene selected, VRX culls the overlay and
 its dispatch. Entry transfers still include the velocity slice used only
-by compute. For *N* asteroids the title reports the same **88N + 8 bytes**
-either way, comprising 64N for matrices, 8N + 8 for velocities and scale,
-and 16N for the generated instance table. The GPU writes the arrow vertices
+by compute. For *N* asteroids the title reports the same **40N + 8 bytes**
+either way, comprising 16N for bodies, 8N + 8 for velocities and projection,
+and 16N for the generated instance table. At 96 asteroids this is 3,848 B
+per frame, excluding mesh setup. The GPU writes the arrow vertices
 directly. The output version and draw cover only the current population.
 
 **G** requests a separate [public graph inspection](../../vendor/vrx/README.md#dependencies-and-liveness)
@@ -58,5 +69,5 @@ before submission. Emitted work and transfer counts come from the renderer's
 compiled plan. A skipped presentation executes none of that work. The
 example continues on a skip and exits on a failure.
 
-See the [paused image comparisons and reproduction steps](../../docs/benchmarks/asteroids.md)
+See the [matrix comparison and reproduction steps](../../docs/benchmarks/compact-asteroids.md)
 for both backends.

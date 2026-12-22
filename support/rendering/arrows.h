@@ -4,7 +4,7 @@
 #include "arrows_spv.h"
 #include <vrx.h>
 
-static const vertex_shader_t    array_shader = {array_vert, sizeof(array_vert), false};
+static const vertex_shader_t    array_shader = {array_vert, sizeof(array_vert), {0}, false};
 static const vrx_compute_desc_t arrow_shader = {
 .code       = arrows_comp,
 .code_bytes = sizeof(arrows_comp),

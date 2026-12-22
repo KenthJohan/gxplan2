@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7H.4 Compact asteroid data and integrated verification](#7h4-compact-asteroid-data-and-integrated-verification).** Compare compact records with the 7G matrix scene.
+**Next → [8.1 Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis).** Use the [verified 7H control](docs/benchmarks/compact-asteroids.md#graph-control-for-81) for both compile modes.
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -12,8 +12,8 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
 | 7G | [Flecs render graph example](TODO-DONE.md#7g-flecs-render-graph-example) complete | [Paused images and root selection](docs/benchmarks/asteroids.md) |
-| 7H | [Generic instance data and unified frame allocation](#7h-generic-instance-data-and-unified-frame-allocation) · [7H.1](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified · [7H.2](TODO-DONE.md#7h2-unified-frame-allocation-and-layout-ownership) verified · [7H.3](TODO-DONE.md#7h3-instance-addressing-and-independent-validation) verified · [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) ready | [Instance controls](docs/benchmarks/instance-addressing.md) · [Current indexed draw contract](vendor/vrx/README.md#draw-contract) |
-| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) follows 7H · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
+| 7H | [Generic instance data and unified frame allocation](TODO-DONE.md#7h-generic-instance-data-and-unified-frame-allocation) complete | [Instance controls](docs/benchmarks/instance-addressing.md) · [Compact asteroids and 8.1 controls](docs/benchmarks/compact-asteroids.md) |
+| 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
 | 10–11 | GPU execution research pending the Milestone 9 baseline | [Design references](docs/research.md#gpu-generated-work) |
@@ -34,31 +34,9 @@ Paths below are relative to `vendor/vrx/src/`. Move code as each responsibility 
 
 Keep this section and the shared verification checklist in the active roadmap when archiving milestones.
 
-## 7H. Generic instance data and unified frame allocation
-
-Follow [7G](TODO-DONE.md#7g-flecs-render-graph-example) (`6372011`) before [8.1](#81-execution-plans-and-lifetime-analysis). Applications and shaders define indexed instance data. VRX owns allocation, addressing, layout compatibility and validation of each draw's selected records. Keep the inline matrix for non-indexed array draws unchanged. Migrate callers with each contract change and run the [applicable shared checks](#implementation-and-verification-checklist) for each subsection.
-
-**Milestone 7H is done when** all four subsections are verified, one allocation API handles all four kinds, and indexed rendering accepts application layouts without a fixed matrix requirement. Both backends must reproduce the reference outputs, preserve each draw's selected graph version and reject invalid or substituted instance references before replay.
-
-[7H.1 Isolate the command validation regression](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified. Use the [frozen matrix control](docs/benchmarks/command-validation.md#frozen-graph-control) for correctness in both modes.
-
-[7H.2 Unified frame allocation and layout ownership](TODO-DONE.md#7h2-unified-frame-allocation-and-layout-ownership) verified. The [one-array controls](docs/benchmarks/frame-allocation.md#paired-matrix-workloads) and [many-array comparison](docs/benchmarks/frame-allocation.md#reservation-count-and-frame-cost) exercise different lookup costs even when all inputs batch into one draw.
-
-[7H.3 Instance addressing and independent validation](TODO-DONE.md#7h3-instance-addressing-and-independent-validation) verified, including [graph group boundaries](docs/benchmarks/instance-addressing.md#group-verification). The [performance investigation](#follow-up-from-7h3) remains in 8.1.
-
-### 7H.4 Compact asteroid data and integrated verification
-
-Use the [verified 7H.3 addressing](TODO-DONE.md#7h3-instance-addressing-and-independent-validation). Compare a 16-byte position, rotation and scale record with the [7G matrices](docs/benchmarks/asteroids.md) using the same addressing, scene and camera.
-
-- [ ] Define how the vertex and [arrow shaders](support/rendering/shaders/arrows.comp) receive the [resize-dependent projection](examples/flecs_render_graph/src/main.c). Compare paused images against the matrix control on the same device, including wide and tall windows. Repeat [arrow alignment, root toggles, population changes, skipped presentation and slot reuse](benchmarks/vrx/gpu/asteroids/controls.c) on both backends.
-- [ ] With graph inspection disabled, measure extraction, compilation, submission validation, GPU execution and completed throughput separately. Account for payload, motion, projection, generated tables and native transfers. At 96 asteroids the payload alone falls from 6,144 to 1,536 B. With 16-byte generated records the reference table still costs 1,536 B.
-- [ ] Verify all callers, shared shaders, examples, tests and benchmark tools use the new contracts. Run the [shared checks](#implementation-and-verification-checklist). Save a reproducible 7H control for [8.1](#81-execution-plans-and-lifetime-analysis) with T2, generated tables and decoded references in both modes.
-
-**Done when** both layouts reproduce the scene and overlay across resize and root changes, the measurements isolate payload savings from addressing costs, and the 8.1 controls can be rerun.
-
 ## 8. Optimize physical passes and transient memory
 
-Requires [7H](#7h-generic-instance-data-and-unified-frame-allocation). Use [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`) as the historical control and verified 7H as the immediate baseline. Preserve the final live order, observable effects and explicit frame path. Run the [applicable shared checks](#implementation-and-verification-checklist) for each subsection.
+Requires [7H](TODO-DONE.md#7h-generic-instance-data-and-unified-frame-allocation). Use [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`) as the historical control and [verified 7H](docs/benchmarks/compact-asteroids.md#graph-control-for-81) as the immediate baseline. Preserve the final live order, observable effects and explicit frame path. Run the [applicable shared checks](#implementation-and-verification-checklist) for each subsection.
 
 **Milestone 8 is done when** all five subsections are verified, overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs and effects on both backends.
 
@@ -263,6 +241,7 @@ For each milestone, update the library README and types first, then implementati
 | Five-path measurements | [Matrix and checker](benchmarks/external/integrated.py), [stage probes](benchmarks/external/probes.c), [timestamp layer](benchmarks/support/gpu/vrx_gpu_time.c), [placement](benchmarks/support/gpu/placement.h), [build and experiments](benchmarks/external/build.sh), [shader IDs](benchmarks/external/ids.sh), [bucket test](benchmarks/external/test_placement.c), [SDL tracking probe](benchmarks/external/sdl-tracking.patch) and [negative tests](benchmarks/external/test_samples.py) |
 | External comparisons | [Workloads and dependencies](benchmarks/external/README.md), [runner](benchmarks/external/run.sh), [ownership comparison](benchmarks/external/ownership.sh), [sample checks](benchmarks/external/samples.py), [paired checks](benchmarks/external/paired.py) and [shared SDL draws](benchmarks/support/gpu/direct_draw.h) |
 | Examples | [Standalone](examples/triangle/src/main.c), [Flecs instancing](examples/flecs_instancing/src/main.c), [Flecs render graph](examples/flecs_render_graph/src/graph.c), [static mesh](support/rendering/triangle.h), [backend selection](support/rendering/example.h), [shared pipelines](support/rendering/pipelines.h), [velocity arrows](support/rendering/shaders/arrows.comp) and [smoke checks](examples/smoke.sh) |
+| Compact asteroids | [Layout and extraction](examples/flecs_render_graph/src/field.h), [projection](examples/flecs_render_graph/src/main.c), [vertex shader](support/rendering/shaders/asteroids.vert), [paired builds](benchmarks/vrx/gpu/asteroids/build.sh), [window controls](benchmarks/vrx/gpu/asteroids/controls.c), [images](benchmarks/vrx/gpu/asteroids/compare.py), [native counters](benchmarks/support/gpu/transfers.h), [offscreen timings](benchmarks/vrx/gpu/asteroids/timing.c) and [sample checks](benchmarks/vrx/gpu/asteroids/measure.py) |
 | Correctness | [Suite runner](vendor/vrx/tests/run.sh), [test sources](vendor/vrx/tests/) and [fixtures and replay oracle](vendor/vrx/tests/support/) |
 | Performance | [Instructions](benchmarks/README.md), [runner](benchmarks/run.sh), [CPU](benchmarks/vrx/cpu/), [GPU](benchmarks/vrx/gpu/), [instrumentation](benchmarks/support/) and [analysis](benchmarks/tools/) |
 

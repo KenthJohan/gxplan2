@@ -43,8 +43,26 @@ for api in sdl vulkan; do
     done
     sed "s/  sdl-/  $api-/" "$base/outputs.sha256" | sha256sum --quiet -c -
 done
-for file in sdl-{0,1}/*.records; do
+for file in sdl-{0,1}/*.{records,t2,csv}; do
     cmp "$file" "vulkan-${file#sdl-}"
+done
+# Keep a single copy of each identical stream, in audit row order. The
+# t2_B and records_B columns delimit scenes in the uncompressed files.
+for mode in 0 1; do
+    echo scene,work,draw,table_record,payload_byte,matrix,sequence,local_id > references.csv
+    : > commands.t2
+    : > tables.records
+    while IFS=, read -r api m scene rest; do
+        if [[ $api == sdl && $m == "$mode" ]]; then
+            cat "sdl-$mode/$scene.t2" >> commands.t2
+            cat "sdl-$mode/$scene.records" >> tables.records
+            cat "sdl-$mode/$scene.csv" >> references.csv
+        fi
+    done < "$out/audit.csv"
+    for file in commands.t2 tables.records references.csv; do
+        gzip -nc "$file" > "$out/$mode-$file.gz"
+        gzip -dc "$out/$mode-$file.gz" | cmp - "$file"
+    done
 done
 grep '^live,' "$base/audit.csv" | cut -d, -f2-16,18-19 | sort > expected
 tail -n +2 "$out/audit.csv" | cut -d, -f1-15,17-18 | sort > actual

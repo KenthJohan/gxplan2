@@ -90,9 +90,11 @@ same device and driver as the five-path suite.
 
 ## GPU verification
 
-The separate [Flecs render graph probe](vrx/gpu/asteroids/run.sh) drives
-the example's controls and compares paused client images on both backends.
-See the [X11 prerequisites and results](../docs/benchmarks/asteroids.md#reproduction).
+The [Flecs render graph probe](vrx/gpu/asteroids/run.sh) compares the
+pinned matrix example and the compact example at three window sizes in
+both modes on both backends. Run the [offscreen measurements](vrx/gpu/asteroids/measure.py)
+in its output directory to check the final images against the same controls.
+See the [X11 prerequisites and commands](../docs/benchmarks/compact-asteroids.md#reproduction).
 
 For full integration run both Bake rebuilds after header changes. The
 GPU option runs the CPU baseline, compares two independent 800 × 600

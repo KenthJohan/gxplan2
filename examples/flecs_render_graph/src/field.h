@@ -10,6 +10,13 @@ typedef struct {
 	float x, y;
 } Vec2;
 
+// World center and size * (cos(angle), sin(angle)), one std430 vec4.
+typedef struct {
+	Vec2 position, axis;
+} Asteroid;
+
+_Static_assert(sizeof(Asteroid) == 16, "Match asteroids.vert and arrows.comp");
+
 typedef struct {
 	ecs_world_t *world;
 	ecs_query_t *query;
@@ -19,4 +26,4 @@ typedef struct {
 
 bool field_init(Field *field);
 void field_resize(Field *field, uint32_t count);
-void field_extract(const Field *field, Vec2 scale, float (*models)[16], Vec2 *velocities);
+void field_extract(const Field *field, Asteroid *bodies, Vec2 *velocities);

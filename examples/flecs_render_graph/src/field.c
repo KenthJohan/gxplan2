@@ -1,6 +1,5 @@
 #include "field.h"
 #include <math.h>
-#include <string.h>
 
 typedef Vec2 Position;
 typedef Vec2 Velocity;
@@ -87,7 +86,7 @@ void field_resize(Field *field, uint32_t count)
 	}
 }
 
-void field_extract(const Field *field, Vec2 scale, float (*models)[16], Vec2 *velocities)
+void field_extract(const Field *field, Asteroid *bodies, Vec2 *velocities)
 {
 	ecs_iter_t it = ecs_query_iter(field->world, field->query);
 	while (ecs_query_next(&it)) {
@@ -95,14 +94,8 @@ void field_extract(const Field *field, Vec2 scale, float (*models)[16], Vec2 *ve
 		const Position *positions = ecs_field(&it, Position, 1);
 		const Velocity *motion    = ecs_field(&it, Velocity, 2);
 		for (int i = 0; i < it.count; i++) {
-			float       angle = orbits[i].phase * 2;
-			float       c = orbits[i].size * cosf(angle), s = orbits[i].size * sinf(angle);
-			const float model[16] = {
-			scale.x * c, scale.y * s, 0, 0,
-			-scale.x * s, scale.y * c, 0, 0,
-			0, 0, 1, 0,
-			scale.x * positions[i].x, scale.y * positions[i].y, 0, 1};
-			memcpy(*models++, model, sizeof(model));
+			float angle   = orbits[i].phase * 2;
+			*bodies++     = (Asteroid){positions[i], {orbits[i].size * cosf(angle), orbits[i].size * sinf(angle)}};
 			*velocities++ = motion[i];
 		}
 	}

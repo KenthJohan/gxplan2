@@ -1,24 +1,6 @@
 #pragma once
 
-/* Observe the native upload calls independently of compiler counters.
- * Readbacks and initial setup run outside this interval. */
-static size_t transfers, regions;
-void          __real_vkCmdCopyBuffer(VkCommandBuffer, VkBuffer, VkBuffer, uint32_t, const VkBufferCopy *);
-void          __wrap_vkCmdCopyBuffer(VkCommandBuffer cmd, VkBuffer src, VkBuffer dst, uint32_t n, const VkBufferCopy *copies)
-{
-	for (uint32_t i = 0; i < n; ++i)
-		transfers += copies[i].size;
-	regions += n;
-	__real_vkCmdCopyBuffer(cmd, src, dst, n, copies);
-}
-
-void __real_SDL_UploadToGPUBuffer(SDL_GPUCopyPass *, const SDL_GPUTransferBufferLocation *, const SDL_GPUBufferRegion *, bool);
-void __wrap_SDL_UploadToGPUBuffer(SDL_GPUCopyPass *pass, const SDL_GPUTransferBufferLocation *src, const SDL_GPUBufferRegion *dst, bool cycle)
-{
-	transfers += dst->size;
-	++regions;
-	__real_SDL_UploadToGPUBuffer(pass, src, dst, cycle);
-}
+#include "../../../support/gpu/transfers.h"
 
 static unsigned live, order[PRODUCERS + VIEWS];
 static size_t   pairs, accesses;
@@ -48,11 +30,69 @@ static void     reference(scene_t s)
 	vrx_logical_free(l);
 }
 
+/* Save actual bytes separately from the normalized 7F.2 comparison.
+ * Decode the shader's base and draw count from T2. Each source packet in
+ * these scenes selects one matrix and requests its original logical ID. */
+static void selections(scene_t s, const vrx_t2cmd_list_t *list)
+{
+	const vrx_upload_plan_t *plan = list->ring->uploads;
+	char                     path[80];
+	snprintf(path, sizeof(path), "%s.t2", s.name);
+	FILE *t2 = fopen(path, "wb");
+	assert(t2 && fwrite(list->buffer, list->head, 1, t2) == 1 && !fclose(t2));
+	snprintf(path, sizeof(path), "%s.csv", s.name);
+	FILE *out = fopen(path, "w");
+	assert(out);
+	unsigned group = 0, draw = 0, request = plan->producers.count;
+	uint32_t base = UINT32_MAX;
+	for (size_t cursor = 0; cursor < list->head;) {
+		const uint8_t *cmd = list->buffer + cursor;
+		uint32_t       op;
+		assert(list->head - cursor >= sizeof op);
+		memcpy(&op, cmd, sizeof op);
+		size_t size = vrx_t2_op_size(op);
+		assert(size && size <= list->head - cursor);
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
+			vrx_t2cmd_graph_pass_t pass;
+			memcpy(&pass, cmd, sizeof pass);
+			group = pass.work;
+		} else if (op == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET) {
+			vrx_t2cmd_instance_index_offset_t push;
+			memcpy(&push, cmd, sizeof push);
+			base = push.index;
+		} else if (op == VRX_T2OP_DRAW_INDEXED) {
+			vrx_t2cmd_draw_t d;
+			memcpy(&d, cmd, sizeof d);
+			assert(s.indexed && request < plan->used.count);
+			const vrx_upload_request_t *table = plan->requests + request++;
+			assert(base * sizeof(vrx_instance_record_t) == table->destination_offset);
+			assert(d.instance_count * sizeof(vrx_instance_record_t) == table->bytes);
+			const uint8_t *bytes = vrx_record_address(list->ring, table->source_offset);
+			for (unsigned j = 0; j < d.instance_count; ++j) {
+				vrx_instance_record_t ref;
+				memcpy(&ref, bytes + j * sizeof ref, sizeof ref);
+				unsigned origin = list->ring->frame_index * plan->limits.storage_bytes;
+				unsigned input  = (ref.byte_offset - origin) / 64;
+				assert(input < s.draws && ref.byte_offset == origin + 64 * input);
+				assert(group == (s.explicit ? 0 : 1 + input / (s.draws / s.views)));
+				assert(ref.sequence == (s.order == VRX_PHASE_BACK_TO_FRONT ? input * 100003u : input));
+				assert(!ref.local_id && !ref.reserved);
+				fprintf(out, "%s,%u,%u,%u,%u,%u,%u,%u\n", s.name, group, draw, base + j, ref.byte_offset, input, ref.sequence, ref.local_id);
+			}
+			++draw;
+			base = UINT32_MAX;
+		}
+		cursor += size;
+	}
+	assert(request == plan->used.count && !fclose(out));
+}
+
 static void inspect(scene_t s)
 {
 	const vrx_t2cmd_list_t  *list = &r->commands;
 	const vrx_upload_plan_t *plan = list->ring->uploads;
 	assert(plan->operation_count == live);
+	selections(s, list);
 	char path[80];
 	snprintf(path, sizeof(path), "%s.records", s.name);
 	FILE *raw = fopen(path, "wb");

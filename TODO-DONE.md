@@ -4,6 +4,18 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7H. Generic instance data and unified frame allocation
+
+Verified 2026-12-22 on `79c87b0` plus this change. [Frame allocation](vendor/vrx/README.md#frame-allocation) · [Draw contract](vendor/vrx/README.md#draw-contract) · [Controls for 8.1](docs/benchmarks/compact-asteroids.md#graph-control-for-81)
+
+Acceptance required all four subsections, one allocator for vertex, index, storage and instance arrays, application-defined indexed layouts and the same outputs and selected versions on both backends. [7H.1](#7h1-isolate-the-command-validation-regression) established the controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified allocation and typed ownership. [7H.3](#7h3-instance-addressing-and-independent-validation) verified byte addressing and rejection of substituted records and graph groups before replay. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) verified the compact example, retained the inline array matrix and reproduced both compile modes. Shared checks passed. The [small-write](TODO.md#follow-up-from-7h2) and [selection cost](TODO.md#follow-up-from-7h3) investigations remain open.
+
+## 7H.4 Compact asteroid data and integrated verification
+
+Verified 2026-12-22 on `79c87b0` plus this change. [Example](examples/flecs_render_graph/) · [Results and reproduction](docs/benchmarks/compact-asteroids.md) · [Samples](docs/vrx-7h4/asteroids/) · [Graph control](docs/vrx-7h4/graph/)
+
+Acceptance required the 16 B and 64 B layouts to reproduce both roots through resize and population changes, separate payload and addressing costs with inspection off, verify callers and preserve rerunnable T2, tables and decoded references in both modes. All 1,344 attempts passed across SDL GPU and native Vulkan, including arrow alignment, skips and slot reuse. Paused images matched exactly. At 96 bodies the payload fell from 6,144 to 1,536 B while the table stayed at 1,536 B. A changed projection uploads a 476 B mesh outside the timed frames. Paused offscreen FPS varied at 96 and gained 5.4–7.6% by paired medians at 512 on one RTX system. Both runs of 52 graph audits, both eight-placement suites, 75 Flecs cases and shared checks passed.
+
 ## 7H.3 Instance addressing and independent validation
 
 Addressing and record checks verified 2026-12-22 at `4a01bee` against the checklist in `7652ee8`. [Contract](vendor/vrx/README.md#draw-contract) · [Results and reproduction](docs/benchmarks/instance-addressing.md) · [Paired steps and cumulative costs](docs/vrx-7h3/comparison.csv) · [Graph audit](docs/vrx-7h3/graph/audit.csv)
