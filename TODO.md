@@ -12,7 +12,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
 | 7G | [Flecs render graph example](TODO-DONE.md#7g-flecs-render-graph-example) complete | [Paused images and root selection](docs/benchmarks/asteroids.md) |
-| 7H | [Generic instance data and unified frame allocation](TODO-DONE.md#7h-generic-instance-data-and-unified-frame-allocation) complete | [Instance controls](docs/benchmarks/instance-addressing.md) · [Compact asteroids and 8.1 controls](docs/benchmarks/compact-asteroids.md) |
+| 7H | [Generic instance data and unified frame allocation](TODO-DONE.md#7h-generic-instance-data-and-unified-frame-allocation) complete · [Radeon image equivalence](#follow-up-from-7h4) open | [Instance controls](docs/benchmarks/instance-addressing.md) · [Compact asteroids and 8.1 controls](docs/benchmarks/compact-asteroids.md) |
 | 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) ready · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
@@ -169,6 +169,14 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 - **Threading experiment.** Keep single-thread controls. Compare VRX worker recording and compilation against bgfx encoders and render-thread modes at matched total CPU budgets. Count coordinator and render threads, measure queue waits, drain outstanding work and report aggregate CPU. Repeat with fixed competing simulation and report tick tails. Use the results to select worker policies by workload.
 - **Scaling experiment.** Sweep 1k, 10k, 100k and 1M inputs for repeated, mixed and unique geometry. Record capacity, resolution, visibility and overdraw. Keep useful work matched at each size. Report unsupported points and allocation failures. Identify where preparation, recording, replay or GPU time takes over.
 - **Evidence.** Pin revisions and record hardware, driver, shader binaries, build flags and limitations. Save fresh samples separately and link reports from the [benchmark index](docs/benchmarks.md). Investigate repeatable regressions against paired controls before changing defaults.
+
+### Follow-up from 7H.4
+
+The [Radeon differences](docs/benchmarks/compact-asteroids.md#cross-device-projection) affect the compact asteroid example. [8.1](#81-execution-plans-and-lifetime-analysis) can proceed with its separate [matrix shader](benchmarks/vrx/gpu/graph/scene.vert).
+
+- [ ] In the [compact vertex shader](support/rendering/shaders/asteroids.vert), reconstruct the matrix from the separately rounded projected columns and use the matrix control's final matrix-vector multiply. [Regenerate and validate](support/rendering/README.md) the embedded shader. Preserve the 16 B body, 16 B reference and existing draw order.
+- [ ] Add an offscreen regression comparing full BGRA images against the matrix control on the same device and backend. Reproduce the failure at `33e85b4` on the affected RADV driver. Require zero differing bytes for [all seven cases](docs/vrx-7h4/asteroids/paused.csv), both roots and both compile modes on native Vulkan (Radeon and RTX) and SDL GPU (RTX). Rerun the [window probe](benchmarks/vrx/gpu/asteroids/run.sh) on RTX for resize, arrow alignment, skips and slot reuse. Track Radeon presentation [separately](#follow-ups-from-6k).
+- [ ] Repeat the [long paired runs](docs/benchmarks/compact-asteroids.md#paired-frame-cost) against the matrix control on both RTX backends at 96 and 512 bodies for both roots. Keep inspection off, use 32 warm-ups and 3,001 measured frames in four alternating rounds. Verify 3,848 and 20,488 B transferred per compact frame respectively. Report CPU stage times and tails, GPU intervals and completed FPS separately from image validation.
 
 ### Follow-up from 7H.3
 

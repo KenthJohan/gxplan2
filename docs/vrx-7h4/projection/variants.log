@@ -1,0 +1,12 @@
+radeon vulkan
+96 scene diff (bytes vs matrix, vs compact) {'matrix': [0, 2], 'compact': [2, 0], 'as_mat4': [0, 2], 'affine': [2, 0], 'precise_final': [2, 0]}
+96 overlay diff (bytes vs matrix, vs compact) {'matrix': [0, 2], 'compact': [2, 0], 'as_mat4': [0, 2], 'affine': [2, 0], 'precise_final': [2, 0]}
+512 scene diff (bytes vs matrix, vs compact) {'matrix': [0, 26], 'compact': [26, 0], 'as_mat4': [0, 26], 'affine': [26, 0], 'precise_final': [26, 0]}
+512 overlay diff (bytes vs matrix, vs compact) {'matrix': [0, 23], 'compact': [23, 0], 'as_mat4': [0, 23], 'affine': [23, 0], 'precise_final': [23, 0]}
+nvidia vulkan
+96 scene diff (bytes vs matrix, vs compact) {'matrix': [0, 0], 'compact': [0, 0], 'as_mat4': [0, 0], 'affine': [0, 0], 'precise_final': [1, 1]}
+96 overlay diff (bytes vs matrix, vs compact) {'matrix': [0, 0], 'compact': [0, 0], 'as_mat4': [0, 0], 'affine': [0, 0], 'precise_final': [1, 1]}
+512 scene diff (bytes vs matrix, vs compact) {'matrix': [0, 0], 'compact': [0, 0], 'as_mat4': [0, 0], 'affine': [0, 0], 'precise_final': [1, 1]}
+512 overlay diff (bytes vs matrix, vs compact) {'matrix': [0, 0], 'compact': [0, 0], 'as_mat4': [0, 0], 'affine': [0, 0], 'precise_final': [1, 1]}
+radeon sdl
+failed radeon-sdl-96-scene-matrix -6 b"time-matrix: benchmarks/vrx/gpu/asteroids/timing.c:36: __wrap_vrx_sdlgpu_create: Assertion `device && SDL_ClaimWindowForGPUDevice(device, window)' failed.\n"

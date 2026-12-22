@@ -37,7 +37,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 7H.1 | [Command validation history](benchmarks/command-validation.md) | Five revisions, decoded operands, validation and replay, code placement and frozen matrix controls |
 | 7H.2 | [Frame allocation and layout ownership](benchmarks/frame-allocation.md) | Matched matrix controls, [reservation count and frame cost](benchmarks/frame-allocation.md#reservation-count-and-frame-cost), small writes, persistent workers and frozen graph checks |
 | 7H.3 | [Instance addressing and independent validation](benchmarks/instance-addressing.md) | Matrix and byte addressing, ordered and permuted ownership lookups, mixed payloads and [group boundaries across overwrites](benchmarks/instance-addressing.md#group-verification) |
-| 7H.4 | [Compact asteroid data and integrated verification](benchmarks/compact-asteroids.md) | Paused resize comparisons, native transfers, paired frame costs and the [7H control for 8.1](benchmarks/compact-asteroids.md#graph-control-for-81) |
+| 7H.4 | [Compact asteroid data and integrated verification](benchmarks/compact-asteroids.md) | Paused resize comparisons, [Radeon and RTX projection checks](benchmarks/compact-asteroids.md#cross-device-projection), native transfers, paired frame costs and the [7H control for 8.1](benchmarks/compact-asteroids.md#graph-control-for-81) |
 
 ## Using saved samples
 

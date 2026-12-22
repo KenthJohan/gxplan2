@@ -1,9 +1,9 @@
 # Compact asteroid data and integrated verification
 
-Milestone 7H.4, verified 2026-12-22 on `79c87b0` plus this change.
+Milestone 7H.4, verified 2026-12-22 at `33e85b4`.
 [Example](../../examples/flecs_render_graph/) · [Draw contract](../../vendor/vrx/README.md#draw-contract) · [Benchmark index](../benchmarks.md)
 
-The compact layout preserved the [7G scene](asteroids.md) and cut per-frame transfers by 48 B per asteroid on both backends. At 96 bodies extraction was faster but completed throughput varied. At 512 the median paired FPS gain ranged from 5.4% to 7.6% across roots and backends on this RTX 5080.
+On RTX 5080 the compact layout preserved the [7G scene](asteroids.md) and cut per-frame transfers by 48 B per asteroid on both backends. At 96 bodies extraction was faster but completed throughput varied. At 512 the median paired FPS gain ranged from 5.4% to 7.6% across roots and backends. An independent [Radeon comparison](#cross-device-projection) found small color differences.
 
 ## Representation and projection
 
@@ -20,6 +20,44 @@ The [unchanged probe](../vrx-7h4/asteroids/before.csv) reproduced the [7G hashes
 The [checker](../../benchmarks/vrx/gpu/asteroids/compare.py) required byte equality with the optimized SDL matrix client area for every paused step. It separately checked body centers, arrow colors, tails, shafts and tips against projected orbits. The [seven scene and overlay pairs](../vrx-7h4/asteroids/paused.csv) cover 16, 80, 96, 112 and 512 bodies at 1120 × 700 and 96 at 1280 × 600 and 700 × 900. Returning to the original population and size restored both images. Only the test window was read.
 
 Both roots recorded two draws and declared three groups. The scene emitted one draw and no dispatch. The overlay emitted two draws and a dispatch, with two read-after-write dependencies into the overlay. At 96 bodies the GPU writes 17,280 B of arrow vertices when visible. The 92,160 B allocation remains registered with either root.
+
+## Cross-device projection
+
+On 2026-12-22 an independent check of `33e85b4` compared each paused BGRA image with the matrix layout on the same device, backend and compile mode. The original compact shader matched all 56 RTX images. On the integrated Radeon (RADV 26.2.4) it differed in 16 of 28 native Vulkan images. Both compile modes gave the same results. Each affected pixel changed by one unit in one color channel. No pixel changed between background and foreground.
+
+| Radeon Vulkan, 1120 × 700 | Scene pixels changed | Overlay pixels changed |
+|---|---:|---:|
+| 16 bodies | 0 | 0 |
+| 80, 96 or 112 bodies | 2 | 2 |
+| 512 bodies | 26 | 23 |
+
+Both other extents matched at 96 bodies. In [separate optimized Vulkan checks](../vrx-7h4/projection/variants.log) at 96 and 512 bodies, enabling `AFFINE_XY` in the [matrix control](../../support/rendering/shaders/triangle.vert) reproduced the compact images. Marking the compact shader's final affine sum `precise` left the Radeon differences intact and changed one byte per RTX image. The final expression matters even with separately rounded projected columns.
+
+The experimental variant (`as_mat4`) kept the 16 B body and the three `precise` products. It replaced only the assignment to `gl_Position` in the [compact shader](../../support/rendering/shaders/asteroids.vert) and [regenerated the header](../../support/rendering/README.md). It matched the matrix control in all 84 comparisons. The [follow-up](../../TODO.md#follow-up-from-7h4) covers integration, regression testing and timing. The frame costs below apply to the original shader.
+
+```glsl
+mat4 m = mat4(vec4(x, 0, 0), vec4(y, 0, 0), vec4(0, 0, 1, 0), vec4(center, 0, 1));
+gl_Position = m * vec4(position, 0.0, 1.0);
+```
+
+The [comparison rows and image hashes](../vrx-7h4/projection/comparison.csv) cover the seven paused cases, both roots (0 scene, 1 overlay) and both modes (0 optimized, 1 reference) on Radeon Vulkan, RTX Vulkan and RTX SDL GPU. `changed_pixels`, `changed_bytes` and `max_delta` compare the original compact shader with the matrix control. `background_flips` counts pixels that matched the top-left background color in only one image. `candidate_bytes` counts differing bytes for the experimental shader.
+
+The sweep used the [build below](#reproduction) and a temporary version of the [offscreen probe](../../benchmarks/vrx/gpu/asteroids/timing.c) with the target extent and renderer mode set per case. Each fresh process received a pixel-size event before the pause and population keys. It ran 32 warm-ups and four frames under synchronization validation, drained the device and saved the last image. This checks fixed extents. The window probe above covers live resizing. With RADV forced on the NVIDIA desktop, the SDL GPU probe failed during device creation or window claim, leaving [Radeon presentation](../../TODO.md#follow-ups-from-6k) unverified.
+
+To reproduce the 96-body scene with the unmodified probe at `33e85b4`, run from the repository root. On the tested RADV driver, `cmp -l` prints two differences at byte positions 1,207,870 and 2,250,486. Identical images produce no output.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+bash benchmarks/vrx/gpu/asteroids/build.sh "$out/pair"
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
+export SDL_VIDEO_DRIVER=x11 FRAMES=4
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
+for layout in matrix compact; do
+    KEYS=' v' CAPTURE="$out/$layout.bgra" "$out/pair/time-$layout" --vulkan --frames 1 > "$out/$layout.log"
+done
+cmp -l "$out/matrix.bgra" "$out/compact.bgra"
+```
 
 ## Native transfers
 
