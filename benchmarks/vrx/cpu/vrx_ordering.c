@@ -84,7 +84,7 @@ static void replay(const vrx_t2cmd_list_t *list, const object_t *order, bool ref
 				memcpy(&rec, list->ring->mapped_base + (base++) * sizeof(rec), sizeof(rec));
 				assert(o->phase == phase && o->pipeline == pipeline && o->material == material);
 				assert(o->mesh * 60 == vertex && o->mesh * 6 == index);
-				assert(rec.index == o->matrix && rec.sequence == o->sequence && !rec.local_id && !rec.reserved);
+				assert(rec.byte_offset == 64 * o->matrix && rec.sequence == o->sequence && !rec.local_id && !rec.reserved);
 			}
 		}
 	}
@@ -139,6 +139,7 @@ static void measure(unsigned phases, bool random, bool sparse, distribution_t sp
 		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, N, {1, 64, 64}}, &matrices));
 		memset(matrices.cpu_ptr, 0, N * 64);
 		draw.instances           = matrices.destination;
+		draw.instance_owner      = matrices.instance_owner;
 		draw.instances.byte_size = 64;
 		for (unsigned w = 0; w < WORKERS; w++) {
 			vrx_encoder_t encoder = vrx_frame_encoder(&frame, w);

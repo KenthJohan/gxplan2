@@ -79,6 +79,7 @@ static void record(vrx_backend_t *b, vrx_encoder_t e, bool adverse, bool buckets
 		      .vertex_stride         = sizeof(vertex_t),
 		      .index_format          = VRX_INDEX_U16,
 		      .count                 = 3},
+		.instance_owner = m.instance_owner,
 		.instances      = {m.destination.buffer, m.destination.byte_offset + j * 64, 64},
 		.instance_count = 1,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE};

@@ -1,0 +1,46 @@
+--- a/resources/upload.h
++++ b/resources/upload.h
+@@ -45,11 +45,8 @@
+
+ /* In ordered input space. Splitting one packet creates no extra entries. */
+ typedef struct {
+-	uint32_t owner : 30;
+-	uint32_t logical : 1;
+-	uint32_t count, first, sequence;
++	uint32_t owner, count;
+ } vrx_selection_t;
+-_Static_assert(sizeof(vrx_selection_t) == 16, "one selection per live indexed packet");
+
+ typedef struct {
+ 	uint32_t owners;
+--- a/compiler/instances.c
++++ b/compiler/instances.c
+@@ -22,8 +22,7 @@
+ 			if (packet->tag == VRX_ARRAY)
+ 				continue;
+ 			const vrx_indexed_packet_t *draw          = vrx_payload(packet);
+-			plan->selections[plan->selection_count++] = (vrx_selection_t){
+-			.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
++			plan->selections[plan->selection_count++] = (vrx_selection_t){draw->instance_owner, draw->instance_count};
+ 		}
+ 	}
+ 	return true;
+--- a/backend/validate.c
++++ b/backend/validate.c
+@@ -322,14 +322,8 @@
+ 					const vrx_instance_record_t *record = records + i;
+ 					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner))
+ 						return "Invalid VRX instance ownership or layout";
+-					/* The compiler proved this entire progression fits in one
+-					 * request. Reconstruct it from the frozen input, even when
+-					 * the hardware draw begins partway through that input. */
+-					if (record->byte_offset != input->first + local * inputs.instances.stride ||
+-					    input->logical != (layout == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET) ||
+-					    record->sequence != (input->logical ? input->sequence : 0) ||
+-					    record->local_id != (input->logical ? local : 0) || record->reserved)
+-						return "Invalid VRX instance selection";
++					if (record->reserved || (layout == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET && (record->sequence || record->local_id)))
++						goto invalid;
+ 					if (++local == input->count) {
+ 						++selection;
+ 						local = 0;

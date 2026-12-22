@@ -220,7 +220,8 @@ static void test_reference_executor(void)
 	vrx_gring_slice_t slice;
 	assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &slice));
 	memset(slice.cpu_ptr, 0, 64);
-	cmd.instances = slice.destination;
+	cmd.instances      = slice.destination;
+	cmd.instance_owner = slice.instance_owner;
 	for (unsigned i = 0; i < N; ++i) {
 		draw.sequence = i;
 		assert(vrx_render_indexed(vrx_renderer_encoder(r, i % 2), draw, &cmd));

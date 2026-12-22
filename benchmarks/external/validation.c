@@ -38,10 +38,34 @@ static void audit(const vrx_t2cmd_list_t *list, Validation *v)
 	}
 	const vrx_upload_plan_t *plan = list->ring->uploads;
 	REQUIRE(plan->used.count > plan->producers.count);
+#ifdef VRX_SELECTION_AUDIT
+	unsigned rank = 0, permuted = atoi(getenv("VRX_PERMUTED"));
+#endif
 	for (unsigned i = plan->producers.count; i < plan->used.count; ++i) {
-		const vrx_upload_request_t *r = plan->requests + i;
-		v->records                    = SDL_crc32(v->records, vrx_record_address(list->ring, r->source_offset), r->bytes);
+		const vrx_upload_request_t *r     = plan->requests + i;
+		const uint8_t              *bytes = vrx_record_address(list->ring, r->source_offset);
+#ifdef VRX_SELECTION_AUDIT
+		REQUIRE(r->bytes % 16 == 0);
+		for (unsigned j = 0; j < r->bytes; j += 16) {
+			uint32_t words[4];
+			memcpy(words, bytes + j, 16);
+			unsigned selection = permuted ? 7919 * rank % 10000 : rank;
+			unsigned base      = list->ring->frame_index * plan->limits.storage_bytes;
+#ifndef VRX_BYTES
+			REQUIRE(words[0] <= UINT32_MAX / 64);
+			words[0] *= 64;
+#endif
+			REQUIRE(words[0] == base + 64 * selection && !(words[1] | words[2] | words[3]));
+			words[0]   = base + 64 * rank++;
+			v->records = SDL_crc32(v->records, words, 16);
+		}
+#else
+		v->records = SDL_crc32(v->records, bytes, r->bytes);
+#endif
 	}
+#ifdef VRX_SELECTION_AUDIT
+	REQUIRE(rank == 10000);
+#endif
 }
 
 #ifdef VRX_RESERVATIONS

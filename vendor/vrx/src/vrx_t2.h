@@ -96,9 +96,9 @@ typedef struct {
 	uint32_t index; /**< Index of the first 16-byte instance record. */
 } vrx_t2cmd_instance_index_offset_t;
 
-/** @brief Shader-visible transform index with a 16-byte stride. */
+/** @brief Shader-visible instance reference with a 16-byte stride. */
 typedef struct {
-	uint32_t index;                        /**< Absolute transform table index. */
+	uint32_t byte_offset;                  /**< Absolute byte offset in frame storage. */
 	uint32_t sequence, local_id, reserved; /* Last three words zero in the index-only layout. */
 } vrx_instance_record_t;
 

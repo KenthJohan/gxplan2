@@ -10,9 +10,6 @@
 /** @brief Number of independently fenced frame slots. */
 #define VRX_FRAMES_IN_FLIGHT 3
 
-/** @brief Current indexed shader address unit. */
-enum { VRX_TRANSFORM_BYTES = sizeof(float[16]) };
-
 /** @brief Meaning of a producer array, independent of GPU usage bits. */
 typedef enum {
 	VRX_ALLOC_VERTEX,  /**< Vertex input. */
@@ -46,9 +43,10 @@ typedef struct {
 
 /** @brief Write destination.byte_size bytes at cpu_ptr before joining. */
 typedef struct {
-	void              *cpu_ptr;     /**< Mapped source span, valid until unmap. */
-	vrx_buffer_slice_t destination; /**< Frame-generation GPU slice excluding padding. */
-	uint32_t           request;     /**< Original reservation index. Add the element index for a block. */
+	void              *cpu_ptr;        /**< Mapped source span, valid until unmap. */
+	vrx_buffer_slice_t destination;    /**< Frame-generation GPU slice excluding padding. */
+	uint32_t           request;        /**< Original reservation index. Add the element index for a block. */
+	uint32_t           instance_owner; /**< One-based instance reservation, zero for other kinds. Add the block element index. */
 } vrx_gring_slice_t;
 
 /** @brief Equally spaced, individually tracked reservations. */

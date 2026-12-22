@@ -42,6 +42,7 @@ static void measure(bool unique)
 	      .vertex_stride         = 20,
 	      .index_format          = VRX_INDEX_U16,
 	      .count                 = 3},
+	.instance_owner = matrices.instance_owner,
 	.instances      = {matrices.destination.buffer, 0, 64},
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
@@ -67,7 +68,7 @@ static void measure(bool unique)
 		for (uint32_t i = 0; i < N; i++) {
 			vrx_entry_t entry = list.workspace->phases[0].entries[i];
 			uint32_t    id    = entry.packet->sequence;
-			assert(id < N && records[i].index == id);
+			assert(id < N && records[i].byte_offset == 64 * id);
 			if (i) {
 				const vrx_packet_t *prev = views[2][i - 1].packet;
 				assert(prev->material < entry.packet->material || (prev->material == entry.packet->material && prev->sequence < id));

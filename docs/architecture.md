@@ -147,7 +147,8 @@ flowchart TD
     Sort --> Batch
     Bin --> Batch
     Batch --> Plan[Join phase jobs and reserve ordered table storage]
-    Plan --> GatherData[Fill disjoint instance ranges and join before freeze]
+    Plan --> Selections[Snapshot ordered indexed inputs]
+    Selections --> GatherData[Fill disjoint instance ranges and join before freeze]
     GatherData --> Copies[Coalesce dependency-safe copies]
     Copies --> Emit[Encode ordered T2 inline or in disjoint byte ranges]
 ```
@@ -246,7 +247,8 @@ flowchart TD
     Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     Full --> JoinPlans
     JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
-    Allocate --> Instances[Gather into disjoint table ranges]
+    Allocate --> Snapshot[Save one selection per ordered live indexed input]
+    Snapshot --> Instances[Gather into disjoint table ranges]
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
     PolicyT2 -->|Small| Inline[Encode once with checked growth]
@@ -271,7 +273,7 @@ flowchart TD
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
-| `compiler/instances.c` | Reserve all generated tables together, assign one logical request per indexed draw and fill disjoint records |
+| `compiler/instances.c` | Reserve generated tables together, snapshot ordered inputs, assign one request per indexed draw and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
 | `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
@@ -284,14 +286,15 @@ flowchart TD
 Worker arena, repeated per draw
   16 B header   sequence:u32 depth:u32 group:u16 pipeline:u16 material:u16 tag:u8 flags:u8
   payload       indexed:64 B or array:120 B
-  indexed       geometry:48 B | instance offset, instance bytes, instances, flags:u32
+  indexed       geometry:48 B | offset, bytes, count:u32 | owner:30 bits + flags:2 bits
 Compiler reference on x86-64
   16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
                 live key for state/depth, interval end and state proof in idle scratch
 Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
-  16 B per instance in storage   matrix index | sequence or zero | local ID or zero | zero
+  16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
+  16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
 ```
 
 For [graph frames](../vendor/vrx/README.md#graph-compilation) the header indexes the work table. At producer join the compiler checks the complete recording in logical sequence, including culled groups. The [graph schedule](#current-logical-declarations) fixes live order before physical phase assignment. The compiler copies only live references to the other span and rebuilds offsets. An intervening pass, copy or dispatch can separate two groups belonging to the same phase. They can never sort or batch together. Each load names the version currently stored on the single frame color target.
@@ -308,7 +311,9 @@ Ordering and batching stripe whole phases by physical index. The [measured thres
 
 The buffer registry keeps 32 live identities for recording. A released handle disappears from that table immediately, even when a pin retains the allocation. The registry snapshots the original handles and immutable descriptors of frame buffers and pinned allocations at compilation and again at submission. The encoder checks the sole legal instance buffer before replacing its handle with the frame identity implicit in T1.
 
-The compiler validates each gathered reference once in worker arena order. Each worker can reuse an exact geometry match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For indexed inputs the worker resolves the pipeline and checks the full instance slice within a single reservation. The allocator keeps instance layouts in destination order with their original request indices. Binary search resolves misses. A repeated lookup can reuse the last matching reservation within the same validation walk. Submission checks the actual mapped records independently against the active generation and pipeline. Copy and compute operations can replace the selected bytes without changing their owner.
+The compiler validates each gathered reference once in worker arena order. Each worker can reuse an exact geometry match, including both generations and both slice lengths. Dynamic geometry needs useful producer coverage. For indexed inputs the worker resolves the pipeline and checks the full instance slice within a single reservation. An allocation supplies a one-based owner index into the sealed layout and request log. The storage handle supplies the generation. The compiler and submission validator each cache the last owner's bounds until the pipeline changes. Both check every address relative to the reservation origin, including cache hits. The graph selects the count times the declared stride and compilation checks that stride against the pipeline.
+
+A separate traversal of the ordered live packets retains the intended selections on the CPU. Submission advances through them across combined and split draws, checking actual payload offsets, sequence, local ID and zero fields before unmap. A valid record elsewhere in the same reservation cannot replace a selected one. Copy and compute operations can replace the selected bytes without changing their owner.
 
 Gathering also counts phases when there are several. It records whether the original order already follows the schedule. Validation always sees the unpermuted references. Interleaved inputs need one stable backward scatter using the prefix ends. Each phase owns two equal, disjoint slices of the reference arrays. The phase plan selects the live slice after placement and radix passes. A sorted subinterval must stay in the phase’s live slice.
 
@@ -329,7 +334,7 @@ flowchart TD
     Layout -->|No| Shared[Use one shared source cursor]
     Mirror --> Reserve[Claim both heads and log space for one array or a block]
     Shared --> Reserve
-    Reserve --> Log[Log each array and its tail. Index instance layouts by original request]
+    Reserve --> Log[Log each request and return the owner of each instance array]
     Log --> Join[Join producers and seal reservations]
     Join -->|Revision zero| Producers[Describe host inputs through unmap]
     Join --> Validate[Check geometry coverage and instance bounds against pipeline layouts]
@@ -341,7 +346,8 @@ flowchart TD
     Schedule -->|No live renders| Mode
     Schedule -->|Render work| Batch[Order phases and form batches]
     Batch --> Tables[Check counts and bytes then reserve the aligned suffix once]
-    Tables --> LogTables[Log each indexed table in scheduled order]
+    Tables --> Inputs[Retain owner, first offset, count and IDs from ordered packets]
+    Inputs --> LogTables[Log each indexed table in scheduled order]
     LogTables --> Fill[Write records using assigned source spans]
     Fill --> Writers[Join all instance writers]
     Writers --> Mode{Upload policy}
@@ -357,7 +363,8 @@ flowchart TD
     Freeze --> Device[Merge only compatible consecutive device copies in optimized mode]
     Device --> T2
     Plan --> T2[Emit upload prefix then ordered copies, dispatches and renders]
-    T2 --> Check[Validate T2 and each stored index against typed reservations]
+    T2 --> Check[Validate T2 and every stored reference against its owner and selection]
+    Inputs -->|Independent selections| Check
     Freeze -->|Exact required coverage| Check
     Check -->|Valid| Unmap[End writer access and acquire a target only for rendering]
     Unmap -->|Prefix| Resolve[Resolve each upload by physical source]

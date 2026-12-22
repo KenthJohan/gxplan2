@@ -329,13 +329,13 @@ static bool draw(expansion_t *e, const vrx_logical_draw_t *d, bool storage_write
 		return false;
 	if (indexed) {
 		vrx_buffer_slice_t read = d->instances;
-		if (!d->instance_version || !d->instance_count || (read.byte_offset | read.byte_size) % VRX_TRANSFORM_BYTES ||
-		    d->instance_count > read.byte_size / VRX_TRANSFORM_BYTES)
+		if (!d->instance_version || !d->instance_count || !d->instance_stride || read.byte_size % d->instance_stride ||
+		    d->instance_count > read.byte_size / d->instance_stride)
 			return false;
-		read.byte_size = d->instance_count * VRX_TRANSFORM_BYTES;
+		read.byte_size = d->instance_count * d->instance_stride;
 		if (!add(e, (vrx_access_t){.version = d->instance_version, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = read}}))
 			return false;
-	} else if (d->instance_version || d->instances.buffer.id || d->instances.byte_size || d->instances.byte_offset)
+	} else if (d->instance_stride || d->instance_version || d->instances.buffer.id || d->instances.byte_size || d->instances.byte_offset)
 		return false;
 	for (uint32_t i = 0; i < d->material.count; ++i) {
 		if (!d->material.views[i].texture.id ||

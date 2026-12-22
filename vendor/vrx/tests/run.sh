@@ -27,6 +27,7 @@ fi
 if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
     glslc -mfmt=c tests/buffer.comp -o "$build/buffer_spv.h"
     glslc -mfmt=c -DINCREMENT tests/buffer.comp -o "$build/increment_spv.h"
+    glslc -mfmt=c tests/instances.vert -o "$build/instances_spv.h"
     glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
     glslc -mfmt=c -DARRAY tests/ids.vert -o "$build/array_spv.h"
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"

@@ -18,7 +18,11 @@ typedef struct {
  * it. All other slices retain their complete generational identity. */
 typedef struct {
 	vrx_geometry_t geometry;
-	uint32_t       instance_offset, instance_bytes, instance_count, flags;
+	uint32_t       instance_offset, instance_bytes, instance_count;
+	/* One owner consumes at least one transfer word. Check both fields
+	 * before packing so invalid producer data never aliases a valid ID. */
+	uint32_t instance_owner : 30;
+	uint32_t flags : 2;
 } vrx_indexed_packet_t;
 _Static_assert(sizeof(vrx_indexed_packet_t) == 64, "indexed T1 payload budget");
 _Static_assert(sizeof(vrx_packet_t) == 16, "T1 header budget");

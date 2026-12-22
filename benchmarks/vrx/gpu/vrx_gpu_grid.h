@@ -43,11 +43,12 @@ static unsigned mesh_id(scene_t scene, unsigned j)
 	return scene == UNIQUE || (scene == MIXED && j % 10 == 9) ? j : 0;
 }
 
-static vrx_gcmd_indexed_t grid_draw(unsigned j, unsigned mesh, vrx_buffer_slice_t v, vrx_buffer_slice_t i, vrx_buffer_slice_t m)
+static vrx_gcmd_indexed_t grid_draw(unsigned j, unsigned mesh, vrx_buffer_slice_t v, vrx_buffer_slice_t i, vrx_gring_slice_t m)
 {
 	return (vrx_gcmd_indexed_t){
 	.geometry       = {.vertices = {v.buffer, v.byte_offset + mesh * 60, 60}, .indices = {i.buffer, i.byte_offset + mesh * 6, 6}, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
-	.instances      = {m.buffer, m.byte_offset + j * 64, 64},
+	.instances      = {m.destination.buffer, m.destination.byte_offset + j * 64, 64},
+	.instance_owner = m.instance_owner,
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
 }
@@ -55,20 +56,23 @@ static vrx_gcmd_indexed_t grid_draw(unsigned j, unsigned mesh, vrx_buffer_slice_
 #ifdef VRX_BENCH_REPLAY
 static bool sweep;
 #endif
-static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_slice_t v, vrx_buffer_slice_t i, vrx_buffer_slice_t m)
+static void record(vrx_encoder_t encoder, scene_t scene, unsigned n, vrx_buffer_slice_t v, vrx_buffer_slice_t i, const vrx_gring_slice_t *matrices, unsigned per)
 {
-	for (unsigned j = 0; j < n; j++) {
-		unsigned           mesh = mesh_id(scene, j);
-		vrx_gcmd_indexed_t draw = grid_draw(j, mesh, v, i, m);
-		vrx_draw_t         meta = {.sequence = j, .phase = scene == PHASES ? j % 4 : 0, .material = material_id(scene, j)};
+	CHECK(per && n % per == 0);
+	for (unsigned first = 0; first < n; first += per, ++matrices) {
+		for (unsigned j = first; j < first + per; j++) {
+			unsigned           mesh = mesh_id(scene, j);
+			vrx_gcmd_indexed_t draw = grid_draw(j - first, mesh, v, i, *matrices);
+			vrx_draw_t         meta = {.sequence = j, .phase = scene == PHASES ? j % 4 : 0, .material = material_id(scene, j)};
 #ifdef VRX_BENCH_REPLAY
-		if (sweep) {
-			draw.flags = 0;
-			if (replay_state == PIPELINE_STATE)
-				meta.pipeline = j % 2;
-		}
+			if (sweep) {
+				draw.flags = 0;
+				if (replay_state == PIPELINE_STATE)
+					meta.pipeline = j % 2;
+			}
 #endif
-		CHECK(vrx_encoder_indexed(encoder, meta, &draw));
+			CHECK(vrx_encoder_indexed(encoder, meta, &draw));
+		}
 	}
 }
 

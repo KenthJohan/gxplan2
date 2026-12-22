@@ -57,6 +57,7 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limit
 void vrx_gring_allocator_fini(vrx_gring_allocator_t *ring)
 {
 	if (ring->uploads) {
+		free(ring->uploads->selections);
 		free(ring->uploads->operations);
 		free(ring->uploads->order);
 		free(ring->uploads->owners);
@@ -145,7 +146,7 @@ const vrx_allocation_t *array, vrx_gring_slice_t *slice, uint32_t *step)
 		arena = VRX_FRAME_INDEX;
 		break;
 	case VRX_ALLOC_INSTANCE:
-		if (layout.stride & (layout.alignment - 1))
+		if (!vrx_pipeline_layout(layout))
 			return false;
 		/* fall through */
 	case VRX_ALLOC_STORAGE:
@@ -193,7 +194,7 @@ const vrx_allocation_t *array, vrx_gring_slice_t *slice, uint32_t *step)
 	}
 	if (step)
 		*step = stride;
-	*slice = (vrx_gring_slice_t){ptr, {plan->buffers[arena], dst, bytes}, index};
+	*slice = (vrx_gring_slice_t){ptr, {plan->buffers[arena], dst, bytes}, index, layout.id ? owner + 1 : 0};
 	return true;
 }
 
@@ -205,30 +206,6 @@ bool vrx_gring_alloc(vrx_gring_allocator_t *ring, const vrx_allocation_t *array,
 bool vrx_gring_alloc_block(vrx_gring_allocator_t *ring, uint32_t count, const vrx_allocation_t *array, vrx_gring_block_t *block)
 {
 	return block && reserve(ring, count, array, &block->first, &block->stride);
-}
-
-bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout, uint32_t offset, vrx_useful_range_t *range)
-{
-	uint32_t lo = 0, hi = plan->used.owners;
-	while (lo < hi) {
-		uint32_t                    mid     = lo + (hi - lo) / 2;
-		const vrx_instance_owner_t *owner   = plan->owners + mid;
-		const vrx_upload_request_t *request = plan->requests + owner->request;
-		uint32_t                    start   = request->destination_offset;
-		if (offset < start)
-			hi = mid;
-		else if (offset - start >= request->bytes)
-			lo = mid + 1;
-		else {
-			vrx_layout_t actual = owner->layout;
-			if (actual.id != layout.id || actual.stride != layout.stride || actual.alignment != layout.alignment ||
-			    (offset - start) % actual.stride)
-				return false;
-			*range = (vrx_useful_range_t){start, start + request->bytes};
-			return true;
-		}
-	}
-	return false;
 }
 
 bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t bytes, vrx_reservation_t *base)

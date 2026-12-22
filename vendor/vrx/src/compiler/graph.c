@@ -68,7 +68,7 @@ static bool matches(const vrx_packet_t *p, const vrx_logical_draw_t *d, const vr
 	}
 	const vrx_indexed_packet_t *a         = vrx_payload(p);
 	vrx_buffer_slice_t          instances = {s->uploads->buffers[VRX_FRAME_STORAGE], a->instance_offset, a->instance_bytes};
-	return a->flags == d->indexed_flags && a->instance_count == d->instance_count &&
+	return pipeline.instances.stride == d->instance_stride && a->flags == d->indexed_flags && a->instance_count == d->instance_count &&
 	       vrx_same_geometry(&a->geometry, &d->geometry) && vrx_same_slice(instances, d->instances);
 }
 

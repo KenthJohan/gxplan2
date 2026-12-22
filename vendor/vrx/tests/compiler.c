@@ -221,7 +221,8 @@ static void intervals(void)
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
 	for (int id = 9; id >= 0; --id) {
-		draw.instances = matrices.destination;
+		draw.instances      = matrices.destination;
+		draw.instance_owner = matrices.instance_owner;
 		draw.instances.byte_offset += id * 64;
 		draw.instances.byte_size = 64;
 		vrx_draw_t meta          = {.phase = id >= 3, .sequence = id, .depth = 9 - id, .flags = id == 5 ? VRX_BOUNDARY_BEFORE : id == 7 ? VRX_SIDE_EFFECT :
@@ -254,7 +255,7 @@ static void intervals(void)
 					vrx_instance_record_t index;
 					assert(seen < 10 && base == 40 + seen);
 					memcpy(&index, backend.ring.mapped_base + base++ * sizeof(index), sizeof(index));
-					assert(index.index == order[seen++]);
+					assert(index.byte_offset == 64 * order[seen++]);
 				}
 			}
 			assert(vrx_t2_op_size(op));
@@ -346,7 +347,8 @@ static void state_runs(void)
 			draw.flags                         = middle && test == DIRECT ? 0 : VRX_GCMD_INDEXED_BATCHABLE;
 			if (!middle || test != LAYOUT)
 				draw.flags |= VRX_GCMD_INDEXED_LOGICAL_IDS;
-			draw.instances = (vrx_buffer_slice_t){matrices.destination.buffer, (id + 3 * meta.phase) * 64, draw.instance_count * 64};
+			draw.instances      = (vrx_buffer_slice_t){matrices.destination.buffer, (id + 3 * meta.phase) * 64, draw.instance_count * 64};
+			draw.instance_owner = matrices.instance_owner;
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, j % 2), meta, &draw));
 		}
 		for (int mode = VRX_COMPILE_REFERENCE; mode >= 0; --mode) {
@@ -382,7 +384,7 @@ static void state_runs(void)
 				unsigned instances = 1 + (test == MANY && j == 1);
 				for (unsigned k = 0; k < instances; k++) {
 					vrx_instance_record_t rec = records[seen++];
-					assert(rec.index == j + k && rec.local_id == k);
+					assert(rec.byte_offset == 64 * (j + k) && rec.local_id == k);
 					assert(rec.sequence == (test == LAYOUT && j == 1 ? 0 : UINT32_MAX - 8 + 4 * (j % 3)));
 				}
 			}

@@ -1,4 +1,33 @@
 #include "plan.h"
+#include <stdlib.h>
+
+/* Walk the sorted packets independently of the generated table and batch
+ * cuts. Submission advances this stream by input count across draw limits. */
+static bool freeze_selections(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
+{
+	size_t count = w->schedule.count;
+	if (count > plan->selection_capacity) {
+		if (count > SIZE_MAX / sizeof(vrx_selection_t))
+			return false;
+		vrx_selection_t *p = realloc(plan->selections, count * sizeof(*p));
+		if (!p)
+			return false;
+		plan->selections         = p;
+		plan->selection_capacity = count;
+	}
+	for (uint32_t i = 0; i < w->schedule.phase_count; ++i) {
+		const vrx_phase_plan_t *phase = w->phases + i;
+		for (uint32_t j = 0; j < phase->count; ++j) {
+			const vrx_packet_t *packet = phase->entries[j].packet;
+			if (packet->tag == VRX_ARRAY)
+				continue;
+			const vrx_indexed_packet_t *draw          = vrx_payload(packet);
+			plan->selections[plan->selection_count++] = (vrx_selection_t){
+			.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
+		}
+	}
+	return true;
+}
 
 /* This is the only phase assembly step which advances shared heads.
  * The request is both the destination assignment and the source mapping. */
@@ -19,7 +48,7 @@ bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_co
 	if (!tables)
 		return true;
 	vrx_reservation_t base;
-	if (!vrx_reserve_instances(ring, tables, bytes, &base))
+	if (!vrx_reserve_instances(ring, tables, bytes, &base) || !freeze_selections(w, ring->uploads))
 		return false;
 	/* Dense phase indices follow the final physical schedule.
 	 * All lengths are multiples of the record stride, including splits. */
@@ -58,13 +87,13 @@ static size_t first_batch(const vrx_phase_plan_t *phase, uint32_t first)
 }
 
 #ifdef VRX_BENCH_CHECK_GENERATION
-static bool generated(const vrx_snapshot_t *snapshot, const vrx_packet_t *packet, uint32_t index)
+static bool generated(const vrx_snapshot_t *snapshot, const vrx_packet_t *packet, uint32_t offset)
 {
 	const vrx_device_t   *device = &snapshot->device;
 	vrx_pipeline_inputs_t inputs;
-	vrx_useful_range_t    range = {0};
+	vrx_owner_cache_t     range = {0};
 	return device->pipeline(device->context, packet->pipeline, &inputs) &&
-	       vrx_matrix_owned(snapshot->uploads, inputs.instances, index, &range);
+	       vrx_instance_range(snapshot->uploads, inputs.instances, ((const vrx_indexed_packet_t *)vrx_payload(packet))->instance_owner, offset, &range);
 }
 #endif
 
@@ -88,15 +117,15 @@ static bool fill(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *rin
 			uint32_t                    count  = draw->instance_count - local;
 			if (count > remaining)
 				count = remaining;
-			uint32_t base = draw->instance_offset / VRX_TRANSFORM_BYTES;
+			uint32_t stride = ring->uploads->owners[draw->instance_owner - 1].layout.stride;
 			for (uint32_t k = 0; k < count; ++k) {
-				vrx_instance_record_t record = {.index = base + local + k};
+				vrx_instance_record_t record = {.byte_offset = draw->instance_offset + (local + k) * stride};
 				if (draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS) {
 					record.sequence = packet->sequence;
 					record.local_id = local + k;
 				}
 #ifdef VRX_BENCH_CHECK_GENERATION
-				if (!generated(snapshot, packet, record.index))
+				if (!generated(snapshot, packet, record.byte_offset))
 					return false;
 #endif
 				*out++ = record;
@@ -120,13 +149,13 @@ static bool single(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *r
 	for (uint32_t i = first; i < end; i++) {
 		const vrx_packet_t         *packet   = phase->entries[i].packet;
 		const vrx_indexed_packet_t *draw     = vrx_payload(packet);
-		uint32_t                    index    = draw->instance_offset / VRX_TRANSFORM_BYTES;
+		uint32_t                    offset   = draw->instance_offset;
 		uint32_t                    sequence = (draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS) ? packet->sequence : 0;
 #ifdef VRX_BENCH_CHECK_GENERATION
-		if (!generated(snapshot, packet, index))
+		if (!generated(snapshot, packet, offset))
 			return false;
 #endif
-		out[i] = (vrx_instance_record_t){.index = index, .sequence = sequence};
+		out[i] = (vrx_instance_record_t){.byte_offset = offset, .sequence = sequence};
 	}
 	return true;
 }

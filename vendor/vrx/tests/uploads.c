@@ -93,6 +93,7 @@ static void test_compiler_reservations(void)
 	.index_format  = VRX_INDEX_U16,
 	.count         = 3,
 	},
+	.instance_owner = matrices.instance_owner,
 	.instances      = matrices.destination,
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,

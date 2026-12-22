@@ -53,6 +53,10 @@ static void inspect(scene_t s)
 	const vrx_t2cmd_list_t  *list = &r->commands;
 	const vrx_upload_plan_t *plan = list->ring->uploads;
 	assert(plan->operation_count == live);
+	char path[80];
+	snprintf(path, sizeof(path), "%s.records", s.name);
+	FILE *raw = fopen(path, "wb");
+	assert(raw);
 	for (unsigned i = 0; i < live; i++) {
 		const vrx_operation_t *op = plan->operations + i;
 		const vrx_work_t      *w  = work + order[i] - 1;
@@ -64,9 +68,20 @@ static void inspect(scene_t s)
 	}
 	assert(fwrite(list->buffer, list->head, 1, binary) == 1);
 	for (unsigned i = plan->producers.count; i < plan->used.count; i++) {
-		const vrx_upload_request_t *req = plan->requests + i;
-		assert(fwrite(list->ring->mapped_base + req->source_offset, req->bytes, 1, binary) == 1);
+		const vrx_upload_request_t *req   = plan->requests + i;
+		const uint8_t              *bytes = vrx_record_address(list->ring, req->source_offset);
+		assert(fwrite(bytes, req->bytes, 1, raw) == 1);
+		/* Only the unit of word zero changed since the frozen matrix control. */
+		assert(req->bytes % sizeof(vrx_instance_record_t) == 0);
+		for (size_t j = 0; j < req->bytes; j += sizeof(vrx_instance_record_t)) {
+			vrx_instance_record_t record;
+			memcpy(&record, bytes + j, sizeof record);
+			assert(record.byte_offset % 64 == 0);
+			record.byte_offset /= 64;
+			assert(fwrite(&record, sizeof record, 1, binary) == 1);
+		}
 	}
+	assert(!fclose(raw));
 	assert(!fclose(binary));
 }
 

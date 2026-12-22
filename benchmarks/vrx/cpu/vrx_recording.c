@@ -62,7 +62,7 @@ static void *worker(void *arg)
 		case WRITE:
 			for (uint32_t i = 0; i < n; ++i) {
 				uint32_t id     = N - 1 - job->id - i * p->workers;
-				job->packets[i] = (indexed_t){{.sequence = id, .tag = VRX_INDEXED}, {draw.geometry, id * 64, 64, 1, draw.flags}};
+				job->packets[i] = (indexed_t){{.sequence = id, .tag = VRX_INDEXED}, {draw.geometry, id * 64, 64, 1, draw.instance_owner, draw.flags}};
 			}
 			break;
 		case FRAME:
@@ -121,7 +121,7 @@ static void measure(unsigned workers)
 			memset(i.cpu_ptr, 0, 6);
 			memset(m.cpu_ptr, 0, N * 64);
 			pool.kernel   = k;
-			pool.draws[k] = (vrx_gcmd_indexed_t){.geometry = geometry, .instances = {m.destination.buffer, 0, 64}, .instance_count = 1, .flags = VRX_GCMD_INDEXED_BATCHABLE};
+			pool.draws[k] = (vrx_gcmd_indexed_t){.geometry = geometry, .instance_owner = m.instance_owner, .instances = {m.destination.buffer, 0, 64}, .instance_count = 1, .flags = VRX_GCMD_INDEXED_BATCHABLE};
 			if (k == FRAME) {
 				pool.draws[k].geometry.vertices = v.destination;
 				pool.draws[k].geometry.indices  = i.destination;

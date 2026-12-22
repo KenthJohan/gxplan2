@@ -114,12 +114,12 @@ static void reject_corruption(vrx_renderer_t *r)
 	const vrx_upload_request_t *table  = plan->requests + plan->producers.count;
 	vrx_instance_record_t      *record = (void *)vrx_record_address(&b->ring, table->source_offset);
 	vrx_instance_record_t       saved  = record[1];
-	uint32_t                    base   = b->ring.frame_index * (b->ring.uploads->limits.storage_bytes / 64);
+	uint32_t                    base   = b->ring.frame_index * b->ring.uploads->limits.storage_bytes;
 	/* Unallocated slot, adjacent partitions, overflow and all three
 	 * forbidden words of the index-only layout. */
 	vrx_instance_record_t invalid[] = {
-	{base, 0, 0, 0}, {base - 1, 0, 0, 0}, {base + (b->ring.uploads->limits.storage_bytes / 64), 0, 0, 0}, {UINT32_MAX, 0, 0, 0},
-	{base + 1, 1, 0, 0}, {base + 1, 0, 1, 0}, {base + 1, 0, 0, 1}};
+	{base, 0, 0, 0}, {base - 1, 0, 0, 0}, {base + b->ring.uploads->limits.storage_bytes, 0, 0, 0}, {UINT32_MAX, 0, 0, 0},
+	{base + 128, 1, 0, 0}, {base + 128, 0, 1, 0}, {base + 128, 0, 0, 1}};
 	for (unsigned i = 0; i < SDL_arraysize(invalid); i++) {
 		record[1] = invalid[i];
 		assert(!vrx_renderer_submit(r) && b->ring.mapped_base);
@@ -136,7 +136,7 @@ static void reject_corruption(vrx_renderer_t *r)
 			vrx_t2cmd_upload_buffer_t upload;
 			memcpy(&upload, bytes, sizeof upload);
 			if (upload.destination.buffer.id == plan->buffers[VRX_FRAME_STORAGE].id &&
-			    (upload.destination.byte_offset == base * 64 || upload.source_offset == table->source_offset)) {
+			    (upload.destination.byte_offset == base || upload.source_offset == table->source_offset)) {
 				vrx_t2cmd_upload_buffer_t bad = upload;
 				if (upload.source_offset == table->source_offset)
 					bad.destination.byte_size -= 4;
@@ -202,9 +202,9 @@ static void check_partitions(vrx_renderer_t *r)
 		memcpy(dst + 64, models, sizeof models);
 		memset(dst + 192, frame + 16, 3);
 		dst[195]                        = 0;
-		unsigned              index     = slot * PARTITION / 64 + 1;
-		vrx_instance_record_t records[] = {{index, 0, 0, 0}, {index + 1, 0, 0, 0},
-		{index, frame % 2 ? 42 : 41, 0, 0}, {index + 1, frame % 2 ? 43 : 41, frame % 2 ? 0 : 1, 0}};
+		unsigned              index     = slot * PARTITION + 64;
+		vrx_instance_record_t records[] = {{index, 0, 0, 0}, {index + 64, 0, 0, 0},
+		{index, frame % 2 ? 42 : 41, 0, 0}, {index + 64, frame % 2 ? 43 : 41, frame % 2 ? 0 : 1, 0}};
 		memcpy(dst + 208, records, sizeof records);
 	}
 	test_begin(&images);

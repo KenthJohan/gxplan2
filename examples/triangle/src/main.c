@@ -25,6 +25,7 @@ static bool submit_draws(vrx_renderer_t *renderer, const Scene *scene)
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,
 	};
 	cmd.instances         = transform.destination;
+	cmd.instance_owner    = transform.instance_owner;
 	vrx_encoder_t encoder = vrx_renderer_encoder(renderer, 0);
 	if (!vrx_render_indexed(encoder, (vrx_render_draw_t){.pipeline = scene->triangle, .material = scene->material}, &cmd))
 		return SDL_SetError("%s", vrx_encoder_error());

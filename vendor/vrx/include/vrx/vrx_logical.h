@@ -117,6 +117,7 @@ typedef struct {
 	vrx_material_views_t    material;         /**< Portable views of borrowed sampler slots. */
 	const vrx_version_id_t *samples;          /**< One selected version per slot. */
 	vrx_buffer_slice_t      instances;        /**< Indexed instance slice, zero for arrays. */
+	uint32_t                instance_stride;  /**< Bytes per selected record, zero for arrays. */
 	vrx_version_id_t        instance_version; /**< Selected instance input or zero for arrays. */
 	uint32_t                flags;            /**< Ordering flags from vrx_order_flags_t. */
 	uint32_t                sequence;         /**< For execution, increasing across the phase's groups. */

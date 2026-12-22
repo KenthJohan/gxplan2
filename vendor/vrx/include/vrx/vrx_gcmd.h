@@ -15,7 +15,7 @@ typedef enum {
 	 *  that the raw hardware instance ID is used only to fetch records.
 	 */
 	VRX_GCMD_INDEXED_BATCHABLE = 1u << 0,
-	/** Gather logical sequence and original local instance ID after the matrix index. */
+	/** Gather logical sequence and original local instance ID after the payload byte offset. */
 	VRX_GCMD_INDEXED_LOGICAL_IDS = 1u << 1,
 } vrx_gcmd_indexed_flags_t;
 
@@ -26,6 +26,7 @@ typedef struct {
 	uint32_t           instance_count; /**< Positive number of consecutive records. */
 	/** Combination of @ref vrx_gcmd_indexed_flags_t values. */
 	uint32_t flags;
+	uint32_t instance_owner; /**< Original instance reservation from vrx_gring_slice_t, also for subranges. */
 } vrx_gcmd_indexed_t;
 
 /** @brief Non-indexed draw payload carrying one inline model matrix. */

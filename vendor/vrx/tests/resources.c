@@ -76,6 +76,7 @@ static void test_indexed_pins(void)
 	vrx_encoder_t      worker = vrx_frame_encoder(&frame, 0);
 	vrx_gcmd_indexed_t draw   = {
 	  .geometry       = {.vertices = {v, 0, 12}, .indices = {i, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3, .vertex_stride = 4},
+	  .instance_owner = matrices.instance_owner,
 	  .instances      = matrices.destination,
 	  .instance_count = 1};
 	assert(vrx_encoder_indexed(worker, (vrx_draw_t){0}, &draw));
@@ -189,6 +190,7 @@ static vrx_gcmd_indexed_t dynamic_draw(void)
 	.index_format  = VRX_INDEX_U16,
 	.count         = 3,
 	},
+	.instance_owner = matrices.instance_owner,
 	.instances      = matrices.destination,
 	.instance_count = 1,
 	};

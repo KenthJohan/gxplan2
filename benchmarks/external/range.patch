@@ -1,7 +1,6 @@
 --- a/backend/validate.c
 +++ b/backend/validate.c
-@@ -319,3 +319,4 @@
- 						goto invalid;
-+					owner = (vrx_useful_range_t){0};
- 					if (!vrx_matrix_owned(plan, inputs.instances, indices[i].index, &owner))
- 						return "Invalid VRX instance ownership or layout";
+@@ -322,2 +322,3 @@
+ 					const vrx_instance_record_t *record = records + i;
++					owner = (vrx_owner_cache_t){0};
+ 					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner))

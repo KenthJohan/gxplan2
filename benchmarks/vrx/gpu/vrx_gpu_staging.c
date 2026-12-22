@@ -134,7 +134,7 @@ static void draw(const series_t *s, vrx_backend_t *b, observation_t *r)
 			}
 	}
 	uint64_t filled = SDL_GetTicksNS();
-	record(vrx_frame_encoder(&frame, 0), s->scene, n, persistent ? meshes[0] : v[0].destination, persistent ? meshes[1] : i[0].destination, m[0].destination);
+	record(vrx_frame_encoder(&frame, 0), s->scene, n, persistent ? meshes[0] : v[0].destination, persistent ? meshes[1] : i[0].destination, m, group);
 	r->record  = SDL_GetTicksNS() - filled;
 	r->reserve = allocated - start;
 	r->fill    = filled - allocated;
@@ -252,7 +252,7 @@ static void check_draw(const series_t *s, vrx_backend_t *b, const uint8_t *data)
 	for (unsigned j = 0; j < n; j++) {
 		unsigned        rank  = offsets[s->scene == PHASES ? j % 4 : material_id(order, j)]++;
 		const uint32_t *entry = records + 4 * rank;
-		CHECK(entry[0] == b->ring.frame_index * (b->ring.uploads->limits.storage_bytes / 64) + j && !(entry[1] | entry[2] | entry[3]));
+		CHECK(entry[0] == b->ring.frame_index * b->ring.uploads->limits.storage_bytes + j * 64 && !(entry[1] | entry[2] | entry[3]));
 	}
 }
 

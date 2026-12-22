@@ -62,8 +62,9 @@ vrx_validated_frame_t *validated)
 	    !vrx_registry_active(backend->resources, list->ring, list->generation) ||
 	    plan->state != VRX_FROZEN || list->plan_revision != plan->revision || list->staging_size != plan->used.staging)
 		return "Stale VRX frame command list";
-	vrx_pipeline_inputs_t inputs = {0};
-	vrx_useful_range_t    owner  = {0};
+	vrx_pipeline_inputs_t inputs    = {0};
+	vrx_owner_cache_t     owner     = {0};
+	uint32_t              selection = 0, local = 0;
 	vrx_validated_frame_t result = {.list = list, .slot = backend->state->slot};
 	if (vrx_uploads_empty(plan)) {
 		if (list->head)
@@ -86,7 +87,7 @@ vrx_validated_frame_t *validated)
 		COPIED } copy              = OUTSIDE;
 	uint32_t                passes = 0, operation = 0;
 	uint32_t                next_upload = 0, next_table = plan->producers.count;
-	bool                    transform_table = false, index_table = false, instance_index_offset = false;
+	bool                    payload_table = false, index_table = false, instance_index_offset = false;
 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
 	uint32_t                instance_index_base = 0;
 	size_t                  cursor              = 0;
@@ -174,7 +175,7 @@ vrx_validated_frame_t *validated)
 			pass   = true;
 			++passes;
 			pipeline = material = vertex = matrix = index = false;
-			transform_table = index_table = instance_index_offset = false;
+			payload_table = index_table = instance_index_offset = false;
 			break;
 		}
 		case VRX_T2OP_END_RENDER_PASS:
@@ -196,11 +197,11 @@ vrx_validated_frame_t *validated)
 				if (bindings)
 					result.pipelines[cmd.handle / 64] |= UINT64_C(1) << (cmd.handle % 64);
 				pipeline = true;
-				owner    = (vrx_useful_range_t){0};
+				owner    = (vrx_owner_cache_t){0};
 				samplers = (sampler_state_t){0};
 				layout   = 0;
 				material = vertex = matrix = index = false;
-				transform_table = index_table = instance_index_offset = false;
+				payload_table = index_table = instance_index_offset = false;
 			} else {
 				vrx_material_views_t views;
 				if (!pipeline || (bindings && (cmd.handle >= VRX_BINDING_SLOTS || !vrx_pool_pinned(&bindings->materials, cmd.handle))) ||
@@ -265,7 +266,7 @@ vrx_validated_frame_t *validated)
 			if (instances)
 				index_table = true;
 			else
-				transform_table = true;
+				payload_table = true;
 			break;
 		}
 		case VRX_T2OP_PUSH_MODEL_MATRIX:
@@ -293,7 +294,7 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if ((!!inputs.instances.id != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
 			    (op.op == VRX_T2OP_DRAW_INDEXED ?
-			     (!index || !transform_table || !index_table || !instance_index_offset) :
+			     (!index || !payload_table || !index_table || !instance_index_offset) :
 			     !matrix))
 				goto invalid;
 			vrx_t2cmd_bind_buffer_t binding = op.op == VRX_T2OP_DRAW_INDEXED ? index_binding : vertex_binding;
@@ -313,12 +314,26 @@ vrx_validated_frame_t *validated)
 				    table->destination_offset != (uint64_t)instance_index_base * sizeof(vrx_instance_record_t) ||
 				    table->bytes != (uint64_t)cmd.instance_count * sizeof(vrx_instance_record_t))
 					return "Invalid VRX instance-index range";
-				const vrx_instance_record_t *indices = (const void *)vrx_record_address(&backend->ring, table->source_offset);
+				const vrx_instance_record_t *records = (const void *)vrx_record_address(&backend->ring, table->source_offset);
 				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
-					if (indices[i].reserved || (layout == VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET && (indices[i].sequence || indices[i].local_id)))
+					if (selection == plan->selection_count)
 						goto invalid;
-					if (!vrx_matrix_owned(plan, inputs.instances, indices[i].index, &owner))
+					const vrx_selection_t       *input  = plan->selections + selection;
+					const vrx_instance_record_t *record = records + i;
+					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner))
 						return "Invalid VRX instance ownership or layout";
+					/* The compiler proved this entire progression fits in one
+					 * request. Reconstruct it from the frozen input, even when
+					 * the hardware draw begins partway through that input. */
+					if (record->byte_offset != input->first + local * inputs.instances.stride ||
+					    input->logical != (layout == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET) ||
+					    record->sequence != (input->logical ? input->sequence : 0) ||
+					    record->local_id != (input->logical ? local : 0) || record->reserved)
+						return "Invalid VRX instance selection";
+					if (++local == input->count) {
+						++selection;
+						local = 0;
+					}
 				}
 			}
 			instance_index_offset = false;
@@ -336,7 +351,7 @@ vrx_validated_frame_t *validated)
 		vrx_validation_cost.count[group]++;
 #endif
 	}
-	if (pass || copy || passes != plan->render_count ||
+	if (pass || copy || passes != plan->render_count || selection != plan->selection_count ||
 	    operation != plan->operation_count ||
 	    next_upload != plan->used.count || next_table != plan->used.count)
 		goto invalid;

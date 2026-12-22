@@ -79,8 +79,8 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 	vrx_geometry_t g = {.vertices = vertices.destination, .indices = indices.destination, .vertex_stride = 8, .count = 3, .index_format = VRX_INDEX_U16};
 	draw.work        = 8;
 	draw.sequence    = 0;
-	assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, m.destination, 2, 0}));
-	d = (vrx_logical_draw_t){.geometry = g, .vertices = 5, .indices = 6, .material = red_pair, .samples = (vrx_version_id_t[]){3, 3}, .instances = m.destination, .instance_version = 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
+	assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, m.destination, 2, 0, m.instance_owner}));
+	d = (vrx_logical_draw_t){.geometry = g, .vertices = 5, .indices = 6, .material = red_pair, .samples = (vrx_version_id_t[]){3, 3}, .instances = m.destination, .instance_stride = 64, .instance_version = 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
 	assert(vrx_renderer_producer_version(r, vertices.request, 5, v + 4));
 	assert(vrx_renderer_producer_version(r, indices.request, 6, v + 5));
 	assert(vrx_renderer_producer_version(r, m.request, 7, v + 6));

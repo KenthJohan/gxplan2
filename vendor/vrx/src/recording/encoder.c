@@ -225,10 +225,14 @@ static inline __attribute__((always_inline)) bool record_indexed(vrx_encoder_t e
 		draw_error = "Missing VRX draw payload";
 		return false;
 	}
+	if (cmd->instance_owner >= (1u << 30) || (cmd->flags & ~(VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS))) {
+		draw_error = "Invalid VRX instance owner or indexed flags";
+		return false;
+	}
 	vrx_indexed_packet_t *out = reserve_packet(encoder, draw, managed, VRX_INDEXED, sizeof(*out), &cmd->geometry, &cmd->instances);
 	if (!out)
 		return false;
-	*out = (vrx_indexed_packet_t){cmd->geometry, cmd->instances.byte_offset, cmd->instances.byte_size, cmd->instance_count, cmd->flags};
+	*out = (vrx_indexed_packet_t){cmd->geometry, cmd->instances.byte_offset, cmd->instances.byte_size, cmd->instance_count, cmd->instance_owner, cmd->flags};
 	return true;
 }
 

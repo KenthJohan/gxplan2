@@ -95,3 +95,10 @@ This checks portable traces, shader hashes, both backends in both modes,
 upload counters, command and output hashes and retirement. The audit
 reports compiler peak separately from equivalence checks. Historical
 builder allocation probes stay in the archived builds.
+
+For [7H.3](../../../../docs/benchmarks/instance-addressing.md#correctness),
+`current.sh` also compares raw `.records` files between backends and saves
+their hashes. The historical `.bin` comparison requires 64-byte alignment
+and converts only the first word of each generated record into a matrix
+index. It verifies the old shader hashes after undoing that conversion
+in the indexed vertex shader. The actual shaders have separate hashes.

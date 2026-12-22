@@ -97,10 +97,10 @@ typedef struct {
 } mesh_buffers_t;
 
 typedef struct {
-	const scene_t     *scene;
-	mesh_buffers_t     buffers;
-	vrx_buffer_slice_t instances;
-	vrx_encoder_t      encoder;
+	const scene_t    *scene;
+	mesh_buffers_t    buffers;
+	vrx_gring_slice_t instances;
+	vrx_encoder_t     encoder;
 	float (*matrices)[16];
 	uint16_t worker;
 	uint64_t elapsed;
@@ -131,7 +131,8 @@ static void *record(void *arg)
 		.count         = 3,
 		},
 		.instance_count = 1,
-		.instances      = {job->instances.buffer, job->instances.byte_offset + id * VRX_TRANSFORM_BYTES, VRX_TRANSFORM_BYTES},
+		.instance_owner = job->instances.instance_owner,
+		.instances      = {job->instances.destination.buffer, job->instances.destination.byte_offset + id * sizeof(float[16]), sizeof(float[16])},
 		.flags          = (ordered || s->kind == DIRECT) ? 0 : VRX_GCMD_INDEXED_BATCHABLE,
 		};
 		assert(vrx_encoder_indexed(job->encoder, meta, &draw));
@@ -190,7 +191,7 @@ static targets_t produce(const scene_t *s, vrx_frame_t *frame, vrx_gring_allocat
 	}
 	assert(vrx_gring_alloc(ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->n, {1, 64, 64}}, &slice));
 	for (uint16_t w = 0; w < s->workers; ++w)
-		p->jobs[w] = (job_t){.scene = s, .buffers = buffers, .instances = slice.destination, .encoder = vrx_frame_encoder(frame, w), .matrices = slice.cpu_ptr, .worker = w};
+		p->jobs[w] = (job_t){.scene = s, .buffers = buffers, .instances = slice, .encoder = vrx_frame_encoder(frame, w), .matrices = slice.cpu_ptr, .worker = w};
 	uint64_t launched = SDL_GetTicksNS();
 	if (persistent) {
 		assert(dispatch(&p->pool, s->workers, record_worker, p->jobs));
@@ -235,7 +236,7 @@ static void reference_bytes(const scene_t *s, const uint32_t *order, uint8_t *by
 	}
 	for (uint32_t i = 0; i < s->n; ++i) {
 		float                 model[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (float)i, 0, 0, 1};
-		vrx_instance_record_t instance  = {.index = order[i]};
+		vrx_instance_record_t instance  = {.byte_offset = order[i] * 64};
 		if (s->kind == ALPHA || s->kind == PAINTER) {
 			model[12] = 0;
 			model[14] = (float)i / s->n;
@@ -354,7 +355,7 @@ const uint8_t *expected, uint8_t *storage, bool reference, mesh_buffers_t mesh_b
 				assert(pipeline == pipeline_id(s->kind, id));
 				vrx_instance_record_t instance;
 				memcpy(&instance, storage + base++ * sizeof(instance), sizeof(instance));
-				assert(instance.index == id);
+				assert(instance.byte_offset == id * 64);
 			}
 			break;
 		}

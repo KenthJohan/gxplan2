@@ -59,7 +59,7 @@ const SDL_GPUBufferRegion *destination, bool cycle)
 		assert(((const float *)bytes)[0] == 1 && ((const float *)bytes)[32] == 3);
 		const vrx_instance_record_t *indices = (const vrx_instance_record_t *)(bytes + 384);
 		for (unsigned i = 0; i < 6; ++i)
-			assert(indices[i].index == i);
+			assert(indices[i].byte_offset == i * 64);
 	} else if (!submissions)
 		assert(!memcmp(bytes, "\1\2\3\0", 4));
 	++uploads;
@@ -227,6 +227,7 @@ int main(void)
 	.count         = 3,
 	},
 	.instance_count = 2,
+	.instance_owner = transform_a.instance_owner,
 	.instances      = transform_a.destination,
 	};
 	vrx_gcmd_array_t array = {
@@ -237,6 +238,7 @@ int main(void)
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = TEST_ARRAY_PIPELINE, .pass = 22, .phase = 1}, &array));
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 22}, &indexed));
 	indexed.instances             = transform_b.destination;
+	indexed.instance_owner        = transform_b.instance_owner;
 	indexed.geometry.indices      = (vrx_buffer_slice_t){indices, 4, 20};
 	indexed.geometry.index_format = VRX_INDEX_U32;
 	indexed.geometry.count        = 5;

@@ -56,6 +56,7 @@ static void test_churn(churn_observer_t observe)
 		memset(matrices.cpu_ptr, j, 64 * n);
 		vrx_gcmd_indexed_t draw = {
 		.geometry       = {.vertices = {v, 0, 12}, .indices = {i, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3, .vertex_stride = 4},
+		.instance_owner = matrices.instance_owner,
 		.instances      = matrices.destination,
 		.instance_count = 1};
 		draw.instances.byte_size = 64;

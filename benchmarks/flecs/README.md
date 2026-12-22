@@ -53,7 +53,7 @@ glslc -mfmt=c benchmarks/support/shaders/vrx_gpu_scaling.frag -o - | clang-forma
 |---|---|
 | [Vrx.h](src/Vrx.h) and [Vrx.c](src/Vrx.c) | Flecs layouts, slot updates, query spans, transform publication, extraction, camera projection and direct scene generation |
 | [pool.c](src/pool.c) | Persistent FIFO workers with two simultaneous batches, nested dispatch and a synchronous compiler executor |
-| [render.c](src/render.c) | Frame budgets, per-lane reservations, contiguous commands, compilation, submission, readbacks and clocks |
+| [render.c](src/render.c) and [pack.h](src/pack.h) | Frame budgets, per-lane reservations, contiguous commands, compilation, submission, readbacks and clocks |
 | [main.c](src/main.c) | Paired workloads and reverse case order |
 | [Test-only audit](tools/vrx_flecs_audit.c) | Replay mapped T2 transfers, independently sort the expected slots and check actual bindings and expanded records |
 | [Grid](tools/grid.c), [placement](tools/placement.c) and [controls](tools/controls.sh) | Isolate the 6G.6 regressions before measuring extraction |

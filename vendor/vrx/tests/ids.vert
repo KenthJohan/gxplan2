@@ -17,7 +17,7 @@ void main() {
     bool ok = gl_VertexIndex == int(vertex.x) && instance < 2;
 #ifndef ARRAY
     uvec4 record = records[base + instance];
-    mat4 model = models[record.x];
+    mat4 model = models[record.x / 64u];
     uvec3 expected = vertex.y == 1 ? uvec3(41,instance,0) : uvec3(0);
     if (vertex.y == 1 && record.y >= 42) {
         // This pair can be batched. Only the logical ID determines placement.

@@ -6,6 +6,13 @@ or native Vulkan with `--vulkan`. Both consume the same geometry, matrices
 and shader binaries. Each vertex shader specifies its SPIR-V and whether it
 uses the indexed storage tables or the array draw's model matrix.
 
+The [indexed shader](shaders/triangle.vert) reads a 16-byte record at
+the uniform base plus the hardware instance ID. Word zero is an absolute
+byte offset in frame storage. The [model layout](model.h) uses 64-byte
+matrices aligned to 64, so this shader divides the offset by 64 to index
+its matrix array. The [VRX draw contract](../../vendor/vrx/README.md#draw-contract)
+also permits other record layouts.
+
 The [graph example](../../examples/flecs_render_graph/) uses
 [arrows.comp](shaders/arrows.comp) to emit nine packed [vertices](vertex.h)
 per asteroid. It reads the same model matrices as the indexed draw and a

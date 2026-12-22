@@ -44,9 +44,10 @@ static bool submit_draws(vrx_frame_t *frame, vrx_backend_t *backend, bool pair)
 			models[i][0]  = 0.6f;
 			models[i][12] = i ? 0.5f : -0.5f;
 		}
-		cmd.instances = transform.destination;
-		cmd.instances.byte_offset += i * VRX_TRANSFORM_BYTES;
-		cmd.instances.byte_size = VRX_TRANSFORM_BYTES;
+		cmd.instances      = transform.destination;
+		cmd.instance_owner = transform.instance_owner;
+		cmd.instances.byte_offset += i * sizeof(float[16]);
+		cmd.instances.byte_size = sizeof(float[16]);
 		if (!vrx_encoder_indexed(vrx_frame_encoder(frame, 0), (vrx_draw_t){.sequence = i}, &cmd))
 			return SDL_SetError("VRX frame is full");
 	}

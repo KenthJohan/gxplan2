@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Called by history.sh in a fresh directory, independent of bgfx. Only allocation uses the working tree.
+# Called by history.sh in a fresh directory, independent of bgfx. Only instances uses the working tree.
 set -euo pipefail
 out=$(realpath "$1")
 experiment=$2
@@ -42,12 +42,30 @@ validation_build() (
     cd "$dir"
     patch -s -F0 -d "$src" -p1 < "$tools/validation.patch"
     cp "$tools"/validation.{c,h} "$src/"
-    cmp "$tmp/support/rendering/triangle_vert.h" support/rendering/triangle_vert.h
+    if [[ $experiment == instances ]]; then
+        python3 -B "$tools/instances/prepare.py" "$name"
+        cp "$tools/instances/producer.h" "$src/"
+        sed 's/triangle_vert/native_vert/' support/rendering/triangle_vert.h > "$src/native_vert.h"
+        flags+=(-DVRX_SELECTION_AUDIT)
+        case $name in
+            7g) flags+=(-DVRX_BITMAP); sed -i "s/\\.instances/\\.transforms/g" "$src/producer.h" ;;
+            matrix) ;;
+            *) flags+=(-DVRX_BYTES) ;;
+        esac
+        case $name in
+            owner|frozen) flags+=(-DVRX_OWNER) ;;
+        esac
+        if [[ $name == owner ]]; then
+            patch -s -F0 -d "$lib" -p1 < "$tools/instances/owner.patch"
+        fi
+    else
+        cmp "$tmp/support/rendering/triangle_vert.h" support/rendering/triangle_vert.h
+    fi
     cmp "$tmp/benchmarks/flecs/src/scaling_spv.h" benchmarks/flecs/src/scaling_spv.h
     sha256sum support/rendering/triangle_vert.h benchmarks/flecs/src/scaling_spv.h
     flags+=(-DNDEBUG -DFLECS_NDEBUG -DVRX_DIRECT_VULKAN -pthread -Ivendor/vrx/include -I"$flecs" -I"$out")
     local wraps=(-Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
-    if [[ $experiment == allocation ]]; then
+    if [[ $experiment == allocation || $experiment == instances ]]; then
         # Both builds record one input per object. Only the compiler may batch.
         sed -i '/^static bool record_range(/,/^}/ { /if (s->resident)/,+2d; }' "$src/sdl.c"
         sed -i '/measuring->validate =/a\    measuring->validation.compiler_validation_ns = list->stats.validate_ns;' "$src/probes.c"
@@ -127,7 +145,14 @@ validation_build() (
 )
 if [[ $experiment == allocation ]]; then
     validation_build 7g "$revision"
-    validation_build 7h2 current
+    validation_build 7h2 561ae26
+    exit 0
+fi
+if [[ $experiment == instances ]]; then
+    validation_build 7g 781a1ad
+    for name in matrix bytes next; do validation_build "$name" 561ae26; done
+    validation_build owner current
+    validation_build frozen current
     exit 0
 fi
 validation_build 6l c505bb3f66e6fbfb0bd9eb506002181922f6ed34

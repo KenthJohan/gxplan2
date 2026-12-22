@@ -110,6 +110,7 @@ typedef struct {
 	Binding            binding;
 	unsigned           phase, depth;
 	Matrix             model;
+	uint32_t           instance_owner;
 	vrx_buffer_slice_t slice;
 } Instance;
 typedef struct {

@@ -156,7 +156,7 @@ static void check_plan(const vrx_t2cmd_list_t *list, unsigned base, bool referen
 				CHECK(rank < MAX_INPUT);
 				const object_t *o = ordered + rank++;
 				CHECK(o->meta.phase == p && first->interval == o->interval && first->mesh == o->mesh && first->meta.material == o->meta.material);
-				CHECK(rows[k].index == base + o->meta.sequence);
+				CHECK(rows[k].byte_offset == base + 64 * o->meta.sequence);
 			}
 			CHECK(!reference || batch->instances == 1);
 		}
@@ -236,17 +236,17 @@ vrx_frame_t *frame, vrx_t2cmd_list_t *list, unsigned *number, scene_case_t scene
 		uint64_t      ready = SDL_GetTicksNS();
 		vrx_encoder_t e     = vrx_frame_encoder(frame, 0);
 		if (sweep)
-			record(e, UNIQUE, n, v.destination, i.destination, m.destination);
+			record(e, UNIQUE, n, v.destination, i.destination, &m, n);
 		else
 			for (unsigned j = 0; j < n; j++) {
-				vrx_gcmd_indexed_t draw = grid_draw(j, objects[j].mesh, v.destination, i.destination, m.destination);
+				vrx_gcmd_indexed_t draw = grid_draw(j, objects[j].mesh, v.destination, i.destination, m);
 				CHECK(vrx_encoder_indexed(e, objects[j].meta, &draw));
 			}
 		uint64_t recorded = SDL_GetTicksNS();
 		CHECK(vrx_frame_compile(frame, list, reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
 		uint64_t compiled = SDL_GetTicksNS();
 		if (k < CHECKS && !sweep)
-			check_plan(list, m.destination.byte_offset / 64, reference);
+			check_plan(list, m.destination.byte_offset, reference);
 		CHECK(vrx_backend_submit(b, list));
 		r->backend = upload_times;
 		r->prepare = ready - start;

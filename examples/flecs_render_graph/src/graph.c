@@ -83,6 +83,7 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 	field_extract(field, scale, models.cpu_ptr, vectors + 1);
 	const vrx_gcmd_indexed_t rocks = {
 	.geometry       = scene->mesh,
+	.instance_owner = models.instance_owner,
 	.instances      = models.destination,
 	.instance_count = field->count,
 	};
@@ -122,6 +123,7 @@ bool render_frame(const Scene *scene, const Field *field, Vec2 scale, bool arrow
 	.vertices         = MESH_VERTICES,
 	.indices          = MESH_INDICES,
 	.instances        = rocks.instances,
+	.instance_stride  = model_layout.stride,
 	.instance_version = MODELS,
 	.instance_count   = rocks.instance_count,
 	.handles          = {bodies.pipeline, bodies.material},

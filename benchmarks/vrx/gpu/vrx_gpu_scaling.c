@@ -99,7 +99,7 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		uint64_t          begin = SDL_GetTicksNS();
 		prepare(b, grid, &v, &i, &m);
 		uint64_t ready = SDL_GetTicksNS();
-		record(vrx_frame_encoder(frame, 0), scene, inputs, v.destination, i.destination, m.destination);
+		record(vrx_frame_encoder(frame, 0), scene, inputs, v.destination, i.destination, &m, inputs);
 		uint64_t recorded = SDL_GetTicksNS();
 #ifdef VRX_BENCH_SCHEDULING
 		CHECK(compile(frame, list, k == 0));

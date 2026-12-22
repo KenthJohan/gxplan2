@@ -4,6 +4,12 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7H.3 Instance addressing and independent validation
+
+Verified 2026-12-22 on `7652ee8` plus this change. [Contract](vendor/vrx/README.md#draw-contract) · [Results and reproduction](docs/benchmarks/instance-addressing.md) · [Paired steps and cumulative costs](docs/vrx-7h3/comparison.csv) · [Graph audit](docs/vrx-7h3/graph/audit.csv)
+
+Acceptance required matched 10k-input controls in both modes and backends, ordered and permuted reads across 1, 100 and 10k arrays, a Flecs producer, matrix and byte addressing, three lookup designs, mixed strides and exact pre-unmap rejection through splits, retries and reuse. Absolute byte offsets, checked owner IDs and a 16 B selection per live indexed packet preserved graph reads and rejected same-array and cross-array substitutions. Both backends passed all 52 graph audits, mixed 16/48/64/80 B compute and graphics checks, both eight-placement suites, 75 Flecs cases and shared checks. On Ryzen and RTX, 10k permuted arrays reached 1,831 / 1,809 FPS on SDL / Vulkan against 515 / 522 for 7H.2. One ordered shared array lost about 10% against 7H.1. [Follow-up](TODO.md#follow-up-from-7h3). The optional bgfx toolchain was unavailable. [7H.4](TODO.md#7h4-compact-asteroid-data-and-integrated-verification) remains open.
+
 ## 7H.2 Unified frame allocation and layout ownership
 
 Verified 2026-12-22 on `441c529` plus this change. [Contracts](vendor/vrx/README.md#frame-allocation) · [Results and reproduction](docs/benchmarks/frame-allocation.md) · [Paired validation](docs/vrx-7h2/gpu/pairs.csv) · [Graph audit](docs/vrx-7h2/graph/audit.csv) · [CPU controls](docs/vrx-7h2/cpu/summary.csv)

@@ -206,7 +206,7 @@ the same API to unregister it. External GPU work is outside this accounting.
   Producer uploads and generated tables precede rendering in both paths.
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
-  A pinned indexed packet stores instance offset and length. Its unique frame
+  A pinned indexed packet stores instance owner, byte offset and length. Its unique frame
   storage identity comes from the sealed generation.
 - **T2** contains ordered executable copies, dispatches, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
@@ -369,7 +369,7 @@ logical draws in increasing sequence, continuing across groups of the
 same phase. Supply the draw's sequence, instance count, indexed flags,
 ordering flags and either low-level binding slots or managed handles.
 Compilation matches every packet, including culled work, against one
-declaration. It checks full geometry, instance slices and sampled views
+declaration. It checks full geometry, instance slices, declared strides and sampled views
 in slot order. Array draws have no instance slice or indexed flags.
 Use one group per ordering interval and isolate effects. A group's phase
 policy controls sorting. Only individually permitted draws can batch.
@@ -490,7 +490,7 @@ indexed draw (including each split). Budget alignment and tail padding in both s
 | Mapped staging | `staging_bytes` | One fenced transfer buffer per slot, shared or partitioned as below |
 | Vertex input | `vertex_bytes` | Separate linear partition per slot, four-byte minimum |
 | Index input | `index_bytes` | Separate linear partition per slot, four-byte minimum even for 16-bit indices |
-| Graphics storage | `storage_bytes` | Separate linear partition per slot, four-byte minimum, 64 for matrices and 16 for instance records |
+| Graphics storage | `storage_bytes` | Separate linear partition per slot, four-byte minimum, application alignment for payloads and 16 for generated records |
 
 ```c
 vrx_frame_limits_t limits = {
@@ -534,6 +534,10 @@ consume nothing. Write `destination.byte_size` bytes at `cpu_ptr`. VRX
 initializes the last partial transfer word before returning. The transfer
 rounds up to four bytes. Gaps never transfer. Draws cannot use gaps or
 tails. GPU byte offsets include the slot base and cannot locate CPU bytes.
+For instance data, retain the returned nonzero `instance_owner` alongside
+the destination. This one-based index names an original instance reservation
+in this generation. Other kinds return zero. For a block, add the element
+index to the first instance owner as well as the request index.
 
 For independent writes, `vrx_gring_alloc_block` reserves multiple equal
 arrays atomically. Each has one request, useful length and tail. Add
@@ -588,12 +592,12 @@ if (!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, sizeof
     return false;
 memcpy(v.cpu_ptr, vertices, sizeof(vertices));
 memcpy(i.cpu_ptr, indices, sizeof(indices));
-memcpy(m.cpu_ptr, matrix, VRX_TRANSFORM_BYTES);
+memcpy(m.cpu_ptr, matrix, models.stride);
 vrx_gcmd_indexed_t draw = {
     .geometry = {.vertices = v.destination, .indices = i.destination,
                  .vertex_stride = sizeof(vertices[0]), .index_format = VRX_INDEX_U16,
                  .count = sizeof(indices) / sizeof(indices[0])},
-    .instances = m.destination, .instance_count = 1
+    .instances = m.destination, .instance_owner = m.instance_owner, .instance_count = 1
 };
 vrx_encoder_t worker = vrx_frame_encoder(&frame, 0);
 if (!vrx_encoder_indexed(worker, (vrx_draw_t){.pass = 7, .sequence = 42}, &draw))
@@ -617,7 +621,8 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
    snapshot before partitioning and ordering. Sequence, boundary and effect
    checks use phase order. Binding state is checked against emitted T2. Phase plans
    have independent scratch and results. The compiler reserves tables in scheduled
-   pass and phase order, gathers records into those ranges, freezes the requests,
+   pass and phase order, snapshots ordered indexed inputs, gathers records into
+   those ranges, freezes the requests,
    plans physical copies and finally emits T2. Draw-free passes execute their live attachment operations.
    Recording and allocation stay closed after failure. Compiler reservations
    roll back on failure. Retry with the same sealed inputs or cancel and begin
@@ -702,12 +707,16 @@ permission below covers record-preserving splits and combinations only.
 Counts and instance counts must be positive. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
 
 Set `instances` to a buffer slice within one current instance reservation.
+Copy its one-based `instance_owner` unchanged even for a subrange.
+For a block, add the element index to the first owner. An owner is local to
+the allocation generation and is meaningful only with its storage slice.
 The encoder authenticates the storage handle. The compiler checks the
 complete slice against the original request and pipeline before culling
 or batching. Adjacent reservations remain distinct after physical merging.
 Ordinary storage never qualifies. The slice starts on a record boundary
 and contains whole records for at least `instance_count` instances. Graph
-draws select `instance_version` and read exactly the first `instance_count`
+draws declare `instance_stride` matching the pipeline, select
+`instance_version` and read exactly the first `instance_count`
 records of that slice. A selected copy or compute result may replace those
 bytes without changing the allocation layout or generation.
 
@@ -717,21 +726,22 @@ and stores it beside the native handle in `vrx_sdlgpu_pipeline_t`.
 Vulkan uses the `instances` field on its description and borrowed entry.
 Use an all-zero layout for array pipelines. The ID names the application's
 shader interpretation. VRX compares all three fields independently of
-logical ID flags. Allocation accepts other strides, but indexed execution
-currently requires 64-byte records at absolute 64-byte boundaries for the
-matrix shader. Initialize every referenced matrix. Submission checks each
-stored index against the active reservation and bound pipeline again.
+logical ID flags. Stride is positive and preserves alignment. Record
+boundaries are relative to the reservation origin, including when the slot
+base is not divisible by the stride. Initialize every selected record.
+Submission checks each actual byte address against the original owner
+and bound pipeline while the writer mapping is still live.
 
 Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
-slot 0. Indexed shaders bind frame storage in vertex slots 0 (matrices) and 1
+slot 0. Indexed shaders bind frame storage in vertex slots 0 (application payloads) and 1
 (instance records). Vertex uniform 0 supplies the uint32 base record. Fetch
 record `base + gl_InstanceIndex`. Each record has four uint32 words.
 
 | Indexed shader contract | Record words in order |
 |---|---|
-| Default | Absolute matrix index, zero, zero, zero |
-| `VRX_GCMD_INDEXED_LOGICAL_IDS` | Absolute matrix index, logical sequence, instance within input, zero |
+| Default | Absolute payload byte offset, zero, zero, zero |
+| `VRX_GCMD_INDEXED_LOGICAL_IDS` | Absolute payload byte offset, logical sequence, instance within input, zero |
 
 Use a pipeline that consumes the declared layout. The logical ID layout
 preserves the original zero-based local ID even across splits. Sequence IDs
@@ -839,12 +849,16 @@ a gap, overlap or pass boundary. The backend checks each T2 upload
 against whole requests in the frozen order. Instance validation
 uses the original generated request indices in both modes. It checks every
 record in the actual writer mapping, including reserved fields, layout and
-typed instance ownership, even when generation checks run. Logical sequence
-and local ID words carry application data in the logical layout.
-Submission has no independent copy of the selected matrix index.
-The [two-view test](tests/integration.c) demonstrates the limit in both
-modes. Replacing the first group's index 0 with the last group's owned
-index 3 passes validation. Unowned index 4 fails.
+typed instance ownership, even when generation checks run. The frozen
+plan retains ordered input selections independently of generated bytes and
+application memory. One 16-byte CPU entry per live indexed packet stores
+the owner, logical ID mode, count, first offset and sequence. A separate
+walk of ordered packets builds these entries during table allocation.
+Submission advances a local counter across draw boundaries. Each record
+must select the exact intended byte offset,
+sequence and local ID, including across splits. Unused words must be zero.
+Recompilation replaces the selections with the generated suffix. Cancellation
+invalidates both. See the [two-view substitution tests](tests/integration.c).
 The baseline also executes individual logical writes in a CPU reference
 and checks their destination bytes against the replayed transfers. Never
 reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
@@ -860,7 +874,7 @@ and each generated instance table. Useful bytes exclude padding and gaps. Transf
 bytes sum T2 uploads including initialized tails and scheduled device copies. Peak bytes
 cover occupied T1 packets, compiler references and scratch, phase ranges,
 staging high water per active partition, upload records, any frozen
-order indices, useful ranges, instance ownership entries, phase
+order indices, useful ranges, instance ownership entries, frozen selections, phase
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
 all recorded inputs, the work name index, live physical declarations,
 and the frozen sequence including original copy ranges and dispatch bindings.
@@ -956,8 +970,11 @@ Vulkan headers and loader, the Khronos validation layer, a display with a
 resizable surface, SDL GPU with SPIR-V and a linker supporting GNU --wrap.
 The tests compare full images across backends and modes, check shader IDs,
 pass loads, sampler changes, batching and slot reuse.
-The [graph image fixture](tests/support/graph_images.h) checks an interrupted phase against
-the explicit image, followed by a clear and a culled frame. The
+The [graph image fixture](tests/support/graph_images.h) rejects same-array
+and cross-array substitutions before unmap and checks an interrupted phase
+against the explicit image, followed by a clear and a culled frame. The
+[mixed-layout fixture](tests/support/instance_images.h) checks compute writes
+and indexed reads of 16, 48, 64 and 80-byte records across slot reuse. The
 [scheduled copy fixture](tests/support/copy_images.h) checks intermediate
 pixels, final bytes, preserved gaps, copy-only submissions and same-buffer
 dependencies. The [compute fixture](tests/support/compute_images.h) reads
@@ -973,7 +990,7 @@ On devices with coherent host-visible device-local memory, run
 `bash vendor/vrx/tests/run.sh --placement` for the additional offscreen
 tests. These compile the generation checks and exercise every private
 placement in both modes. The fixture checks versioned host and generated
-ranges against the same expected layout, injects invalid matrix ownership
+ranges against the same expected layout, injects invalid instance ownership
 during generation, mutates records and T2 ranges before submission, and
 checks retry, cancellation, a failed fence wait, shader IDs, complete images
 and byte-for-byte storage readback across three slots. VRX-owned GPU buffers support both transfer directions.

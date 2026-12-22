@@ -55,7 +55,7 @@ unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatte
 		if (scatter_matrices)
 			((Matrix *)storage)[dest] = s->items[j].model;
 		else
-			memcpy((uint32_t *)storage + 16 * n + 4 * dest, (uint32_t[]){j, 0, 0, 0}, 16);
+			memcpy((uint32_t *)storage + 16 * n + 4 * dest, (uint32_t[]){j * 64, 0, 0, 0}, 16);
 	}
 	if (s->controls.material_order)
 		REQUIRE(used == MESHES && MESHES % TEXTURES == 0);
@@ -69,7 +69,7 @@ unsigned plan_draws(const SceneInput *s, Draw *draws, void *storage)
 	if (s->resident && (s->kind == VARIED || s->kind == ROCKS))
 		return bin_opaque(s, draws, storage, false);
 	for (unsigned j = 0; j < n; j++)
-		memcpy(records + 4 * j, (uint32_t[]){j, 0, 0, 0}, 16);
+		memcpy(records + 4 * j, (uint32_t[]){j * 64, 0, 0, 0}, 16);
 	if (s->resident && s->kind == MIXED) {
 		unsigned unique = n / 5;
 		for (unsigned i = 0; i < unique; ++i)

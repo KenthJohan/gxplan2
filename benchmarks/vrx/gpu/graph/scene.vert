@@ -11,7 +11,7 @@ layout(set=1,binding=0) uniform Base { uint base; };
 void main() {
 #ifndef ARRAY
     uvec4 record = records[base + gl_InstanceIndex];
-    mat4 model = models[record.x];
+    mat4 model = models[record.x / 64u];
 #endif
     gl_Position = vec4(point + model[3].xy,0,1);
     valid = model[0].x;

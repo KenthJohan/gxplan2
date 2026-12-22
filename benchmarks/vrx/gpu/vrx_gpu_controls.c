@@ -114,6 +114,7 @@ static void draw_grid(const scene_t *s, vrx_frame_t *frame, vrx_backend_t *backe
 		.vertex_stride = sizeof(vertex_t),
 		.index_format  = VRX_INDEX_U16,
 		.count         = 3},
+		.instance_owner = m.instance_owner,
 		.instances      = {m.destination.buffer, m.destination.byte_offset + local * sizeof(matrix), sizeof(matrix)},
 		.instance_count = 1,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE,
@@ -204,10 +205,10 @@ SDL_GPUTransferBuffer *download, uint32_t *reference, bool first, uint8_t seed)
 		unsigned compare = PIXELS * 4;
 		if (s->kind == MIXED) {
 			compare += 146 * DRAWS;
-			/* Absolute matrix indices include the slot. Check and normalize. */
+			/* Absolute byte offsets include the slot. Check and normalize. */
 			const uint32_t *records = (const uint32_t *)(data + compare - 16 * DRAWS);
 			for (unsigned j = 0; j < DRAWS; ++j) {
-				CHECK(records[4 * j] == backend->ring.frame_index * (backend->ring.uploads->limits.storage_bytes / 64) + j);
+				CHECK(records[4 * j] == backend->ring.frame_index * backend->ring.uploads->limits.storage_bytes + j * 64);
 				CHECK(!(records[4 * j + 1] | records[4 * j + 2] | records[4 * j + 3]));
 			}
 			compare -= 16 * DRAWS;

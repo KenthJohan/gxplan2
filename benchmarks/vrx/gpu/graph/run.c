@@ -133,11 +133,11 @@ static void record(scene_t s, float camera)
 			matrix.byte_offset += 64 * i;
 			matrix.byte_size = 64;
 			flags            = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE;
-			assert(vrx_render_indexed(encoder, d, &(vrx_gcmd_indexed_t){mesh, matrix, 1, flags}));
+			assert(vrx_render_indexed(encoder, d, &(vrx_gcmd_indexed_t){mesh, matrix, 1, flags, models.instance_owner}));
 		} else
 			assert(vrx_render_array(encoder, d, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1, .model_matrix = {1}}));
 		if (!s.explicit)
-			draws[i] = (vrx_logical_draw_t){.geometry = mesh, .vertices = vertex_id + writer, .indices = index_id, .instance_version = matrices, .instances = matrix, .flags = d.flags, .sequence = d.sequence, .instance_count = 1, .indexed_flags = flags, .handles = {d.pipeline, d.material}};
+			draws[i] = (vrx_logical_draw_t){.geometry = mesh, .vertices = vertex_id + writer, .indices = index_id, .instance_stride = s.indexed ? 64 : 0, .instance_version = matrices, .instances = matrix, .flags = d.flags, .sequence = d.sequence, .instance_count = 1, .indexed_flags = flags, .handles = {d.pipeline, d.material}};
 	}
 	/* Every consumer precedes the dispatch declarations and their entry
 	 * upload. Even a removed branch has its own source reservation. */

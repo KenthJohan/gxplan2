@@ -32,6 +32,7 @@ static void Render(ecs_iter_t *it)
 
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = ctx->geometry,
+	.instance_owner = slice.instance_owner,
 	.instances      = slice.destination,
 	.instance_count = it->count,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE,

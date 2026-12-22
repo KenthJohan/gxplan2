@@ -26,17 +26,17 @@ static const uint32_t fragment_code[] =
 #include "fragment_spv.h"
 ;
 
-static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native)
+static vrx_pipeline_handle_t make_pipeline(vrx_renderer_t *r, bool native, const uint32_t *code, size_t size, vrx_layout_t layout)
 {
 	vrx_pipeline_handle_t h;
 	if (native) {
 		VkVertexInputAttributeDescription attr = {.format = VK_FORMAT_R32G32_SFLOAT};
-		assert(vrx_vulkan_pipeline(r, &(vrx_vulkan_pipeline_desc_t){.vertex = array ? array_code : indexed_code, .vertex_bytes = array ? sizeof(array_code) : sizeof(indexed_code), .fragment = fragment_code, .fragment_bytes = sizeof(fragment_code), .stride = 8, .attributes = &attr, .attribute_count = 1, .samplers = 2, .instances = array ? (vrx_layout_t){0} : (vrx_layout_t){1, 64, 64}}, &h));
+		assert(vrx_vulkan_pipeline(r, &(vrx_vulkan_pipeline_desc_t){.vertex = code, .vertex_bytes = size, .fragment = fragment_code, .fragment_bytes = sizeof(fragment_code), .stride = 8, .attributes = &attr, .attribute_count = 1, .samplers = 2, .instances = layout}, &h));
 		return h;
 	}
 	SDL_GPUDevice *d  = vrx_sdlgpu_device(r);
 	SDL_GPUShader *vs = SDL_CreateGPUShader(d, &(SDL_GPUShaderCreateInfo){
-	                                           .code = (const Uint8 *)(array ? array_code : indexed_code), .code_size = array ? sizeof(array_code) : sizeof(indexed_code), .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .num_storage_buffers = array ? 0 : 2, .num_uniform_buffers = 1});
+	                                           .code = (const Uint8 *)(code), .code_size = size, .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_VERTEX, .num_storage_buffers = layout.id ? 2 : 0, .num_uniform_buffers = 1});
 	SDL_GPUShader *fs = SDL_CreateGPUShader(d, &(SDL_GPUShaderCreateInfo){
 	                                           .code = (const Uint8 *)fragment_code, .code_size = sizeof(fragment_code), .entrypoint = "main", .format = SDL_GPU_SHADERFORMAT_SPIRV, .stage = SDL_GPU_SHADERSTAGE_FRAGMENT, .num_samplers = 2});
 	assert(vs && fs);
@@ -44,10 +44,16 @@ static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native
 	SDL_GPUVertexAttribute         attr   = {.format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2};
 	SDL_GPUColorTargetDescription  color  = {.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
 
-	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .vertex_input_state = {.vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1, .vertex_attributes = &attr, .num_vertex_attributes = 1}, .target_info = {.color_target_descriptions = &color, .num_color_targets = 1}}, array ? (vrx_layout_t){0} : (vrx_layout_t){1, 64, 64}, &h));
+	assert(vrx_sdlgpu_pipeline(r, &(SDL_GPUGraphicsPipelineCreateInfo){.vertex_shader = vs, .fragment_shader = fs, .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, .vertex_input_state = {.vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1, .vertex_attributes = &attr, .num_vertex_attributes = 1}, .target_info = {.color_target_descriptions = &color, .num_color_targets = 1}}, layout, &h));
 	SDL_ReleaseGPUShader(d, vs);
 	SDL_ReleaseGPUShader(d, fs);
 	return h;
+}
+
+static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native)
+{
+	return array ? make_pipeline(r, native, array_code, sizeof array_code, (vrx_layout_t){0}) :
+	               make_pipeline(r, native, indexed_code, sizeof indexed_code, (vrx_layout_t){1, 64, 64});
 }
 
 static SDL_GPUTexture *solid(SDL_GPUDevice *d, SDL_FColor color)
@@ -83,6 +89,9 @@ static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alter
 #include "graph_images.h"
 #include "copy_images.h"
 #include "compute_images.h"
+#ifndef VRX_TEST_PLACEMENT
+#include "instance_images.h"
+#endif
 #ifdef VRX_TEST_WINDOWS
 #include "compute_window.h"
 #endif
@@ -189,10 +198,10 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 						one.byte_offset += 64 * j;
 						one.byte_size = 64;
 						draw.sequence = 42 + j;
-						assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 1, .instances = one, .flags = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE}));
+						assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 1, .instance_owner = m.instance_owner, .instances = one, .flags = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE}));
 					}
 				} else
-					assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 2, .instances = m.destination, .flags = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0}));
+					assert(vrx_render_indexed(e, draw, &(vrx_gcmd_indexed_t){.geometry = g, .instance_count = 2, .instance_owner = m.instance_owner, .instances = m.destination, .flags = row ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0}));
 			}
 		}
 #ifdef VRX_TEST_PLACEMENT
@@ -249,6 +258,9 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	graph_images(r, draw, material(r, native, true, colors), pipeline(r, true, native), device, target, download);
 	copy_images(r, draw, device, target, download, mode);
 	compute_images(r, draw, device, target, download);
+#ifndef VRX_TEST_PLACEMENT
+	instance_images(r, draw, device, target, download);
+#endif
 	assert(vrx_renderer_destroy(r));
 }
 

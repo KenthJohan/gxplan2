@@ -74,6 +74,7 @@ static void two_views(void)
 	   .vertices                         = 10,
 	   .indices                          = 11,
 	   .instances                        = {{720}, 128, 128},
+	   .instance_stride                  = 64,
 	   .instance_version                 = 12,
 	   .instance_count                   = 1,
 	   .material                         = {samples, 1},
@@ -96,6 +97,11 @@ static void two_views(void)
 	b.instance_version = 0;
 	assert(!vrx_logical_build(&d));
 	b.instance_version = 12;
+	b.instance_stride  = 0;
+	assert(!vrx_logical_build(&d));
+	b.instance_stride = 48;
+	assert(!vrx_logical_build(&d));
+	b.instance_stride = 64;
 	for (unsigned i = 0; i < 2; ++i) {
 		vrx_logical_t *l = vrx_logical_build(&d);
 		assert(l);

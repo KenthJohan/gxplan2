@@ -1,6 +1,6 @@
 #include "test_gpu.h"
 #include "../src/resources/upload.h"
-#include "../src/vrx_t2.h"
+#include "../src/backend/internal.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <stdalign.h>
@@ -26,6 +26,7 @@ static vrx_gcmd_indexed_t indexed_draw(vrx_backend_t *backend, vrx_gring_slice_t
 	.index_format  = VRX_INDEX_U16,
 	.count         = 3,
 	},
+	.instance_owner = matrices.instance_owner,
 	.instances      = matrices.destination,
 	.instance_count = 1,
 	};
@@ -207,18 +208,19 @@ static void *allocate_transform_worker(void *arg)
 	for (int i = 0; i < ALLOCS; ++i) {
 		vrx_gring_slice_t slice;
 		assert(vrx_gring_alloc(worker->ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &slice));
-		worker->indices[i] = slice.destination.byte_offset / VRX_TRANSFORM_BYTES;
-		memset(slice.cpu_ptr, i, VRX_TRANSFORM_BYTES);
+		worker->indices[i] = slice.instance_owner - 1;
+		assert(slice.destination.byte_offset == worker->indices[i] * 64);
+		memset(slice.cpu_ptr, i, sizeof(float[16]));
 	}
 	return NULL;
 }
 
 static void test_instance_ownership(void)
 {
-	enum { CAPACITY = WORKERS * ALLOCS * VRX_TRANSFORM_BYTES };
+	enum { CAPACITY = WORKERS * ALLOCS * sizeof(float[16]) };
 	void                 *mapped = aligned_alloc(256, CAPACITY);
 	vrx_gring_allocator_t ring;
-	vrx_useful_range_t    range;
+	vrx_owner_cache_t     range  = {0};
 	vrx_frame_limits_t    limits = test_limits(CAPACITY);
 	assert(mapped && vrx_gring_allocator_init(&ring, &limits));
 	const vrx_layout_t layout = {1, 64, 64};
@@ -228,18 +230,19 @@ static void test_instance_ownership(void)
 	assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 1, 1}}, &geometry));
 	assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 64, 64}}, &generic));
 	assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &matrices));
-	uint32_t base = matrices.destination.byte_offset / VRX_TRANSFORM_BYTES;
-	assert(!vrx_instance_range(ring.uploads, layout, generic.destination.byte_offset, &range));
-	assert(vrx_instance_range(ring.uploads, layout, base * 64, &range));
+	uint32_t base = matrices.destination.byte_offset / sizeof(float[16]);
+	assert(!vrx_instance_range(ring.uploads, layout, matrices.instance_owner, generic.destination.byte_offset, &range));
+	assert(vrx_instance_range(ring.uploads, layout, matrices.instance_owner, base * 64, &range));
 	assert(range.start == base * 64 && range.end == (base + 2) * 64);
-	assert(vrx_instance_range(ring.uploads, layout, (base + 1) * 64, &range));
-	assert(!vrx_instance_range(ring.uploads, layout, (base + 2) * 64, &range));
-	assert(!vrx_instance_range(ring.uploads, layout, UINT32_MAX, &range));
+	assert(vrx_instance_range(ring.uploads, layout, matrices.instance_owner, (base + 1) * 64, &range));
+	assert(!vrx_instance_range(ring.uploads, layout, matrices.instance_owner, (base + 2) * 64, &range));
+	assert(!vrx_instance_range(ring.uploads, layout, matrices.instance_owner, UINT32_MAX, &range));
 	assert(!vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 0, {1, 64, 64}}, &matrices));
 	assert(!vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, UINT32_MAX, {1, 64, 64}}, &matrices));
 	assert(!vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, NULL));
 	assert(vrx_gring_begin(&ring, 0, mapped));
-	assert(!vrx_instance_range(ring.uploads, layout, base * 64, &range));
+	range = (vrx_owner_cache_t){0};
+	assert(!vrx_instance_range(ring.uploads, layout, matrices.instance_owner, base * 64, &range));
 	pthread_t          threads[WORKERS];
 	transform_worker_t workers[WORKERS] = {0};
 	for (int i = 0; i < WORKERS; ++i) {
@@ -252,14 +255,14 @@ static void test_instance_ownership(void)
 	uint64_t useful;
 	vrx_gring_get_usage(&ring, &requests, &useful);
 	assert(requests == WORKERS * ALLOCS);
-	assert(useful == WORKERS * ALLOCS * VRX_TRANSFORM_BYTES);
+	assert(useful == WORKERS * ALLOCS * sizeof(float[16]));
 	bool used[WORKERS * ALLOCS] = {0};
 	for (int i = 0; i < WORKERS; ++i)
 		for (int j = 0; j < ALLOCS; ++j) {
 			uint32_t index = workers[i].indices[j];
 			assert(index < WORKERS * ALLOCS && !used[index]);
 			used[index] = true;
-			assert(vrx_instance_range(ring.uploads, layout, index * 64, &range));
+			assert(vrx_instance_range(ring.uploads, layout, index + 1, index * 64, &range));
 			assert(range.start == index * 64 && range.end == (index + 1) * 64);
 		}
 	assert(ring.uploads->used.owners == WORKERS * ALLOCS);
@@ -306,11 +309,67 @@ static void test_array_transactions(void)
 	for (unsigned i = 16; i < 64; ++i)
 		assert(bytes[i] == 0x7e);
 	for (unsigned i = 1; i <= 2; ++i) {
-		vrx_useful_range_t range;
-		assert(vrx_instance_range(plan, array.layout, 64 * i, &range));
+		vrx_owner_cache_t range = {0};
+		assert(vrx_instance_range(plan, array.layout, block.first.instance_owner + i - 1, 64 * i, &range));
 		assert(range.start == 64 * i && range.end == 64 * (i + 1));
 	}
 	vrx_gring_allocator_fini(&ring);
+}
+
+/* A record aligned to 16 is not necessarily on a 48-byte boundary.
+ * Exercise cold and warm owner proofs and invalidate them on rebind. */
+static void test_relative_records(void)
+{
+	vrx_backend_t b;
+	test_backend_init(&b, 1024);
+	vrx_sdlgpu_pipeline_t pipelines[] = {
+	{(SDL_GPUGraphicsPipeline *)&gpu, {17, 48, 16}},
+	{(SDL_GPUGraphicsPipeline *)&gpu, {17, 48, 16}}};
+	vrx_sdlgpu_views(&b)->pipelines      = pipelines;
+	vrx_sdlgpu_views(&b)->pipeline_count = 2;
+	vrx_frame_t frame;
+	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 512}));
+	vrx_t2cmd_list_t   list  = {0};
+	vrx_gcmd_indexed_t cmd   = indexed_draw(&b, (vrx_gring_slice_t){0});
+	cmd.flags                = VRX_GCMD_INDEXED_BATCHABLE;
+	const uint32_t offsets[] = {256, 304, 256, 304};
+	for (unsigned bad = 0; bad <= 4; ++bad) {
+		test_begin(&b, &frame);
+		vrx_gring_slice_t pad, data;
+		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 256, 4}}, &pad));
+		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, pipelines[0].instances}, &data));
+		memset(pad.cpu_ptr, 0, 256);
+		memset(data.cpu_ptr, 0, 96);
+		assert(data.destination.byte_offset == 256);
+		cmd.instance_owner      = data.instance_owner;
+		cmd.instances           = data.destination;
+		cmd.instances.byte_size = 48;
+		for (unsigned i = 0; i < 4; i++) {
+			cmd.instances.byte_offset = i == bad ? 272 : offsets[i];
+			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = i / 2, .sequence = i}, &cmd));
+		}
+		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+			assert(vrx_frame_compile(&frame, &list, mode) == (bad == 4));
+			if (bad != 4)
+				continue;
+			vrx_version_t table;
+			assert(vrx_upload_version(&list, 2, 1, &table));
+			vrx_instance_record_t *rows = (void *)vrx_record_address(&b.ring, table.write.source);
+			for (unsigned i = 0; i < 4; i++) {
+				assert(rows[i].byte_offset == offsets[i]);
+				rows[i].byte_offset = 272;
+				assert(!vrx_backend_submit(&b, &list) && gpu.mapped);
+				assert(strstr(SDL_GetError(), "instance ownership or layout"));
+				rows[i].byte_offset = offsets[i];
+			}
+			vrx_validated_frame_t checked;
+			assert(!vrx_validate_commands(&b, &list, &checked));
+		}
+		assert(vrx_backend_cancel(&b));
+	}
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	assert(vrx_backend_fini(&b));
 }
 
 /* Equal byte spans can have unrelated layouts. Exercise unobservable work
@@ -331,7 +390,7 @@ static void test_layout_identity(void)
 	vrx_sdlgpu_views(&b)->pipeline_count = SDL_arraysize(pipelines);
 	vrx_gcmd_indexed_t cmd               = indexed_draw(&b, (vrx_gring_slice_t){0});
 	cmd.flags                            = VRX_GCMD_INDEXED_LOGICAL_IDS;
-	vrx_logical_draw_t  d                = {.geometry = cmd.geometry, .vertices = 1, .indices = 2, .instance_version = 3, .instance_count = 1, .indexed_flags = cmd.flags};
+	vrx_logical_draw_t  d                = {.geometry = cmd.geometry, .vertices = 1, .indices = 2, .instance_stride = 64, .instance_version = 3, .instance_count = 1, .indexed_flags = cmd.flags};
 	vrx_texture_view_t  color            = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_attachment_t    a                = {.view = color, .output = 4};
 	vrx_work_t          work             = {.id = 1, .render = &(vrx_render_group_t){&a, 1, &d, 1}};
@@ -347,18 +406,24 @@ static void test_layout_identity(void)
 	{VRX_ALLOC_INSTANCE, 1, {1, 64, 16}},
 	{VRX_ALLOC_INSTANCE, 2, {1, 32, 32}},
 	{VRX_ALLOC_STORAGE, 1, {0, 64, 64}}};
-	for (unsigned i = 0; i < SDL_arraysize(arrays); ++i) {
+	for (unsigned i = 0; i <= SDL_arraysize(arrays); ++i) {
 		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
 		vrx_gring_slice_t s;
-		assert(vrx_gring_alloc(&b.ring, arrays + i, &s));
+		/* Even a dead group must agree on the prefix selected for the graph. */
+		bool wrong_stride = i == SDL_arraysize(arrays);
+		d.instance_stride = wrong_stride ? 32 : 64;
+		assert(vrx_gring_alloc(&b.ring, wrong_stride ? arrays : arrays + i, &s));
 		memset(s.cpu_ptr, 0, 64);
 		assert(vrx_frame_producer_version(&frame, s.request, 3, v + 2));
 		d.instances = cmd.instances = s.destination;
+		cmd.instance_owner          = s.instance_owner;
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.work = 1}, &cmd));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 			assert(vrx_frame_compile(&frame, &list, mode) == (i == 0));
 			assert(!list.head);
-			if (i)
+			if (wrong_stride)
+				assert(strstr(vrx_logical_error(), "differs from declaration"));
+			else if (i)
 				assert(strstr(vrx_logical_error(), "pipeline layout"));
 		}
 		assert(vrx_backend_cancel(&b));
@@ -368,8 +433,9 @@ static void test_layout_identity(void)
 		vrx_gring_slice_t s;
 		assert(vrx_gring_alloc(&b.ring, arrays, &s));
 		memset(s.cpu_ptr, 0, 64);
-		cmd.instances   = s.destination;
-		vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+		cmd.instances      = s.destination;
+		cmd.instance_owner = s.instance_owner;
+		vrx_encoder_t e    = vrx_frame_encoder(&frame, 0);
 		assert(vrx_encoder_indexed(e, (vrx_draw_t){0}, &cmd));
 		assert(vrx_encoder_indexed(e, (vrx_draw_t){.pipeline = p, .sequence = 1}, &cmd));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)
@@ -384,7 +450,8 @@ static void test_layout_identity(void)
 			memset(s[i].cpu_ptr, 0, 64);
 		}
 		for (unsigned i = 0; i < 2; ++i) {
-			cmd.instances = s[i].destination;
+			cmd.instances      = s[i].destination;
+			cmd.instance_owner = s[i].instance_owner;
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = i, .sequence = i}, &cmd));
 		}
 		assert(vrx_frame_compile(&frame, &list, mode));
@@ -393,13 +460,13 @@ static void test_layout_identity(void)
 		vrx_version_t table;
 		assert(vrx_upload_version(&list, SDL_arraysize(arrays), 5, &table));
 		vrx_instance_record_t *record   = (void *)(b.ring.mapped_base + table.write.source);
-		uint32_t               original = record->index;
+		uint32_t               original = record->byte_offset;
 		for (unsigned i = 1; i < SDL_arraysize(arrays); ++i) {
-			record->index = s[i].destination.byte_offset / 64;
+			record->byte_offset = s[i].destination.byte_offset;
 			assert(!vrx_backend_submit(&b, &list) && gpu.mapped);
 			assert(strstr(SDL_GetError(), "instance ownership or layout"));
 		}
-		record->index = original;
+		record->byte_offset = original;
 		assert(vrx_backend_cancel(&b));
 	}
 	vrx_t2cmd_list_free(&list);
@@ -429,23 +496,27 @@ static void test_indexed_batch_compile(void)
 	draw.geometry.count     = 6;
 	vrx_t2cmd_list_t list;
 	vrx_t2cmd_list_init(&list);
-	draw.instances = gap.destination;
+	draw.instances      = gap.destination;
+	draw.instance_owner = gap.instance_owner;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.instances           = transform_a.destination;
+	draw.instance_owner      = transform_a.instance_owner;
 	draw.instance_count      = 3;
-	draw.instances.byte_size = 3 * VRX_TRANSFORM_BYTES;
+	draw.instances.byte_size = 3 * sizeof(float[16]);
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.instance_count    = 1;
 	draw.instances         = transform_a.destination;
+	draw.instance_owner    = transform_a.instance_owner;
 	unsigned char *staging = backend.ring.mapped_base;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 1}, &draw));
-	draw.instances = transform_b.destination;
+	draw.instances      = transform_b.destination;
+	draw.instance_owner = transform_b.instance_owner;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 2}, &draw));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	unsigned draw_count = 0, storage_bind_count = 0;
@@ -476,15 +547,17 @@ static void test_indexed_batch_compile(void)
 	assert(draw_count == 1 && instance_count == 2 && index_list_base == 12 && storage_bind_count == 2);
 	const vrx_instance_record_t *indices =
 	(const vrx_instance_record_t *)(staging + index_list_base * sizeof(vrx_instance_record_t));
-	assert(indices[0].index == transform_a.destination.byte_offset / sizeof(float[16]));
-	assert(indices[1].index == transform_b.destination.byte_offset / sizeof(float[16]));
+	assert(indices[0].byte_offset == transform_a.destination.byte_offset);
+	assert(indices[1].byte_offset == transform_b.destination.byte_offset);
 
 	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
-	draw.instances = transform_a.destination;
-	draw.flags     = 0;
+	draw.instances      = transform_a.destination;
+	draw.instance_owner = transform_a.instance_owner;
+	draw.flags          = 0;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 1}, &draw));
-	draw.instances = transform_b.destination;
+	draw.instances      = transform_b.destination;
+	draw.instance_owner = transform_b.instance_owner;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 2}, &draw));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	draw_count = 0;
@@ -502,8 +575,9 @@ static void test_indexed_batch_compile(void)
 	assert(vrx_backend_cancel(&backend));
 	test_begin(&backend, &frame);
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &transform_a));
-	draw.instances = transform_a.destination;
-	draw.flags     = VRX_GCMD_INDEXED_BATCHABLE;
+	draw.instances      = transform_a.destination;
+	draw.instance_owner = transform_a.instance_owner;
+	draw.flags          = VRX_GCMD_INDEXED_BATCHABLE;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
 	draw.geometry.vertices.byte_size = 32;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &draw));
@@ -545,8 +619,10 @@ static void test_dense_ranges(void)
 		memset(first.cpu_ptr, 0, 64);
 		memset(second.cpu_ptr, 0, 64);
 		draw.instances      = first.destination;
+		draw.instance_owner = first.instance_owner;
 		draw.instance_count = 1;
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &draw));
+		draw.instance_owner        = cases[i].offset == 64 ? second.instance_owner : first.instance_owner;
 		draw.instances.byte_offset = cases[i].offset;
 		draw.instances.byte_size   = cases[i].bytes;
 		draw.instance_count        = cases[i].count;
@@ -570,7 +646,8 @@ vrx_gring_slice_t *transform, vrx_gring_slice_t *gap)
 {
 	vrx_gring_slice_t later;
 	begin_gapped(backend, frame, transform, gap, &later);
-	valid->instances = transform->destination;
+	valid->instances      = transform->destination;
+	valid->instance_owner = transform->instance_owner;
 }
 
 static void test_validation(void)
@@ -615,12 +692,14 @@ static void test_validation(void)
 	REJECT(geometry.count, 0);
 	REJECT(instance_count, UINT32_MAX);
 	REJECT(instance_count, 0);
-	REJECT(flags, 4);
+	REJECT(instance_owner, 0);
+	REJECT(instance_owner, 2);
+	REJECT(instance_owner, 3);
 	REJECT(instances.byte_offset, 1);
-	REJECT(instances.byte_size, VRX_TRANSFORM_BYTES - 1);
+	REJECT(instances.byte_size, sizeof(float[16]) - 1);
 	REJECT(instances.byte_size, UINT32_MAX);
 	REJECT(instances, gap.destination);
-	REJECT(instances.byte_size, 3 * VRX_TRANSFORM_BYTES);
+	REJECT(instances.byte_size, 3 * sizeof(float[16]));
 	REJECT(instances.byte_offset, UINT32_MAX - 63);
 	REJECT(instances.byte_size, UINT32_MAX - 63);
 	REJECT(geometry.indices.byte_size, 4);
@@ -630,6 +709,12 @@ static void test_validation(void)
 #undef REJECT
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 
+	draw       = valid;
+	draw.flags = 4;
+	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));
+	draw                = valid;
+	draw.instance_owner = (1u << 30) | valid.instance_owner;
+	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));
 	draw                            = valid;
 	draw.geometry.indices.buffer.id = UINT64_MAX;
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
@@ -713,7 +798,7 @@ static void test_validation(void)
 			vrx_t2cmd_upload_buffer_t upload;
 			memcpy(&upload, data, sizeof(upload));
 			/* Locate the table even when its copy includes the preceding matrices. */
-			uint32_t table = 3 * VRX_TRANSFORM_BYTES;
+			uint32_t table = 3 * sizeof(float[16]);
 			if (upload.destination.buffer.id == transform.destination.buffer.id &&
 			    table >= upload.destination.byte_offset && table - upload.destination.byte_offset < upload.destination.byte_size)
 				indices = (vrx_instance_record_t *)(backend.ring.mapped_base + upload.source_offset + (table - upload.destination.byte_offset));
@@ -737,7 +822,7 @@ static void test_validation(void)
 		cursor += width;
 	}
 	assert(indices);
-	indices[0].index = 1;
+	indices[0].byte_offset = 64;
 	assert(!vrx_backend_submit(&backend, &list));
 	assert(gpu.mapped && strstr(SDL_GetError(), "instance ownership or layout"));
 	vrx_t2cmd_list_free(&list);
@@ -752,6 +837,7 @@ int main(void)
 	test_ring_threads();
 	test_instance_ownership();
 	test_array_transactions();
+	test_relative_records();
 	test_layout_identity();
 
 	test_indexed_batch_compile();

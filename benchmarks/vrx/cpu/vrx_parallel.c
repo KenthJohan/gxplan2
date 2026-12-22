@@ -83,7 +83,7 @@ static void replay(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, unsigne
 				assert(o->material == material && vertex == o->mesh * 60);
 				vrx_instance_record_t rec;
 				memcpy(&rec, list->ring->mapped_base + (base++) * sizeof(rec), sizeof(rec));
-				assert(rec.index == (extra ? seen - 1 : o->seq) && rec.sequence == o->seq && rec.local_id == (extra ? j : 0) && !rec.reserved);
+				assert(rec.byte_offset == 64 * (extra ? seen - 1 : o->seq) && rec.sequence == o->seq && rec.local_id == (extra ? j : 0) && !rec.reserved);
 			}
 		}
 	}
@@ -182,6 +182,7 @@ static void measure(test_pool_t *pool, unsigned n, unsigned phases, shape_t shap
 	      .vertex_stride         = 20,
 	      .index_format          = VRX_INDEX_U16,
 	      .count                 = 3},
+	.instance_owner = matrices.instance_owner,
 	.instances      = {matrices.destination.buffer, 0, 64},
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};

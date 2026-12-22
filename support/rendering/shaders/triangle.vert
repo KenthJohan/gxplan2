@@ -7,7 +7,7 @@ layout(set = 0, binding = 0, std140) readonly buffer TransformTable {
     mat4 models[];
 };
 struct InstanceIndex {
-    uint index;
+    uint byteOffset;
     uint padding0;
     uint padding1;
     uint padding2;
@@ -24,7 +24,7 @@ layout(set = 1, binding = 0, std140) uniform TransformIndex {
 } transform;
 
 void main() {
-    uint modelIndex = indices[transform.index + uint(gl_InstanceIndex)].index;
+    uint modelIndex = indices[transform.index + uint(gl_InstanceIndex)].byteOffset / 64u;
 #ifdef AFFINE_XY
     mat4 m = models[modelIndex];
     gl_Position = m[0] * position.x + m[1] * position.y + m[3];

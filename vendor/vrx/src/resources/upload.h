@@ -38,6 +38,19 @@ typedef struct {
 	vrx_layout_t layout;
 } vrx_instance_owner_t;
 
+/* A single pipeline and immutable generation own the cache. */
+typedef struct {
+	uint32_t id, start, end;
+} vrx_owner_cache_t;
+
+/* In ordered input space. Splitting one packet creates no extra entries. */
+typedef struct {
+	uint32_t owner : 30;
+	uint32_t logical : 1;
+	uint32_t count, first, sequence;
+} vrx_selection_t;
+_Static_assert(sizeof(vrx_selection_t) == 16, "one selection per live indexed packet");
+
 typedef struct {
 	uint32_t owners;
 	uint32_t staging;
@@ -99,6 +112,8 @@ struct vrx_upload_plan {
 	vrx_frame_usage_t     used, producers;
 	vrx_upload_request_t *requests;
 	vrx_instance_owner_t *owners;
+	vrx_selection_t      *selections;
+	uint32_t              selection_count, selection_capacity;
 	/* Only the producer prefix may need a stable permutation. Compiler
 	 * tables are already the final storage suffix in both orders. */
 	uint32_t           *order;
@@ -126,26 +141,30 @@ static inline bool vrx_alignment_valid(uint32_t a)
 	return a && a <= 256 && !(a & (a - 1));
 }
 
-/* The zero layout declares an array pipeline. Only the current shader
- * address unit can be executed until the byte-addressed ABI lands. */
+/* An all-zero layout declares an array pipeline. */
 static inline bool vrx_pipeline_layout(vrx_layout_t layout)
 {
 	if (!layout.id)
 		return !layout.stride && !layout.alignment;
-	return layout.stride == VRX_TRANSFORM_BYTES && vrx_alignment_valid(layout.alignment) && layout.alignment <= layout.stride;
+	return layout.stride && vrx_alignment_valid(layout.alignment) && !(layout.stride & (layout.alignment - 1));
 }
 
-/* Return the exact reservation, never a merged useful interval. */
-bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout, uint32_t offset, vrx_useful_range_t *range);
-
-/* The cache belongs to one immutable generation and bound pipeline.
- * Keep the shader index wide until it is known to fit a byte address. */
-static inline bool vrx_matrix_owned(const vrx_upload_plan_t *plan, vrx_layout_t layout, uint32_t index, vrx_useful_range_t *range)
+/* The index locates the candidate. A hit saves only layout and original
+ * request resolution. Every address still has to start a complete record. */
+static inline bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout,
+uint32_t id, uint32_t offset, vrx_owner_cache_t *cache)
 {
-	if (index > UINT32_MAX / VRX_TRANSFORM_BYTES)
-		return false;
-	uint32_t offset = index * VRX_TRANSFORM_BYTES;
-	return (offset >= range->start && offset < range->end) || vrx_instance_range(plan, layout, offset, range);
+	if (cache->id != id) {
+		if (id - 1 >= plan->used.owners)
+			return false;
+		const vrx_instance_owner_t *owner  = plan->owners + (id - 1);
+		vrx_layout_t                actual = owner->layout;
+		if (actual.id != layout.id || actual.stride != layout.stride || actual.alignment != layout.alignment)
+			return false;
+		const vrx_upload_request_t *r = plan->requests + owner->request;
+		*cache                        = (vrx_owner_cache_t){id, r->destination_offset, r->destination_offset + r->bytes};
+	}
+	return offset >= cache->start && offset < cache->end && (offset - cache->start) % layout.stride == 0;
 }
 
 static inline uint8_t *vrx_record_address(const vrx_gring_allocator_t *ring, uint32_t source)

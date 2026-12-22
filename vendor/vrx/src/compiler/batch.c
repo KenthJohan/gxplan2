@@ -2,7 +2,7 @@
 #include <stdlib.h>
 
 /* Within one ordered phase only. Bindings come from immutable packets;
- * different matrix ranges are the payload being gathered. */
+ * different instance ranges are the payload being gathered. */
 static bool compatible(const vrx_entry_t *first, const vrx_entry_t *next)
 {
 	const vrx_packet_t *a = first->packet, *b = next->packet;

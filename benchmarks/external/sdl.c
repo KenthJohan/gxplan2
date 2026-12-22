@@ -178,7 +178,7 @@ static void init_managed(const SceneInput *s)
 	setup_vrx(s, true, false);
 }
 
-static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b, unsigned first, unsigned count, bool batch)
+static inline void encode(vrx_encoder_t encoder, vrx_gring_slice_t m, Binding b, unsigned first, unsigned count, bool batch)
 {
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = {geometry[0].buffer, geometry[0].byte_offset + 60 * b.mesh, 60},
@@ -186,7 +186,8 @@ static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b
 	      .vertex_stride         = 20,
 	      .index_format          = VRX_INDEX_U16,
 	      .count                 = 3},
-	.instances      = {m.buffer, m.byte_offset + 64 * first, 64 * count},
+	.instances      = {m.destination.buffer, m.destination.byte_offset + 64 * first, 64 * count},
+	.instance_owner = m.instance_owner,
 	.instance_count = count,
 	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0};
 	if (renderer)
@@ -196,8 +197,8 @@ static inline void encode(vrx_encoder_t encoder, vrx_buffer_slice_t m, Binding b
 }
 
 typedef struct {
-	const SceneInput  *scene;
-	vrx_buffer_slice_t matrices;
+	const SceneInput *scene;
+	vrx_gring_slice_t matrices;
 } Recording;
 
 static bool record_range(void *arg, unsigned worker)
@@ -265,10 +266,10 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
 		for (unsigned j = 0; j < num_bins; j++) {
 			Draw d = bins[j];
-			encode(encoder, m.destination, (Binding){d.mesh, d.material}, d.first, d.count, true);
+			encode(encoder, m, (Binding){d.mesh, d.material}, d.first, d.count, true);
 		}
 	} else {
-		Recording job = {s, m.destination};
+		Recording job = {s, m};
 		if (s->pool)
 			join_batch(launch(s->pool, s->controls.workers, record_range, &job));
 		else

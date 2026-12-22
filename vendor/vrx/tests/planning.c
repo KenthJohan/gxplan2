@@ -37,6 +37,7 @@ static void planned(enum failure failure)
 	memset(vertices.cpu_ptr, 1, 24);
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = vertices.destination, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
+	.instance_owner = matrices.instance_owner,
 	.instances      = matrices.destination,
 	.instance_count = 3,
 	.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
@@ -62,7 +63,7 @@ static void planned(enum failure failure)
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 		assert(vrx_frame_compile(&frame, &a, mode) == (failure == SUCCESS));
 		if (failure != SUCCESS)
-			assert(!a.head && backend.ring.uploads->used.count == 2);
+			assert(!a.head && backend.ring.uploads->used.count == 2 && !backend.ring.uploads->selection_count);
 		uint8_t bytes[2048];
 		memcpy(bytes, backend.ring.mapped_base, a.staging_size);
 		if (failure == SUCCESS)
@@ -71,7 +72,7 @@ static void planned(enum failure failure)
 		if (failure != SUCCESS) {
 			assert(backend.ring.uploads->state == VRX_SEALED && !backend.ring.uploads->ordered);
 			assert(backend.ring.uploads->revision == (failure == EMISSION ? 2u * ((unsigned)mode + 1) : 0u));
-			assert(!b.head && !b.stats.input_draws && backend.ring.uploads->used.count == 2);
+			assert(!b.head && !b.stats.input_draws && backend.ring.uploads->used.count == 2 && !backend.ring.uploads->selection_count);
 			assert(backend.ring.uploads->used.staging == 512 + 320 && backend.ring.uploads->used.destination[VRX_FRAME_STORAGE] == 320);
 			assert(!vrx_encoder_indexed(e, (vrx_draw_t){0}, &draw));
 			continue;
@@ -79,6 +80,16 @@ static void planned(enum failure failure)
 		assert(a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
 		assert(a.staging_size == b.staging_size && !memcmp(bytes, backend.ring.mapped_base, a.staging_size));
 		vrx_validated_frame_t checked;
+		assert(!vrx_validate_commands(&backend, &b, &checked));
+		/* Eight indexed packets survive both combining and splitting.
+		 * Record ten starts the second draw of the five-instance packet. */
+		assert(backend.ring.uploads->selection_count == 8);
+		vrx_instance_record_t *rows = (void *)vrx_record_address(&backend.ring, 832);
+		assert(rows[10].local_id == 3 && rows[10].byte_offset == 192);
+		vrx_instance_record_t saved = rows[10];
+		rows[10]                    = rows[7];
+		assert(vrx_validate_commands(&backend, &b, &checked));
+		rows[10] = saved;
 		assert(!vrx_validate_commands(&backend, &b, &checked));
 		assert(b.stats.instances == 17 && b.stats.batches == (mode == VRX_COMPILE_REFERENCE ? 0u : 2u));
 		assert(b.stats.pipeline_changes == 4 && b.stats.material_changes == 4 && b.stats.buffer_changes == 13);
@@ -112,7 +123,7 @@ static void planned(enum failure failure)
 					assert(seen < 15);
 					vrx_instance_record_t rec;
 					memcpy(&rec, bytes + 512 + 320 + seen * sizeof(rec), sizeof(rec));
-					assert(rec.index == ids[seen] && rec.sequence == sequences[seen] && rec.local_id == ids[seen] && !rec.reserved);
+					assert(rec.byte_offset == 64 * ids[seen] && rec.sequence == sequences[seen] && rec.local_id == ids[seen] && !rec.reserved);
 					++seen;
 				}
 			}
@@ -142,14 +153,15 @@ static void reject_large_indivisible(void)
 	test_begin(&backend, &frame);
 	vrx_gring_slice_t matrices;
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, instances, {1, 64, 64}}, &matrices));
-	memset(matrices.cpu_ptr, 0, instances * VRX_TRANSFORM_BYTES);
+	memset(matrices.cpu_ptr, 0, instances * sizeof(float[16]));
 	vrx_gcmd_indexed_t draw = {
-	.geometry  = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
-	.instances = matrices.destination,
-	.flags     = VRX_GCMD_INDEXED_LOGICAL_IDS};
+	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
+	.instance_owner = matrices.instance_owner,
+	.instances      = matrices.destination,
+	.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS};
 	for (unsigned i = 0; i < packets; i++) {
 		draw.instance_count      = i ? 1 : largest;
-		draw.instances.byte_size = draw.instance_count * VRX_TRANSFORM_BYTES;
+		draw.instances.byte_size = draw.instance_count * sizeof(float[16]);
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = i}, &draw));
 		draw.instances.byte_offset += draw.instances.byte_size;
 	}
@@ -183,9 +195,10 @@ static void reject_indivisible(void)
 		test_begin(&backend, &frame);
 		vrx_gring_slice_t matrices;
 		assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &matrices));
-		draw.instances  = matrices.destination;
-		draw.flags      = i ? VRX_GCMD_INDEXED_BATCHABLE : 0;
-		vrx_draw_t meta = {.flags = i == 1 ? VRX_SIDE_EFFECT : 0};
+		draw.instances      = matrices.destination;
+		draw.instance_owner = matrices.instance_owner;
+		draw.flags          = i ? VRX_GCMD_INDEXED_BATCHABLE : 0;
+		vrx_draw_t meta     = {.flags = i == 1 ? VRX_SIDE_EFFECT : 0};
 		if (i == 2) {
 			vrx_gcmd_array_t array = {.geometry = {.vertices = draw.geometry.vertices, .vertex_stride = 4, .count = 3}, .instance_count = 2};
 			assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), meta, &array));
@@ -281,6 +294,7 @@ static void worker_boundaries(enum input_case which)
 		for (unsigned j = 0; j < PER; j++) {
 			vrx_gcmd_indexed_t draw = {
 			.geometry       = {.vertices = {vertices, (w % 2) * 60, 60}, .indices = {indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3},
+			.instance_owner = w < 2 ? matrices.instance_owner : tail.instance_owner,
 			.instances      = w < 2 ? matrices.destination : tail.destination,
 			.instance_count = 1,
 			.flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
@@ -364,9 +378,10 @@ static void single_phase(void)
 		memset(matrices.cpu_ptr, 0, n * 64);
 		vrx_encoder_t encoder = vrx_frame_encoder(&frame, 0);
 		for (unsigned j = n; j--;) {
-			draw.instances  = (vrx_buffer_slice_t){matrices.destination.buffer, j * 64, 64};
-			vrx_draw_t meta = {.sequence = j, .flags = j == 11 ? VRX_SIDE_EFFECT : j == 34 ? VRX_BOUNDARY_BEFORE :
-			                                                                                 0};
+			draw.instances      = (vrx_buffer_slice_t){matrices.destination.buffer, j * 64, 64};
+			draw.instance_owner = matrices.instance_owner;
+			vrx_draw_t meta     = {.sequence = j, .flags = j == 11 ? VRX_SIDE_EFFECT : j == 34 ? VRX_BOUNDARY_BEFORE :
+			                                                                                     0};
 			assert(vrx_encoder_indexed(encoder, meta, &draw));
 		}
 		assert(!vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_OPTIMIZED, &(vrx_executor_t){0}));
@@ -478,6 +493,7 @@ static void suffix_capacity(bool partitioned, bool over)
 	memset(backend.ring.mapped_base + base + 68, 0xcd, 12);
 	vrx_gcmd_indexed_t draw = {
 	.geometry       = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .indices = {test_buffer(&backend, VRX_BUFFER_INDEX, 6), 0, 6}, .index_format = VRX_INDEX_U16, .count = 3},
+	.instance_owner = matrix.instance_owner,
 	.instances      = matrix.destination,
 	.instance_count = 1};
 	for (unsigned i = 0; i < (over ? 12u : 11u); i++)

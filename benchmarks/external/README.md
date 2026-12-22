@@ -422,10 +422,19 @@ boundaries, pairing and interpretation.
 ## Frame allocation comparison
 
 Use `bash benchmarks/external/history.sh BUILD allocation` with a fresh
-build directory. This builds pinned 7G and the current sources, placing
+build directory. This builds pinned 7G and 7H.2, placing
 the two actual validators at four offsets. Run
 `python3 -B benchmarks/external/integrated.py allocation OUT BUILD`
 and `python3 -B benchmarks/external/validation.py --allocation OUT/summary.csv`
 for the paired differences. Both resident scenes keep 10k input packets.
 The shared mesh batches in the compiler. See the [matrix control](../../docs/benchmarks/frame-allocation.md)
 for affinity, flags, CPU probes and graph checks.
+
+## Instance addressing comparison
+
+The [7H.3 controls](../../docs/benchmarks/instance-addressing.md#reproduction)
+keep 10k inputs, matrix bytes and mesh bindings fixed. The [builder](validation.sh)
+uses disposable trees for the historical index and byte encodings, a next-owner
+probe and checked owner IDs with and without independent selection checks.
+The [runner](instances.py) audits both modes before timing optimized frames.
+The [report](instances/report.py) pairs by validator position, counter and run.

@@ -127,8 +127,8 @@ void audit_frame(const Frame *f)
 				REQUIRE(phase == e.phase && material == obj.binding.material && sampler == material);
 				REQUIRE(vertex == 60 * obj.binding.mesh && index == 6 * obj.binding.mesh);
 				REQUIRE(rec.sequence <= e.slot && rec.local_id == e.slot - rec.sequence && !rec.reserved);
-				REQUIRE(rec.index >= start / 64 && rec.index - start / 64 < n);
-				REQUIRE(!memcmp(storage + 64 * (rec.index - start / 64), &obj.model, sizeof obj.model));
+				REQUIRE(rec.byte_offset >= start && rec.byte_offset - start < n * 64 && !(rec.byte_offset % 64));
+				REQUIRE(!memcmp(storage + (rec.byte_offset - start), &obj.model, sizeof obj.model));
 			}
 			break;
 		}

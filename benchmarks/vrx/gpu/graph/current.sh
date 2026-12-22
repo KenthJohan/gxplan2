@@ -24,7 +24,12 @@ for suite in integration copies compute; do
         "$tests/support/test_gpu.c" "$tmp/library.o" "${libs[@]}" -o "$tmp/$suite"
     "$tmp/$suite" > "$tmp/$suite.trace"
 done
+# Prove the unit conversion is the only shader change.
+sed 's/record.x \/ 64u/record.x/' "$bench/scene.vert" > "$tmp/matrix.vert"
 cd "$tmp"
+sha256sum *_spv.h > "$out/shaders.sha256"
+mv indexed_spv.h bytes.h
+glslc -mfmt=c matrix.vert -o indexed_spv.h
 sha256sum --quiet -c "$base/shaders.sha256"
 # Omit historical workspace instrumentation columns. Keep actual compiler peak.
 head -1 "$base/audit.csv" | cut -d, -f2-19 > "$out/audit.csv"
@@ -37,6 +42,9 @@ for api in sdl vulkan; do
         tail -n +2 rows | cut -d, -f1-16 | sed "s/^/$api,$mode,/" >> "$out/audit.csv"
     done
     sed "s/  sdl-/  $api-/" "$base/outputs.sha256" | sha256sum --quiet -c -
+done
+for file in sdl-{0,1}/*.records; do
+    cmp "$file" "vulkan-${file#sdl-}"
 done
 grep '^live,' "$base/audit.csv" | cut -d, -f2-16,18-19 | sort > expected
 tail -n +2 "$out/audit.csv" | cut -d, -f1-15,17-18 | sort > actual

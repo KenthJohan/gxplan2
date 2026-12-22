@@ -8,6 +8,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 revision=63720119999eacc82e2b2ce41cddbd34192f21b6
 bench=benchmarks/vrx/cpu
 git archive "$revision" vendor/vrx/{src,tests,include} "$bench" | tar -xf - -C "$tmp"
+mkdir "$tmp/7h2"
+git archive 561ae26 vendor/vrx/{src,tests,include} "$bench" | tar -xf - -C "$tmp/7h2"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3)"
 build() {
     local name=$1 tree=$2 lib=$2/vendor/vrx
@@ -15,7 +17,7 @@ build() {
     local sources=("$lib"/src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c} "$lib/tests/support/test_gpu.c")
     local flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support")
     cc "${flags[@]}" -r "${sources[@]}" -o "$tmp/$name.o"
-    cc "${flags[@]}" "$@" "$bench/vrx_allocation.c" "$tmp/$name.o" "${libs[@]}" -o "$tmp/$name-owners"
+    cc "${flags[@]}" "$@" "$tmp/7h2/$bench/vrx_allocation.c" "$tmp/$name.o" "${libs[@]}" -o "$tmp/$name-owners"
     # Same scenes, verification and timers. Use the existing persistent pool.
     sed '/puts("scene,workers/a\
         for (size_t i = 0; i < SDL_arraysize(scenes); ++i) {\
@@ -30,7 +32,7 @@ build() {
         "$tree/$bench/vrx_upload_workers.c" "${sources[@]}" "${libs[@]}" -o "$tmp/$name-workers"
 }
 build 7g "$tmp" -DBITMAP
-build 7h2 "$PWD"
+build 7h2 "$tmp/7h2"
 for test in owners scenes workers; do
     for run in 7g-1 7h2-1 7h2-2 7g-2; do
         file="$test-$run.csv"

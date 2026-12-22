@@ -1,4 +1,4 @@
-#include "Vrx.h"
+#include "pack.h"
 #include "../../support/gpu/vrx_gpu_assets.h"
 #include <inttypes.h>
 #include <time.h>
@@ -34,13 +34,8 @@ static bool pack(void *arg, unsigned lane)
 			f->allocations[lane]++;
 			offset = 0;
 		}
-		Matrix *models = slice.cpu_ptr;
-		for (; j < end; j++, offset++) {
-			models[offset] = items[j].model;
-			items[j].slice = slice.destination;
-			items[j].slice.byte_offset += offset * sizeof(Matrix);
-			items[j].slice.byte_size -= offset * sizeof(Matrix);
-		}
+		for (; j < end; j++, offset++)
+			pack_instance(items + j, slice, offset);
 	}
 	return true;
 }
@@ -68,6 +63,7 @@ static bool record(void *arg, unsigned lane)
 		vrx_gcmd_indexed_t draw = {
 		.geometry       = {.vertices = {v.buffer, v.byte_offset + mesh * 60, 60}, .indices = {k.buffer, k.byte_offset + mesh * 6, 6}, .vertex_stride = sizeof(vertex_t), .index_format = VRX_INDEX_U16, .count = 3},
 		.instances      = i->slice,
+		.instance_owner = i->instance_owner,
 		.instance_count = end - j,
 		.flags          = VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS};
 		draw.instances.byte_size = draw.instance_count * sizeof(Matrix);

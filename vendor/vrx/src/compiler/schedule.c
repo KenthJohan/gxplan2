@@ -117,7 +117,7 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
 		}
 	}
-	/* Validation checks counts and flags and identifies all-indexed frames. Equal AND/OR proves every indexed layout agrees. */
+	/* Validation checks counts and identifies all-indexed frames. Equal AND/OR proves every indexed layout agrees. */
 	s->single_indexed   = instance_counts == 1;
 	s->batchable_layout = s->single_indexed && common_flags == layout_flags && (common_flags & VRX_GCMD_INDEXED_BATCHABLE);
 	s->grouped          = grouped;

@@ -36,6 +36,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 7G | [Flecs render graph example](benchmarks/asteroids.md) | Paused images, velocity alignment, root selection, entry transfers and frame slot reuse |
 | 7H.1 | [Command validation history](benchmarks/command-validation.md) | Five revisions, decoded operands, validation and replay, code placement and frozen matrix controls |
 | 7H.2 | [Frame allocation and layout ownership](benchmarks/frame-allocation.md) | Matched matrix controls, [reservation count and frame cost](benchmarks/frame-allocation.md#reservation-count-and-frame-cost), small writes, persistent workers and frozen graph checks |
+| 7H.3 | [Instance addressing and independent validation](benchmarks/instance-addressing.md) | Matrix and byte addressing, ordered and permuted ownership lookups, frozen selections and mixed payloads |
 
 ## Using saved samples
 
@@ -85,6 +86,7 @@ python3 -B benchmarks/tools/vrx_ordering.py docs/vrx-6d/matrix-{before,after}.cs
 | [Milestone 7F.2](vrx-7f2/repeat.csv) | Explicit frame controls alongside [integrated graph execution](benchmarks/execution.md) | 32 |
 | [Milestone 7G](vrx-7g/repeat.csv) | Unchanged explicit controls alongside the [asteroid example](benchmarks/asteroids.md) | 32 |
 | [Milestone 7H.2](vrx-7h2/repeat.csv) | Same explicit suite with [typed ownership and separate allocation probes](benchmarks/frame-allocation.md) | 32 |
+| [Milestone 7H.3](vrx-7h3/repeat.csv) | Same explicit suite with [byte offsets and independent validation](benchmarks/instance-addressing.md) | 32 |
 
 The [completion records](../TODO-DONE.md) summarize verification. All standard CPU snapshots used Linux x86-64, a Ryzen 7 7800X3D, GCC 15.3.0 with `-O2` and SDL 3.5.0. See the [runner instructions](../benchmarks/README.md#cpu-baseline) and [counter definitions](../vendor/vrx/README.md#measurements).
 

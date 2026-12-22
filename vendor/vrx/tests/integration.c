@@ -11,9 +11,9 @@ enum { FIRST = 100000,
 	RESUME   = 7,
 	DEAD     = 10 };
 typedef struct {
-	vrx_geometry_t     mesh;
-	vrx_buffer_slice_t matrices;
-	unsigned           visible[2];
+	vrx_geometry_t    mesh;
+	vrx_gring_slice_t matrices;
+	unsigned          visible[2];
 } publication_t;
 
 typedef struct {
@@ -31,18 +31,18 @@ static void *extract(void *arg)
 	for (unsigned i = 0; i < 4; ++i) {
 		if (!(tick->visible[reader->view] & (1u << i)))
 			continue;
-		vrx_buffer_slice_t matrix = tick->matrices;
+		vrx_buffer_slice_t matrix = tick->matrices.destination;
 		matrix.byte_offset += i * 64;
 		matrix.byte_size   = 64;
 		reader->draws[n++] = (vrx_logical_draw_t){
-		.geometry = tick->mesh, .vertices = 1, .indices = 2, .instances = matrix, .instance_version = 3, .sequence = 10 * (i + 1), .instance_count = 1, .flags = i == 3 ? VRX_BOUNDARY_BEFORE : 0, .indexed_flags = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
+		.geometry = tick->mesh, .vertices = 1, .indices = 2, .instances = matrix, .instance_stride = 64, .instance_version = 3, .sequence = 10 * (i + 1), .instance_count = 1, .flags = i == 3 ? VRX_BOUNDARY_BEFORE : 0, .indexed_flags = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
 	}
 	assert(n == (reader->view ? 2u : 3u));
 	while (n) {
 		const vrx_logical_draw_t *d    = reader->draws + --n;
 		vrx_work_id_t             work = reader->view ? SECOND : (n == 2 ? RESUME : FIRST);
 		vrx_draw_t                meta = {.work = work, .sequence = d->sequence, .depth = d->sequence, .flags = d->flags};
-		vrx_gcmd_indexed_t        cmd  = {d->geometry, d->instances, 1, d->indexed_flags};
+		vrx_gcmd_indexed_t        cmd  = {d->geometry, d->instances, 1, d->indexed_flags, tick->matrices.instance_owner};
 		assert(vrx_encoder_indexed(reader->encoder, meta, &cmd));
 	}
 	return NULL;
@@ -65,13 +65,13 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 	assert(list->stats.batches == (optimized ? 2u : 0u));
 	for (unsigned i = 0; i < tables; ++i) {
 		vrx_version_t v;
-		assert(vrx_upload_version(list, 1 + i, 11, &v) && v.origin == VRX_GENERATED_WRITE);
+		assert(vrx_upload_version(list, list->ring->uploads->producers.count + i, 11, &v) && v.origin == VRX_GENERATED_WRITE);
 		const vrx_instance_record_t *records = (const void *)(list->ring->mapped_base + v.write.source);
 		unsigned                     n       = optimized && i < 2 ? 2 : 1;
 		assert(v.extent.buffer.byte_size == n * sizeof(*records));
 		for (unsigned j = 0; j < n; ++j) {
 			uint32_t matrix = expected[seen++];
-			assert(records[j].index == matrix && records[j].sequence == (matrix + 1) * 10 && !records[j].local_id);
+			assert(records[j].byte_offset == matrix * 64 && records[j].sequence == (matrix + 1) * 10 && !records[j].local_id);
 		}
 	}
 	assert(seen == 5);
@@ -96,24 +96,37 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 	assert(passes == 3);
 }
 
-/* 7H.1 characterization. Ownership alone cannot distinguish the FIRST
- * selection from RESUME's valid matrix in the same reservation. */
+/* RESUME owns a valid record that FIRST did not select. */
 static void substituted_index(vrx_backend_t *b, vrx_t2cmd_list_t *list)
 {
 	vrx_version_t first;
-	assert(vrx_upload_version(list, 1, 11, &first));
+	assert(vrx_upload_version(list, list->ring->uploads->producers.count, 11, &first));
 	vrx_instance_record_t *record = (void *)(list->ring->mapped_base + first.write.source);
-	assert(record->index == 0 && record->sequence == 10);
+	assert(record->byte_offset == 0 && record->sequence == 10);
 	vrx_validated_frame_t checked;
-	record->index = 4;
-	assert(vrx_validate_commands(b, list, &checked) && gpu.mapped);
-	record->index = 3;
-	assert(!vrx_validate_commands(b, list, &checked) && gpu.mapped);
-	record->index = 0;
+	/* Byte 256 is either unowned or the first record of another array
+	 * with the same layout. Neither may replace FIRST's record zero. */
+	record->byte_offset = 4 * 64;
+	assert(!vrx_backend_submit(b, list) && gpu.mapped);
+	record->byte_offset = 3 * 64;
+	assert(!vrx_backend_submit(b, list) && gpu.mapped);
+	record->byte_offset         = 0;
+	vrx_instance_record_t saved = record[0];
+	record[0]                   = record[1];
+	record[1]                   = saved;
+	assert(!vrx_backend_submit(b, list) && gpu.mapped);
+	record[1] = record[0];
+	record[0] = saved;
+	record->sequence++;
+	assert(!vrx_backend_submit(b, list) && gpu.mapped);
+	record[0] = saved;
+	record->local_id++;
+	assert(!vrx_backend_submit(b, list) && gpu.mapped);
+	record[0] = saved;
 	assert(!vrx_validate_commands(b, list, &checked) && gpu.mapped);
 }
 
-static void views(void)
+static void views(bool adjacent)
 {
 	vrx_backend_t b;
 	test_backend_init(&b, 1024);
@@ -150,7 +163,7 @@ static void views(void)
 	assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}, &matrices));
 	memset(matrices.cpu_ptr, 0, 256);
 	publication_t tick      = {.mesh = {.vertices = {vertices, 0, 60}, .indices = {indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3},
-	     .matrices                   = matrices.destination,
+	     .matrices                   = matrices,
 	     .visible                    = {0xb, 0x6}};
 	reader_t      readers[] = {{&tick, vrx_frame_encoder(&frame, 0), a, 0}, {&tick, vrx_frame_encoder(&frame, 1), other, 1}};
 	pthread_t     workers[2];
@@ -163,9 +176,26 @@ static void views(void)
 	dead.sequence                 = 30;
 	dead.vertices                 = 8;
 	dead.geometry.vertices.buffer = unused;
-	vrx_gcmd_indexed_t hidden     = {dead.geometry, dead.instances, 1, dead.indexed_flags};
+	vrx_gcmd_indexed_t hidden     = {dead.geometry, dead.instances, 1, dead.indexed_flags, matrices.instance_owner};
 	assert(vrx_encoder_indexed(readers[1].encoder, (vrx_draw_t){.work = DEAD, .sequence = 30}, &hidden));
 	assert(vrx_frame_producer_version(&frame, matrices.request, 3, versions + 2));
+	if (adjacent) {
+		vrx_gring_slice_t second;
+		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &second));
+		assert(second.destination.byte_offset == 256 && second.instance_owner != matrices.instance_owner);
+		memset(second.cpu_ptr, 0, 64);
+		unsigned calls = 0;
+		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+			assert(vrx_compile(&frame, &parallel, mode, &(vrx_executor_t){4, &calls, reverse}, (vrx_thresholds_t){0}));
+			check_order(&parallel, mode == VRX_COMPILE_OPTIMIZED);
+			substituted_index(&b, &parallel);
+		}
+		assert(calls && vrx_backend_cancel(&b));
+		vrx_t2cmd_list_free(&parallel);
+		vrx_frame_fini(&frame);
+		assert(vrx_backend_fini(&b));
+		return;
+	}
 	assert(!versions[2].write.revision && !vrx_frame_producer_version(&frame, 1, 3, versions + 2));
 	assert(vrx_buffer_release(b.resources, unused) && vrx_buffer_release(b.resources, vertices) && vrx_buffer_release(b.resources, indices));
 	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
@@ -258,7 +288,7 @@ static void declarations(void)
 	vrx_sdlgpu_views(&b)->material_count  = 1;
 	vrx_version_t old                     = {0};
 	for (unsigned test = COUNT; test <= VALID; ++test) {
-		vrx_logical_draw_t  d     = {.sequence = 5, .instance_count = 1, .vertices = 1, .indices = 2, .instance_version = 3, .material = {&sample, 1}, .samples = &(vrx_version_id_t){4}, .indexed_flags = VRX_GCMD_INDEXED_BATCHABLE};
+		vrx_logical_draw_t  d     = {.sequence = 5, .instance_count = 1, .vertices = 1, .indices = 2, .instance_stride = 64, .instance_version = 3, .material = {&sample, 1}, .samples = &(vrx_version_id_t){4}, .indexed_flags = VRX_GCMD_INDEXED_BATCHABLE};
 		vrx_attachment_t    a     = {.view = color, .output = 5};
 		vrx_render_group_t  group = {&a, 1, &d, 1};
 		vrx_work_t          work  = {.id = UINT32_MAX, .name = "test", .render = &group, .observable = test == LOAD};
@@ -279,7 +309,7 @@ static void declarations(void)
 		d.geometry             = (vrx_geometry_t){.vertices = vertex.destination, .indices = index.destination, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
 		d.instances            = matrix.destination;
 		d.instances.byte_size  = 64;
-		vrx_gcmd_indexed_t cmd = {d.geometry, d.instances, 1, d.indexed_flags};
+		vrx_gcmd_indexed_t cmd = {d.geometry, d.instances, 1, d.indexed_flags, matrix.instance_owner};
 		vrx_encoder_t      e   = vrx_frame_encoder(&f, 0);
 		assert(!vrx_encoder_indexed(e, (vrx_draw_t){0}, &cmd));
 		assert(!vrx_encoder_indexed(e, (vrx_draw_t){.work = 17}, &cmd));
@@ -410,6 +440,7 @@ static void duplicate_dead(void)
 int main(void)
 {
 	duplicate_dead();
-	views();
+	views(false);
 	declarations();
+	views(true);
 }

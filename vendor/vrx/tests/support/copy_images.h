@@ -109,10 +109,10 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 		matrices.byte_offset += 64;
 		matrices.byte_size = 128;
 		vrx_geometry_t g   = {.vertices = input[3].destination, .indices = input[4].destination, .vertex_stride = 8, .count = 3, .index_format = VRX_INDEX_U16};
-		d                  = (vrx_logical_draw_t){.geometry = g, .vertices = 4, .indices = 5, .material = red_pair, .samples = (vrx_version_id_t[]){9, 9}, .instances = matrices, .instance_version = between ? 7 : 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
+		d                  = (vrx_logical_draw_t){.geometry = g, .vertices = 4, .indices = 5, .material = red_pair, .samples = (vrx_version_id_t[]){9, 9}, .instances = matrices, .instance_stride = 64, .instance_version = between ? 7 : 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
 		draw.work          = 9;
 		draw.sequence      = 0;
-		assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, matrices, 2, 0}));
+		assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, matrices, 2, 0, input[5].instance_owner}));
 		assert(vrx_renderer_compile(r));
 		vrx_compile_stats_t stats     = vrx_renderer_stats(r).compile;
 		unsigned            scheduled = between || mode == VRX_COMPILE_REFERENCE ? 3 : 2;
