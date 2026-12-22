@@ -15,6 +15,10 @@ from native import (AUTOMATIC, BGFX, BINNED, MATCHED, RESIDENT, ROCKS, RTX, SDL,
                     VRX, VULKAN, Breakdown, breakdown, placement_status, readbacks, rtx_source)
 from samples import N, TOTAL, WARM, numbers, pair_frames, require
 
+VALIDATION_GROUPS = ("validation", "layout")
+VALIDATION_BUILDS = ("6l", "7c", "7d", "7e", "7g")
+WALKS = ("decode_ns", "full_ns", "no_registry_ns", "no_draw_ns", "no_mask_ns")
+STAGES = ("stages", "stages-light")
 NATIVE, MIXED = 6, 5
 PATHS = (VRX, SDL, NATIVE, VULKAN, BGFX)
 VRX_PATHS = (VRX, NATIVE)
@@ -169,6 +173,19 @@ def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
     if group in PLACEMENT_GROUPS:
         yield from placement_matrix(group)
         return
+    if group in VALIDATION_GROUPS:
+        layout = group == "layout"
+        builds = [f"{b}-{n}" for b in VALIDATION_BUILDS for n in (0, 16, 32, 48)] if layout else list(VALIDATION_BUILDS)
+        cases = [Trial(UNIQUE, 10000, api, binary=b) for api in VRX_PATHS for b in builds]
+        yield "probe", 0, Trial(UNIQUE, 10000, VRX, MATCHED, "7g-0" if layout else "7g")
+        for c in cases:
+            yield "probe", 0, c
+        phases = STAGES if layout else ("time", "stages", "light", "stages-light")
+        for repeat in range(1, 3 if layout else 5):
+            for phase in phases if repeat % 2 else phases[::-1]:
+                for c in cases if repeat % 2 else cases[::-1]:
+                    yield phase, repeat, c
+        return
     if group == "modes":
         for scene in range(5):
             n = 50000 if scene == ROCKS else 10000
@@ -210,11 +227,16 @@ def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
 
 
 def collect(build: Path, tmp: Path, phase: str, c: Trial) -> bytes:
+    stages = phase in STAGES
+    if stages:
+        phase = "light" if phase == "stages-light" else "time"
     audit = phase in ("audit", "probe")
     layer = build / "audit" if audit else build / phase if phase in ("light", "split") else build
     env = dict(os.environ, VK_ADD_LAYER_PATH=str(layer), VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing")
-    for key in ("VRX_AUDIT_DIRECT", "VRX_AUDIT_UNIQUE", "VRX_ASYNC_SUBMIT"):
+    for key in ("VRX_AUDIT_DIRECT", "VRX_AUDIT_UNIQUE", "VRX_ASYNC_SUBMIT", "VRX_VALIDATION_STAGES"):
         env.pop(key, None)
+    if stages:
+        env["VRX_VALIDATION_STAGES"] = "1"
     if c.threaded:
         env["VRX_ASYNC_SUBMIT"] = "1"
     if layer != build:
@@ -226,7 +248,7 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial) -> bytes:
     if phase == "validate":
         env.update(VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing:VK_LAYER_KHRONOS_validation",
                    VK_LAYER_VALIDATE_SYNC="1", VK_LOADER_DEBUG="layer")
-    ref = c == Trial(c.scene, c.inputs, VRX, MATCHED)
+    ref = c.binary in ("compare", "7g", "7g-0") and c == Trial(c.scene, c.inputs, VRX, MATCHED, c.binary)
     args = [str(build / c.binary), str(c.api), str(c.scene), str(c.mode),
             str(tmp / f"ref-{c.scene}-{c.inputs}"), str(int(ref)), c.variant,
             "time" if phase in ("light", "split") else phase, str(c.inputs), str(c.workers), str(c.threaded)]
@@ -260,7 +282,7 @@ def save(path: Path, data: bytes) -> None:
 
 def run(group: str, out: Path, build: Path) -> None:
     out.mkdir()
-    checks = Checks(group in PLACEMENT_GROUPS)
+    checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS)
     log = io.BytesIO()
     with tempfile.TemporaryDirectory() as work:
         for phase, repeat, c in matrix(group):
@@ -399,12 +421,14 @@ Result = dict[str, int | str]
 
 
 class Checks:
-    def __init__(self, routes: bool = False) -> None:
+    def __init__(self, routes: bool = False, validation: bool = False) -> None:
+        self.validation = validation
         self.routes = routes
         self.device = ""
         self.images: dict[tuple[int, int, int], str] = {}
         self.plans: dict[tuple[int, int, int, str, int], tuple[int, int]] = {}
-        self.streams: dict[tuple[int, int, int, str, int, bool, bool], int] = {}
+        self.streams: dict[tuple[int, int, int, str, int, bool, int], int] = {}
+        self.decoded: dict[tuple[int, int], tuple[int, int]] = {}
         self.bindings: dict[Trial, Result] = {}
         self.unsupported: dict[Trial, str] = {}
 
@@ -415,7 +439,7 @@ class Checks:
         require(device.startswith("timestamp_device=") and device == self.device, "device mismatch")
         key = c._replace(busy=0)
         audit = phase in ("probe", "audit")
-        timing = phase in ("time", "light", "split")
+        timing = phase in ("time", "light", "split", *STAGES)
         if c.api == BGFX and b"unsupported draws=" in data:
             notice = next(lines)
             capacity = re.fullmatch(r"unsupported draws=(\d+) limit=(\d+)", notice)
@@ -442,7 +466,19 @@ class Checks:
         for frame in frames:
             if self.routes:
                 check_routes(c, frame, phase)
-            check_draws(c, frame, phase == "light")
+            check_draws(c, frame, phase in ("light", "stages-light"))
+            if self.validation and audit:
+                identity_pair = (frame["decoded"], frame["records"])
+                require(self.decoded.setdefault((c.mode, frame["frame"]), identity_pair) == identity_pair,
+                        "decoded command or generated table mismatch")
+            if phase in STAGES:
+                if "-" in c.binary:
+                    require(frame["offset"] == int(c.binary.split("-")[1]), "walk alignment")
+                walks = [frame[k] for k in WALKS]
+                require(min(walks) > 0 and sum(walks) <= frame["probes_ns"] <=
+                        frame["submit_ns"] - frame["validation_ns"] - frame["replay_ns"], "probe interval")
+            else:
+                require(all(k not in frame for k in (*WALKS, "probes_ns")), "unexpected stage probes")
             require(("pairs" in frame) == audit, "wrong audit layer")
             if audit:
                 check_bindings(c, frame)
@@ -457,8 +493,9 @@ class Checks:
                 if audit:
                     digest = frame["digest"]
                     # Graph opcodes renumbered the private stream after 6L.
-                    pre_graph = c.binary in ("6k", "6l")
-                    require(self.streams.setdefault((*plan, fused, pre_graph), digest) == digest,
+                    revision = c.binary.partition("-")[0]
+                    encoding = 0 if revision in ("6k", "6l", "7c") else 1 if revision == "7d" else 2
+                    require(self.streams.setdefault((*plan, fused, encoding), digest) == digest,
                             f"T2 mismatch {plan}")
         durations = ticks(lines, setup) if c.busy else []
         require(next(lines, "") == "", "extra records")
@@ -470,6 +507,8 @@ class Checks:
             for field in ("vk_pipeline", "vk_sets", "vk_vertex", "vk_index", "addresses"):
                 values = [f[field] for f in frames]
                 stats[field] = min(values) if min(values) == max(values) else f"{min(values)}-{max(values)}"
+            if self.validation:
+                require(stats["placement"] == "matched", "validation placement mismatch")
             if self.routes:
                 require(stats["placement"] == "matched", "unmatched transfer flags")
                 stats["device"] = self.device.removeprefix("timestamp_device=")
@@ -496,6 +535,9 @@ class Checks:
                       "wall_ns", "cpu_ns", "gpu_ns", "end_interval_ns", "latency_ns", "t1_B", "t2_B", "peak_B"):
             series = frames[WARM + N:] if field == "latency_ns" else continuous
             percentiles(result, field, [r[field] for r in series])
+        if self.validation:
+            for field in (*WALKS, "probes_ns"):
+                percentiles(result, field, [r[field] for r in continuous if field in r])
         if self.routes:
             for field in ("instance_ns", "pre_ns", "render_ns"):
                 percentiles(result, field, [r[field] for r in continuous if field in r])
@@ -503,7 +545,7 @@ class Checks:
 
 
 def report(group: str, data: bytes) -> bytes:
-    checks = Checks(group in PLACEMENT_GROUPS)
+    checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS)
     stream = io.BytesIO(data)
     header = stream.readline()
     rows: list[Result] = []
@@ -534,7 +576,7 @@ def report(group: str, data: bytes) -> bytes:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "scale", "threads", "history"))
+    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "scale", "threads", "history", *VALIDATION_GROUPS))
     parser.add_argument("out", type=Path)
     parser.add_argument("build", type=Path, nargs="?")
     args = parser.parse_args()

@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-out=$1
+out=$(realpath "$1")
+mkdir -p "$out/fixtures"
+git archive 74f110c95dfa63592681fe383ed6f11fd420aa97 \
+    benchmarks/vrx/{cpu,gpu}/graph vendor/vrx/{tests,src,include} support/rendering |
+    tar -xf - -C "$out/fixtures"
+root=$PWD
+cd "$out/fixtures"
 bench=benchmarks/vrx/gpu/graph
 cpu=benchmarks/vrx/cpu/graph
 tests=vendor/vrx/tests
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$cpu" -I"$out")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 mkdir -p "$out/base"
-git archive 3f5605bb4d739bf59b25dc0f45a927724e72f16b vendor/vrx/{include,src} |
+git -C "$root" archive 3f5605bb4d739bf59b25dc0f45a927724e72f16b vendor/vrx/{include,src} |
     tar -xf - -C "$out/base" --strip-components=2
 mkdir -p "$out/base/tests"
 cp -R "$tests/support" "$out/base/tests/"

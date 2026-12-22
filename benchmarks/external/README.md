@@ -395,3 +395,26 @@ the same images, bindings, work and transfer breakdown per backend.
 Check T2 digests within each opcode numbering and sizes across revisions. The 6K program predates peak allocation reporting. Its retained
 Vulkan allocation count is still available. Keep placement variants
 separate in the core comparison.
+
+## Command validation history
+
+Build the five archived VRX programs with
+`bash benchmarks/external/history.sh BUILD validation`. Use a fresh BUILD
+and the pinned Flecs distribution. Only the two VRX paths participate.
+Run `python3 -B benchmarks/external/integrated.py validation OUT BUILD`
+on the selected RTX device. Omit BUILD to recheck saved samples.
+Match the resident 10k unique stream across opcode renumberings by
+command kind and operands. Require identical generated records, strict
+reference pixels, effective mesh addresses, bindings and transfer buckets.
+
+Use the ordinary validator for every submission. The separate stage
+runs repeat validation on the same sealed frame after the first timer
+stops, before unmap and outside replay. No diagnostic result reaches
+replay. Compare the extra walks with the uninstrumented trials in both
+orders and with both draw counter settings.
+
+Use the `layout` argument in place of `validation` for both commands to
+repeat the diagnostic walks at four function entry offsets. This needs
+GNU binutils on x86-64. The main validation and replay remain separate.
+See [7H.1](../../docs/benchmarks/command-validation.md) for timing
+boundaries, pairing and interpretation.

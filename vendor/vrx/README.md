@@ -826,6 +826,10 @@ uses the original generated request indices in both modes. It checks every
 record in the actual writer mapping, including reserved fields, layout and
 typed matrix ownership, even when generation checks run. Logical sequence
 and local ID words carry application data in the logical layout.
+Submission has no independent copy of the selected matrix index.
+The [two-view test](tests/integration.c) demonstrates the limit in both
+modes. Replacing the first group's index 0 with the last group's owned
+index 3 passes validation. Unowned index 4 fails.
 The baseline also executes individual logical writes in a CPU reference
 and checks their destination bytes against the replayed transfers. Never
 reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.

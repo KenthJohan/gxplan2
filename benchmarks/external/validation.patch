@@ -1,0 +1,67 @@
+--- a/main.c
++++ b/main.c
+@@ -248,8 +248,7 @@
+ static void drain(const SceneInput *s)
+ {
+ #ifdef VRX_DIRECT_VULKAN
+-	if (s->controls.threaded)
+-		bgfx_flush();
++	REQUIRE(!s->controls.threaded);
+ #else
+ 	(void)s;
+ #endif
+@@ -280,11 +279,10 @@
+ 	const Renderer *r = which == 0 ? &vrx_renderer : which == 3 ? &explicit_renderer :
+ 	                                                              &managed_renderer;
+ #elif defined(VRX_DIRECT_VULKAN)
+-	REQUIRE(which == 0 || which == 1 || which == 2 || which == 5 || which == 6);
+-	const Renderer *r = which == 6 ? &native_renderer : which == 5 ? &vulkan_renderer :
+-	                                                    which == 2 ? &bgfx_renderer :
+-	                                                    which == 1 ? &direct_renderer :
+-	                                                                 &vrx_renderer;
++	REQUIRE(which == 0 || which == 6);
++	const Renderer *r = which == 6 ? &native_renderer : &vrx_renderer;
++	validation_audit = audit;
++	validation_stages = getenv("VRX_VALIDATION_STAGES") != NULL;
+ #else
+ 	REQUIRE(which >= 0 && which < 3);
+ 	const Renderer *r = ((const Renderer *[]){&vrx_renderer, &direct_renderer, &bgfx_renderer})[which];
+@@ -417,6 +415,7 @@
+ 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
+ 	for (unsigned k = 0; k < total; k++) {
+ 		Observation o = samples[k];
++		print_validation(o.validation);
+ #ifdef VRX_DIRECT_VULKAN
+ 		printf("instance_ns=%" PRIu64 " host_regions=%u host_B=%u direct_regions=%u direct_B=%u staging_flags=%u storage_flags=%u ",
+ 		o.instance, o.uploads.host_regions, o.uploads.host_bytes, o.uploads.direct_regions, o.uploads.direct_bytes, o.staging_flags, o.storage_flags);
+--- a/scene.h
++++ b/scene.h
+@@ -2,6 +2,7 @@
+ #ifdef VRX_DIRECT_VULKAN
+ #include "../../vendor/vrx/src/backend/vulkan/internal.h"
+ #endif
++#include "validation.h"
+ #include "../flecs/src/Vrx.h"
+ #include "../support/gpu/grid.h"
+
+@@ -47,6 +48,7 @@
+ } Draw;
+
+ typedef struct {
++	Validation validation;
+ 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
+ 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
+ 	unsigned draws;
+--- a/probes.c
++++ b/probes.c
+@@ -14,7 +14,9 @@
+ 	uint64_t    start   = SDL_GetTicksNS();
+ 	const char *error   = __real_vrx_validate_commands(b, list, frame);
+ 	measuring->validate = SDL_GetTicksNS() - start;
+-	return error;
++	if (!error && (validation_audit || validation_stages))
++		observe_validation(b, list, &measuring->validation);
++	return error;
+ }
+
+ bool __wrap_vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_image_t target)

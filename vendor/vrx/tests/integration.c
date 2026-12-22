@@ -1,5 +1,6 @@
 #include "submission.h"
 #include "../src/compiler/plan.h"
+#include "../src/backend/internal.h"
 #include <pthread.h>
 #include <string.h>
 
@@ -95,6 +96,23 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 	assert(passes == 3);
 }
 
+/* 7H.1 characterization. Ownership alone cannot distinguish the FIRST
+ * selection from RESUME's valid matrix in the same reservation. */
+static void substituted_index(vrx_backend_t *b, vrx_t2cmd_list_t *list)
+{
+	vrx_version_t first;
+	assert(vrx_upload_version(list, 1, 11, &first));
+	vrx_instance_record_t *record = (void *)(list->ring->mapped_base + first.write.source);
+	assert(record->index == 0 && record->sequence == 10);
+	vrx_validated_frame_t checked;
+	record->index = 4;
+	assert(vrx_validate_commands(b, list, &checked) && gpu.mapped);
+	record->index = 3;
+	assert(!vrx_validate_commands(b, list, &checked) && gpu.mapped);
+	record->index = 0;
+	assert(!vrx_validate_commands(b, list, &checked) && gpu.mapped);
+}
+
 static void views(void)
 {
 	vrx_backend_t b;
@@ -152,6 +170,7 @@ static void views(void)
 	assert(vrx_buffer_release(b.resources, unused) && vrx_buffer_release(b.resources, vertices) && vrx_buffer_release(b.resources, indices));
 	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
 	check_order(&ref, false);
+	substituted_index(&b, &ref);
 	vrx_version_t generated;
 	assert(vrx_upload_version(&ref, 1, 10, &generated));
 	assert(!vrx_frame_producer_version(&frame, 1, 10, &generated));
@@ -160,6 +179,7 @@ static void views(void)
 	assert(snapshot && !vrx_transforms_alloc(&b.transforms, 1, &matrices));
 	assert(vrx_frame_compile(&frame, &opt, VRX_COMPILE_OPTIMIZED));
 	check_order(&opt, true);
+	substituted_index(&b, &opt);
 	assert(!vrx_graph_build(snapshot) && !vrx_logical_build(&prior));
 	vrx_logical_free(snapshot);
 	assert(!vrx_backend_submit(&b, &ref) && gpu.mapped);
@@ -167,6 +187,7 @@ static void views(void)
 	assert(vrx_compile(&frame, &parallel, VRX_COMPILE_OPTIMIZED, &(vrx_executor_t){4, &calls, reverse}, (vrx_thresholds_t){0}));
 	assert(calls == 6 && parallel.head == opt.head && !memcmp(opt.buffer, parallel.buffer, opt.head));
 	check_order(&parallel, true);
+	substituted_index(&b, &parallel);
 	/* Both later passes load and store one draw. Swapping their identities
 	 * must fail before replay even though their attachments agree. */
 	for (size_t cursor = 0; cursor < parallel.head;) {

@@ -96,6 +96,37 @@ class Comparison(unittest.TestCase):
         self.assertEqual(placement(RTX, trial, mixed), "changed")
         self.assertEqual(placement(RTX, trial, {(14, 7): (3, 1460000)}), "changed")
 
+    def test_validation_history(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-7h1/history"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
+        self.assertEqual(integrated_report("validation", data), expected)
+        # 7D has its own opcode numbering. A raw digest check cannot
+        # catch the same wrong operand on both backends in that build.
+        for field in (b"decoded", b"records", b"src0", b"addresses", b"vk_vertex"):
+            damaged = data
+            for api in (0, 6):
+                marker = f"case=probe-0-{Trial(UNIQUE, 10000, api, binary='7d').name()}".encode()
+                start = damaged.index(marker)
+                damaged = damaged[:start] + re.sub(field + rb"=\d+", field + b"=0", damaged[start:], count=1)
+            self.assertNotEqual(data, damaged)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                integrated_report("validation", damaged)
+        for key in (b"probes_ns", b"no_registry_ns", b"full_ns", b"decode_ns", b"no_draw_ns", b"no_mask_ns"):
+            damaged = re.sub(key + rb"=\d+", key + b"=0", data, count=1)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "probe interval"):
+                integrated_report("validation", damaged)
+        with self.assertRaisesRegex(ValueError, "unexpected stage"):
+            integrated_report("validation", data.replace(b"validation_ns=", b"probes_ns=1 validation_ns=", 1))
+
+    def test_validation_layout(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "docs/vrx-7h1/layout"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
+        self.assertEqual(integrated_report("layout", data), expected)
+        with self.assertRaisesRegex(ValueError, "walk alignment"):
+            integrated_report("layout", data.replace(b"offset=0 ", b"offset=16 ", 1))
+
     def test_integrated(self) -> None:
         root = Path(__file__).resolve().parents[2] / "docs/vrx-6k4/variants"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())

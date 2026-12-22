@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 VRX may reorder, combine or remove work only when it preserves the declared outputs and side effects. Recording order may vary across workers. The compiler must derive a legal execution order before optimizing it.
 
-**Next → [7H.1 Isolate the command validation regression](#7h1-isolate-the-command-validation-regression).**
+**Next → [7H.2 Unified frame allocation and layout ownership](#7h2-unified-frame-allocation-and-layout-ownership).**
 
 | Scope | Progress | Evidence |
 |---|---|---|
@@ -12,7 +12,7 @@ VRX may reorder, combine or remove work only when it preserves the declared outp
 | 6L | Complete | [Verification](TODO-DONE.md#6l-gpu-execution-efficiency-and-upload-placement) · [Device comparisons](docs/benchmarks/placement.md) |
 | 7 | [Dependency-driven scheduling and the render graph](TODO-DONE.md#7-add-dependency-driven-scheduling-and-the-render-graph) complete | [Integrated execution](docs/benchmarks/execution.md) |
 | 7G | [Flecs render graph example](TODO-DONE.md#7g-flecs-render-graph-example) complete | [Paused images and root selection](docs/benchmarks/asteroids.md) |
-| 7H | [Generic instance data and unified frame allocation](#7h-generic-instance-data-and-unified-frame-allocation) · [7H.1](#7h1-isolate-the-command-validation-regression) ready | [Validation history](docs/benchmarks/execution.md#graph-free-history) · [Current indexed draw contract](vendor/vrx/README.md#draw-contract) |
+| 7H | [Generic instance data and unified frame allocation](#7h-generic-instance-data-and-unified-frame-allocation) · [7H.1](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified · [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) ready | [Validation history](docs/benchmarks/command-validation.md) · [Current indexed draw contract](vendor/vrx/README.md#draw-contract) |
 | 8–8B | [8.1](#81-execution-plans-and-lifetime-analysis) follows 7H · [Persistent descriptions](#8b-persistent-render-descriptions-and-incremental-ecs-updates) pending [8](#8-optimize-physical-passes-and-transient-memory) | [Target architecture](docs/architecture.md#target-system-architecture) |
 | 8C | [Temporal scheduling](#8c-evaluate-temporal-scheduling-and-frame-budgets) pending 8B | [Version selection and ownership](docs/architecture.md#target-temporal-scheduling) |
 | 9 | GPU-driven rendering pending the 8B update baselines | [GPU-driven comparisons](#9-add-gpu-driven-rendering-incrementally) |
@@ -40,15 +40,7 @@ Follow [7G](TODO-DONE.md#7g-flecs-render-graph-example) (`6372011`) before [8.1]
 
 **Milestone 7H is done when** all four subsections are verified, one allocation API handles all four kinds, and indexed rendering accepts application layouts without a fixed matrix requirement. Both backends must reproduce the reference outputs and reject invalid or substituted instance references before replay.
 
-### 7H.1 Isolate the command validation regression
-
-Complete the [7F.2 investigation](docs/benchmarks/execution.md#graph-free-history) before changing command validation or replay. At 10k resident unique draws, validation took about 9% longer than 6L on both backends.
-
-- [ ] Extend the [history builds](benchmarks/external/history.sh) and [runner](benchmarks/external/integrated.py) to compare 6L (`c505bb3`), 7C (`c820dd9`), 7D (`2dc7314`), 7E (`3f5605b`) and unchanged 7G. Match explicit commands by decoded operands, images, bindings, upload regions, bytes and placement on SDL GPU and Vulkan. Repeat in both orders with both [counter settings](#permanent-external-comparisons).
-- [ ] Separate decoding, registry lookups and per-draw checks from replay. Check attribution against whole validation timings with stage probes disabled. Retain corruption tests and record the current response to a valid record substituted from another group in the [two-view fixture](vendor/vrx/tests/integration.c).
-- [ ] Pin the [7F.2 graph runner](benchmarks/vrx/gpu/graph/build.sh), matching fixtures and shaders before migrating callers. Capture the unchanged 64-byte control for both compile modes.
-
-**Done when** paired results identify where validation time increased and quantify the contributing costs and measurement overhead. Keep production behavior unchanged. If the increase does not reproduce, record the variation and leave attribution open.
+[7H.1 Isolate the command validation regression](TODO-DONE.md#7h1-isolate-the-command-validation-regression) verified. Use the [frozen matrix control](docs/benchmarks/command-validation.md#frozen-graph-control) and [validation measurements](docs/benchmarks/command-validation.md#attribution) for the remaining work.
 
 ### 7H.2 Unified frame allocation and layout ownership
 
@@ -103,7 +95,7 @@ See [7G's public API observations](docs/benchmarks/asteroids.md#public-api-obser
 
 ### 8.2 Physical render-pass optimization
 
-Requires 8.1. Use the [validation measurements](#7h1-isolate-the-command-validation-regression) to separate validation costs from replay.
+Requires 8.1. Use the [validation measurements](docs/benchmarks/command-validation.md#attribution) to separate validation costs from replay.
 
 - [ ] Merge compatible adjacent render groups after scheduling. Check attachments, clears, loads, stores, resolves, sampling, side effects and synchronization. Preserve required intermediate results. Test intervening copies and dispatches, empty groups and incompatible attachment actions.
 - [ ] Start with the [three-group clear and load chain](vendor/vrx/tests/support/graph_images.h). Vary only physical grouping against three separate passes. Keep logical draw order and group identities independently verifiable even inside one pass. Reject missing, duplicated or swapped groups before replay.
@@ -221,7 +213,7 @@ Use the [five-path runner and checker](benchmarks/external/README.md#integrated-
 
 ### Follow-up from 7F.2
 
-The command validation investigation is now [7H.1](#7h1-isolate-the-command-validation-regression).
+[7H.1](docs/benchmarks/command-validation.md) completed the command validation investigation.
 
 - [ ] Before reconsidering [combined-pair insertion](benchmarks/vrx/cpu/graph/pair.patch), add a rejection fixture with ordered edges B → A, C → A, A → B, A → C and a read by A of B's output. With declarations A, B, C, 7E reports A/B and insertion reports A/C. Require matching cycle diagnostics across the control and candidate, including public and compiler schedules.
 
@@ -263,7 +255,7 @@ For each milestone, update the library README and types first, then implementati
 | Logical work and versions | `vendor/vrx/include/vrx/{vrx_logical,vrx_texture}.h`, `vendor/vrx/src/recording/logical.c`, `vendor/vrx/src/resources/versions.{c,h}`, `vendor/vrx/src/resources/geometry.h`, [portable tests](vendor/vrx/tests/logical.c) and [visibility fixture](vendor/vrx/tests/support/variable_work.h) |
 | Dependencies and liveness | [Graph API](vendor/vrx/include/vrx/vrx_graph.h), `vendor/vrx/src/logical.h`, `vendor/vrx/src/graph/{internal.h,execution.h,dependencies.c,graph.c}` and [graph tests](vendor/vrx/tests/graph.c) |
 | Graph construction experiments | [Pinned builds and variants](benchmarks/vrx/cpu/graph/run.sh), [workloads](benchmarks/vrx/cpu/graph/run.c), [scratch and allocation probes](benchmarks/vrx/cpu/graph/workspace.c) and [sample checks](benchmarks/vrx/cpu/graph/check.py) |
-| Integrated graph execution | [Pinned controls](benchmarks/vrx/gpu/graph/README.md), [frames](benchmarks/vrx/gpu/graph/run.c), [audits](benchmarks/vrx/gpu/graph/audit.h), [sample checks](benchmarks/vrx/gpu/graph/check.py), [buffer and image checks](vendor/vrx/tests/support/readback.h) and [graph-free history](benchmarks/external/history.sh) |
+| Integrated graph execution | [Pinned controls](benchmarks/vrx/gpu/graph/README.md), [frames](benchmarks/vrx/gpu/graph/run.c), [audits](benchmarks/vrx/gpu/graph/audit.h), [sample checks](benchmarks/vrx/gpu/graph/check.py), [buffer and image checks](vendor/vrx/tests/support/readback.h), [graph-free history](benchmarks/external/history.sh), [validation builds](benchmarks/external/validation.sh), [paired analysis](benchmarks/external/validation.py) and [validation probes](benchmarks/external/validation.c) |
 | Graph compilation | [Scheduling and packet checks](vendor/vrx/src/compiler/graph.c), [joined views](vendor/vrx/tests/integration.c), [managed pins](vendor/vrx/tests/renderer.c) and [image checks](vendor/vrx/tests/support/graph_images.h) |
 | Resource contracts | `vendor/vrx/include/vrx/vrx_resource.h`, `vendor/vrx/include/vrx/vrx_buffer.h`, `vendor/vrx/include/vrx/vrx_geometry.h` |
 | Resource management | `vendor/vrx/src/resources/registry.h`, `vendor/vrx/src/resources/registry.c`, `vendor/vrx/src/resources/bindings.{h,c}` |

@@ -76,3 +76,13 @@ display for the hidden SDL window. Set the ICD to one device. The native
 frame comparison uses one queue and the ordinary staging paths. It has no
 per-command GPU timestamps. Run the permanent suite separately for device
 intervals, placement and support limits.
+
+## Frozen matrix control
+
+Run `bash benchmarks/vrx/gpu/graph/run.sh OUT BUILD control` with two fresh
+directories. The builder pins the runner, CPU probes, portable suites,
+support files and shader inputs to 7F.2 (`74f110c`). The 7E control and
+compact publication build must reproduce the archived traces and all
+scene hashes in both modes. Keep BUILD for full images and binary
+schedules, commands and generated tables. The ordinary full sweep uses
+the same frozen inputs.

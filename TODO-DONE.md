@@ -4,6 +4,12 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7H.1 Isolate the command validation regression
+
+Verified 2026-12-22 on `25474ed` plus this change. [Investigation](docs/benchmarks/command-validation.md) · [Pairs](docs/vrx-7h1/history/pairs.csv) · [Code placement](docs/vrx-7h1/layout/offsets.csv) · [Matrix control](docs/vrx-7h1/graph/)
+
+Acceptance required matched explicit work across 6L, 7C, 7D, 7E and unchanged 7G, paired attribution and probe overhead, a substitution check and pinned 7F.2 outputs in both modes. All eight 7G pairs per backend regressed on 10k resident unique draws, by median 21.4 µs on SDL and 20.3 µs on Vulkan. The clearest increase was 7D to 7E. Draw checks and code placement affected the gap. Individual instruction costs remain unresolved. Five extra diagnostic walks cost about 0.94 ms. All 104 graph audits and shared checks passed. Both modes accepted a substituted owned index. Rejection remains in [7H.3](TODO.md#7h3-instance-addressing-and-independent-validation). No production changes. Timings cover one GCC build configuration on Ryzen and RTX.
+
 ## 7G. Flecs render graph example
 
 Verified 2026-12-20 on `b0fd12c` plus this change. [Example](examples/flecs_render_graph/) · [Probe](benchmarks/vrx/gpu/asteroids/run.sh) · [Results and API observations](docs/benchmarks/asteroids.md) · [Samples](docs/vrx-7g/)
