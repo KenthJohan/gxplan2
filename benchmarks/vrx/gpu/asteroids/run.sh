@@ -11,7 +11,11 @@ for layout in matrix compact; do
         if [[ $api == vulkan ]]; then args=(--vulkan); fi
         for mode in 0 1; do
             name="$out/$layout-$api-$mode"
-            MODE=$mode CAPTURE="$name" "$out/$layout" "${args[@]}" --frames 168 2>&1 | tee "$name.log"
+            MODE=$mode COMMANDS="$name.bin" CAPTURE="$name" "$out/$layout" "${args[@]}" --frames 168 2>&1 | tee "$name.log"
+            if [[ $layout == compact ]]; then
+                NO_TITLE_COUNTS=1 MODE=$mode COMMANDS="$name-plain.bin" "$out/$layout" "${args[@]}" --frames 21 2>&1 | tee -a "$name.log"
+                cmp "$name.bin" "$name-plain.bin"
+            fi
             if grep -E 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$name.log"; then exit 1; fi
         done
     done

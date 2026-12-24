@@ -12,7 +12,7 @@ static bool geometry(const vrx_snapshot_t *snapshot, const vrx_geometry_t **last
 	return true;
 }
 
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed)
+const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed)
 {
 	const vrx_geometry_t *indexed = NULL, *array = NULL;
 	const vrx_device_t   *device   = &snapshot->device;
@@ -26,14 +26,14 @@ bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_sn
 			const vrx_gcmd_array_t *draw = vrx_payload(packet);
 			pipeline                     = UINT32_MAX;
 			if (!draw->instance_count || draw->instance_count > limit || !geometry(snapshot, &array, &draw->geometry, false))
-				return false;
+				return packet;
 		} else {
 			const vrx_indexed_packet_t *draw = vrx_payload(packet);
 
 			if (pipeline != packet->pipeline) {
 				pipeline = packet->pipeline;
 				if (!device->pipeline(device->context, pipeline, &inputs) || !inputs.instances.id)
-					return false;
+					return packet;
 				owner = (vrx_owner_cache_t){0};
 			}
 			uint32_t offset = draw->instance_offset, bytes = draw->instance_bytes;
@@ -41,11 +41,11 @@ bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_sn
 			    !geometry(snapshot, &indexed, &draw->geometry, true) ||
 			    !vrx_instance_range(snapshot->uploads, inputs.instances, draw->instance_owner, offset, &owner) ||
 			    bytes > owner.end - offset || bytes % inputs.instances.stride || draw->instance_count > bytes / inputs.instances.stride)
-				return false;
+				return packet;
 		}
 	}
 	/* The cache advances on every mismatch, including a return to
 	 * the first geometry. A pointer still at packet zero proves all match. */
 	*shared_indexed = indexed && !array && indexed == &((const vrx_indexed_packet_t *)vrx_payload(entries[0].packet))->geometry;
-	return true;
+	return NULL;
 }

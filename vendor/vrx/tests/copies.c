@@ -1,5 +1,4 @@
 #include "submission.h"
-#include "copies.h"
 #include "../src/compiler/plan.h"
 #include <stdio.h>
 #include <string.h>
@@ -51,61 +50,42 @@ static void run(bool reader, enum ordering ordering)
 	source                  = (SDL_GPUBuffer *)&gpu.buffers[3];
 	destination             = (SDL_GPUBuffer *)&gpu.buffers[4];
 	vrx_buffer_handle_t src = test_buffer(&b, VRX_BUFFER_VERTEX, 64), dst = test_buffer(&b, VRX_BUFFER_VERTEX, 64);
-	vrx_texture_view_t  color  = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_region_t        extent = {.kind = VRX_BUFFER_RANGE, .buffer = {dst, 0, 64}};
-	vrx_version_t       v[]    = {
-    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {src, 0, 64}}},
-    {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = extent},
-    {.id = 3, .extent = extent, .previous = 2},
-    {.id = 4, .extent = extent, .previous = 3},
-    {.id = 5, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}}};
-	vrx_access_t        uses[] = {transfer(1, VRX_READ, 0, 32), transfer(3, VRX_WRITE, 0, 32),
-	       transfer(1, VRX_READ, 32, 32), transfer(4, VRX_WRITE, 32, 32)};
-	vrx_logical_draw_t  d[2];
-	vrx_attachment_t    a       = {.view = color, .output = 5};
-	vrx_work_t          work[]  = {copy_work(2, uses + 2), copy_work(1, uses),
-	          {.id = 10, .render = &(vrx_render_group_t){&a, 1, d, 2}}};
-	vrx_logical_phase_t phase   = {1, 0, &work[2].id, 1};
-	vrx_root_t          roots[] = {{VRX_ROOT_EXPORT, 4}, {VRX_ROOT_PRESENT, 5}};
-	/* The first edge combines order with RAW. Only a path continuing
-	 * to another live group must block the adjacent copy merge. */
-	vrx_edge_t   edges[] = {{1, 3}, {3, 2}, {3, 1}};
-	vrx_access_t read    = {.version = 3, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ};
-	if (!reader)
-		work[2] = (vrx_work_t){.id = 3, .kind = VRX_WORK_COMPUTE, .name = "dead", .accesses = &read, .access_count = 1};
-	if (ordering == DIRECT)
-		edges[0].after = 2;
-	vrx_logical_desc_t desc = {.versions = v, .version_count = 5, .work = work, .work_count = 3, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = reader, .edges = edges, .edge_count = ordering == BRIDGE ? 2 : ordering != INDEPENDENT, .roots = roots, .root_count = reader ? 2 : 1};
-
-	vrx_frame_t f;
+	vrx_texture_view_t  color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_frame_t         f;
 	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 2, 512}));
 	vrx_t2cmd_list_t list = {0}, parallel = {0};
-	if (ordering == BRIDGE) {
-		desc.edge_count        = 3;
-		vrx_logical_t *logical = vrx_logical_build(&desc);
-		assert(logical && !vrx_graph_build(logical));
-		char expected[512];
-		snprintf(expected, sizeof(expected), "%s", vrx_logical_error());
-		assert(strstr(expected, "cycle") && strstr(expected, "dead"));
-		vrx_logical_free(logical);
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
-		assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !strcmp(vrx_logical_error(), expected));
-		assert(vrx_backend_cancel(&b));
-		desc.edge_count = 2;
-	}
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
-	if (reader) {
-		for (unsigned i = 0; i < 2; ++i) {
-			vrx_geometry_t geometry = {.vertices = extent.buffer, .vertex_stride = 20, .count = 3};
-			d[i]                    = (vrx_logical_draw_t){.geometry = geometry, .vertices = 3, .sequence = i, .instance_count = 1};
-			assert(vrx_encoder_array(vrx_frame_encoder(&f, 0), (vrx_draw_t){.work = 10, .sequence = i},
-			&(vrx_gcmd_array_t){.geometry = geometry, .instance_count = 1}));
+	for (int cycle = ordering == BRIDGE; cycle >= 0; --cycle) {
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, color));
+		vrx_encoder_t e = vrx_frame_encoder(&f, 0);
+		assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){src, 0, 64}, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_buffer(e, 2, (vrx_buffer_slice_t){dst, 0, 64}, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_replace(e, 4, 3) && vrx_graph_replace(e, 3, 2));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 2, .source = 1, .destination = 4, .read = {32, 32}, .write = {32, 32}}));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 3, .read = {0, 32}, .write = {0, 32}}));
+		vrx_work_id_t id = reader ? 10 : 3;
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = id, .color.output = 5, .name = reader ? NULL : "dead"}));
+		for (unsigned i = 0; i < (reader ? 2u : 1u); i++)
+			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = id, .bindings = {.sequence = i, .vertex_stride = 20}, .vertices = 3}));
+		assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 4));
+		if (reader)
+			assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 5));
+		if (ordering != INDEPENDENT)
+			assert(vrx_graph_edge(e, 1, ordering == DIRECT ? 2 : 3));
+		if (ordering == BRIDGE)
+			assert(vrx_graph_edge(e, 3, 2));
+		if (cycle) {
+			assert(vrx_graph_edge(e, 3, 1));
+			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			assert(strstr(vrx_logical_error(), "cycle") && strstr(vrx_logical_error(), "dead"));
+			assert(vrx_backend_cancel(&b));
 		}
 	}
 	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE));
+	assert(list.stats.declared_groups == 3 && list.stats.live_groups == 2 + (unsigned)reader);
 	assert(list.stats.emitted_copies == 2 && list.stats.requested_copies == 2 && list.stats.transferred_bytes == 64);
 	assert(vrx_buffer_release(b.resources, src) && vrx_buffer_release(b.resources, dst) && !gpu.released);
 	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+	assert(list.stats.declared_groups == 3 && list.stats.live_groups == 2 + (unsigned)reader);
 	assert(list.stats.emitted_copies == (reader || boundary ? 2u : 1u) && list.stats.useful_bytes == 64);
 	unsigned calls = 0;
 	assert(vrx_compile(&f, &parallel, VRX_COMPILE_OPTIMIZED, &(vrx_executor_t){4, &calls, reverse}, (vrx_thresholds_t){0}));
@@ -178,37 +158,34 @@ static void invalid_ranges(void)
 	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 1, 128}));
 	vrx_t2cmd_list_t    list = {0};
 	vrx_buffer_handle_t dst  = test_buffer(&b, VRX_BUFFER_VERTEX, 8);
-	vrx_version_t       v[3];
-	vrx_access_t        uses[2];
-	vrx_work_t          work = copy_work(1, uses);
-	vrx_logical_desc_t  desc = {.versions = v, .version_count = 2, .work = &work, .work_count = 1, .roots = &(vrx_root_t){VRX_ROOT_READBACK, 2}, .root_count = 1};
 	enum { TAIL,
 		UNALIGNED,
 		BEYOND,
 		STALE,
 		UNOWNED,
 		OVERSTATED_ROOT };
-	for (unsigned i = TAIL; i <= OVERSTATED_ROOT; ++i) {
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
-		vrx_gring_slice_t slice;
-		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 5, 4}}, &slice));
-		memset(slice.cpu_ptr, 0, 5);
-		assert(vrx_frame_producer_version(&f, slice.request, 1, v));
-		uint32_t size = (uint32_t[]){8, 5, 4, 4, 4, 4}[i];
-		v[1]          = (vrx_version_t){.id = 2, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {dst, i == BEYOND ? 8 : 0, size}}};
-		if (i == STALE)
-			v[1].extent.buffer.buffer.id += 256;
-		if (i == UNOWNED)
-			v[1].extent.buffer = (vrx_buffer_slice_t){slice.destination.buffer, 8, 4};
-		if (i == OVERSTATED_ROOT) {
-			v[1].extent.buffer.byte_size = 12;
-			v[1].previous                = 3;
-			v[2]                         = (vrx_version_t){.id = 3, .origin = VRX_IMPORTED_INITIALIZED, .extent = v[1].extent};
-			desc.version_count           = 3;
+	for (unsigned i = TAIL; i <= OVERSTATED_ROOT; i++) {
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, (vrx_texture_view_t){0}));
+		vrx_encoder_t e    = vrx_frame_encoder(&f, 0);
+		void         *data = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 5, 4}});
+		assert(data);
+		memset(data, 0, 5);
+		vrx_buffer_slice_t output = {dst, i == BEYOND ? 8 : 0, i == OVERSTATED_ROOT ? 12 : 8};
+		if (i == STALE || i == UNOWNED) {
+			if (i == STALE)
+				output.buffer.id += 256;
+			else
+				output.buffer = b.ring.uploads->buffers[VRX_FRAME_VERTEX];
+			assert(!vrx_graph_buffer(e, 2, output, VRX_PRODUCED));
+		} else {
+			assert(vrx_graph_buffer(e, 3, output, VRX_IMPORTED_INITIALIZED));
+			assert(vrx_graph_replace(e, 2, 3));
+			uint32_t size = i == TAIL ? 8 : i == UNALIGNED ? 5 :
+			                                                 4;
+			assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 2, .read.size = size, .write.size = size}));
+			assert(vrx_graph_root(e, VRX_ROOT_READBACK, 2));
+			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head && *vrx_logical_error());
 		}
-		uses[0] = transfer(1, VRX_READ, slice.destination.byte_offset, size);
-		uses[1] = transfer(2, VRX_WRITE, v[1].extent.buffer.byte_offset, size);
-		assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head && *vrx_logical_error());
 		assert(vrx_backend_cancel(&b));
 	}
 	vrx_t2cmd_list_free(&list);

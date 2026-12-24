@@ -27,6 +27,24 @@ and converts only the first word of each generated record into a matrix
 index. It verifies the old shader hashes after undoing that conversion
 in the indexed vertex shader. The actual shaders have separate hashes.
 
+## Recording comparison
+
+[7I](../../../../docs/benchmarks/recording.md#reproduction) compares the
+compact example, resident graph and explicit path at `92c15e2` and in the
+working tree. Build with `paired.sh OUT` and run `python3 -B
+benchmarks/vrx/gpu/graph/paired.py OUT --run`. Omit `--run` to check saved
+frames and regenerate per-window statistics without a GPU. The two builds
+use the same timing probes. Neither runs public graph inspection. Pass
+`--vulkan-repeat` to collect or recheck the additional eight pairs of the
+96-body overlay and 512-body scene.
+
+`current.sh` checks successful command bytes and mode order in the portable
+traces against hashed 7H.4 controls. Rejected cases include diagnostics
+and two invalid buffer registrations now fail before compile. The suites
+check those failures. [traces.py](traces.py) validates rejection counts
+and work or version IDs. GPU audit runs also check the uncompressed
+command, table and reference bytes against the files below.
+
 ## 7H control for 8.1
 
 The [7H.4 archive](../../../../docs/data/vrx-7h4/graph/) keeps the actual T2,

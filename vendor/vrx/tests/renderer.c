@@ -258,7 +258,7 @@ static void graph_pins(void)
 		assert(vrx_renderer_release_material(r, old.material) && vrx_renderer_release_pipeline(r, old.pipeline));
 		unsigned          first = created;
 		vrx_render_draw_t draw  = register_draw(r, 10, (vrx_layout_t){0});
-		draw.work               = 1;
+
 		vrx_material_views_t sampled;
 		assert(vrx_renderer_material_views(r, draw.material, &sampled));
 		vrx_texture_view_t view   = *sampled.views;
@@ -266,35 +266,44 @@ static void graph_pins(void)
 		unsigned           buffer = gpu.created;
 		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, NULL, &mesh.vertices.buffer));
 		vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-		vrx_version_t      v[]    = {
-        {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = mesh.vertices}},
-        {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = view}},
-        {.id = 3, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target}},
-        {.id = 4, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target}}};
-		vrx_logical_draw_t  d        = {.geometry = mesh, .vertices = 1, .material = {&view, 1}, .samples = &(vrx_version_id_t){2}, .instance_count = 1, .handles = {draw.pipeline, draw.material}};
-		vrx_attachment_t    colors[] = {{.view = target, .output = 3}, {.view = target, .output = 4}};
-		vrx_work_t          work[]   = {{.id = 1, .render = &(vrx_render_group_t){colors, 1, &d, 1}},
-		           {.id = 2, .render = &(vrx_render_group_t){colors + 1, 1, NULL, 0}}};
-		vrx_logical_phase_t phase    = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){1, 2}, 2};
-		vrx_logical_desc_t  desc     = {.versions = v, .version_count = 4, .work = work, .work_count = 2, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1, .roots = &(vrx_root_t){VRX_ROOT_PRESENT, live == 2 ? 3 : 4}, .root_count = !!live};
-		/* The next registrations reused both compact slots. Reject each
-		 * obsolete generation even when all other declarations match. */
-		for (unsigned stale = 0; stale < 2; ++stale) {
-			d.handles.pipeline = stale ? draw.pipeline : old.pipeline;
-			d.handles.material = stale ? old.material : draw.material;
-			assert(vrx_renderer_begin_graph(r, &desc));
-			assert(vrx_render_array(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
-			assert(!vrx_renderer_compile(r) && strstr(vrx_logical_error(), "differs from declaration"));
-			assert(vrx_renderer_cancel(r));
+		vrx_graph_array_t  d      = {.id = 1, .bindings = {.pipeline = draw.pipeline, .material = draw.material, .samples = &(vrx_version_id_t){2}, .sample_count = 1}, .vertices = 1, .color.output = 3};
+		vrx_encoder_t      failed = vrx_graph_begin(r, target);
+		assert(failed.worker && vrx_graph_present(failed, 99) == VRX_FRAME_FAILED && !gpu.mapped);
+		assert(!vrx_renderer_stats(r).compile.declared_groups && !vrx_renderer_stats(r).compile.live_groups);
+		assert(strstr(vrx_logical_error(), "version 99"));
+		failed = vrx_graph_begin(r, target);
+		assert(vrx_graph_vertices(failed, 1, &(vrx_vertex_range_t){.buffer = mesh.vertices.buffer, .count = 3, .stride = 4}));
+		assert(vrx_graph_texture(failed, 2, view) && vrx_graph_draw_array(failed, &d));
+		assert(!vrx_renderer_compile(r) && gpu.mapped);
+		assert(strstr(vrx_logical_error(), "#1") && strstr(vrx_logical_error(), "version 1"));
+		assert(vrx_graph_cancel(failed) && !gpu.mapped);
+		vrx_encoder_t expired = {0};
+		for (unsigned stale = 0; stale < 2; stale++) {
+			vrx_encoder_t e = vrx_graph_begin(r, target);
+			assert(e.worker);
+			vrx_graph_array_t bad = d;
+			if (stale)
+				bad.bindings.material = old.material;
+			else
+				bad.bindings.pipeline = old.pipeline;
+			assert(!vrx_graph_draw_array(e, &bad));
+			assert(vrx_graph_cancel(e) && !gpu.mapped);
+			expired = e;
 		}
-		d.handles.pipeline = draw.pipeline;
-		d.handles.material = draw.material;
-		assert(vrx_renderer_begin_graph(r, &desc));
-		assert(vrx_render_array(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
+		vrx_encoder_t e = vrx_graph_begin(r, target);
+		assert(e.worker && !vrx_graph_cancel(expired) && vrx_graph_present(expired, 3) == VRX_FRAME_FAILED);
+		assert(!vrx_graph_draw_array(expired, &d));
+		assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = mesh.vertices.buffer, .count = 3, .stride = 4, .origin = VRX_IMPORTED_INITIALIZED}));
+		assert(vrx_graph_texture(e, 2, view));
+		assert(vrx_graph_draw_array(e, &d));
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 2, .color.output = 4}));
+		if (live)
+			assert(vrx_graph_root(e, VRX_ROOT_PRESENT, live == 2 ? 3 : 4));
 		assert(vrx_renderer_release_material(r, draw.material) && vrx_renderer_release_pipeline(r, draw.pipeline));
 		assert(vrx_renderer_release_buffer(r, mesh.vertices.buffer));
 		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
 		assert(!freed[first] && !gpu.buffers[buffer].released);
+		assert(vrx_renderer_stats(r).compile.declared_groups == 2 && vrx_renderer_stats(r).compile.live_groups == !!live);
 		/* Even a failed command acquisition must be irrelevant to a culled graph. */
 		outcome         = live ? PRESENT : ACQUIRE_FAILED;
 		unsigned before = draws;

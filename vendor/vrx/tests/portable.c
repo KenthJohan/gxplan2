@@ -126,12 +126,12 @@ int main(void)
 	b.max_instances_per_draw = 2;
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 4, 512}));
-	vrx_phase_desc_t   phase = {VRX_PHASE_STRICT};
-	vrx_pass_desc_t    pass  = {.phases = &phase, .phase_count = 1};
-	vrx_t2cmd_list_t   list  = {0};
-	vrx_logical_desc_t empty = {0};
+	vrx_phase_desc_t phase = {VRX_PHASE_STRICT};
+	vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
+	vrx_t2cmd_list_t list  = {0};
+
 	assert(vrx_backend_begin(&b));
-	assert(vrx_frame_begin_graph(&frame, b.resources, &b.ring, &empty));
+	assert(vrx_frame_begin_graph(&frame, b.resources, &b.ring, (vrx_texture_view_t){0}));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
 	assert(vrx_backend_submit(&b, &list) && !submissions && !mapped);
 	assert(b.outcome == VRX_FRAME_EMPTY);
@@ -151,6 +151,7 @@ int main(void)
 		draw.geometry.vertices.byte_size = 28;
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, j % 2), (vrx_draw_t){0}, &draw));
 		assert(vrx_frame_compile(&frame, &list, j % 2 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+		assert(!list.stats.declared_groups && !list.stats.live_groups);
 		/* The draw still fits, but the full binding would consume a gap. */
 		bool checked = false;
 		for (size_t cursor = 0; cursor < list.head;) {

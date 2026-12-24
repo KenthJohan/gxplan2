@@ -41,44 +41,37 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){sizeof(seed), VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, seed, &src));
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){4, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, &exported, &dst));
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){4, VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, &counter, &effect));
-	vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_version_t      v[]   = {
-    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {src, 0, sizeof(seed)}}},
-    {.id = 2, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {dst, 0, 4}}},
-    {.id = 3, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {effect, 0, 4}}},
-    {.id = 4, .previous = 3, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {effect, 0, 4}}},
-    {.id = 5, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}}};
-	vrx_root_t           roots[] = {{VRX_ROOT_EXPORT, 2}, {VRX_ROOT_PRESENT, 5}};
-	vrx_work_id_t        render  = 3;
-	vrx_logical_phase_t  phase   = {1, 0, &render, 1};
-	vrx_attachment_t     a       = {.view = color, .output = 5, .clear = {0, 0, 1, 1}};
-	vrx_backend_state_t *state   = r->backend.state;
+	vrx_texture_view_t   color          = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_buffer_slice_t   exported_bytes = {dst, 0, 4}, counter_bytes = {effect, 0, 4};
+	vrx_backend_state_t *state = r->backend.state;
 	for (unsigned i = 0; i < 8; ++i) {
 		bool compute_only = i % 4 == 2, copy_only = i % 4 == 3, windowed = !compute_only && !copy_only;
-		no_image        = i % 4 != 1;
-		unsigned   slot = state->slot, before = acquisitions;
-		vrx_work_t work[]           = {copy_work(1, (vrx_access_t[]){transfer(1, VRX_READ, i * 4, 4), transfer(2, VRX_WRITE, 0, 4)}),
-		          dispatch_work(2, &(vrx_dispatch_t){h, {1, 1, 1}}, (vrx_access_t[]){compute_access(4, VRX_WRITE, 0, 4), compute_access(3, VRX_READ, 0, 4)}),
-		          {.id = render, .render = &(vrx_render_group_t){&a, 1, NULL, 0}}};
-		work[1].observable          = true;
-		unsigned           versions = windowed ? 5 : compute_only ? 4 :
-		                                                            2;
-		vrx_logical_desc_t desc     = {
-		    .versions      = v,
-		    .version_count = versions,
-		    .work          = work + compute_only,
-		    .work_count    = windowed ? 3 : 1,
-		    .roots         = roots,
-		    .root_count    = windowed ? 2 : !compute_only,
-		    .passes        = &(vrx_logical_pass_t){1, &phase, 1},
-		    .pass_count    = windowed};
-		assert(vrx_renderer_begin_graph(r, &desc));
+		no_image           = i % 4 != 1;
+		unsigned      slot = state->slot, before = acquisitions;
+		vrx_encoder_t e = vrx_graph_begin(r, color);
+		if (!compute_only) {
+			assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){src, 0, sizeof(seed)}, VRX_IMPORTED_INITIALIZED));
+			assert(vrx_graph_buffer(e, 2, exported_bytes, VRX_PRODUCED));
+			assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 2, .read = {i * 4, 4}}));
+			assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 2));
+		}
+		if (!copy_only) {
+			assert(vrx_graph_buffer(e, 3, counter_bytes, VRX_IMPORTED_INITIALIZED));
+			assert(vrx_graph_replace(e, 4, 3));
+			assert(vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = 2, .pipeline = h, .groups = {1, 1, 1}, .writes = {4}, .prior = {3}, .observable = true}));
+		}
+		if (windowed) {
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 3, .color = {.output = 5, .clear = {0, 0, 1, 1}}}));
+			assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 5));
+		}
 		assert(!state->pending[slot] && !state->compute.pool.counts[slot]);
 		bool skip    = windowed && no_image;
 		bool success = vrx_renderer_end(r);
 		if (success == skip)
 			fprintf(stderr, "%s frame %u outcome %u acquisitions %u, %s %s\n", device ? "SDL" : "Vulkan", i, vrx_renderer_stats(r).outcome, acquisitions, SDL_GetError(), vrx_logical_error());
 		assert(success == !skip);
+		vrx_compile_stats_t plan = vrx_renderer_stats(r).compile;
+		assert(plan.declared_groups == (windowed ? 3u : 1u) && plan.live_groups == plan.declared_groups);
 		assert(vrx_renderer_stats(r).outcome == (skip ? VRX_FRAME_SKIPPED : VRX_FRAME_SUBMITTED));
 		assert(acquisitions == before + windowed && state->pending[slot] && state->slot == (slot + 1) % VRX_FRAMES_IN_FLIGHT);
 		assert(state->compute.pool.counts[slot] == (!skip && !copy_only));
@@ -86,8 +79,8 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 			exported = seed[i];
 		if (!skip && !copy_only)
 			++counter;
-		check_bytes(r, device, download, v[1].extent.buffer, &exported);
-		check_bytes(r, device, download, v[3].extent.buffer, &counter);
+		check_bytes(r, device, download, exported_bytes, &exported);
+		check_bytes(r, device, download, counter_bytes, &counter);
 	}
 	no_image = false;
 	assert(vrx_renderer_release_compute(r, h));

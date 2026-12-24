@@ -19,7 +19,12 @@ enum { WIDTH   = 1120,
 static SDL_GPUDevice  *device;
 static SDL_GPUTexture *target;
 static SDL_Window     *window;
-static uint64_t        extract_ns, validation_ns;
+static uint64_t        extract_ns;
+#ifdef VRX_PAIRED
+#include "../graph/intervals.h"
+#else
+static uint64_t validation_ns;
+#endif
 
 extern __typeof__(vrx_sdlgpu_create)     __real_vrx_sdlgpu_create;
 extern __typeof__(vrx_vulkan_create)     __real_vrx_vulkan_create;
@@ -69,20 +74,14 @@ bool __wrap_SDL_PollEvent(SDL_Event *event)
 	return true;
 }
 
-#if STRIDE == 64
-void __wrap_field_extract(const Field *field, Vec2 scale, float (*models)[16], Vec2 *velocities)
-{
-	uint64_t start = SDL_GetTicksNS();
-	__real_field_extract(field, scale, models, velocities);
-#else
 void __wrap_field_extract(const Field *field, Asteroid *bodies, Vec2 *velocities)
 {
 	uint64_t start = SDL_GetTicksNS();
 	__real_field_extract(field, bodies, velocities);
-#endif
 	extract_ns = SDL_GetTicksNS() - start;
 }
 
+#ifndef VRX_PAIRED
 const char *__wrap_vrx_validate_commands(const vrx_backend_t *b, const vrx_t2cmd_list_t *list, vrx_validated_frame_t *frame)
 {
 	uint64_t    start = SDL_GetTicksNS();
@@ -91,6 +90,7 @@ const char *__wrap_vrx_validate_commands(const vrx_backend_t *b, const vrx_t2cmd
 	return error;
 }
 
+#endif
 static void drain(vrx_renderer_t *r)
 {
 	if (device)
@@ -139,20 +139,24 @@ static uint64_t process_ns(void)
 	return UINT64_C(1000000000) * t.tv_sec + t.tv_nsec;
 }
 
+#ifndef VRX_PAIRED
 typedef struct {
 	vrx_renderer_stats_t stats;
 	uint64_t             extract, validation;
-} Sample;
+} timed_frame_t;
+#endif
 
-#if STRIDE == 64
-bool __wrap_render_frame(const Scene *scene, const Field *field, Vec2 projection, bool arrows, FrameStats *inspect)
-#else
+#ifdef VRX_CONTROL
 bool __wrap_render_frame(const Scene *scene, const Field *field, bool arrows, FrameStats *inspect)
+#else
+vrx_frame_outcome_t __wrap_render_frame(const Scene *scene, const Field *field, bool arrows)
 #endif
 {
+#ifdef VRX_CONTROL
 	assert(!inspect);
-	static Sample samples[WARM + MAX_FRAMES];
-	unsigned      frames = atoi(getenv("FRAMES"));
+#endif
+	static timed_frame_t samples[WARM + MAX_FRAMES];
+	unsigned             frames = atoi(getenv("FRAMES"));
 	assert(frames && frames <= MAX_FRAMES);
 	uint64_t start = 0, cpu = 0;
 	for (unsigned i = 0; i < WARM + frames; ++i) {
@@ -161,22 +165,31 @@ bool __wrap_render_frame(const Scene *scene, const Field *field, bool arrows, Fr
 			cpu   = process_ns();
 			start = SDL_GetTicksNS();
 		}
-		extract_ns = validation_ns = 0;
-#if STRIDE == 64
-		assert(__real_render_frame(scene, field, projection, arrows, NULL));
-#else
+		extract_ns = 0;
+#ifdef VRX_CONTROL
 		assert(__real_render_frame(scene, field, arrows, NULL));
+#else
+		assert(__real_render_frame(scene, field, arrows) == VRX_FRAME_SUBMITTED);
 #endif
-		samples[i] = (Sample){vrx_renderer_stats(scene->renderer), extract_ns, validation_ns};
+#ifdef VRX_PAIRED
+		samples[i] = (timed_frame_t){vrx_renderer_stats(scene->renderer), intervals, extract_ns};
+#else
+		samples[i] = (timed_frame_t){vrx_renderer_stats(scene->renderer), extract_ns, validation_ns};
+#endif
 	}
 	drain(scene->renderer);
 	uint64_t elapsed = SDL_GetTicksNS() - start;
 	cpu              = process_ns() - cpu;
 	capture(scene->renderer);
+#ifdef VRX_PAIRED
+	printf("elapsed_ns=%" PRIu64 " process_ns=%" PRIu64 " retained_B=%zu\n", elapsed, cpu, retained(scene->renderer));
+	for (unsigned i = 0; i < WARM + frames; i++)
+		report(samples + i, i);
+#else
 	printf("count=%u overlay=%u stride=%u warm=%u frames=%u elapsed_ns=%" PRIu64 " process_ns=%" PRIu64 "\n",
 	field->count, arrows, STRIDE, WARM, frames, elapsed, cpu);
 	for (unsigned i = 0; i < WARM + frames; ++i) {
-		Sample              s = samples[i];
+		timed_frame_t       s = samples[i];
 		vrx_compile_stats_t a = s.stats.compile;
 		assert(s.stats.outcome == VRX_FRAME_SUBMITTED && a.input_draws == 2 && a.requested_copies == 3 && a.useful_bytes == a.transferred_bytes);
 		printf("frame=%u extract_ns=%" PRIu64 " compile_ns=%" PRIu64 " validation_ns=%" PRIu64 " frame_ns=%" PRIu64
@@ -184,5 +197,10 @@ bool __wrap_render_frame(const Scene *scene, const Field *field, bool arrows, Fr
 		i + 1, s.extract, a.compile_ns, s.validation, s.stats.cpu_frame_ns, a.emitted_draws, a.dispatches, a.instances,
 		a.emitted_copies, a.transferred_bytes, a.t1_bytes, s.stats.command_bytes, a.peak_bytes);
 	}
+#endif
+#ifdef VRX_CONTROL
 	return true;
+#else
+	return VRX_FRAME_SUBMITTED;
+#endif
 }

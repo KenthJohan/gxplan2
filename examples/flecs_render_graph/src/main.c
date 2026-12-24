@@ -83,16 +83,16 @@ static bool scene_init(Scene *scene, SDL_Window *window, bool vulkan)
 	       vrx_renderer_compute_pipeline(renderer, &arrow_shader, &scene->generate);
 }
 
-static bool title(SDL_Window *window, uint32_t count, bool paused, const FrameStats *stats)
+static bool title(SDL_Window *window, uint32_t count, bool paused, const vrx_renderer_stats_t *stats)
 {
 	char text[256];
 	int  n = snprintf(text, sizeof(text), "Flecs render graph | %u asteroids%s", count, paused ? " | Paused" : "");
 	if (stats) {
-		const vrx_compile_stats_t *plan = &stats->renderer.compile;
+		const vrx_compile_stats_t *plan = &stats->compile;
 		snprintf(text + n, sizeof(text) - n,
 		" | Groups %u declared, %u live | Draws %u recorded, %u emitted | Dispatches %u | %" PRIu64 " B%s",
-		stats->declared, stats->live, plan->input_draws, plan->emitted_draws, plan->dispatches, plan->transferred_bytes,
-		stats->renderer.outcome == VRX_FRAME_SKIPPED ? " | Skipped" : "");
+		plan->declared_groups, plan->live_groups, plan->input_draws, plan->emitted_draws, plan->dispatches, plan->transferred_bytes,
+		stats->outcome == VRX_FRAME_SKIPPED ? " | Skipped" : "");
 	}
 	return !strcmp(SDL_GetWindowTitle(window), text) || SDL_SetWindowTitle(window, text);
 }
@@ -147,11 +147,12 @@ static bool run(SDL_Window *window, Scene *scene, Field *field, int frames)
 		if (!paused && !ecs_progress(field->world, dt))
 			return true;
 
-		FrameStats  stats;
-		FrameStats *requested = inspect ? &stats : NULL;
-		if (!project_mesh(scene, width, height) ||
-		    !render_frame(scene, field, arrows, requested) ||
-		    !title(window, field->count, paused, requested))
+		if (!project_mesh(scene, width, height) || render_frame(scene, field, arrows) == VRX_FRAME_FAILED)
+			return false;
+		vrx_renderer_stats_t stats;
+		if (inspect)
+			stats = vrx_renderer_stats(scene->renderer);
+		if (!title(window, field->count, paused, inspect ? &stats : NULL))
 			return false;
 		if (frames && !--frames)
 			return true;

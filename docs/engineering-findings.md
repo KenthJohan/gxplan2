@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through the **7H.4 cross-device image comparison**, 2026-12-22. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **7I graph recording**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -142,10 +142,17 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 
 ## Open questions and evaluation practice
 
-- [Graph planning](benchmarks/execution.md#live-work-and-entry-uploads) added
-  0.93 ms per completed 10k resident frame on RTX, including 0.78 ms in
-  partitioning. Culling three views saved 12 KiB of generated records but
-  left 65,664 entry bytes. Keep [inspection off](benchmarks/asteroids.md#public-api-observations-for-81).
+- [Recorded selections](benchmarks/recording.md#paired-frame-cost) let
+  access expansion reuse checked packet ranges and joined name indices.
+  Rebuilding logical draws lost 21% resident FPS. Direct expansion brought
+  the 10k graph to 0.77–0.78 ms CPU against 0.27 ms explicit on RTX.
+  Keep resolution separate from partitioning when comparing the
+  [earlier 0.93 ms completed-frame gap](benchmarks/execution.md#live-work-and-entry-uploads).
+  The default graph arena retains 512 KiB per worker. Small frames paid
+  [extra compile time](benchmarks/recording.md#regression-investigation)
+  with variable FPS. Use compile counts for titles and reserve public
+  inspection for dependency reasons. Culling three views saved 12 KiB of
+  generated records but left 65,664 entry bytes.
   Reverse scene order and check warm-up spikes before attributing savings to
   sharing. [Reusable scratch](benchmarks/graph.md#scratch-ownership) retained
   2.4 MB after a peak. [Exact sizing](benchmarks/graph.md#exact-access-reservation)

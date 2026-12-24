@@ -47,7 +47,8 @@ extern const vrx_thresholds_t vrx_parallel_thresholds;
 bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode,
 const vrx_executor_t *executor, vrx_thresholds_t thresholds);
 
-bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
+/* Return the offending packet to the coordinator for named diagnostics. */
+const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
 /* A job may exchange its two spans. Downstream jobs use the plan, never the gather buffer. */
 bool vrx_sequence(vrx_phase_plan_t *phase, uint64_t *varying);
 bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);

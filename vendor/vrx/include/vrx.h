@@ -9,9 +9,10 @@
  *  callers can keep allocation, validation, and synchronization out of the
  *  wrong phase.
  *
- *  Managed frames use vrx_renderer_begin, concurrent allocation and recording,
- *  a producer join and vrx_renderer_end. Explicit compile and submit are available. See the VRX README for the full
- *  lifecycle and draw contracts.
+ *  Managed explicit frames use vrx_renderer_begin and vrx_renderer_end.
+ *  Graph frames use vrx_graph_begin and vrx_graph_present. Both allow
+ *  concurrent recording followed by a join and separate compile and submit.
+ *  See the VRX README for the lifecycle and draw contracts.
  */
 
 #include <stdint.h>
@@ -28,3 +29,4 @@
 #include "vrx/vrx_gring.h"
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_renderer.h"
+#include "vrx/vrx_record.h"

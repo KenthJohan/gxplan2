@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
-sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
+sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)
 cc "${flags[@]}" tests/portable.c "${sources[@]}" -o "$build/portable"
 "$build/portable"
 echo "portable backend passed"

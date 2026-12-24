@@ -40,13 +40,15 @@ typedef struct {
 	uint64_t partition_ns;      /**< Schedule and partition by phase. */
 	uint64_t sort_ns;           /**< Phase-local key generation and ordering. */
 	uint64_t batch_ns;          /**< Batch formation within compilation. */
-	uint64_t resolve_ns;        /**< Resolve pinned resources. */
+	uint64_t resolve_ns;        /**< Resolve pinned resources and join graph selections. */
 	uint64_t validate_ns;       /**< Check draw contracts. */
 	uint64_t instance_ns;       /**< Gather instance data. */
 	uint64_t allocate_ns;       /**< Reserve the instance suffix and assign ordered table ranges. */
 	uint64_t copy_ns;           /**< Plan transfers. */
 	uint64_t emit_ns;           /**< Encode commands including sizing, reservation and any dispatch and joins. */
 	uint64_t compile_ns;        /**< Full compilation including ordering. */
+	uint32_t declared_groups;   /**< All logical graph operations before culling. */
+	uint32_t live_groups;       /**< Scheduled operations before physical merging. */
 	uint32_t dispatches;        /**< Live compute commands. */
 } vrx_compile_stats_t;
 

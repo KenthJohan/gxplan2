@@ -16,9 +16,4 @@ typedef struct {
 	vrx_texture_view_t    target;
 } Scene;
 
-typedef struct {
-	uint32_t             declared, live;
-	vrx_renderer_stats_t renderer;
-} FrameStats;
-
-bool render_frame(const Scene *scene, const Field *field, bool arrows, FrameStats *stats);
+vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool arrows);

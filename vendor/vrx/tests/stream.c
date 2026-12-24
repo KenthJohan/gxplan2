@@ -390,41 +390,26 @@ static void test_layout_identity(void)
 	vrx_sdlgpu_views(&b)->pipeline_count = SDL_arraysize(pipelines);
 	vrx_gcmd_indexed_t cmd               = indexed_draw(&b, (vrx_gring_slice_t){0});
 	cmd.flags                            = VRX_GCMD_INDEXED_LOGICAL_IDS;
-	vrx_logical_draw_t  d                = {.geometry = cmd.geometry, .vertices = 1, .indices = 2, .instance_stride = 64, .instance_version = 3, .instance_count = 1, .indexed_flags = cmd.flags};
-	vrx_texture_view_t  color            = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_attachment_t    a                = {.view = color, .output = 4};
-	vrx_work_t          work             = {.id = 1, .render = &(vrx_render_group_t){&a, 1, &d, 1}};
-	vrx_logical_phase_t phase            = {1, VRX_PHASE_STRICT, &work.id, 1};
-	vrx_version_t       v[]              = {
-    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = cmd.geometry.vertices}},
-    {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = cmd.geometry.indices}},
-    {0}, {.id = 4, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}}};
-	vrx_logical_desc_t     desc     = {.versions = v, .version_count = 4, .work = &work, .work_count = 1, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1};
-	const vrx_allocation_t arrays[] = {
-	{VRX_ALLOC_INSTANCE, 1, {1, 64, 64}},
-	{VRX_ALLOC_INSTANCE, 1, {2, 64, 64}},
-	{VRX_ALLOC_INSTANCE, 1, {1, 64, 16}},
-	{VRX_ALLOC_INSTANCE, 2, {1, 32, 32}},
-	{VRX_ALLOC_STORAGE, 1, {0, 64, 64}}};
-	for (unsigned i = 0; i <= SDL_arraysize(arrays); ++i) {
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
-		vrx_gring_slice_t s;
-		/* Even a dead group must agree on the prefix selected for the graph. */
-		bool wrong_stride = i == SDL_arraysize(arrays);
-		d.instance_stride = wrong_stride ? 32 : 64;
-		assert(vrx_gring_alloc(&b.ring, wrong_stride ? arrays : arrays + i, &s));
-		memset(s.cpu_ptr, 0, 64);
-		assert(vrx_frame_producer_version(&frame, s.request, 3, v + 2));
-		d.instances = cmd.instances = s.destination;
-		cmd.instance_owner          = s.instance_owner;
-		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.work = 1}, &cmd));
+	vrx_texture_view_t     color         = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	const vrx_allocation_t arrays[]      = {
+    {VRX_ALLOC_INSTANCE, 1, {1, 64, 64}},
+    {VRX_ALLOC_INSTANCE, 1, {2, 64, 64}},
+    {VRX_ALLOC_INSTANCE, 1, {1, 64, 16}},
+    {VRX_ALLOC_INSTANCE, 2, {1, 32, 32}},
+    {VRX_ALLOC_STORAGE, 1, {0, 64, 64}}};
+	for (unsigned i = 0; i < SDL_arraysize(arrays); ++i) {
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, color));
+		vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+		assert(vrx_graph_mesh(e, (vrx_mesh_t){1, 2}, &cmd.geometry));
+		void *data = vrx_graph_alloc(e, 3, &arrays[i]);
+		assert(data);
+		memset(data, 0, 64);
+		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = 1, .mesh = {1, 2}, .instances = 3, .flags = cmd.flags, .color.output = 4}));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 			assert(vrx_frame_compile(&frame, &list, mode) == (i == 0));
 			assert(!list.head);
-			if (wrong_stride)
-				assert(strstr(vrx_logical_error(), "differs from declaration"));
-			else if (i)
-				assert(strstr(vrx_logical_error(), "pipeline layout"));
+			if (i)
+				assert(strstr(vrx_logical_error(), "pipeline layout") && strstr(vrx_logical_error(), "version 3"));
 		}
 		assert(vrx_backend_cancel(&b));
 	}

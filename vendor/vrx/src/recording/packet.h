@@ -1,6 +1,6 @@
 #pragma once
 
-#include "vrx/vrx_frame.h"
+#include "vrx/vrx_record.h"
 #include "../resources/bindings.h"
 #include "../logical.h"
 
@@ -40,6 +40,7 @@ static inline const void *vrx_payload(const vrx_packet_t *packet)
 typedef struct vrx_worker {
 	struct vrx_recording *owner;
 	uint8_t              *arena;
+	struct vrx_graph_log *log;
 	size_t                bytes;
 	uint32_t              count;
 } __attribute__((aligned(64))) vrx_worker_t;
@@ -50,17 +51,19 @@ typedef struct {
 } vrx_pass_t;
 
 typedef struct vrx_recording {
-	vrx_bindings_t           *bindings;
-	vrx_resources_t          *resources;
-	vrx_gring_allocator_t    *ring;
-	uint64_t                  generation;
-	vrx_encoder_desc_t        limits;
-	vrx_worker_t             *workers;
-	const vrx_logical_desc_t *graph;
-	vrx_name_t               *work;
-	uint32_t                  work_capacity;
-	uint16_t                  lookup[256];
-	vrx_pass_t                passes[256];
-	vrx_phase_desc_t         *phases;
-	uint32_t                  pass_count, group_count, phase_capacity;
+	vrx_bindings_t        *bindings;
+	vrx_resources_t       *resources;
+	vrx_gring_allocator_t *ring;
+	uint64_t               generation;
+	vrx_encoder_desc_t     limits;
+	vrx_worker_t          *workers;
+	bool                   graph;
+	vrx_renderer_t        *renderer;
+	vrx_texture_view_t     target;
+	struct vrx_joined     *joined;
+	size_t                 graph_capacity;
+	uint16_t               lookup[256];
+	vrx_pass_t             passes[256];
+	vrx_phase_desc_t      *phases;
+	uint32_t               pass_count, group_count, phase_capacity;
 } vrx_recording_t;

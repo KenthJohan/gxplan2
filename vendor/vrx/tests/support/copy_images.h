@@ -1,5 +1,4 @@
 #pragma once
-#include "copies.h"
 #include "readback.h"
 
 /* Copy a full seed, replace its middle word after another copy reads it,
@@ -8,47 +7,42 @@ static void copy_only(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferB
 {
 	const uint32_t      seed[] = {101, 202, 303, 404};
 	vrx_buffer_handle_t buffers[3];
-	vrx_version_t       v[4] = {0};
-	for (unsigned i = 0; i < 3; ++i) {
+	for (unsigned i = 0; i < 3; i++)
 		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){16, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, i ? NULL : seed, buffers + i));
-		v[i] = (vrx_version_t){.id = i + 1, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {buffers[i], 0, 16}}};
+	vrx_backend_state_t *state  = r->backend.state;
+	vrx_buffer_slice_t   source = {buffers[0], 0, 16}, patched = {buffers[1], 0, 16}, captured = {buffers[2], 0, 4};
+	for (unsigned dead = 0; dead < 2; dead++) {
+		unsigned      slot = state->slot;
+		vrx_encoder_t e    = vrx_graph_begin(r, (vrx_texture_view_t){0});
+		assert(vrx_graph_buffer(e, 1, source, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_buffer(e, 2, patched, VRX_PRODUCED) && vrx_graph_buffer(e, 3, captured, VRX_PRODUCED));
+		assert(vrx_graph_replace(e, 4, 2));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 4, .read = {12, 4}, .write = {4, 4}}));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 5, .source = 2, .destination = 3, .read = {4, 4}}));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 3, .source = 1, .destination = 2}));
+		if (!dead)
+			assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 3) && vrx_graph_root(e, VRX_ROOT_READBACK, 4));
+		assert(vrx_renderer_end(r));
+		vrx_renderer_stats_t stats = vrx_renderer_stats(r);
+		assert(stats.compile.declared_groups == 3 && stats.compile.live_groups == (dead ? 0u : 3u));
+		if (dead)
+			assert(!stats.command_bytes && state->slot == slot && !state->pending[slot]);
+		else {
+			assert(state->pending[slot] && state->slot == (slot + 1) % VRX_FRAMES_IN_FLIGHT);
+			assert(stats.compile.emitted_copies == 3);
+			check_bytes(r, device, download, captured, seed + 1);
+			check_bytes(r, device, download, patched, (uint32_t[]){101, 404, 303, 404});
+		}
 	}
-	v[0].origin                  = VRX_IMPORTED_INITIALIZED;
-	v[2].extent.buffer.byte_size = 4;
-	v[3]                         = (vrx_version_t){.id = 4, .previous = 2, .extent = v[1].extent};
-	vrx_access_t uses[]          = {
-    transfer(1, VRX_READ, 0, 16), transfer(2, VRX_WRITE, 0, 16),
-    transfer(2, VRX_READ, 4, 4), transfer(3, VRX_WRITE, 0, 4),
-    transfer(1, VRX_READ, 12, 4), transfer(4, VRX_WRITE, 4, 4)};
-	vrx_work_t           work[]  = {copy_work(1, uses + 4), copy_work(5, uses + 2), copy_work(3, uses)};
-	vrx_root_t           roots[] = {{VRX_ROOT_EXPORT, 3}, {VRX_ROOT_READBACK, 4}};
-	vrx_logical_desc_t   desc    = {.versions = v, .version_count = 4, .work = work, .work_count = 3, .roots = roots, .root_count = 2};
-	vrx_backend_state_t *state   = r->backend.state;
-	unsigned             slot    = state->slot;
-	assert(vrx_renderer_begin_graph(r, &desc) && vrx_renderer_end(r));
-	assert(state->pending[slot] && state->slot == (slot + 1) % VRX_FRAMES_IN_FLIGHT);
-	assert(vrx_renderer_stats(r).compile.emitted_copies == 3);
-	check_bytes(r, device, download, v[2].extent.buffer, seed + 1);
-	check_bytes(r, device, download, v[3].extent.buffer, (uint32_t[]){101, 404, 303, 404});
-	desc.root_count = 0;
-	slot            = state->slot;
-	assert(vrx_renderer_begin_graph(r, &desc) && vrx_renderer_end(r));
-	assert(!vrx_renderer_stats(r).command_bytes && state->slot == slot && !state->pending[slot]);
-	/* Each move is disjoint, but merging the two would overlap and
-	 * lose the RAW edge. Read the updated word back as the next source. */
-	v[1]               = (vrx_version_t){.id = 2, .previous = 1, .extent = v[0].extent};
-	v[2]               = (vrx_version_t){.id = 3, .previous = 2, .extent = v[0].extent};
-	uses[0]            = transfer(1, VRX_READ, 0, 4);
-	uses[1]            = transfer(2, VRX_WRITE, 4, 4);
-	uses[2]            = transfer(2, VRX_READ, 4, 4);
-	uses[3]            = transfer(3, VRX_WRITE, 8, 4);
-	desc.version_count = 3;
-	desc.work          = (vrx_work_t[]){copy_work(1, uses + 2), copy_work(2, uses)};
-	desc.work_count    = 2;
-	desc.root_count    = 1;
-	assert(vrx_renderer_begin_graph(r, &desc) && vrx_renderer_end(r));
+	// The second move must read the first replacement before copying it.
+	vrx_encoder_t e = vrx_graph_begin(r, (vrx_texture_view_t){0});
+	assert(vrx_graph_buffer(e, 1, source, VRX_IMPORTED_INITIALIZED));
+	assert(vrx_graph_replace(e, 2, 1) && vrx_graph_replace(e, 3, 2));
+	assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 2, .destination = 3, .read = {4, 4}, .write = {8, 4}}));
+	assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 2, .source = 1, .destination = 2, .read = {0, 4}, .write = {4, 4}}));
+	assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 3) && vrx_renderer_end(r));
 	assert(vrx_renderer_stats(r).compile.emitted_copies == 2);
-	check_bytes(r, device, download, v[2].extent.buffer, (uint32_t[]){101, 101, 101, 404});
+	check_bytes(r, device, download, source, (uint32_t[]){101, 101, 101, 404});
 	for (unsigned i = 0; i < 3; ++i)
 		assert(vrx_renderer_release_buffer(r, buffers[i]));
 }
@@ -62,23 +56,15 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 	assert(vrx_renderer_material_views(r, draw.material, &red_pair));
 	for (unsigned between = 0; between <= 1; ++between) {
 		vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-		vrx_version_t      v[10] = {0};
-		vrx_access_t       uses[6];
-		vrx_logical_draw_t d;
-		vrx_attachment_t   a      = {.view = color, .output = 10, .clear = {0, 0, 1, 1}};
-		vrx_work_t         work[] = {
-        copy_work(2, uses + 2), {.id = 9, .render = &(vrx_render_group_t){&a, 1, &d, 1}},
-        copy_work(1, uses), copy_work(12, uses + 4)};
-		vrx_logical_phase_t phase   = {1, VRX_PHASE_STRICT, &work[1].id, 1};
-		vrx_root_t          roots[] = {{VRX_ROOT_READBACK, 8}, {VRX_ROOT_EXPORT, 10}};
-		vrx_logical_desc_t  desc    = {.versions = v, .version_count = 10, .work = work, .work_count = 4, .roots = roots, .root_count = 2, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1};
-		assert(vrx_renderer_begin_graph(r, &desc));
-		vrx_gring_slice_t input[6];
-		for (unsigned i = 0; i < 3; ++i)
-			assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, i == 2 ? 4 : 64, 4}}, input + i));
-		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 24, 4}}, input + 3));
-		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, input + 4));
-		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}, input + 5));
+		vrx_encoder_t      e     = vrx_graph_begin(r, color);
+		void              *input[6];
+		for (unsigned i = 0; i < 3; i++)
+			input[i] = vrx_graph_alloc(e, i + 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, i == 2 ? 4 : 64, 4}});
+		input[3] = vrx_graph_alloc(e, 4, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});
+		input[4] = vrx_graph_alloc(e, 5, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}});
+		input[5] = vrx_graph_alloc(e, 6, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}});
+		for (unsigned i = 0; i < 6; i++)
+			assert(input[i]);
 		float old[64], final[64];
 		memset(old, 0x35, sizeof(old));
 		old[16] = 0;
@@ -88,38 +74,28 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 		final[16] = 1;
 		final[32] = 0;
 		final[60] = 5;
-		memcpy(input[0].cpu_ptr, final + 16, 64);
-		memcpy(input[1].cpu_ptr, final + 32, 64);
-		memcpy(input[2].cpu_ptr, final + 60, 4);
-		memcpy(input[3].cpu_ptr, (float[]){0, 0, 1, 0, 2, 0}, 24);
-		memcpy(input[4].cpu_ptr, (uint16_t[]){0, 1, 2}, 6);
-		memcpy(input[5].cpu_ptr, old, sizeof(old));
-		for (unsigned i = 0; i < 6; ++i)
-			assert(vrx_renderer_producer_version(r, input[i].request, i + 1, v + i));
-		v[6] = (vrx_version_t){.id = 7, .previous = 6, .extent = v[5].extent};
-		v[7] = (vrx_version_t){.id = 8, .previous = 7, .extent = v[5].extent};
-		v[8] = (vrx_version_t){.id = 9, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = red_pair.views[0]}};
-		v[9] = (vrx_version_t){.id = 10, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}};
-		for (unsigned i = 0; i < 3; ++i) {
-			vrx_buffer_slice_t src = input[i].destination;
-			uses[2 * i]            = transfer(i + 1, VRX_READ, src.byte_offset, src.byte_size);
-			uses[2 * i + 1]        = transfer(i ? 8 : 7, VRX_WRITE, input[5].destination.byte_offset + (unsigned[]){64, 128, 240}[i], src.byte_size);
-		}
-		vrx_buffer_slice_t matrices = input[5].destination;
-		matrices.byte_offset += 64;
-		matrices.byte_size = 128;
-		vrx_geometry_t g   = {.vertices = input[3].destination, .indices = input[4].destination, .vertex_stride = 8, .count = 3, .index_format = VRX_INDEX_U16};
-		d                  = (vrx_logical_draw_t){.geometry = g, .vertices = 4, .indices = 5, .material = red_pair, .samples = (vrx_version_id_t[]){9, 9}, .instances = matrices, .instance_stride = 64, .instance_version = between ? 7 : 8, .instance_count = 2, .handles = {draw.pipeline, draw.material}};
-		draw.work          = 9;
-		draw.sequence      = 0;
-		assert(vrx_render_indexed(vrx_renderer_encoder(r, 0), draw, &(vrx_gcmd_indexed_t){g, matrices, 2, 0, input[5].instance_owner}));
+		memcpy(input[0], final + 16, 64);
+		memcpy(input[1], final + 32, 64);
+		memcpy(input[2], final + 60, 4);
+		memcpy(input[3], (float[]){0, 0, 1, 0, 2, 0}, 24);
+		memcpy(input[4], (uint16_t[]){0, 1, 2}, 6);
+		memcpy(input[5], old, sizeof(old));
+		assert(vrx_graph_replace(e, 7, 6) && vrx_graph_replace(e, 8, 7));
+		assert(vrx_graph_texture(e, 9, red_pair.views[0]));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 2, .source = 2, .destination = 8, .write = {128, 64}}));
+		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = 9, .mesh = {4, 5}, .instances = between ? 7 : 8, .instance_range = {1, 2}, .bindings = {.pipeline = draw.pipeline, .material = draw.material, .samples = (vrx_version_id_t[]){9, 9}, .sample_count = 2}, .color = {.output = 10, .clear = {0, 0, 1, 1}}}));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 7, .write = {64, 64}}));
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 12, .source = 3, .destination = 8, .write = {240, 4}}));
+		assert(vrx_graph_root(e, VRX_ROOT_READBACK, 8) && vrx_graph_root(e, VRX_ROOT_EXPORT, 10));
 		assert(vrx_renderer_compile(r));
+		vrx_version_t payload;
+		assert(vrx_renderer_upload_version(r, 5, 6, &payload));
 		vrx_compile_stats_t stats     = vrx_renderer_stats(r).compile;
 		unsigned            scheduled = between || mode == VRX_COMPILE_REFERENCE ? 3 : 2;
 		assert(stats.requested_copies == 10 && stats.emitted_copies == scheduled + (mode == VRX_COMPILE_REFERENCE ? 7 : 3));
 		assert(stats.transferred_bytes == 156 + 8 + 256 + 32 + 132 && stats.useful_bytes + 2 == stats.transferred_bytes);
 		assert(vrx_renderer_submit(r));
-		check_bytes(r, device, download, input[5].destination, final);
+		check_bytes(r, device, download, payload.extent.buffer, final);
 		uint8_t pixels[BYTES];
 		if (device)
 			download_sdl(device, target, download, pixels);

@@ -262,6 +262,16 @@ static bool mark(const vrx_resources_t *r, vrx_buffer_handle_t buffer, uint32_t 
 	return true;
 }
 
+bool vrx_registry_pin_resident(vrx_resources_t *r, const vrx_buffer_handle_t *handles, unsigned count)
+{
+	uint32_t mask = 0;
+	for (unsigned i = 0; i < count; i++)
+		if (slot_of(handles[i]) < VRX_FRAME_ARENAS || !mark(r, handles[i], &mask))
+			return false;
+	atomic_fetch_or_explicit(&r->recording, mask, memory_order_relaxed);
+	return true;
+}
+
 bool vrx_registry_pin(vrx_resources_t *r, uint64_t generation, const vrx_geometry_t *g,
 const vrx_buffer_slice_t *instances)
 {

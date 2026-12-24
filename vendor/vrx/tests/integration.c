@@ -11,39 +11,35 @@ enum { FIRST = 100000,
 	RESUME   = 7,
 	DEAD     = 10 };
 typedef struct {
-	vrx_geometry_t    mesh;
-	vrx_gring_slice_t matrices;
-	unsigned          visible[2];
-} publication_t;
-
-typedef struct {
-	const publication_t *published;
-	vrx_encoder_t        encoder;
-	vrx_logical_draw_t  *draws;
-	unsigned             view;
+	vrx_encoder_t encoder;
+	unsigned      view, visible;
 } reader_t;
 
 static void *extract(void *arg)
 {
-	const reader_t      *reader = arg;
-	const publication_t *tick   = reader->published;
-	unsigned             n      = 0;
-	for (unsigned i = 0; i < 4; ++i) {
-		if (!(tick->visible[reader->view] & (1u << i)))
-			continue;
-		vrx_buffer_slice_t matrix = tick->matrices.destination;
-		matrix.byte_offset += i * 64;
-		matrix.byte_size   = 64;
-		reader->draws[n++] = (vrx_logical_draw_t){
-		.geometry = tick->mesh, .vertices = 1, .indices = 2, .instances = matrix, .instance_stride = 64, .instance_version = 3, .sequence = 10 * (i + 1), .instance_count = 1, .flags = i == 3 ? VRX_BOUNDARY_BEFORE : 0, .indexed_flags = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE};
+	const reader_t *reader = arg;
+	vrx_encoder_t   e      = reader->encoder;
+	if (reader->view) {
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = SECOND, .color = {.load = VRX_LOAD, .input = 4, .output = 5}}));
+		void *matrices = vrx_graph_alloc(e, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}});
+		assert(matrices);
+		memset(matrices, 0, 256);
+	} else {
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = RESUME, .color = {.load = VRX_LOAD, .input = 5, .output = 6}}));
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = FIRST, .color = {.output = 4, .clear = {0, 0, 1, 1}}}));
 	}
-	assert(n == (reader->view ? 2u : 3u));
-	while (n) {
-		const vrx_logical_draw_t *d    = reader->draws + --n;
-		vrx_work_id_t             work = reader->view ? SECOND : (n == 2 ? RESUME : FIRST);
-		vrx_draw_t                meta = {.work = work, .sequence = d->sequence, .depth = d->sequence, .flags = d->flags};
-		vrx_gcmd_indexed_t        cmd  = {d->geometry, d->instances, 1, d->indexed_flags, tick->matrices.instance_owner};
-		assert(vrx_encoder_indexed(reader->encoder, meta, &cmd));
+	for (int i = 3; i >= 0; i--) {
+		if (!(reader->visible & (1u << i)))
+			continue;
+		uint32_t seq = 10 * (i + 1);
+		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){
+		                                 .id             = reader->view ? SECOND : i == 3 ? RESUME :
+		                                                                                    FIRST,
+		                                 .bindings       = {.sequence = seq, .depth = seq, .flags = i == 3 ? VRX_BOUNDARY_BEFORE : 0},
+		                                 .mesh           = {1, 2},
+		                                 .instances      = 3,
+		                                 .instance_range = {i, 1},
+		                                 .flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE}));
 	}
 	return NULL;
 }
@@ -61,6 +57,7 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 {
 	const uint32_t expected[] = {0, 1, 2, 1, 3};
 	unsigned       tables = optimized ? 3 : 5, seen = 0;
+	assert(list->stats.declared_groups == 4 && list->stats.live_groups == 3);
 	assert(list->stats.input_draws == 6 && list->stats.emitted_draws == tables && list->stats.instances == 5);
 	assert(list->stats.batches == (optimized ? 2u : 0u));
 	for (unsigned i = 0; i < tables; ++i) {
@@ -134,55 +131,29 @@ static void views(bool adjacent)
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 5, 640}));
 	vrx_t2cmd_list_t    ref = {0}, opt = {0}, parallel = {0};
 	vrx_buffer_handle_t vertices = test_buffer(&b, VRX_BUFFER_VERTEX, 60), indices = test_buffer(&b, VRX_BUFFER_INDEX, 6);
-	vrx_buffer_handle_t unused     = test_buffer(&b, VRX_BUFFER_VERTEX, 60);
-	vrx_texture_view_t  target     = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_region_t        color      = {.kind = VRX_TEXTURE_RANGE, .texture = target};
-	vrx_version_t       versions[] = {
-    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {vertices, 0, 60}}},
-    {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {indices, 0, 6}}},
-    {0}, {.id = 4, .extent = color}, {.id = 5, .extent = color}, {.id = 6, .extent = color}, {.id = 7, .extent = color},
-    {.id = 8, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = {unused, 0, 60}}}};
-	vrx_logical_draw_t a[3], other[2], dead;
-	vrx_attachment_t   attachments[] = {
-    {.view = target, .load = VRX_LOAD, .input = 5, .output = 6},
-    {.view = target, .output = 7, .clear = {1, 0, 0, 1}},
-    {.view = target, .output = 4, .clear = {0, 0, 1, 1}},
-    {.view = target, .load = VRX_LOAD, .input = 4, .output = 5}};
-	vrx_work_t work[] = {
-	{.id = RESUME, .render = &(vrx_render_group_t){attachments, 1, a + 2, 1}},
-	{.id = DEAD, .render = &(vrx_render_group_t){attachments + 1, 1, &dead, 1}},
-	{.id = FIRST, .render = &(vrx_render_group_t){attachments + 2, 1, a, 2}},
-	{.id = SECOND, .render = &(vrx_render_group_t){attachments + 3, 1, other, 2}}};
-	vrx_logical_phase_t phases[] = {
+	vrx_buffer_handle_t unused = test_buffer(&b, VRX_BUFFER_VERTEX, 60);
+	vrx_texture_view_t  target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, target));
+	vrx_encoder_t             e        = vrx_frame_encoder(&frame, 0);
+	const vrx_logical_phase_t phases[] = {
 	{501, VRX_PHASE_BACK_TO_FRONT, (vrx_work_id_t[]){SECOND}, 1},
 	{UINT32_MAX, VRX_PHASE_STRICT, (vrx_work_id_t[]){FIRST, DEAD, RESUME}, 3}};
-	vrx_logical_pass_t passes[] = {{62, phases, 1}, {90000, phases + 1, 1}};
-	vrx_logical_desc_t desc     = {.versions = versions, .version_count = 8, .work = work, .work_count = 4, .passes = passes, .pass_count = 2, .roots = &(vrx_root_t){VRX_ROOT_PRESENT, 6}, .root_count = 1};
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
-	vrx_gring_slice_t matrices;
-	assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}, &matrices));
-	memset(matrices.cpu_ptr, 0, 256);
-	publication_t tick      = {.mesh = {.vertices = {vertices, 0, 60}, .indices = {indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3},
-	     .matrices                   = matrices,
-	     .visible                    = {0xb, 0x6}};
-	reader_t      readers[] = {{&tick, vrx_frame_encoder(&frame, 0), a, 0}, {&tick, vrx_frame_encoder(&frame, 1), other, 1}};
-	pthread_t     workers[2];
+	assert(vrx_graph_pass(e, (vrx_logical_pass_t){62, phases, 1}));
+	assert(vrx_graph_pass(e, (vrx_logical_pass_t){90000, phases + 1, 1}));
+	assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 6));
+	reader_t  readers[] = {{e, 0, 0xb}, {vrx_frame_encoder(&frame, 1), 1, 0x6}};
+	pthread_t workers[2];
 	for (unsigned i = 0; i < 2; ++i)
-		assert(!pthread_create(&workers[i], NULL, extract, readers + i));
+		assert(!pthread_create(&workers[i], NULL, extract, readers + (i ^ adjacent)));
 	for (unsigned i = 0; i < 2; ++i)
 		assert(!pthread_join(workers[i], NULL));
-	memset(&tick, 0, sizeof(tick));
-	dead                          = a[0];
-	dead.sequence                 = 30;
-	dead.vertices                 = 8;
-	dead.geometry.vertices.buffer = unused;
-	vrx_gcmd_indexed_t hidden     = {dead.geometry, dead.instances, 1, dead.indexed_flags, matrices.instance_owner};
-	assert(vrx_encoder_indexed(readers[1].encoder, (vrx_draw_t){.work = DEAD, .sequence = 30}, &hidden));
-	assert(vrx_frame_producer_version(&frame, matrices.request, 3, versions + 2));
+	assert(vrx_graph_mesh(e, (vrx_mesh_t){1, 2}, &(vrx_geometry_t){.vertices = {vertices, 0, 60}, .indices = {indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3}));
+	assert(vrx_graph_vertices(e, 8, &(vrx_vertex_range_t){.buffer = unused, .stride = 20, .count = 3, .origin = VRX_IMPORTED_INITIALIZED}));
+	assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = DEAD, .bindings.sequence = 30, .mesh = {8, 2}, .instances = 3, .instance_range.count = 1, .color = {.output = 7, .clear = {1, 0, 0, 1}}}));
 	if (adjacent) {
 		vrx_gring_slice_t second;
 		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &second));
-		assert(second.destination.byte_offset == 256 && second.instance_owner != matrices.instance_owner);
+		assert(second.destination.byte_offset == 256 && second.instance_owner == 2);
 		memset(second.cpu_ptr, 0, 64);
 		unsigned calls = 0;
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
@@ -196,17 +167,16 @@ static void views(bool adjacent)
 		assert(vrx_backend_fini(&b));
 		return;
 	}
-	assert(!versions[2].write.revision && !vrx_frame_producer_version(&frame, 1, 3, versions + 2));
 	assert(vrx_buffer_release(b.resources, unused) && vrx_buffer_release(b.resources, vertices) && vrx_buffer_release(b.resources, indices));
 	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
 	check_order(&ref, false);
 	substituted_index(&b, &ref);
 	vrx_version_t generated;
 	assert(vrx_upload_version(&ref, 1, 10, &generated));
-	assert(!vrx_frame_producer_version(&frame, 1, 10, &generated));
+	assert(!vrx_graph_alloc(e, 10, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 4, 4}}));
 	vrx_logical_desc_t prior    = {.versions = &generated, .version_count = 1};
 	vrx_logical_t     *snapshot = vrx_logical_build(&prior);
-	assert(snapshot && !vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &matrices));
+	assert(snapshot && !vrx_graph_alloc(e, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}));
 	assert(vrx_frame_compile(&frame, &opt, VRX_COMPILE_OPTIMIZED));
 	check_order(&opt, true);
 	substituted_index(&b, &opt);
@@ -239,7 +209,7 @@ static void views(bool adjacent)
 	check_order(&ref, false);
 	assert(!gpu.released && vrx_backend_submit(&b, &ref));
 	assert(gpu.released == 1 && gpu.buffers[5].released && draws == 5);
-	assert(!vrx_logical_build(&desc) && !vrx_frame_producer_version(&frame, 0, 3, versions + 2));
+	assert(!vrx_graph_root(e, VRX_ROOT_PRESENT, 6));
 	for (unsigned i = 1; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		test_begin(&b, &frame);
 		assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE) && vrx_backend_submit(&b, &ref));
@@ -267,18 +237,18 @@ static void declarations(void)
 		EFFECT,
 		CUT,
 		MATRIX,
-		BATCH,
+		DUPLICATE,
 		IMPORT,
 		EXPIRED,
 		LOAD,
-		UNSUPPORTED,
+		UNKNOWN,
 		MISSING,
 		CULLED,
 		VALID };
 	vrx_backend_t b;
 	test_backend_init(&b, 1024);
 	vrx_frame_t f;
-	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 2, 256}));
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){2, 2, 256}));
 	vrx_t2cmd_list_t             list     = {0};
 	vrx_texture_view_t           color    = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_texture_view_t           sample   = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
@@ -286,100 +256,70 @@ static void declarations(void)
 	vrx_sdlgpu_material_t        material = {&pair, 1, &sample};
 	vrx_sdlgpu_views(&b)->materials       = &material;
 	vrx_sdlgpu_views(&b)->material_count  = 1;
-	vrx_version_t old                     = {0};
+	vrx_encoder_t old                     = {0};
 	for (unsigned test = COUNT; test <= VALID; ++test) {
-		vrx_logical_draw_t  d     = {.sequence = 5, .instance_count = 1, .vertices = 1, .indices = 2, .instance_stride = 64, .instance_version = 3, .material = {&sample, 1}, .samples = &(vrx_version_id_t){4}, .indexed_flags = VRX_GCMD_INDEXED_BATCHABLE};
-		vrx_attachment_t    a     = {.view = color, .output = 5};
-		vrx_render_group_t  group = {&a, 1, &d, 1};
-		vrx_work_t          work  = {.id = UINT32_MAX, .name = "test", .render = &group, .observable = test == LOAD};
-		vrx_logical_phase_t phase = {12, VRX_PHASE_OPAQUE, &work.id, 1};
-		vrx_version_t       v[6]  = {0};
-		v[3]                      = (vrx_version_t){.id = 4, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = sample}};
-		v[4]                      = (vrx_version_t){.id = 5, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}};
-		v[5]                      = (vrx_version_t){.id = 6, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}};
-		vrx_logical_desc_t desc   = {.versions = v, .version_count = 6, .work = &work, .work_count = 1, .passes = &(vrx_logical_pass_t){100, &phase, 1}, .pass_count = 1};
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
-		vrx_gring_slice_t vertex, index, matrix;
-		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 64, 4}}, &vertex));
-		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 6, 2}}, &index));
-		assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}}, &matrix));
-		memset(vertex.cpu_ptr, 0, 64);
-		memset(index.cpu_ptr, 0, 6);
-		memset(matrix.cpu_ptr, 0, 128);
-		d.geometry             = (vrx_geometry_t){.vertices = vertex.destination, .indices = index.destination, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
-		d.instances            = matrix.destination;
-		d.instances.byte_size  = 64;
-		vrx_gcmd_indexed_t cmd = {d.geometry, d.instances, 1, d.indexed_flags, matrix.instance_owner};
-		vrx_encoder_t      e   = vrx_frame_encoder(&f, 0);
-		assert(!vrx_encoder_indexed(e, (vrx_draw_t){0}, &cmd));
-		assert(!vrx_encoder_indexed(e, (vrx_draw_t){.work = 17}, &cmd));
-		assert(!vrx_encoder_indexed(e, (vrx_draw_t){.work = work.id, .pass = 1}, &cmd));
-		if (test != MISSING)
-			assert(vrx_encoder_indexed(e, (vrx_draw_t){.work = work.id, .sequence = 5, .flags = test == EFFECT || test == VALID ? VRX_SIDE_EFFECT : 0}, &cmd));
-		assert(vrx_frame_producer_version(&f, vertex.request, 1, v));
-		assert(vrx_frame_producer_version(&f, index.request, 2, v + 1) && v[1].write.initialized_bytes == 8);
-		assert(vrx_frame_producer_version(&f, matrix.request, 3, v + 2));
-		vrx_texture_view_t other = sample;
-		switch (test) {
-		case COUNT:
-			++d.instance_count;
-			d.instances.byte_size += 64; /* Keep the declaration valid while disagreeing with T1. */
-			break;
-		case SLOT:
-			++d.slots.pipeline;
-			break;
-		case VIEW:
-			other.texture       = vrx_texture_identity();
-			v[3].extent.texture = other;
-			d.material.views    = &other;
-			break;
-		case RANGE:
-			d.geometry.vertices.byte_size = 60;
-			break;
-		case EFFECT:
-			break; /* Unreported side effect on a dead branch. */
-		case CUT:
-			d.flags = VRX_BOUNDARY_BEFORE;
-			break;
-		case MATRIX:
-			d.instances.byte_offset += 64;
-			break;
-		case BATCH:
-			d.indexed_flags = 0;
-			break;
-		case IMPORT:
-			v[0].origin = VRX_IMPORTED_INITIALIZED;
-			v[0].write  = (vrx_frame_write_t){0};
-			break;
-		case EXPIRED:
-			v[0] = old;
-			break;
-		case LOAD:
-			a.load  = VRX_LOAD;
-			a.input = 6;
-			break;
-		case UNSUPPORTED:
-			work.observable   = true;
-			work.requirements = VRX_REQUIRE_INDIRECT;
-			break;
-		case MISSING:
-		case CULLED:
-			break;
-		case VALID:
-			d.flags         = VRX_SIDE_EFFECT;
-			work.observable = true;
-			break;
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, color));
+		vrx_encoder_t       e = vrx_frame_encoder(&f, 0), other = vrx_frame_encoder(&f, 1);
+		vrx_version_id_t    texture = 4;
+		vrx_graph_indexed_t draw    = {.id = UINT32_MAX, .mesh = {1, 2}, .instances = 3, .instance_range.count = 1, .bindings = {.sequence = 5, .vertex_stride = 20, .samples = &texture, .sample_count = 1}, .flags = VRX_GCMD_INDEXED_BATCHABLE};
+		if (test == COUNT)
+			draw.instance_range.count = 3;
+		if (test == SLOT)
+			draw.bindings.slots.pipeline = UINT16_MAX;
+		if (test == RANGE)
+			draw.vertex_range.first = 4;
+		if (test == MATRIX)
+			draw.instance_range.first = 2;
+		if (test == EFFECT || test == VALID)
+			draw.bindings.flags = VRX_SIDE_EFFECT;
+		if (test == UNKNOWN)
+			draw.id = 17;
+		assert(vrx_graph_draw_indexed(e, &draw));
+		texture                   = 0; // The sample ID was copied, including on a dead branch.
+		vrx_graph_render_t render = {.id = UINT32_MAX, .name = "test", .color.output = 5, .observable = test == VALID || test == LOAD};
+		if (test == LOAD)
+			render.color = (vrx_graph_color_t){.load = VRX_LOAD, .input = 6, .output = 5};
+		assert(vrx_graph_render(other, &render));
+		if (test == DUPLICATE)
+			assert(vrx_graph_render(e, &render));
+		if (test == CUT) {
+			draw.bindings.flags = VRX_BOUNDARY_BEFORE;
+			draw.bindings.sequence++;
+			texture = 4;
+			assert(vrx_graph_draw_indexed(other, &draw));
 		}
-		if (test == BATCH)
-			old = v[0];
+		if (test == EXPIRED)
+			assert(!vrx_graph_alloc(old, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 64, {0, 1, 4}}));
+		old = e;
+		if (test != EXPIRED) {
+			void *vertex = vrx_graph_alloc(other, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 64, {0, 1, 4}});
+			assert(vertex);
+			memset(vertex, 0, 64);
+		}
+		void *index  = vrx_graph_alloc(other, 2, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}});
+		void *matrix = vrx_graph_alloc(other, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 2, {1, 64, 64}});
+		assert(index && matrix);
+		memset(index, 0, 6);
+		memset(matrix, 0, 128);
+		if (test == IMPORT)
+			assert(vrx_graph_replace(e, 3, 1));
+		if (test != MISSING) {
+			vrx_texture_view_t view = sample;
+			if (test == VIEW)
+				view.texture = vrx_texture_identity();
+			assert(vrx_graph_texture(e, 4, view));
+		}
+		if (test == LOAD)
+			assert(vrx_graph_texture(other, 6, color));
 		if (test == CULLED) {
 			vrx_t2cmd_list_t empty = {0};
 			assert(vrx_frame_compile(&f, &empty, VRX_COMPILE_REFERENCE));
+			assert(empty.stats.declared_groups == 1 && !empty.stats.live_groups);
 			assert(!empty.head && !empty.buffer && !empty.stats.emitted_copies && empty.stats.requested_copies == 3);
 			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
 			assert(!vrx_backend_submit(&b, &empty) && gpu.mapped);
 			assert(!list.head && !list.stats.transferred_bytes && vrx_backend_submit(&b, &list));
-			assert(!gpu.mapped && !vrx_logical_build(&desc));
+			assert(!gpu.mapped && b.outcome == VRX_FRAME_EMPTY && list.stats.declared_groups == 1 && !list.stats.live_groups);
 			vrx_t2cmd_list_free(&empty);
 			continue;
 		} else if (test == VALID) {
@@ -390,7 +330,11 @@ static void declarations(void)
 		} else {
 			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head && *vrx_logical_error());
 			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE) && !list.head && gpu.mapped);
-			assert(!vrx_encoder_indexed(e, (vrx_draw_t){.work = work.id}, &cmd));
+			assert(!vrx_graph_draw_indexed(e, &draw));
+			if (test == DUPLICATE)
+				assert(strstr(vrx_logical_error(), "#4294967295"));
+			if (test == IMPORT)
+				assert(strstr(vrx_logical_error(), "version 3"));
 		}
 		assert(vrx_backend_cancel(&b));
 	}
@@ -399,7 +343,7 @@ static void declarations(void)
 	assert(vrx_backend_fini(&b));
 }
 
-/* Matching proves sequence uniqueness before liveness, even if the
+/* Ordering proves sequence uniqueness before liveness, even if the
  * entire phase would disappear. Check both dense and sparse collisions. */
 static void duplicate_dead(void)
 {
@@ -409,25 +353,17 @@ static void duplicate_dead(void)
 	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 4, 640}));
 	vrx_t2cmd_list_t    list   = {0};
 	vrx_buffer_handle_t src    = test_buffer(&b, VRX_BUFFER_VERTEX, 60);
-	vrx_geometry_t      mesh   = {.vertices = {src, 0, 60}, .vertex_stride = 20, .count = 3};
 	vrx_texture_view_t  target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_version_t       v[]    = {{.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = mesh.vertices}},
-	         {.id = 2, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target}}};
-	vrx_logical_draw_t  d[4];
-	vrx_attachment_t    a      = {.view = target, .output = 2};
-	vrx_render_group_t  render = {&a, 1, d, 4};
-	vrx_work_t          w      = {.id = 5, .name = "unused", .render = &render};
-	vrx_logical_phase_t phase  = {1, VRX_PHASE_STRICT, &w.id, 1};
-	vrx_logical_desc_t  desc   = {.versions = v, .version_count = 2, .work = &w, .work_count = 1, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1};
 	for (unsigned stride = 1; stride <= 37; stride += 36) {
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, &desc));
-		for (unsigned i = 0; i < 4; i++) {
-			d[i]            = (vrx_logical_draw_t){.vertices = 1, .geometry = mesh, .sequence = stride * i, .instance_count = 1};
-			vrx_draw_t meta = {.work = w.id, .sequence = stride * ((unsigned[]){3, 1, 0, 1})[i]};
-			assert(vrx_encoder_array(vrx_frame_encoder(&f, 0), meta, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
-		}
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, target));
+		vrx_encoder_t e = vrx_frame_encoder(&f, 0);
+		assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = src, .count = 3, .stride = 20, .origin = VRX_IMPORTED_INITIALIZED}));
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 5, .color.output = 2, .name = "unused"}));
+		for (unsigned i = 0; i < 4; i++)
+			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 5, .vertices = 1, .bindings = {.slots.pipeline = TEST_ARRAY_PIPELINE, .sequence = stride * ((unsigned[]){3, 1, 0, 1})[i]}}));
 		for (unsigned mode = 0; mode < 2; mode++) {
 			assert(!vrx_frame_compile(&f, &list, mode) && !list.head);
+			assert(!list.stats.declared_groups && !list.stats.live_groups);
 			assert(!strcmp(vrx_logical_error(), "conflicting phase sequence [unused #5]"));
 		}
 		assert(vrx_backend_cancel(&b));

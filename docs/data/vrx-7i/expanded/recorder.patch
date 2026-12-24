@@ -1,0 +1,86 @@
+--- a/vendor/vrx/src/recording/graph.c
++++ b/vendor/vrx/src/recording/graph.c
+@@ -559,3 +559,2 @@
+-	join_t j              = {.r = r, .groups = s->names, .values = s->names + count};
+-	s->dispatches         = (void *)(j.values + values);
+-	j.work                = (void *)(s->dispatches + count);
++	s->dispatches         = (void *)(s + 1);
++	join_t j              = {.r = r, .work = (void *)(s->dispatches + count)};
+@@ -563 +562,2 @@
+-	j.versions            = (void *)(s->renders + count);
++	j.groups              = (void *)(s->renders + count);
++	j.versions            = (void *)(j.groups + count);
+@@ -565 +565,2 @@
+-	j.passes              = (void *)(j.arrays + values);
++	j.values              = (void *)(j.arrays + values);
++	j.passes              = (void *)(j.values + values);
+--- a/vendor/vrx/src/recording/graph.h
++++ b/vendor/vrx/src/recording/graph.h
+@@ -33 +32,0 @@
+-	vrx_name_t                names[]; /* Sorted work IDs followed by sorted version IDs. */
+--- a/vendor/vrx/src/recording/logical.c
++++ b/vendor/vrx/src/recording/logical.c
+@@ -40,3 +40,2 @@
+-	vrx_logical_t     view;
+-	const vrx_name_t *versions, *work;
+-	vrx_name_t        names[]; /* Owned only by standalone analysis. */
++	vrx_logical_t view;
++	vrx_name_t   *versions, *work;
+@@ -47 +46 @@
+-	const vrx_name_t         *versions, *work;
++	vrx_name_t               *versions, *work;
+@@ -207,0 +207 @@
++		b->versions[i] = (vrx_name_t){v->id, i};
+@@ -218 +218 @@
+-	if (!membership(b))
++	if (!vrx_index_work(d, b->work) || !vrx_unique_names(b->versions, d->version_count) || !membership(b))
+@@ -291 +291 @@
+-	const vrx_work_t *writer = b->renders ? NULL : b->prefixes[v - b->desc->versions];
++	const vrx_work_t *writer = b->prefixes[v - b->desc->versions];
+@@ -490 +490,4 @@
+-	free(logical);
++	indexed_t *index = (indexed_t *)logical;
++	free(index->work);
++	free(index->versions);
++	free(index);
+@@ -493,9 +496 @@
+-static bool index_declarations(const vrx_logical_desc_t *d, vrx_name_t *names)
+-{
+-	vrx_name_t *versions = names + d->work_count;
+-	for (uint32_t i = 0; i < d->version_count; i++)
+-		versions[i] = (vrx_name_t){d->versions[i].id, i};
+-	return vrx_index_work(d, names) && vrx_unique_names(versions, d->version_count);
+-}
+-
+-static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_joined_t *joined)
++static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_render_input_t *renders)
+@@ -509,3 +504,2 @@
+-	size_t     count = joined ? 0 : (size_t)d->version_count + d->work_count;
+-	indexed_t *index = malloc(sizeof(*index) + count * sizeof(vrx_name_t));
+-	builder_t  b     = {.desc = d};
++	indexed_t *index = malloc(sizeof(*index));
++	builder_t  b     = {.desc = d, .renders = renders};
+@@ -519,12 +513,5 @@
+-	/* Recorded operations borrow the indices that already resolved each
+-	 * packet. Bounded outputs are available only in standalone analysis. */
+-	b.work     = joined ? joined->names : index->names;
+-	b.versions = b.work + d->work_count;
+-	if (joined)
+-		b.renders = joined->renders;
+-	else
+-		b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
+-	index->view     = (vrx_logical_t){d, b.groups};
+-	index->work     = b.work;
+-	index->versions = b.versions;
+-	bool ok         = joined || !d->version_count || b.prefixes;
++	b.work     = calloc(d->work_count, sizeof(*b.work));
++	b.versions = calloc(d->version_count, sizeof(*b.versions));
++	b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
++	*index     = (indexed_t){{d, b.groups}, b.versions, b.work};
++	bool ok    = (!d->work_count || b.work) && (!d->version_count || (b.versions && b.prefixes));
+@@ -534 +521 @@
+-		ok = (joined || index_declarations(d, index->names)) && declarations(&b);
++		ok = declarations(&b);
+@@ -558 +545 @@
+-	return build(&joined->desc, joined);
++	return build(&joined->desc, joined->renders);

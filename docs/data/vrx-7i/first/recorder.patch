@@ -1,0 +1,380 @@
+--- a/vendor/vrx/src/logical.h
++++ b/vendor/vrx/src/logical.h
+@@ -17 +16,0 @@
+-void vrx_logical_clear(void);
+--- a/vendor/vrx/src/compiler/plan.h
++++ b/vendor/vrx/src/compiler/plan.h
+@@ -50,2 +50 @@
+-/* Return the offending packet to the coordinator for named diagnostics. */
+-const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
++bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
+--- a/vendor/vrx/src/compiler/compile.c
++++ b/vendor/vrx/src/compiler/compile.c
+@@ -68 +67,0 @@
+-	const vrx_packet_t          *invalid[VRX_MAX_JOBS];
+@@ -90,11 +89,7 @@
+-	jobs_t               *jobs    = context;
+-	const vrx_schedule_t *s       = &jobs->workspace->schedule;
+-	const vrx_entry_t    *entries = s->entries;
+-	size_t                count   = s->count;
+-	if (jobs->count > 1) {
+-		uint32_t first = cut(count, i, jobs->count);
+-		entries += first;
+-		count = cut(count, i + 1, jobs->count) - first;
+-	}
+-	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->inputs.snapshot, &jobs->shared[i]);
+-	return !jobs->invalid[i];
++	jobs_t               *jobs = context;
++	const vrx_schedule_t *s    = &jobs->workspace->schedule;
++	if (jobs->count == 1)
++		return vrx_validate_packets(s->entries, s->count, jobs->inputs.snapshot, &jobs->shared[0]);
++	uint32_t start = cut(s->count, i, jobs->count);
++	uint32_t end   = cut(s->count, i + 1, jobs->count);
++	return vrx_validate_packets(s->entries + start, end - start, jobs->inputs.snapshot, &jobs->shared[i]);
+@@ -191,3 +186 @@
+-	vrx_recording_t *r = frame->recording;
+-	if (r->graph)
+-		vrx_logical_clear();
++	vrx_recording_t       *r    = frame->recording;
+@@ -218,13 +211,2 @@
+-		if (r->graph) {
+-			for (uint32_t i = 0; i < jobs.count; i++) {
+-				const vrx_packet_t *bad = jobs.invalid[i];
+-				if (!bad)
+-					continue;
+-				const vrx_work_t       *op    = r->joined->desc.work + bad->group;
+-				const vrx_draw_input_t *input = r->joined->renders[bad->group].first;
+-				while (input->packet != bad)
+-					input = input->next;
+-				vrx_logical_fail("invalid geometry or instance range", op, input->mesh.vertices, NULL, input->instances);
+-				break;
+-			}
+-		}
++		if (r->graph)
++			vrx_logical_fail("invalid draw geometry, instance range or pipeline layout", NULL, 0, NULL, 0);
+--- a/vendor/vrx/src/compiler/validate.c
++++ b/vendor/vrx/src/compiler/validate.c
+@@ -15 +15 @@
+-const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed)
++bool vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed)
+@@ -29 +29 @@
+-				return packet;
++				return false;
+@@ -36 +36 @@
+-					return packet;
++					return false;
+@@ -44 +44 @@
+-				return packet;
++				return false;
+@@ -50 +50 @@
+-	return NULL;
++	return true;
+--- a/vendor/vrx/src/recording/graph.c
++++ b/vendor/vrx/src/recording/graph.c
+@@ -40 +40 @@
+-	size_t           top, capacity;
++	size_t           used, capacity;
+@@ -48,4 +48,4 @@
+-	/* Selections grow from the front and variable-length metadata from the back. */
+-	size_t bytes = sizeof(log_t) + (size_t)r->limits.draws * sizeof(vrx_draw_input_t) + 16384;
+-	if (bytes < r->limits.payload_bytes)
+-		bytes = r->limits.payload_bytes & ~(size_t)7;
++	size_t bytes = r->limits.payload_bytes < 16384 ? 16384 : r->limits.payload_bytes;
++	if (bytes > SIZE_MAX - sizeof(log_t) || r->limits.draws > (SIZE_MAX - bytes - sizeof(log_t)) / sizeof(vrx_draw_input_t))
++		return false;
++	size_t header = sizeof(log_t) + r->limits.draws * sizeof(vrx_draw_input_t);
+@@ -54 +54 @@
+-		if (!w->log && !(w->log = malloc(bytes)))
++		if (!w->log && !(w->log = malloc(header + bytes)))
+@@ -56 +56 @@
+-		*w->log = (log_t){.top = bytes, .capacity = bytes};
++		*w->log = (log_t){.used = header, .capacity = header + bytes};
+@@ -76 +76 @@
+-	if (bytes > w->log->top - sizeof(log_t) - w->count * sizeof(vrx_draw_input_t)) {
++	if (bytes > w->log->capacity - w->log->used) {
+@@ -85,2 +85,3 @@
+-	l->top -= bytes;
+-	return (uint8_t *)l + l->top;
++	void *p = (uint8_t *)l + l->used;
++	l->used += bytes;
++	return p;
+@@ -119 +120 @@
+-	    !vrx_registry_pin_resident(w->owner->resources, &slice.buffer, 1))
++	    !vrx_registry_pin_resident(w->owner->resources, slice.buffer))
+@@ -159,4 +160,8 @@
+-	if (!vrx_registry_pin_resident(w->owner->resources, (vrx_buffer_handle_t[]){g->vertices.buffer, g->indices.buffer}, 2))
+-		return vrx_logical_fail("invalid mesh", NULL, ids.vertices, NULL, ids.indices);
+-	append(w, INPUT)->input = (input_t){.id = ids.vertices, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = g->vertices}, .array = {VRX_ALLOC_VERTEX, g->vertices.byte_size / g->vertex_stride, {0, g->vertex_stride, 4}}};
+-	append(w, INPUT)->input = (input_t){.id = ids.indices, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}, .array = {VRX_ALLOC_INDEX, g->count, {0, g->index_format, g->index_format}}};
++	log_t saved = *w->log;
++	if (!resident(w, ids.vertices, g->vertices, VRX_IMPORTED_INITIALIZED, (vrx_allocation_t){VRX_ALLOC_VERTEX, g->vertices.byte_size / g->vertex_stride, {0, g->vertex_stride, 4}}) ||
++	    !resident(w, ids.indices, g->indices, VRX_IMPORTED_INITIALIZED, (vrx_allocation_t){VRX_ALLOC_INDEX, g->count, {0, g->index_format, g->index_format}})) {
++		*w->log = saved;
++		if (saved.last)
++			saved.last->next = NULL;
++		return false;
++	}
+@@ -258 +263 @@
+-static vrx_draw_input_t *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_graph_bindings_t *b, const vrx_graph_color_t *c, vrx_work_id_t work)
++static void *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_graph_bindings_t *b, const vrx_graph_color_t *c, vrx_draw_input_t input)
+@@ -266 +271 @@
+-	if (!work || (b->flags & ~(VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE)) || (bytes && !b->samples) ||
++	if (!input.work || (b->flags & ~(VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE)) || (bytes && !b->samples) ||
+@@ -268 +273 @@
+-	    !space(w, sizeof(vrx_draw_input_t) + bytes + (c->output ? sizeof(event_t) : 0)))
++	    !space(w, bytes + (c->output ? sizeof(event_t) : 0)))
+@@ -280 +285 @@
+-		if (!vrx_graph_render(e, &(vrx_graph_render_t){.id = work, .color = *c, .observable = !!(b->flags & VRX_SIDE_EFFECT)}))
++		if (!vrx_graph_render(e, &(vrx_graph_render_t){.id = input.work, .color = *c, .observable = !!(b->flags & VRX_SIDE_EFFECT)}))
+@@ -288,8 +293,9 @@
+-	vrx_packet_t *p         = (void *)(w->arena + w->bytes);
+-	*p                      = (vrx_packet_t){b->sequence, b->depth, 0, pipeline, material, tag, b->flags};
+-	vrx_draw_input_t *input = w->log->draws + w->count++;
+-	input->work             = work;
+-	input->packet           = p;
+-	input->vertex_stride    = b->vertex_stride;
+-	input->sample_count     = b->sample_count;
+-	input->samples          = bytes ? memcpy(claim(w->log, bytes), b->samples, bytes) : NULL;
++	if (bytes) {
++		input.samples      = memcpy(claim(w->log, bytes), b->samples, bytes);
++		input.sample_count = b->sample_count;
++	}
++	vrx_packet_t *p           = (void *)(w->arena + w->bytes);
++	*p                        = (vrx_packet_t){b->sequence, b->depth, 0, pipeline, material, tag, b->flags};
++	input.packet              = p;
++	input.vertex_stride       = b->vertex_stride;
++	w->log->draws[w->count++] = input;
+@@ -297 +303 @@
+-	return input;
++	return p + 1;
+@@ -304,2 +310,2 @@
+-	vrx_draw_input_t *in = draw(e, VRX_INDEXED, &d->bindings, &d->color, d->id);
+-	if (!in)
++	vrx_indexed_packet_t *out = draw(e, VRX_INDEXED, &d->bindings, &d->color, (vrx_draw_input_t){.work = d->id, .mesh = d->mesh, .instances = d->instances, .vertices = d->vertex_range, .indices = d->index_range, .records = d->instance_range});
++	if (!out)
+@@ -307,7 +313 @@
+-	in->mesh                  = d->mesh;
+-	in->instances             = d->instances;
+-	in->vertices              = d->vertex_range;
+-	in->indices               = d->index_range;
+-	in->records               = d->instance_range;
+-	vrx_indexed_packet_t *out = (void *)(in->packet + 1);
+-	out->flags                = d->flags;
++	out->flags = d->flags;
+@@ -321,2 +321,2 @@
+-	vrx_draw_input_t *in = draw(e, VRX_ARRAY, &d->bindings, &d->color, d->id);
+-	if (!in)
++	vrx_gcmd_array_t *out = draw(e, VRX_ARRAY, &d->bindings, &d->color, (vrx_draw_input_t){.work = d->id, .mesh.vertices = d->vertices, .vertices = d->vertex_range});
++	if (!out)
+@@ -324,4 +323,0 @@
+-	in->mesh              = (vrx_mesh_t){.vertices = d->vertices};
+-	in->instances         = 0;
+-	in->vertices          = d->vertex_range;
+-	vrx_gcmd_array_t *out = (void *)(in->packet + 1);
+@@ -407 +403 @@
+-		d->instance_buffer         = selected.buffer;
++		d->stride                  = a->array.layout.stride;
+@@ -409 +405 @@
+-		draw->instance_count       = selected.byte_size / a->array.layout.stride;
++		draw->instance_count       = selected.byte_size / d->stride;
+@@ -423 +418,0 @@
+-	render->reads += (indexed ? 3ull : 1ull) + d->sample_count;
+@@ -448,3 +443,2 @@
+-	vrx_buffer_slice_t outputs[VRX_COMPUTE_BINDINGS];
+-	w->dispatch = j->dispatch++;
+-	w->accesses = j->access;
++	w->dispatch  = j->dispatch++;
++	w->accesses  = j->access;
+@@ -467,5 +460,0 @@
+-			vrx_buffer_slice_t slice = j->access[-1].range.buffer;
+-			if (set == 1)
+-				outputs[i] = slice;
+-			if (set == 2 && (slice.buffer.id != outputs[i].buffer.id || slice.byte_offset != outputs[i].byte_offset || slice.byte_size != outputs[i].byte_size))
+-				return vrx_logical_fail("in-place range differs from output", w, id, NULL, d->writes[i]);
+@@ -538 +527 @@
+-		stats->peak_bytes += sizeof(log_t) + l->capacity - l->top + r->workers[i].count * sizeof(vrx_draw_input_t);
++		stats->peak_bytes += l->used - (r->limits.draws - r->workers[i].count) * sizeof(vrx_draw_input_t);
+@@ -559,3 +548,2 @@
+-	join_t j              = {.r = r, .groups = s->names, .values = s->names + count};
+-	s->dispatches         = (void *)(j.values + values);
+-	j.work                = (void *)(s->dispatches + count);
++	s->dispatches         = (void *)(s + 1);
++	join_t j              = {.r = r, .work = (void *)(s->dispatches + count)};
+@@ -563 +551,2 @@
+-	j.versions            = (void *)(s->renders + count);
++	j.groups              = (void *)(s->renders + count);
++	j.versions            = (void *)(j.groups + count);
+@@ -565 +554,2 @@
+-	j.passes              = (void *)(j.arrays + values);
++	j.values              = (void *)(j.arrays + values);
++	j.passes              = (void *)(j.values + values);
+--- a/vendor/vrx/src/recording/graph.h
++++ b/vendor/vrx/src/recording/graph.h
+@@ -15 +15 @@
+-	vrx_buffer_handle_t     instance_buffer;
++	uint32_t                stride;
+@@ -25 +24,0 @@
+-	uint64_t            reads;
+@@ -33 +31,0 @@
+-	vrx_name_t                names[]; /* Sorted work IDs followed by sorted version IDs. */
+--- a/vendor/vrx/src/recording/logical.c
++++ b/vendor/vrx/src/recording/logical.c
+@@ -10,5 +9,0 @@
+-void vrx_logical_clear(void)
+-{
+-	diagnostic[0] = 0;
+-}
+-
+@@ -40,3 +35,2 @@
+-	vrx_logical_t     view;
+-	const vrx_name_t *versions, *work;
+-	vrx_name_t        names[]; /* Owned only by standalone analysis. */
++	vrx_logical_t view;
++	vrx_name_t   *versions, *work;
+@@ -47 +41 @@
+-	const vrx_name_t         *versions, *work;
++	vrx_name_t               *versions, *work;
+@@ -72,3 +65,0 @@
+-	/* Dense IDs need no search. Still return the original, unsorted index. */
+-	if (id && id <= count && names[id - 1].id == id)
+-		return names + id - 1;
+@@ -207,0 +199 @@
++		b->versions[i] = (vrx_name_t){v->id, i};
+@@ -218 +210 @@
+-	if (!membership(b))
++	if (!vrx_index_work(d, b->work) || !vrx_unique_names(b->versions, d->version_count) || !membership(b))
+@@ -233 +225 @@
+-			return vrx_logical_fail("unknown order endpoint", &(vrx_work_t){.id = d->edges[i].before}, 0, &(vrx_work_t){.id = d->edges[i].after}, 0);
++			return false;
+@@ -291 +283 @@
+-	const vrx_work_t *writer = b->renders ? NULL : b->prefixes[v - b->desc->versions];
++	const vrx_work_t *writer = b->prefixes[v - b->desc->versions];
+@@ -321,10 +312,0 @@
+-static bool samples(expansion_t *e, vrx_material_views_t material, const vrx_version_id_t *versions)
+-{
+-	for (uint32_t i = 0; i < material.count; i++) {
+-		if (!material.views[i].texture.id ||
+-		    !add(e, (vrx_access_t){.version = versions[i], .stage = VRX_STAGE_FRAGMENT, .role = VRX_ACCESS_SAMPLED, .range = {.kind = VRX_TEXTURE_RANGE, .texture = material.views[i]}}))
+-			return false;
+-	}
+-	return true;
+-}
+-
+@@ -359 +341,6 @@
+-	return samples(e, d->material, d->samples);
++	for (uint32_t i = 0; i < d->material.count; ++i) {
++		if (!d->material.views[i].texture.id ||
++		    !add(e, (vrx_access_t){.version = d->samples[i], .stage = VRX_STAGE_FRAGMENT, .role = VRX_ACCESS_SAMPLED, .range = {.kind = VRX_TEXTURE_RANGE, .texture = d->material.views[i]}}))
++			return false;
++	}
++	return true;
+@@ -362,17 +349,19 @@
+-/* Joined operands already name checked subranges of the declared arrays.
+- * Emit exactly these bytes, including any binding padding. Only material
+- * views still need to be matched against the selected texture versions. */
+-static bool packet_reads(expansion_t *e, const vrx_draw_input_t *in)
+-{
+-	const vrx_packet_t *p = in->packet;
+-	const vrx_work_t   *w = e->group->work;
+-	if ((p->flags & VRX_SIDE_EFFECT) && (w->render->draw_count != 1 || !w->observable))
+-		return vrx_logical_fail("side effect needs an observable group of one", w, in->mesh.vertices, NULL, 0);
+-	const vrx_indexed_packet_t *indexed = p->tag == VRX_INDEXED ? vrx_payload(p) : NULL;
+-	const vrx_geometry_t       *g       = indexed ? &indexed->geometry : &((const vrx_gcmd_array_t *)vrx_payload(p))->geometry;
+-	e->items[e->used++]                 = (vrx_access_t){.version = in->mesh.vertices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_VERTEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->vertices}};
+-	if (indexed) {
+-		e->items[e->used++] = (vrx_access_t){.version = in->mesh.indices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_INDEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}};
+-		e->items[e->used++] = (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = {in->instance_buffer, indexed->instance_offset, indexed->instance_bytes}}};
+-	}
+-	return samples(e, in->material, in->samples);
++static const vrx_draw_input_t *recorded(const builder_t *b, const vrx_work_t *w)
++{
++	return b->renders ? b->renders[w - b->desc->work].first : NULL;
++}
++
++static bool packet_reads(expansion_t *e, const vrx_draw_input_t *input)
++{
++	const vrx_packet_t *p = input->packet;
++	vrx_logical_draw_t  d = {.vertices = input->mesh.vertices, .indices = input->mesh.indices, .material = input->material, .samples = input->samples, .flags = p->flags};
++	if (p->tag == VRX_INDEXED) {
++		const vrx_indexed_packet_t *cmd = vrx_payload(p);
++		d.geometry                      = cmd->geometry;
++		d.instance_version              = input->instances;
++		d.instance_stride               = input->stride;
++		d.instance_count                = cmd->instance_count;
++		d.instances                     = (vrx_buffer_slice_t){.byte_offset = cmd->instance_offset, .byte_size = cmd->instance_bytes};
++	} else
++		d.geometry = ((const vrx_gcmd_array_t *)vrx_payload(p))->geometry;
++	return draw(e, &d, false);
+@@ -414 +403 @@
+-			for (const vrx_draw_input_t *in = e->builder->renders[w - e->builder->desc->work].first; in; in = in->next)
++			for (const vrx_draw_input_t *in = recorded(e->builder, w); in; in = in->next)
+@@ -459 +448,2 @@
+-			capacity += b->renders[w - b->desc->work].reads;
++			for (const vrx_draw_input_t *in = recorded(b, w); in; in = in->next)
++				capacity += (in->instances ? 3ull : 1ull) + in->sample_count;
+@@ -490,9 +480,4 @@
+-	free(logical);
+-}
+-
+-static bool index_declarations(const vrx_logical_desc_t *d, vrx_name_t *names)
+-{
+-	vrx_name_t *versions = names + d->work_count;
+-	for (uint32_t i = 0; i < d->version_count; i++)
+-		versions[i] = (vrx_name_t){d->versions[i].id, i};
+-	return vrx_index_work(d, names) && vrx_unique_names(versions, d->version_count);
++	indexed_t *index = (indexed_t *)logical;
++	free(index->work);
++	free(index->versions);
++	free(index);
+@@ -501 +486 @@
+-static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_joined_t *joined)
++static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_render_input_t *renders)
+@@ -503 +488 @@
+-	vrx_logical_clear();
++	diagnostic[0] = 0;
+@@ -509,3 +494,2 @@
+-	size_t     count = joined ? 0 : (size_t)d->version_count + d->work_count;
+-	indexed_t *index = malloc(sizeof(*index) + count * sizeof(vrx_name_t));
+-	builder_t  b     = {.desc = d};
++	indexed_t *index = malloc(sizeof(*index));
++	builder_t  b     = {.desc = d, .renders = renders};
+@@ -519,12 +503,5 @@
+-	/* Recorded operations borrow the indices that already resolved each
+-	 * packet. Bounded outputs are available only in standalone analysis. */
+-	b.work     = joined ? joined->names : index->names;
+-	b.versions = b.work + d->work_count;
+-	if (joined)
+-		b.renders = joined->renders;
+-	else
+-		b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
+-	index->view     = (vrx_logical_t){d, b.groups};
+-	index->work     = b.work;
+-	index->versions = b.versions;
+-	bool ok         = joined || !d->version_count || b.prefixes;
++	b.work     = calloc(d->work_count, sizeof(*b.work));
++	b.versions = calloc(d->version_count, sizeof(*b.versions));
++	b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
++	*index     = (indexed_t){{d, b.groups}, b.versions, b.work};
++	bool ok    = (!d->work_count || b.work) && (!d->version_count || (b.versions && b.prefixes));
+@@ -534 +511 @@
+-		ok = (joined || index_declarations(d, index->names)) && declarations(&b);
++		ok = declarations(&b);
+@@ -558 +535 @@
+-	return build(&joined->desc, joined);
++	return build(&joined->desc, joined->renders);
+--- a/vendor/vrx/src/resources/registry.c
++++ b/vendor/vrx/src/resources/registry.c
+@@ -265 +265 @@
+-bool vrx_registry_pin_resident(vrx_resources_t *r, const vrx_buffer_handle_t *handles, unsigned count)
++bool vrx_registry_pin_resident(vrx_resources_t *r, vrx_buffer_handle_t handle)
+@@ -268,3 +268,2 @@
+-	for (unsigned i = 0; i < count; i++)
+-		if (slot_of(handles[i]) < VRX_FRAME_ARENAS || !mark(r, handles[i], &mask))
+-			return false;
++	if (!mark(r, handle, &mask) || !mask)
++		return false;
+--- a/vendor/vrx/src/resources/registry.h
++++ b/vendor/vrx/src/resources/registry.h
+@@ -36 +36 @@
+-bool  vrx_registry_pin_resident(vrx_resources_t *resources, const vrx_buffer_handle_t *handles, unsigned count);
++bool  vrx_registry_pin_resident(vrx_resources_t *resources, vrx_buffer_handle_t handle);

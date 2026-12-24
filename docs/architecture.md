@@ -33,7 +33,7 @@ Lifetime analysis and transient pooling are [planned](../TODO.md#8-optimize-phys
 include/vrx.h           portable entry point
 include/vrx/            public contracts and backend-specific headers
 src/
-  recording/            logical descriptions and typed worker packets
+  recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and future lifetime analysis
   compiler/             ordering, batching, physical planning and T2 emission
   resources/            identity, allocation, uploads and future transient pools
@@ -53,7 +53,8 @@ flowchart TD
     App[Application or ECS] --> Workers[Worker encoders]
     App --> Sequence[Explicit pass sequence]
     App -->|Optional synchronous executor| Compiler
-    App --> Logical[Versioned T0 declarations]
+    Workers -->|Joined graph recording| Logical[Versioned operations and accesses]
+    App -->|Standalone analysis| Logical
     Logical --> Graph[Optional render graph analysis]
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
@@ -196,19 +197,23 @@ The [explicit frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequ
 
 ```mermaid
 flowchart TD
-    Begin[Claim generation and copy explicit passes or index graph work IDs] --> Pin[Check live identities and pin buffers and managed bindings]
-    Pin --> Workers[Write typed packets into exclusive arenas]
-    Workers --> Join[Application joins producers]
-    Join --> Seal[Compiler seals packets and producer reservations]
-    Seal --> Gather[Gather references, state keys, group counts and layout facts in worker order]
-    Gather --> Resolve[Snapshot resources, device limits and typed coverage once]
-    Resolve --> Validate[Validate contiguous arena slices concurrently or inline]
+    Begin[Claim generation and copy explicit passes or open a graph] --> Workers[Exclusive workers pin resources and write typed packets]
+    Workers -->|Graph| Names[Record named arrays, draws, color actions, copies and dispatches]
+    Names --> Join[Application joins producers]
+    Workers -->|Explicit| Join
+    Join --> Seal[Seal reservations and snapshot resources and device limits]
+    Seal -->|Graph| Resolve[Check unique IDs and resolve each selection to its named layout and slice]
+    Resolve --> Gather[Gather packet references in worker order]
+    Seal -->|Explicit| Gather
+    Gather --> Validate[Validate contiguous arena slices concurrently or inline]
     Validate --> Reduce[Join and compare shared geometry proofs]
     Reduce --> Spans[Prefix group counts and scatter only if interleaved]
     Spans -->|Explicit phases| Jobs[Assign disjoint phase spans to ordering jobs]
-    Spans -->|Graph groups| Match[Match each packet to its sequence, bindings and selected instance read]
-    Match --> Schedule[Build live schedule and check selected attachment versions]
-    Schedule -->|Live copies and dispatches| Device[Pin operands and record each operation in schedule order]
+    Spans -->|Graph groups| Expand[Derive reads from selected packet ranges and material views]
+    Expand --> Check[Validate sequences and pin device operations before culling]
+    Check --> Schedule[Schedule live groups and check attachment versions]
+    Schedule --> Counts[Publish declared and live counts with a successful compile]
+    Schedule -->|Live copies and dispatches| Device[Record each operation in schedule order]
     Device --> Copies
     Schedule -->|Live render groups| Physical[Give each group one physical pass and phase]
     Physical --> Jobs
@@ -256,9 +261,10 @@ flowchart TD
 
 | Current module under `vendor/vrx/src/` | Responsibility |
 |---|---|
-| `recording/encoder.c`, `recording/packet.h` | Index graph names or copy explicit passes, pin resources and write declaration indices in typed packets |
+| `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
+| [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references after the join |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
-| [compiler/graph.c](../vendor/vrx/src/compiler/graph.c) | Match group sequences, selections and effect declarations. Resolve color loads, assign live spans and place pinned copies and dispatches in dependency order |
+| [compiler/graph.c](../vendor/vrx/src/compiler/graph.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |
 | `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
@@ -289,7 +295,10 @@ Phase plan on x86-64
 
 **Scheduling.** After the producer join, seal packets and reservations. Check
 references in arena order against a pinned snapshot. [Graph compilation](../vendor/vrx/README.md#graph-compilation)
-matches packet sequences, versions and effects before lowering live groups.
+resolves forward references after every writer joins. Each selection retains
+its version across overwrites. Expansion uses the checked packet ranges.
+Standalone analysis still accepts application declarations. Only the
+compiler publishes counts for the frame title.
 The explicit path uses array order. Sequence numbers must be unique within
 the applicable ordering scope. Preserve strict order, phase cuts and isolated
 effects. Compatible adjacent draws can batch up to the device limit. Retain
@@ -431,7 +440,7 @@ native indirect draws remain future work.
 
 ## Current renderer ownership
 
-The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and selected backend. The application chooses SDL GPU or native Vulkan and supplies the target settings, explicit order or graph declarations, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
+The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and selected backend. The application chooses SDL GPU or native Vulkan and supplies the target settings, explicit order or recorded graph operations, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
 
 ```mermaid
 flowchart TD
@@ -444,14 +453,17 @@ flowchart TD
     Ready --> Copy[Copy persistent data with padded final word]
     Copy -->|Setup fence completes| Ready
     Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
-    Ready --> Begin[Acquire slot and establish declarations]
+    Ready --> Begin[Acquire slot and open a frame]
     Begin --> Record[Record and join workers]
-    Record -->|End or explicit compile| Compile[Compile into owned list]
+    Record -->|Present| Root[Select a stored color version]
+    Root --> Compile[Compile into owned list]
+    Record -->|End or explicit compile| Compile
     Compile -->|End or explicit submit| Validate[Shared T2 validation]
     Validate -->|Commands| Submit[Native replay and submission]
-    Validate -->|Culled graph, release pins| Ready
-    Submit --> Ready
-    Record -->|Cancel| Ready
+    Validate -->|Empty graph, release pins| Ready
+    Submit -->|Submitted or skipped| Ready
+    Record -->|Cancel and keep slot| Ready
+    Compile -->|Sealed retry| Compile
     Ready --> Drain[Cancel recording, drain presentation and wait for fences]
     Idle --> Drain
     Drain --> Free[Free registrations and storage]
@@ -543,7 +555,7 @@ stateDiagram-v2
     Retired --> [*] : Free owned storage or forget borrowed objects
 ```
 
-The validator collects both copy endpoints, compute pipeline and buffer bindings, and actual graphics bindings from T2. Compilation pins copy and dispatch operands after the application finishes declarations. On submission only these pins move to the fence. A culled graph releases all recording pins without target acquisition or slot rotation. The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
+The validator collects both copy endpoints, compute pipeline and buffer bindings, and actual graphics bindings from T2. Naming resident operands pins the buffers. Compilation checks the selected copy and compute ranges and pins compute pipelines. Only validated live bindings move to the submission fence. A culled graph releases all recording pins without target acquisition or slot rotation. The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
 
 ## Dependency and header rules
 

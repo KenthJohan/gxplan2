@@ -23,14 +23,13 @@ typedef enum {
 
 /** @brief Logical draw metadata. Checked before compact storage. */
 typedef struct {
-	uint32_t      pass;     /**< Logical pass ID. */
-	uint32_t      phase;    /**< Index within this pass. */
-	uint32_t      pipeline; /**< Pipeline table index through 65535. */
-	uint32_t      material; /**< Material table index through 65535. */
-	uint32_t      depth;    /**< Increasing distance. */
-	uint32_t      sequence; /**< Unique logical position within this phase. */
-	uint32_t      flags;    /**< Combination of vrx_order_flags_t. */
-	vrx_work_id_t work;     /**< Graph render group ID instead of an explicit pass and phase. */
+	uint32_t pass;     /**< Logical pass ID. */
+	uint32_t phase;    /**< Index within this pass. */
+	uint32_t pipeline; /**< Pipeline table index through 65535. */
+	uint32_t material; /**< Material table index through 65535. */
+	uint32_t depth;    /**< Increasing distance. */
+	uint32_t sequence; /**< Unique logical position within this phase. */
+	uint32_t flags;    /**< Combination of vrx_order_flags_t. */
 } vrx_draw_t;
 
 /** @brief Single-writer encoder valid for one recording generation. */
@@ -64,7 +63,6 @@ typedef struct {
 	uint32_t              depth;    /**< Increasing distance. */
 	uint32_t              sequence; /**< Unique logical position within this phase. */
 	uint32_t              flags;    /**< Combination of vrx_order_flags_t. */
-	vrx_work_id_t         work;     /**< Graph render group ID instead of an explicit pass and phase. */
 } vrx_render_draw_t;
 
 /** @brief Hot path. Record an indexed packet with generational bindings.

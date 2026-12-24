@@ -1,6 +1,6 @@
 #include "plan.h"
 #include "../resources/compute.h"
-#include "../logical.h"
+#include "../recording/graph.h"
 #include <stdlib.h>
 #include <string.h>
 #include "../backend/device.h"
@@ -65,6 +65,7 @@ typedef struct {
 	vrx_inputs_t                 inputs;
 	uint32_t                     count;
 	bool                         shared[VRX_MAX_JOBS];
+	const vrx_packet_t          *invalid[VRX_MAX_JOBS];
 } jobs_t;
 
 static uint32_t cut(uint32_t n, uint32_t i, uint32_t count)
@@ -86,13 +87,17 @@ static bool run(jobs_t *jobs, const vrx_executor_t *executor, uint32_t work, uin
 
 static bool validate(void *context, uint32_t i)
 {
-	jobs_t               *jobs = context;
-	const vrx_schedule_t *s    = &jobs->workspace->schedule;
-	if (jobs->count == 1)
-		return vrx_validate_packets(s->entries, s->count, jobs->inputs.snapshot, &jobs->shared[0]);
-	uint32_t start = cut(s->count, i, jobs->count);
-	uint32_t end   = cut(s->count, i + 1, jobs->count);
-	return vrx_validate_packets(s->entries + start, end - start, jobs->inputs.snapshot, &jobs->shared[i]);
+	jobs_t               *jobs    = context;
+	const vrx_schedule_t *s       = &jobs->workspace->schedule;
+	const vrx_entry_t    *entries = s->entries;
+	size_t                count   = s->count;
+	if (jobs->count > 1) {
+		uint32_t first = cut(count, i, jobs->count);
+		entries += first;
+		count = cut(count, i + 1, jobs->count) - first;
+	}
+	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->inputs.snapshot, &jobs->shared[i]);
+	return !jobs->invalid[i];
 }
 
 static bool validate_all(jobs_t *jobs, const vrx_executor_t *executor, uint32_t threshold, bool *shared)
@@ -183,7 +188,9 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	vrx_clock_t clock_ns = vrx_registry_clock(frame->recording->resources);
 	uint64_t    start    = now_ns(clock_ns);
 	vrx_t2cmd_list_clear(list);
-	const vrx_recording_t *r    = frame->recording;
+	vrx_recording_t *r = frame->recording;
+	if (r->graph)
+		vrx_logical_clear();
 	vrx_gring_allocator_t *ring = r->ring;
 	if (!vrx_registry_active(r->resources, ring, r->generation) || !ring->mapped_base)
 		return false;
@@ -197,17 +204,30 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	vrx_workspace_t     *w     = list->workspace;
 	vrx_compile_stats_t *stats = &list->stats;
 	uint64_t             stage = now_ns(clock_ns);
+	vrx_snapshot_t       snapshot;
+	vrx_registry_resolve(r->resources, &snapshot);
+	if (r->graph && !vrx_graph_join(r, &snapshot, stats))
+		goto fail;
+	stats->resolve_ns = elapsed(clock_ns, &stage);
 	if (!w || !vrx_schedule_gather(&w->schedule, r, stats))
 		goto fail;
 	stats->gather_ns = elapsed(clock_ns, &stage);
-	vrx_snapshot_t snapshot;
-	vrx_registry_resolve(r->resources, &snapshot);
-	stats->resolve_ns = elapsed(clock_ns, &stage);
-	jobs_t jobs       = {.workspace = w, .ring = ring, .inputs.snapshot = &snapshot};
+	jobs_t jobs      = {.workspace = w, .ring = ring, .inputs.snapshot = &snapshot};
 	bool   shared_indexed;
 	if (!validate_all(&jobs, executor, thresholds.validate, &shared_indexed)) {
-		if (r->graph)
-			vrx_logical_fail("invalid draw geometry, instance range or pipeline layout", NULL, 0, NULL, 0);
+		if (r->graph) {
+			for (uint32_t i = 0; i < jobs.count; i++) {
+				const vrx_packet_t *bad = jobs.invalid[i];
+				if (!bad)
+					continue;
+				const vrx_work_t       *op    = r->joined->desc.work + bad->group;
+				const vrx_draw_input_t *input = r->joined->renders[bad->group].first;
+				while (input->packet != bad)
+					input = input->next;
+				vrx_logical_fail("invalid geometry or instance range", op, input->mesh.vertices, NULL, input->instances);
+				break;
+			}
+		}
 		goto fail;
 	}
 	stats->validate_ns = elapsed(clock_ns, &stage);
@@ -236,7 +256,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	if (!run(&jobs, executor, work, thresholds.batch, s->phase_count, batch))
 		goto fail;
 	stats->batch_ns    = elapsed(clock_ns, &stage);
-	plan->graph        = r->graph != NULL;
+	plan->graph        = r->graph;
 	plan->render_count = s->pass_count;
 	if (!vrx_allocate_tables(w, ring, stats))
 		goto fail;

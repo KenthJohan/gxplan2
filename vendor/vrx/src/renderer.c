@@ -66,6 +66,7 @@ vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_des
 	}
 	vrx_pool_init(&r->bindings.pipelines, s->ops->destroy_pipeline, s);
 	vrx_pool_init(&r->bindings.materials, s->ops->destroy_material, s);
+	r->frame.recording->renderer = r;
 	r->frame.recording->bindings = s->bindings = &r->bindings;
 	return r;
 }
@@ -119,13 +120,13 @@ bool vrx_renderer_buffer(vrx_renderer_t *r, const vrx_buffer_desc_t *desc, const
 	return true;
 }
 
-static bool begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc, const vrx_logical_desc_t *graph)
+static bool begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc, const vrx_texture_view_t *graph)
 {
 	vrx_backend_t *b = &r->backend;
 	if (!vrx_backend_begin(b))
 		return false;
 	vrx_t2cmd_list_clear(&r->commands);
-	bool ok = graph ? vrx_frame_begin_graph(&r->frame, b->resources, &b->ring, graph) :
+	bool ok = graph ? vrx_frame_begin_graph(&r->frame, b->resources, &b->ring, *graph) :
 	                  vrx_frame_begin(&r->frame, b->resources, &b->ring, desc);
 	if (!ok) {
 		vrx_backend_cancel(b);
@@ -139,14 +140,36 @@ bool vrx_renderer_begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc)
 	return begin(r, desc, NULL);
 }
 
-bool vrx_renderer_begin_graph(vrx_renderer_t *r, const vrx_logical_desc_t *desc)
+vrx_encoder_t vrx_graph_begin(vrx_renderer_t *r, vrx_texture_view_t target)
 {
-	return begin(r, NULL, desc);
+	return begin(r, NULL, &target) ? vrx_frame_encoder(&r->frame, 0) : (vrx_encoder_t){0};
 }
 
-bool vrx_renderer_producer_version(const vrx_renderer_t *r, uint32_t request, vrx_version_id_t id, vrx_version_t *out)
+static vrx_renderer_t *active_graph(vrx_encoder_t e)
 {
-	return vrx_frame_producer_version(&r->frame, request, id, out);
+	if (!e.worker)
+		return NULL;
+	vrx_recording_t *r = e.worker->owner;
+	return r->graph && r->generation == e.generation && r->ring->mapped_base && r->ring->generation == e.generation ? r->renderer : NULL;
+}
+
+bool vrx_graph_cancel(vrx_encoder_t frame)
+{
+	vrx_renderer_t *r = active_graph(frame);
+	return r && vrx_renderer_cancel(r);
+}
+
+vrx_frame_outcome_t vrx_graph_present(vrx_encoder_t frame, vrx_version_id_t color)
+{
+	vrx_renderer_t *r = active_graph(frame);
+	if (!r || r->backend.ring.uploads->state != VRX_RECORDING)
+		return VRX_FRAME_FAILED;
+	if (!vrx_graph_root(frame, VRX_ROOT_PRESENT, color)) {
+		vrx_renderer_cancel(r);
+		return VRX_FRAME_FAILED;
+	}
+	vrx_renderer_end(r);
+	return r->backend.outcome;
 }
 
 vrx_encoder_t vrx_renderer_encoder(vrx_renderer_t *r, size_t worker)
@@ -164,6 +187,11 @@ bool vrx_renderer_compile(vrx_renderer_t *r)
 {
 	bool ok = r->executor ? vrx_frame_compile_parallel(&r->frame, &r->commands, r->mode, r->executor) :
 	                        vrx_frame_compile(&r->frame, &r->commands, r->mode);
+	if (!ok) {
+		r->backend.outcome = VRX_FRAME_FAILED;
+		if (r->frame.recording->graph && *vrx_logical_error())
+			return r->backend.state->ops->error("VRX graph: %s", vrx_logical_error());
+	}
 	return ok || r->backend.state->ops->error("VRX compilation failed (check draw ranges, max_instances_per_draw, executor, storage, staging and upload budgets)");
 }
 
@@ -174,7 +202,10 @@ bool vrx_renderer_submit(vrx_renderer_t *r)
 
 bool vrx_renderer_cancel(vrx_renderer_t *r)
 {
-	return vrx_backend_cancel(&r->backend);
+	if (!vrx_backend_cancel(&r->backend))
+		return false;
+	r->backend.outcome = VRX_FRAME_FAILED;
+	return true;
 }
 
 bool vrx_renderer_end(vrx_renderer_t *r)

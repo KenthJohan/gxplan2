@@ -83,7 +83,7 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 	if (!reserve(s, count, r->group_count))
 		return false;
 	stats->input_draws = count;
-	stats->peak_bytes  = stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->group_count + 1) * sizeof(uint32_t);
+	stats->peak_bytes += stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->group_count + 1) * sizeof(uint32_t);
 
 	vrx_entry_t *out       = s->entries;
 	bool         partition = r->group_count > 1;

@@ -109,7 +109,7 @@ typedef struct {
 	uint32_t         stride;   /**< Positive bytes per record. */
 } vrx_prefix_t;
 
-/** @brief Common render reads derived from bindings. */
+/** @brief Standalone render analysis inputs. Execution derives these reads from recorded draws. */
 typedef struct {
 	vrx_geometry_t          geometry;         /**< Geometry with the actual slices. */
 	vrx_version_id_t        vertices;         /**< Vertex version. */
@@ -120,18 +120,7 @@ typedef struct {
 	uint32_t                instance_stride;  /**< Bytes per selected record, zero for arrays. */
 	vrx_version_id_t        instance_version; /**< Selected instance input or zero for arrays. */
 	uint32_t                flags;            /**< Ordering flags from vrx_order_flags_t. */
-	uint32_t                sequence;         /**< For execution, increasing across the phase's groups. */
-	uint32_t                instance_count;   /**< For execution, exact number of input instances. */
-	uint32_t                indexed_flags;    /**< Logical ID and batching flags, independent of the instance layout. */
-	union {
-		struct {
-			uint32_t pipeline, material; /**< Low-level binding indices. */
-		} slots;                         /**< Low-level graph execution. */
-		struct {
-			vrx_pipeline_handle_t pipeline; /**< Registered pipeline. */
-			vrx_material_handle_t material; /**< Registered material. */
-		} handles;                          /**< Managed graph execution. */
-	};
+	uint32_t                instance_count;   /**< Number of selected instances. */
 } vrx_logical_draw_t;
 
 /** @brief Attachment operation for one render group. */

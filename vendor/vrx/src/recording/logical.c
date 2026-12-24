@@ -1,4 +1,4 @@
-#include "../logical.h"
+#include "graph.h"
 #include "../resources/versions.h"
 #include "../resources/geometry.h"
 #include <inttypes.h>
@@ -6,6 +6,11 @@
 #include <stdlib.h>
 
 static _Thread_local char diagnostic[512];
+
+void vrx_logical_clear(void)
+{
+	diagnostic[0] = 0;
+}
 
 const char *vrx_logical_error(void)
 {
@@ -32,15 +37,17 @@ const vrx_work_t *b, vrx_version_id_t y)
 /* Preserve the name indices for graph analysis. Array positions never
  * select a version or imply execution order. */
 typedef struct {
-	vrx_logical_t view;
-	vrx_name_t   *versions, *work;
+	vrx_logical_t     view;
+	const vrx_name_t *versions, *work;
+	vrx_name_t        names[]; /* Owned only by standalone analysis. */
 } indexed_t;
 
 typedef struct {
 	const vrx_logical_desc_t *desc;
-	vrx_name_t               *versions, *work;
+	const vrx_name_t         *versions, *work;
 	vrx_work_group_t         *groups;
 	const vrx_work_t        **prefixes;
+	const vrx_render_input_t *renders;
 } builder_t;
 
 static int compare(const void *a, const void *b)
@@ -49,7 +56,7 @@ static int compare(const void *a, const void *b)
 	return (x > y) - (x < y);
 }
 
-static bool unique(vrx_name_t *names, uint32_t count)
+bool vrx_unique_names(vrx_name_t *names, uint32_t count)
 {
 	if (!count)
 		return true;
@@ -62,6 +69,9 @@ static bool unique(vrx_name_t *names, uint32_t count)
 
 static const vrx_name_t *find(const vrx_name_t *names, uint32_t count, uint64_t id)
 {
+	/* Dense IDs need no search. Still return the original, unsorted index. */
+	if (id && id <= count && names[id - 1].id == id)
+		return names + id - 1;
 	return count ? bsearch(&(vrx_name_t){.id = id}, names, count, sizeof(*names), compare) : NULL;
 }
 
@@ -69,10 +79,10 @@ bool vrx_index_work(const vrx_logical_desc_t *d, vrx_name_t *names)
 {
 	for (uint32_t i = 0; i < d->work_count; ++i)
 		names[i] = (vrx_name_t){d->work[i].id, i};
-	return unique(names, d->work_count);
+	return vrx_unique_names(names, d->work_count);
 }
 
-uint32_t vrx_find_work(const vrx_name_t *names, uint32_t count, vrx_work_id_t id)
+uint32_t vrx_find_name(const vrx_name_t *names, uint32_t count, uint64_t id)
 {
 	const vrx_name_t *match = find(names, count, id);
 	return match ? match->index : UINT32_MAX;
@@ -80,7 +90,7 @@ uint32_t vrx_find_work(const vrx_name_t *names, uint32_t count, vrx_work_id_t id
 
 uint32_t vrx_work_index(const vrx_logical_t *logical, vrx_work_id_t id)
 {
-	return vrx_find_work(((const indexed_t *)logical)->work, logical->desc->work_count, id);
+	return vrx_find_name(((const indexed_t *)logical)->work, logical->desc->work_count, id);
 }
 
 uint32_t vrx_version_index(const vrx_logical_t *logical, vrx_version_id_t id)
@@ -149,7 +159,7 @@ static bool membership(builder_t *b)
 			}
 		}
 	}
-	ok = unique(passes, d->pass_count) && unique(phases, count);
+	ok = vrx_unique_names(passes, d->pass_count) && vrx_unique_names(phases, count);
 done:
 	free(phases);
 	free(passes);
@@ -195,7 +205,6 @@ static bool declarations(builder_t *b)
 			return vrx_logical_fail("invalid or expired version", NULL, v->id, NULL, 0);
 		if (v->write.ring)
 			ring = v->write.ring;
-		b->versions[i] = (vrx_name_t){v->id, i};
 	}
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		const vrx_work_t *w = &d->work[i];
@@ -206,7 +215,7 @@ static bool declarations(builder_t *b)
 			return vrx_logical_fail("invalid work declaration", w, 0, NULL, 0);
 		b->groups[i] = (vrx_work_group_t){.work = w, .observable = w->observable, .requirements = w->requirements | (w->kind == VRX_WORK_COMPUTE ? VRX_REQUIRE_COMPUTE : 0)};
 	}
-	if (!vrx_index_work(d, b->work) || !unique(b->versions, d->version_count) || !membership(b))
+	if (!membership(b))
 		return false;
 	for (uint32_t i = 0; i < d->version_count; ++i) {
 		const vrx_version_t *v = d->versions + i;
@@ -221,7 +230,7 @@ static bool declarations(builder_t *b)
 	}
 	for (uint32_t i = 0; i < d->edge_count; ++i)
 		if (!group(b, d->edges[i].before) || !group(b, d->edges[i].after))
-			return false;
+			return vrx_logical_fail("unknown order endpoint", &(vrx_work_t){.id = d->edges[i].before}, 0, &(vrx_work_t){.id = d->edges[i].after}, 0);
 	for (uint32_t i = 0; i < d->root_count; ++i) {
 		const vrx_root_t    *r = d->roots + i;
 		const vrx_version_t *v = version(b, r->version);
@@ -279,7 +288,7 @@ static bool add(expansion_t *e, vrx_access_t a)
 	if (!v || (unsigned)a.intent > VRX_WRITE_PREFIX || (!read && (v->origin != VRX_PRODUCED || (v->previous && a.intent != VRX_WRITE))) ||
 	    !vrx_region_resolve(v->extent, &a.range) || !compatible(e->group->work->kind, &a, read))
 		return vrx_logical_fail(read ? "undeclared or invalid read" : "undeclared or invalid write", e->group->work, a.version, NULL, 0);
-	const vrx_work_t *writer = b->prefixes[v - b->desc->versions];
+	const vrx_work_t *writer = b->renders ? NULL : b->prefixes[v - b->desc->versions];
 	if (writer) {
 		if (a.count != writer->prefix->count || a.intent != (read ? VRX_READ_PREFIX : VRX_WRITE_PREFIX) ||
 		    a.range.buffer.byte_size != v->extent.buffer.byte_size)
@@ -307,6 +316,16 @@ static bool attachment(expansion_t *e, const vrx_attachment_t *a)
 	use.version = a->output;
 	use.intent  = a->store == VRX_STORE && a->load != VRX_LOAD_DISCARD ? VRX_WRITE : VRX_MAY_WRITE;
 	return add(e, use);
+}
+
+static bool samples(expansion_t *e, vrx_material_views_t material, const vrx_version_id_t *versions)
+{
+	for (uint32_t i = 0; i < material.count; i++) {
+		if (!material.views[i].texture.id ||
+		    !add(e, (vrx_access_t){.version = versions[i], .stage = VRX_STAGE_FRAGMENT, .role = VRX_ACCESS_SAMPLED, .range = {.kind = VRX_TEXTURE_RANGE, .texture = material.views[i]}}))
+			return false;
+	}
+	return true;
 }
 
 static bool draw(expansion_t *e, const vrx_logical_draw_t *d, bool storage_write)
@@ -337,12 +356,26 @@ static bool draw(expansion_t *e, const vrx_logical_draw_t *d, bool storage_write
 			return false;
 	} else if (d->instance_stride || d->instance_version || d->instances.buffer.id || d->instances.byte_size || d->instances.byte_offset)
 		return false;
-	for (uint32_t i = 0; i < d->material.count; ++i) {
-		if (!d->material.views[i].texture.id ||
-		    !add(e, (vrx_access_t){.version = d->samples[i], .stage = VRX_STAGE_FRAGMENT, .role = VRX_ACCESS_SAMPLED, .range = {.kind = VRX_TEXTURE_RANGE, .texture = d->material.views[i]}}))
-			return false;
+	return samples(e, d->material, d->samples);
+}
+
+/* Joined operands already name checked subranges of the declared arrays.
+ * Emit exactly these bytes, including any binding padding. Only material
+ * views still need to be matched against the selected texture versions. */
+static bool packet_reads(expansion_t *e, const vrx_draw_input_t *in)
+{
+	const vrx_packet_t *p = in->packet;
+	const vrx_work_t   *w = e->group->work;
+	if ((p->flags & VRX_SIDE_EFFECT) && (w->render->draw_count != 1 || !w->observable))
+		return vrx_logical_fail("side effect needs an observable group of one", w, in->mesh.vertices, NULL, 0);
+	const vrx_indexed_packet_t *indexed = p->tag == VRX_INDEXED ? vrx_payload(p) : NULL;
+	const vrx_geometry_t       *g       = indexed ? &indexed->geometry : &((const vrx_gcmd_array_t *)vrx_payload(p))->geometry;
+	e->items[e->used++]                 = (vrx_access_t){.version = in->mesh.vertices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_VERTEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->vertices}};
+	if (indexed) {
+		e->items[e->used++] = (vrx_access_t){.version = in->mesh.indices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_INDEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}};
+		e->items[e->used++] = (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = {in->instance_buffer, indexed->instance_offset, indexed->instance_bytes}}};
 	}
-	return true;
+	return samples(e, in->material, in->samples);
 }
 
 static bool expand(expansion_t *e)
@@ -377,9 +410,14 @@ static bool expand(expansion_t *e)
 		for (uint32_t i = 0; i < r->attachment_count; ++i)
 			if (!attachment(e, &r->attachments[i]))
 				return false;
-		for (uint32_t i = 0; i < r->draw_count; ++i)
-			if ((i && (r->draws[i].flags & VRX_BOUNDARY_BEFORE)) || !draw(e, &r->draws[i], storage_write))
-				return false;
+		if (e->builder->renders) {
+			for (const vrx_draw_input_t *in = e->builder->renders[w - e->builder->desc->work].first; in; in = in->next)
+				if (!packet_reads(e, in))
+					return false;
+		} else
+			for (uint32_t i = 0; i < r->draw_count; ++i)
+				if ((i && (r->draws[i].flags & VRX_BOUNDARY_BEFORE)) || !draw(e, &r->draws[i], storage_write))
+					return false;
 	}
 	if (w->prefix) {
 		const vrx_prefix_t *p    = w->prefix;
@@ -414,17 +452,20 @@ static bool build_group(const builder_t *b, vrx_work_group_t *g)
 	uint64_t          capacity = (uint64_t)w->access_count + (w->prefix ? 3 : 0);
 	if (w->render) {
 		const vrx_render_group_t *r = w->render;
-		if ((r->attachment_count && !r->attachments) || (r->draw_count && !r->draws))
+		if ((r->attachment_count && !r->attachments) || (r->draw_count && !r->draws && !b->renders))
 			return false;
 		capacity += 2ull * r->attachment_count;
-		for (uint32_t i = 0; i < r->draw_count; ++i) {
-			const vrx_logical_draw_t *d = &r->draws[i];
-			if (d->material.count && (!d->material.views || !d->samples))
-				return vrx_logical_fail("undeclared sampled read", w, 0, NULL, 0);
-			capacity += 3ull + d->material.count;
-			if (capacity > SIZE_MAX / sizeof(vrx_access_t))
-				return false;
-		}
+		if (b->renders) {
+			capacity += b->renders[w - b->desc->work].reads;
+		} else
+			for (uint32_t i = 0; i < r->draw_count; ++i) {
+				const vrx_logical_draw_t *d = &r->draws[i];
+				if (d->material.count && (!d->material.views || !d->samples))
+					return vrx_logical_fail("undeclared sampled read", w, 0, NULL, 0);
+				capacity += 3ull + d->material.count;
+				if (capacity > SIZE_MAX / sizeof(vrx_access_t))
+					return false;
+			}
 	}
 	if (capacity > SIZE_MAX / sizeof(vrx_access_t))
 		return false;
@@ -446,21 +487,27 @@ void vrx_logical_free(vrx_logical_t *logical)
 	for (uint32_t i = 0; i < logical->desc->work_count; ++i)
 		free((void *)logical->groups[i].accesses);
 	free((void *)logical->groups);
-	indexed_t *index = (indexed_t *)logical;
-	free(index->work);
-	free(index->versions);
-	free(index);
+	free(logical);
 }
 
-vrx_logical_t *vrx_logical_build(const vrx_logical_desc_t *d)
+static bool index_declarations(const vrx_logical_desc_t *d, vrx_name_t *names)
 {
-	diagnostic[0] = 0;
+	vrx_name_t *versions = names + d->work_count;
+	for (uint32_t i = 0; i < d->version_count; i++)
+		versions[i] = (vrx_name_t){d->versions[i].id, i};
+	return vrx_index_work(d, names) && vrx_unique_names(versions, d->version_count);
+}
+
+static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_joined_t *joined)
+{
+	vrx_logical_clear();
 	if (!d || (d->version_count && !d->versions) || (d->work_count && !d->work) || (d->pass_count && !d->passes) ||
 	    (d->edge_count && !d->edges) || (d->root_count && !d->roots)) {
 		vrx_logical_fail("missing declaration array", NULL, 0, NULL, 0);
 		return NULL;
 	}
-	indexed_t *index = malloc(sizeof(*index));
+	size_t     count = joined ? 0 : (size_t)d->version_count + d->work_count;
+	indexed_t *index = malloc(sizeof(*index) + count * sizeof(vrx_name_t));
 	builder_t  b     = {.desc = d};
 	b.groups         = calloc(d->work_count, sizeof(*b.groups));
 	if (!index || (d->work_count && !b.groups)) {
@@ -469,15 +516,22 @@ vrx_logical_t *vrx_logical_build(const vrx_logical_desc_t *d)
 		free(index);
 		return NULL;
 	}
-	b.work     = calloc(d->work_count, sizeof(*b.work));
-	b.versions = calloc(d->version_count, sizeof(*b.versions));
-	b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
-	*index     = (indexed_t){{d, b.groups}, b.versions, b.work};
-	bool ok    = (!d->work_count || b.work) && (!d->version_count || (b.versions && b.prefixes));
+	/* Recorded operations borrow the indices that already resolved each
+	 * packet. Bounded outputs are available only in standalone analysis. */
+	b.work     = joined ? joined->names : index->names;
+	b.versions = b.work + d->work_count;
+	if (joined)
+		b.renders = joined->renders;
+	else
+		b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
+	index->view     = (vrx_logical_t){d, b.groups};
+	index->work     = b.work;
+	index->versions = b.versions;
+	bool ok         = joined || !d->version_count || b.prefixes;
 	if (!ok)
 		vrx_logical_fail("index allocation failed", NULL, 0, NULL, 0);
 	else {
-		ok = declarations(&b);
+		ok = (joined || index_declarations(d, index->names)) && declarations(&b);
 		if (!ok && !diagnostic[0])
 			vrx_logical_fail("invalid logical declarations", NULL, 0, NULL, 0);
 	}
@@ -492,4 +546,14 @@ vrx_logical_t *vrx_logical_build(const vrx_logical_desc_t *d)
 		return NULL;
 	}
 	return &index->view;
+}
+
+vrx_logical_t *vrx_logical_build(const vrx_logical_desc_t *d)
+{
+	return build(d, NULL);
+}
+
+vrx_logical_t *vrx_expand_recording(const vrx_joined_t *joined)
+{
+	return build(&joined->desc, joined);
 }

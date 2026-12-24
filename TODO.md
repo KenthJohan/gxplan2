@@ -4,154 +4,23 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [7I. Readable render graph API and Flecs example](#7i-readable-render-graph-api-and-flecs-example).** Start with [7I.1](#7i1-publish-graph-counts-from-compilation), then 7I.2 and 7I.3. Resume [8.1](#81-execution-plans-and-lifetime-analysis) with the verified recording path.
+**Next → [8.1 Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis).** Use the [verified 7I recording control](docs/benchmarks/recording.md#execution-control-for-81).
 
-The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 7I and 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
+The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
 ## Architecture and module boundaries
 
 Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering) and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler, allocation and retirement in resources, validation and execution in backend.
 
-## 7I. Readable render graph API and Flecs example
-
-Requires [7H](TODO-DONE.md#7h-generic-instance-data-and-unified-frame-allocation). The [current example](examples/flecs_render_graph/src/graph.c) and [graph benchmark](benchmarks/vrx/gpu/graph/run.c) repeat draw bindings in packets and logical declarations. These copies can disagree. Give each operation one application-authored description and derive its graph accesses from the recorded data. Keep [independent submission checks](docs/benchmarks/instance-addressing.md#group-verification). Run [shared checks](#implementation-and-verification-checklist) per subsection.
-
-**Milestone 7I is done when** a reader can trace extraction, both draws, the dispatch and presentation in `render_frame()` without following positional table updates or example-specific graph wrappers. All three subsections must pass before moving on to physical planning.
-
-<details>
-<summary>Target C example for render_frame() · proposed API</summary>
-
-The names illustrate the intended public contract. Preserve the existing work and version IDs for comparison. The mesh carries its initialized vertex and index inputs from setup.
-
-```c
-enum { OVERLAY = 1, SCENE, GENERATE };
-enum {
-    MESH_VERTICES = 1, MESH_INDICES, BODIES, MOTION,
-    ARROWS, SCENE_COLOR, OVERLAY_COLOR
-};
-
-vrx_frame_outcome_t render_frame(
-    const Scene *scene, const Field *field, bool show_arrows)
-{
-    const uint32_t count = field->count;
-    vrx_graph_frame_t *frame = vrx_graph_begin(scene->renderer, scene->target);
-    if (!frame)
-        return VRX_FRAME_FAILED;
-
-    Asteroid *bodies = vrx_graph_alloc(frame, BODIES, &(vrx_allocation_t){
-        .kind = VRX_ALLOC_INSTANCE,
-        .count = count,
-        .layout = asteroid_layout,
-    });
-    if (!bodies)
-        goto cancel;
-
-    Vec2 *motion = vrx_graph_alloc(frame, MOTION, &(vrx_allocation_t){
-        .kind = VRX_ALLOC_STORAGE,
-        .count = count + 1,
-        .layout = { .stride = sizeof(Vec2), .alignment = 8 },
-    });
-    if (!motion)
-        goto cancel;
-
-    motion[0] = scene->projection;
-    field_extract(field, bodies, motion + 1);
-
-    // Only the active prefix of the resident buffer is produced this frame.
-    if (!vrx_graph_vertices(frame, ARROWS, &(vrx_vertex_range_t){
-        .buffer = scene->arrows,
-        .count = count * ARROW_VERTICES,
-        .stride = sizeof(vertex_t),
-    }))
-        goto cancel;
-
-    // Record the overlay before either producer.
-    if (!vrx_graph_draw_array(frame, &(vrx_graph_array_t){
-        .id = OVERLAY,
-        .pipeline = scene->overlay,
-        .material = scene->material,
-        .vertices = ARROWS,
-        .model = VRX_IDENTITY_MATRIX,
-        .color = {
-            .load = VRX_LOAD, .store = VRX_STORE,
-            .input = SCENE_COLOR, .output = OVERLAY_COLOR,
-        },
-    }))
-        goto cancel;
-
-    if (!vrx_graph_draw_indexed(frame, &(vrx_graph_indexed_t){
-        .id = SCENE,
-        .pipeline = scene->scene,
-        .material = scene->material,
-        .mesh = scene->mesh,
-        .instances = BODIES,
-        .color = {
-            .load = VRX_CLEAR, .store = VRX_STORE,
-            .clear = { 0.025f, 0.045f, 0.09f, 1.0f },
-            .output = SCENE_COLOR,
-        },
-    }))
-        goto cancel;
-
-    if (!vrx_graph_dispatch(frame, &(vrx_graph_dispatch_t){
-        .id = GENERATE,
-        .pipeline = scene->generate,
-        .groups = { (count + ARROW_THREADS - 1) / ARROW_THREADS, 1, 1 },
-        .reads = { BODIES, MOTION },
-        .writes = { ARROWS },
-    }))
-        goto cancel;
-
-    return vrx_graph_present(frame, show_arrows ? OVERLAY_COLOR : SCENE_COLOR);
-
-cancel:
-    vrx_graph_cancel(frame);
-    return VRX_FRAME_FAILED;
-}
-```
-
-</details>
-
-### 7I.1 Publish graph counts from compilation
-
-- [ ] Capture unchanged `92c15e2` controls for [7I.3](#7i3-verify-the-example-and-graph-workloads) before changing the API. Keep the shader, projection, physical grouping and upload policy fixed throughout 7I.
-- [ ] Define `declared_groups` and `live_groups` in the [statistics contract](vendor/vrx/README.md#measurements) and [compile statistics](vendor/vrx/include/vrx/vrx_t2.h). Count logical operations of every kind before culling and in the [final schedule](vendor/vrx/src/compiler/graph.c), independently of physical passes, merged copies or draw counts.
-- [ ] Make **G** read `vrx_renderer_stats()` after frame end. Remove `inspect()` and the example's `FrameStats` in [graph.c](examples/flecs_render_graph/src/graph.c), [graph.h](examples/flecs_render_graph/src/graph.h) and [main.c](examples/flecs_render_graph/src/main.c). Update the [example guide](examples/flecs_render_graph/README.md) and [asteroid probes](benchmarks/vrx/gpu/asteroids/). Have the probe check schedule and dependencies independently of **G**, outside timing. Preserve the [standalone inspection API](vendor/vrx/README.md#dependencies-and-liveness).
-- [ ] Compare counters with public schedules in both modes. Cover clear-only, copy-only, compute-only, partially and fully culled graphs, recompilation, failure and skipped acquisition. Explicit frames and failed compiles report zero graph counts. Skips retain the compiled counts and execute no work.
-
-**Done when** toggling **G** adds no graph build and changes no commands or uploads. The title shows three declared groups and either one or three live groups.
-
-### 7I.2 Record each graph operation once
-
-Requires 7I.1. Start with the [graph contract](vendor/vrx/README.md#graph-compilation), [public types](vendor/vrx/include/vrx/) and [recording diagram](docs/architecture.md#current-recording-and-ordering). Keep Flecs outside VRX.
-
-- [ ] Bind named frame arrays to their original request, layout, count, slice, owner and generation. Publish only after writers join. Support subranges and explicit version selection across overwrites. Distinguish initialized mesh inputs, produced vertex ranges and attachment versions sharing one target. Never infer a version from a buffer handle.
-- [ ] In [recording](vendor/vrx/src/recording/), capture each draw once with its selected reads and inline attachment actions. Derive accesses from recorded bindings and layouts. Default a standalone draw to one independent strict group. Retain multi-draw groups, ordered phases, sequence, effects and explicit edges. Derive compute storage accesses from ordered reads and complete writes, preserving ranges and in-place reads.
-- [ ] Define when work IDs and kinds become fixed, how concurrent encoders publish unique names and how forward references resolve at the join. Keep recording free of heap allocation. Validate all groups before culling, including missing producers, duplicate IDs and sequences, stale bindings, invalid layouts and uncovered reads. Preserve diagnostic work and version IDs.
-- [ ] Replace duplicate packet/declaration matching in the [compiler](vendor/vrx/src/compiler/graph.c). Preserve standalone logical analysis, explicit frames, sealed retries, pinning and [frozen group and instance checks](vendor/vrx/src/backend/validate.c). Define cancellation and presentation outcomes in the [managed renderer](vendor/vrx/src/renderer.c). Keep submitted, skipped, empty and failed frames distinguishable.
-- [ ] Migrate graph callers in the [Flecs example](examples/flecs_render_graph/), [tests](vendor/vrx/tests/), [graph workloads](benchmarks/vrx/gpu/graph/) and [asteroid probes](benchmarks/vrx/gpu/asteroids/). Remove obsolete execution declarations and positional edits. Keep the [historical matrix control](benchmarks/vrx/gpu/asteroids/build.sh) reproducible from its pinned sources. Exercise shuffled workers, dead branches, split and combined draws, substitutions across copies and dispatches, cancellation and fence reuse.
-
-**Done when** the example expresses each draw and dispatch once using public APIs. The overlay records first, both producers precede it in the live schedule, and **V** changes only the presentation root. Invalid inputs still fail before culling and corrupted selections fail before unmap.
-
-### 7I.3 Verify the example and graph workloads
-
-Requires 7I.2. Compare against the controls captured in 7I.1.
-
-- [ ] Repeat the [paused image and window checks](docs/benchmarks/compact-asteroids.md#images-and-live-work) on SDL GPU and Vulkan in both modes, including resize, population changes, arrows, skips and all three slots. Both roots record two draws. Scene emits one draw and no dispatch. Overlay emits two draws and one dispatch. Check both dependencies, the active arrow range and `40N + 8` transferred bytes per submitted frame.
-- [ ] Reproduce the [7H graph audit](docs/benchmarks/compact-asteroids.md#graph-control-for-81) across both backends and modes. Compare schedules, reasons, outputs, retirement and byte-identical T2 and generated tables within each mode. Preserve the control for 8.1.
-- [ ] Compare old and new recording in alternating order at [96 and 512 bodies](docs/benchmarks/compact-asteroids.md#paired-frame-cost) and on the [10k resident graph and explicit control](docs/benchmarks/execution.md#live-work-and-entry-uploads). Disable inspection. Separate extraction, recording, access expansion, scheduling, validation, CPU and GPU intervals, completed FPS, tails and peak and retained storage. Investigate repeatable regressions before adoption.
-
-**Done when** both roots and the graph controls preserve observable results, work and lifetime guarantees. Document the before and after application code, performance tradeoffs and the verified baseline for 8.1.
-
 ## 8. Optimize physical passes and transient memory
 
-Requires [7I](#7i-readable-render-graph-api-and-flecs-example). Isolate planning costs against 7I. Compare both modes against [verified 7H](docs/benchmarks/compact-asteroids.md#graph-control-for-81) and historical [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`). Preserve live order, effects and explicit frames. Run [shared checks](#implementation-and-verification-checklist) per subsection.
+Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Isolate planning costs against [7I](docs/benchmarks/recording.md#paired-frame-cost). Compare both modes against [verified 7H](docs/benchmarks/compact-asteroids.md#graph-control-for-81) and historical [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`). Preserve live order, effects and explicit frames. Run [shared checks](#implementation-and-verification-checklist) per subsection.
 
 **Milestone 8 is done when** all five subsections are verified, overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs and effects on both backends.
 
 ### 8.1 Execution plans and lifetime analysis
 
-[Disable inspection](docs/benchmarks/asteroids.md#public-api-observations-for-81) during timing. Separate active ranges, entry uploads and registered capacity.
+Keep standalone inspection outside timing. Track the [small-frame compile cost and Vulkan variation](docs/benchmarks/recording.md#regression-investigation). Separate active ranges, entry uploads and registered capacity.
 
 - [ ] In `compiler/`, plan one pass per live render group in [operation order](vendor/vrx/src/compiler/graph.c). Preserve work IDs, phases, attachment actions, draw counts and [indexed selection boundaries](docs/benchmarks/instance-addressing.md#group-verification) for independent submission checks.
 - [ ] In `graph/`, compute first and last use from the final schedule while expanded accesses are available. Reuse [compact publication](vendor/vrx/src/graph/execution.h). Cover inherited byte ranges, texture subresources, entry values, shared readers, dead branches and roots consumed at exit. Distinguish graph lifetimes from frame allocations and fence retirement. Account for all queues in use, currently one.

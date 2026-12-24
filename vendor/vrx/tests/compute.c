@@ -148,60 +148,65 @@ int main(void)
 	vrx_buffer_handle_t buffers[] = {test_buffer(&b, VRX_BUFFER_VERTEX, 16), test_buffer(&b, VRX_BUFFER_COMPUTE | VRX_BUFFER_VERTEX, 16), test_buffer(&b, VRX_BUFFER_COMPUTE, 16)};
 	vrx_frame_t         frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 2, 512}));
-	vrx_t2cmd_list_t  list = {0};
-	compute_fixture_t f;
-	for (unsigned i = 0; i < 11; ++i) {
-		vrx_logical_desc_t desc = adjacent_updates(&f, h, buffers);
+	vrx_t2cmd_list_t list = {0};
+	for (unsigned i = 0; i <= 11; i++) {
+		vrx_graph_dispatch_t d      = read_pair(h);
+		vrx_buffer_slice_t   output = {buffers[2], 8, 8};
 		switch (i) {
 		case 0:
-			f.dispatch.pipeline.id += 256;
+			d.pipeline.id += 256;
 			break;
 		case 1:
-			f.dispatch.groups[1] = 0;
+			d.groups[1] = 0;
 			break;
 		case 2:
-			f.dispatch.groups[2] = limits.groups[2] + 1;
+			d.groups[2] = limits.groups[2] + 1;
 			break;
 		case 3:
-			f.work[1].dispatch = NULL;
+			d.pipeline.id = 0;
 			break;
 		case 4:
-			f.v[4].extent.buffer.buffer = buffers[0];
+			output.buffer = buffers[0];
 			break;
 		case 5:
-			f.v[4].extent.buffer.byte_offset = f.uses[5].range.buffer.byte_offset = 12;
+			output.byte_offset = 12;
 			break;
 		case 6:
-			f.uses[4].range.buffer.byte_offset = 3;
+			d.read_ranges[0].offset = 3;
 			break;
 		case 7:
-			f.work[1].accesses     = f.uses + 5;
-			f.work[1].access_count = 1;
+			d.read_ranges[0] = (vrx_bytes_t){0};
+			d.reads[0]       = 0;
 			break;
 		case 8:
-			f.uses[4].role = VRX_ACCESS_UNIFORM;
+			d.writes[2] = 5;
 			break;
 		case 9:
-			f.work[1].requirements = VRX_REQUIRE_INDIRECT;
+			d.prior[0] = 1;
 			break;
 		case 10:
 			b.state->compute.limits.storage_bytes = 12;
 			break;
 		}
-		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, (vrx_texture_view_t){0}));
+		vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+		adjacent_updates(e, buffers, d, output);
+		if (i != 0)
+			assert(vrx_graph_root(e, VRX_ROOT_READBACK, 5)); // Even a culled stale dispatch must fail.
+		if (i == 11)
+			break;
 		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && *vrx_logical_error());
+		assert(!list.stats.declared_groups && !list.stats.live_groups);
 		assert(vrx_backend_cancel(&b));
 		b.state->compute.limits = limits;
 	}
-	vrx_logical_desc_t desc = adjacent_updates(&f, h, buffers);
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
 	assert(vrx_backend_release_compute(&b, h) && !vrx_backend_release_compute(&b, h));
 	for (unsigned i = 0; i < 3; ++i)
 		assert(vrx_buffer_release(b.resources, buffers[i]));
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
 	assert(list.stats.dispatches == 1 && list.stats.emitted_copies == 2);
-	memset(&f, 0, sizeof(f));
+	assert(list.stats.declared_groups == 3 && list.stats.live_groups == 3);
 	reject_stream(&b, &list);
 	outcome = SWAPCHAIN_FAILED;
 	assert(vrx_backend_submit(&b, &list) && operations == 3 && !gpu.released && !released);

@@ -46,7 +46,7 @@ def collect(root: Path) -> None:
         frames = csv.writer(samples, lineterminator="\n")
         windows = csv.writer(results, lineterminator="\n")
         frames.writerow(["window", "frame", *TIMES, *WORK, "regions", "bytes"])
-        windows.writerow([*KEYS, "elapsed_ns", "process_ns", "device", "image_sha256"])
+        windows.writerow([*KEYS, "elapsed_ns", "process_ns", "device", "image_sha256", "recorder"])
         for index, key in enumerate(cases()):
             repeat, api, n, overlay, layout = key
             keys = " " + "+" * ((n - 96) // 16) + ("" if overlay else "v")
@@ -65,7 +65,8 @@ def collect(root: Path) -> None:
             step = (1 - overlay) if n == 96 else 9 + overlay
             require(image == (root / f"matrix-sdl-0-{step:02d}.bgra").read_bytes(), key)
             windows.writerow([*key, header["elapsed_ns"], header["process_ns"],
-                              device.split("=", 1)[1], sha256(image).hexdigest()])
+                              device.split("=", 1)[1], sha256(image).hexdigest(),
+                              "declarations" if layout == "matrix" else "recorded"])
             for i in range(WARM + FRAMES):
                 row = parse(rows[i]) | parse(rows[WARM + FRAMES + i])
                 require(row["frame"] == row["gpu_frame"] == i + 1, (key, i))
@@ -85,10 +86,13 @@ def check(root: Path) -> None:
     signatures: dict[tuple[int, int, str], list[int]] = {}
     with (root / f"{PREFIX}windows.csv").open() as results, gzip.open(root / f"{PREFIX}frames.csv.gz", "rt") as samples:
         windows, frames = csv.DictReader(results), csv.DictReader(samples)
+        recorded = "recorder" in (windows.fieldnames or [])
         for index, key in enumerate(cases()):
             window = next(windows)
             require(tuple(window[k] for k in KEYS) == tuple(map(str, key)), key)
             _, _, n, overlay, layout = key
+            if recorded:
+                require(window["recorder"] == ("declarations" if layout == "matrix" else "recorded"), key)
             devices.add(window["device"])
             require(window["image_sha256"] == images[n]["overlay_sha256" if overlay else "scene_sha256"], key)
             transfer = n * ((64 if layout == "matrix" else 16) + 8 + 16) + 8
@@ -109,9 +113,16 @@ def check(root: Path) -> None:
             quantiles = [sorted(times[k])[ceil(FRAMES * p / 100) - 1] for k in TIMES for p in (50, 95, 99)]
             writer.writerow([*key, round(1e9 * FRAMES / elapsed, 2), round(cpu / FRAMES), *quantiles, *work])
         require(len(devices) == 1 and next(windows, None) is None and next(frames, None) is None, "coverage")
+        # 7H.4 used the same recorder in both builds. A fresh comparison
+        # uses the frozen recorder only on the matrix side.
+        overhead = None
         for count, root_id in product((96, 512), (0, 1)):
             matrix, compact = (signatures[count, root_id, layout] for layout in ("matrix", "compact"))
-            require(matrix[5:7] == compact[5:7] and matrix[7] - compact[7] == count * 48, (count, root_id))
+            extra = compact[7] - matrix[7] + count * 48
+            if overhead is None:
+                overhead = extra
+            require(matrix[5:7] == compact[5:7] and extra == overhead, (count, root_id))
+        require(overhead == (5280 if recorded else 0), "graph metadata")
 
 
 if __name__ == "__main__":

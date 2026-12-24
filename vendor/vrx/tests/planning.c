@@ -150,39 +150,23 @@ static void group_selections(void)
 	vrx_geometry_t     mesh    = {.vertices = {test_buffer(&b, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3};
 	vrx_buffer_slice_t indices = {test_buffer(&b, VRX_BUFFER_INDEX, 6), 0, 6};
 	vrx_texture_view_t color   = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_version_t      v[7]    = {
-    {.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = mesh.vertices}},
-    {.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = indices}}};
-	vrx_logical_draw_t d[4];
-	vrx_attachment_t   a[4];
-	vrx_render_group_t groups[] = {{a, 1, d, 1}, {a + 1, 1, NULL, 0}, {a + 2, 1, d + 1, 1}, {a + 3, 1, d + 2, 2}};
-	vrx_work_t         work[4];
-	vrx_work_id_t      ids[] = {4, 3, 2, 1};
-	for (unsigned i = 0; i < 4; ++i) {
-		v[3 + i]    = (vrx_version_t){.id = 4 + i, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = color}};
-		a[i]        = (vrx_attachment_t){.view = color, .load = i ? VRX_LOAD : VRX_CLEAR, .input = i ? 3 + i : 0, .output = 4 + i};
-		work[3 - i] = (vrx_work_t){.id = ids[i], .render = groups + i};
-	}
+	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, color));
+	vrx_encoder_t       e     = vrx_frame_encoder(&frame, 0);
+	vrx_work_id_t       ids[] = {4, 3, 2, 1};
 	vrx_logical_phase_t phase = {1, VRX_PHASE_STRICT, ids, 4};
-	vrx_logical_desc_t  desc  = {.versions = v, .version_count = 7, .work = work, .work_count = 4, .passes = &(vrx_logical_pass_t){1, &phase, 1}, .pass_count = 1, .roots = &(vrx_root_t){VRX_ROOT_EXPORT, 7}, .root_count = 1};
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, &desc));
-	vrx_gring_slice_t matrices;
-	assert(vrx_gring_alloc(&b.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 5, {1, 64, 64}}, &matrices));
-	memset(matrices.cpu_ptr, 0, 320);
-	assert(vrx_frame_producer_version(&frame, matrices.request, 3, v + 2));
-	vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
-	d[1]            = (vrx_logical_draw_t){.geometry = mesh, .vertices = 1, .sequence = 1, .instance_count = 1, .slots.pipeline = TEST_ARRAY_PIPELINE};
-	assert(vrx_encoder_array(e, (vrx_draw_t){.work = ids[2], .sequence = 1, .pipeline = TEST_ARRAY_PIPELINE}, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1}));
-	mesh.indices            = indices;
-	mesh.index_format       = VRX_INDEX_U16;
-	vrx_buffer_slice_t next = matrices.destination;
-	for (unsigned i = 0; i < 3; ++i) {
-		unsigned seq = i ? i + 1 : 0, count = i ? 1 : 3;
-		next.byte_size = 64 * count;
-		d[seq]         = (vrx_logical_draw_t){.geometry = mesh, .vertices = 1, .indices = 2, .instances = next, .instance_stride = 64, .instance_version = 3, .sequence = seq, .instance_count = count, .indexed_flags = VRX_GCMD_INDEXED_BATCHABLE};
-		assert(vrx_encoder_indexed(e, (vrx_draw_t){.work = ids[i ? 3 : 0], .sequence = seq},
-		&(vrx_gcmd_indexed_t){mesh, next, count, d[seq].indexed_flags, matrices.instance_owner}));
-		next.byte_offset += next.byte_size;
+	assert(vrx_graph_pass(e, (vrx_logical_pass_t){1, &phase, 1}));
+	assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 7));
+	for (unsigned i = 0; i < 4; i++)
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = ids[i], .color = {.load = i ? VRX_LOAD : VRX_CLEAR, .input = i ? 3 + i : 0, .output = 4 + i}}));
+	void *matrices = vrx_graph_alloc(e, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 5, {1, 64, 64}});
+	assert(matrices);
+	memset(matrices, 0, 320);
+	mesh.indices      = indices;
+	mesh.index_format = VRX_INDEX_U16;
+	assert(vrx_graph_mesh(e, (vrx_mesh_t){1, 2}, &mesh));
+	assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = ids[2], .bindings = {.sequence = 1, .slots.pipeline = TEST_ARRAY_PIPELINE}, .vertices = 1}));
+	for (unsigned i = 0; i < 3; i++) {
+		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = ids[i ? 3 : 0], .bindings.sequence = i ? i + 1 : 0, .mesh = {1, 2}, .instances = 3, .instance_range = {i ? i + 2 : 0, i ? 1 : 3}, .flags = VRX_GCMD_INDEXED_BATCHABLE}));
 	}
 	vrx_t2cmd_list_t list = {0};
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {

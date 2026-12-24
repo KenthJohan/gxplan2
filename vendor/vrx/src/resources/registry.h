@@ -33,6 +33,7 @@ void     vrx_registry_complete(vrx_resources_t *resources, uint32_t slot);
 bool     vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_allocator_t *ring, uint64_t generation);
 
 /* Pin only live identities. Validation and replay use the pinned snapshot. */
+bool  vrx_registry_pin_resident(vrx_resources_t *resources, const vrx_buffer_handle_t *handles, unsigned count);
 bool  vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vrx_geometry_t *geometry,
  const vrx_buffer_slice_t *instances);
 bool  vrx_registry_gpu_range(const vrx_resources_t *resources, vrx_buffer_slice_t slice);

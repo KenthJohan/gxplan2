@@ -26,133 +26,89 @@ static const scene_t scenes[] = {
 {.name = "quarter", .draws = 1024, .writers = 4, .views = 4, .live = 1, .indexed = true},
 {.name = "shared", .draws = 1024, .writers = 1, .views = 4, .live = 4, .indexed = true}};
 
-static const float         points[6] = {-.125f, -.125f, .125f, -.125f, 0, .125f};
-static vrx_logical_draw_t  draws[MAX_DRAWS];
-static vrx_version_t       versions[2 * PRODUCERS + VIEWS + 4];
-static vrx_work_t          work[PRODUCERS + VIEWS];
-static vrx_access_t        uses[2 * PRODUCERS];
-static vrx_logical_pass_t  passes[VIEWS];
-static vrx_logical_phase_t phases[VIEWS];
-static vrx_render_group_t  renders[VIEWS];
-static vrx_attachment_t    colors[VIEWS];
-static vrx_edge_t          edges[VIEWS];
-static vrx_dispatch_t      dispatch;
-static vrx_logical_desc_t  desc;
-static unsigned            version_count;
-static vrx_texture_view_t  target_view;
-
-static vrx_version_id_t buffer(vrx_buffer_slice_t slice, vrx_origin_t origin)
-{
-	unsigned id      = ++version_count;
-	versions[id - 1] = (vrx_version_t){.id = id, .origin = origin, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = slice}};
-	return id;
-}
-
-static unsigned producer(const vrx_gring_slice_t *slice)
-{
-	unsigned id = ++version_count;
-	assert(vrx_renderer_producer_version(r, slice->request, id, versions + id - 1));
-	return id;
-}
+static const float        points[6] = {-.125f, -.125f, .125f, -.125f, 0, .125f};
+static vrx_texture_view_t target_view;
 
 static void record(scene_t s, float camera)
 {
-	vrx_phase_desc_t phase = {s.order};
-	vrx_pass_desc_t  pass  = {.color = {.clear = {0, 0, 1, 1}}, .phases = &phase, .phase_count = 1};
-	if (s.explicit)
+	enum { MODELS = 1,
+		INDICES,
+		VERTICES,
+		COLORS = VERTICES + PRODUCERS,
+		INPUTS = COLORS + VIEWS };
+	unsigned               per        = s.draws / s.views;
+	vrx_geometry_t         mesh       = {.vertices = {vertices, 0, 24}, .vertex_stride = 8, .indices = {indices, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3};
+	const vrx_allocation_t array_desc = {VRX_ALLOC_INSTANCE, s.draws, {1, 64, 64}};
+	vrx_gring_slice_t      models     = {0};
+	vrx_encoder_t          e;
+	float                 *m = NULL;
+	if (s.explicit) {
+		vrx_phase_desc_t phase = {s.order};
+		vrx_pass_desc_t  pass  = {.color = {.clear = {0, 0, 1, 1}}, .phases = &phase, .phase_count = 1};
 		assert(vrx_renderer_begin(r, &(vrx_frame_desc_t){&pass, 1}));
-	else {
-		for (unsigned i = 0; i < s.views + s.writers; i++)
-			work[i] = (vrx_work_t){.id = i + 1, .kind = i < s.views ? VRX_WORK_RENDER : VRX_WORK_COMPUTE};
-		desc = (vrx_logical_desc_t){.work = work, .work_count = s.views + s.writers, .passes = passes, .pass_count = s.views, .edges = edges, .edge_count = s.views - 1, .versions = versions};
-		assert(vrx_renderer_begin_graph(r, &desc));
+		e = vrx_renderer_encoder(r, 0);
+		assert(vrx_renderer_alloc(r, &array_desc, &models));
+		m = models.cpu_ptr;
+	} else {
+		e = vrx_graph_begin(r, target_view);
+		assert(e.worker);
+		if (s.indexed) {
+			m = vrx_graph_alloc(e, MODELS, &array_desc);
+			assert(m);
+			if (s.writers) {
+				assert(vrx_graph_indices(e, INDICES, mesh.indices, VRX_INDEX_U16, VRX_IMPORTED_INITIALIZED));
+			} else
+				assert(vrx_graph_mesh(e, (vrx_mesh_t){VERTICES, INDICES}, &mesh));
+		}
+		for (unsigned i = 0; i < s.writers; i++)
+			assert(vrx_graph_vertices(e, VERTICES + i, &(vrx_vertex_range_t){.buffer = generated, .offset = 24 * i, .count = 3, .stride = 8}));
+		for (unsigned i = 0; i < s.views; i++) {
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = i + 1, .color = {.output = COLORS + i, .clear = {0, 0, 1, 1}}, .order = s.order, .observable = i < s.live}));
+			if (i)
+				assert(vrx_graph_edge(e, i, i + 1));
+		}
 	}
-	version_count       = 0;
-	unsigned       per  = s.draws / s.views;
-	vrx_geometry_t mesh = {.vertices = {vertices, 0, 24}, .vertex_stride = 8, .count = 3};
 	if (s.indexed) {
-		mesh.indices      = (vrx_buffer_slice_t){indices, 0, 6};
-		mesh.index_format = VRX_INDEX_U16;
-	}
-	unsigned          index_id = 0, vertex_id = 0, matrices = 0;
-	vrx_gring_slice_t models = {0};
-	if (s.indexed) {
-		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s.draws, {1, 64, 64}}, &models));
-		float *m = models.cpu_ptr;
 		memset(m, 0, s.draws * 64);
 		for (unsigned i = 0; i < s.draws; i++) {
 			m[i * 16]      = 1;
 			m[i * 16 + 12] = ((int)(i % 5) - 2) * .25f;
 		}
-		if (!s.explicit) {
-			matrices = producer(&models);
-			index_id = buffer(mesh.indices, VRX_IMPORTED_INITIALIZED);
-		}
 	}
-	if (!s.explicit) {
-		if (!s.writers)
-			vertex_id = buffer(mesh.vertices, VRX_IMPORTED_INITIALIZED);
-		else {
-			vertex_id = version_count + 1;
-			for (unsigned i = 0; i < s.writers; i++)
-				buffer((vrx_buffer_slice_t){generated, 24 * i, 24}, VRX_PRODUCED);
-		}
-		for (unsigned i = 0; i < s.views; i++) {
-			unsigned id        = ++version_count;
-			versions[id - 1]   = (vrx_version_t){.id = id, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = target_view}};
-			colors[i]          = (vrx_attachment_t){.view = target_view, .output = id, .clear = {0, 0, 1, 1}};
-			renders[i]         = (vrx_render_group_t){colors + i, 1, draws + per * i, per};
-			work[i].render     = renders + i;
-			work[i].observable = i < s.live;
-			phases[i]          = (vrx_logical_phase_t){i + 1, s.order, &work[i].id, 1};
-			passes[i]          = (vrx_logical_pass_t){i + 1, phases + i, 1};
-			edges[i]           = (vrx_edge_t){i + 1, i + 2};
-		}
-	}
-	vrx_encoder_t encoder = vrx_renderer_encoder(r, 0);
 	for (unsigned k = 0; k < s.draws; k++) {
-		unsigned i      = s.shuffled ? (k * 7919 + 71) % s.draws : k;
-		unsigned view   = i / per;
+		unsigned i = s.shuffled ? (k * 7919 + 71) % s.draws : k, view = i / per;
 		unsigned writer = s.writers == PRODUCERS ? i : s.writers > 1 ? view :
 		                                                               0;
-		if (s.writers)
-			mesh.vertices = (vrx_buffer_slice_t){generated, 24 * writer, 24};
-		vrx_render_draw_t d = {.pipeline = s.indexed ? indexed : array, .material = materials[s.shuffled && (i & 1)], .work = s.explicit ? 0 : view + 1, .sequence = i, .flags = s.shuffled && !i ? VRX_BOUNDARY_BEFORE : 0};
-		if (s.effects)
-			d.flags = i == 1 ? VRX_SIDE_EFFECT : VRX_BOUNDARY_BEFORE;
-		if (s.order == VRX_PHASE_BACK_TO_FRONT) {
-			d.sequence = i * 100003;
-			d.depth    = (i * 67) % 37;
-		}
-		vrx_buffer_slice_t matrix = models.destination;
-		unsigned           flags  = 0;
-		if (s.indexed) {
+		unsigned flags  = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE;
+		if (s.explicit) {
+			vrx_buffer_slice_t matrix = models.destination;
 			matrix.byte_offset += 64 * i;
 			matrix.byte_size = 64;
-			flags            = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE;
-			assert(vrx_render_indexed(encoder, d, &(vrx_gcmd_indexed_t){mesh, matrix, 1, flags, models.instance_owner}));
-		} else
-			assert(vrx_render_array(encoder, d, &(vrx_gcmd_array_t){.geometry = mesh, .instance_count = 1, .model_matrix = {1}}));
-		if (!s.explicit)
-			draws[i] = (vrx_logical_draw_t){.geometry = mesh, .vertices = vertex_id + writer, .indices = index_id, .instance_stride = s.indexed ? 64 : 0, .instance_version = matrices, .instances = matrix, .flags = d.flags, .sequence = d.sequence, .instance_count = 1, .indexed_flags = flags, .handles = {d.pipeline, d.material}};
+			assert(vrx_render_indexed(e, (vrx_render_draw_t){.pipeline = indexed, .material = materials[0], .sequence = i},
+			&(vrx_gcmd_indexed_t){mesh, matrix, 1, flags, models.instance_owner}));
+			continue;
+		}
+		vrx_graph_bindings_t bindings = {.pipeline = s.indexed ? indexed : array, .material = materials[s.shuffled && (i & 1)], .sequence = i, .flags = s.shuffled && !i ? VRX_BOUNDARY_BEFORE : 0};
+		if (s.effects)
+			bindings.flags = i == 1 ? VRX_SIDE_EFFECT : VRX_BOUNDARY_BEFORE;
+		if (s.order == VRX_PHASE_BACK_TO_FRONT) {
+			bindings.sequence = i * 100003;
+			bindings.depth    = (i * 67) % 37;
+		}
+		if (s.indexed)
+			assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = view + 1, .bindings = bindings, .mesh = {VERTICES + writer, INDICES}, .instances = MODELS, .instance_range = {i, 1}, .flags = flags}));
+		else
+			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = view + 1, .bindings = bindings, .vertices = VERTICES + writer, .model = {1}}));
 	}
-	/* Every consumer precedes the dispatch declarations and their entry
-	 * upload. Even a removed branch has its own source reservation. */
+	// Consumers precede their dispatches and entry uploads, even in dead views.
 	for (unsigned i = 0; i < s.writers; i++) {
-		vrx_gring_slice_t input;
-		assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 32, 4}}, &input));
-		memcpy(input.cpu_ptr, points, sizeof(points));
-		float *data     = input.cpu_ptr;
-		data[6]         = 0;
-		data[7]         = camera;
-		uses[2 * i]     = (vrx_access_t){.version = producer(&input), .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ};
-		uses[2 * i + 1] = (vrx_access_t){.version = vertex_id + i, .stage = VRX_STAGE_COMPUTE, .role = VRX_ACCESS_STORAGE, .intent = VRX_WRITE};
-		vrx_work_t *w   = work + s.views + i;
-		w->dispatch     = &dispatch;
-		w->accesses     = uses + 2 * i;
-		w->access_count = 2;
+		float *data = vrx_graph_alloc(e, INPUTS + i, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 32, 4}});
+		assert(data);
+		memcpy(data, points, sizeof(points));
+		data[6] = 0;
+		data[7] = camera;
+		assert(vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = s.views + 1 + i, .pipeline = compute, .groups = {6, 1, 1}, .reads = {INPUTS + i}, .writes = {VERTICES + i}}));
 	}
-	desc.version_count = version_count;
 }
 
 static void verify_output(scene_t s, float camera)
@@ -215,7 +171,7 @@ int main(int argc, char **argv)
 	open_device(native, mode, points);
 	printf("scene,accesses,live_pairs,live,removed,entry_B,records_B,regions,transfer_B,draws,dispatches,t1_B,t2_B,compiler_B,graph_capacity_B,span_capacity_B");
 	puts("");
-	dispatch    = (vrx_dispatch_t){compute, {6, 1, 1}};
+
 	target_view = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	for (unsigned j = 0; j < sizeof(scenes) / sizeof(*scenes); j++) {
 		scene_t s = scenes[j];

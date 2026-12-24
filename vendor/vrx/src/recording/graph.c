@@ -1,0 +1,650 @@
+#include "graph.h"
+#include "../resources/geometry.h"
+#include "../resources/versions.h"
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+	vrx_version_id_t id, previous;
+	vrx_origin_t     origin;
+	vrx_region_t     extent;
+	vrx_allocation_t array;
+	uint32_t         request, owner;
+} input_t;
+
+typedef enum { INPUT,
+	RENDER,
+	COPY,
+	DISPATCH,
+	PASS,
+	EDGE,
+	ROOT,
+	KINDS } kind_t;
+typedef struct event {
+	struct event *next;
+	kind_t        kind;
+	union {
+		input_t              input;
+		vrx_graph_render_t   render;
+		vrx_graph_copy_t     copy;
+		vrx_graph_dispatch_t dispatch;
+		vrx_logical_pass_t   pass;
+		vrx_edge_t           edge;
+		vrx_root_t           root;
+	};
+} event_t;
+
+typedef struct vrx_graph_log {
+	event_t         *first, *last;
+	size_t           counts[KINDS];
+	size_t           top, capacity;
+	vrx_draw_input_t draws[];
+} log_t;
+
+bool vrx_graph_reset(vrx_recording_t *r, vrx_texture_view_t target)
+{
+	if (target.texture.id && (target.first_mip || target.first_layer || target.mip_count != 1 || target.layer_count != 1 || target.aspects != VRX_ASPECT_COLOR))
+		return false;
+	/* Selections grow from the front and variable-length metadata from the back. */
+	size_t bytes = sizeof(log_t) + (size_t)r->limits.draws * sizeof(vrx_draw_input_t) + 16384;
+	if (bytes < r->limits.payload_bytes)
+		bytes = r->limits.payload_bytes & ~(size_t)7;
+	for (size_t i = 0; i < r->limits.workers; ++i) {
+		vrx_worker_t *w = r->workers + i;
+		if (!w->log && !(w->log = malloc(bytes)))
+			return false;
+		*w->log = (log_t){.top = bytes, .capacity = bytes};
+	}
+	r->target     = target;
+	r->pass_count = r->group_count = 0;
+	return true;
+}
+
+static vrx_worker_t *active(vrx_encoder_t e)
+{
+	vrx_worker_t *w = e.worker;
+	if (!w || !e.generation || !w->owner->graph || e.generation != w->owner->generation ||
+	    e.generation != w->owner->ring->generation || !w->owner->ring->mapped_base || w->owner->ring->uploads->state != VRX_RECORDING)
+		return vrx_reject("Expired or unavailable VRX graph encoder");
+	return w;
+}
+
+static bool space(vrx_worker_t *w, size_t bytes)
+{
+	if (!w)
+		return false;
+	if (bytes > w->log->top - sizeof(log_t) - w->count * sizeof(vrx_draw_input_t)) {
+		vrx_reject("VRX graph metadata budget exhausted");
+		return false;
+	}
+	return true;
+}
+
+static void *claim(log_t *l, size_t bytes)
+{
+	l->top -= bytes;
+	return (uint8_t *)l + l->top;
+}
+
+static event_t *append(vrx_worker_t *w, kind_t kind)
+{
+	log_t   *l = w->log;
+	event_t *a = claim(l, sizeof(*a));
+	a->next    = NULL;
+	a->kind    = kind;
+	if (l->last)
+		l->last->next = a;
+	else
+		l->first = a;
+	l->last = a;
+	l->counts[kind]++;
+	return a;
+}
+
+void *vrx_graph_alloc(vrx_encoder_t e, vrx_version_id_t id, const vrx_allocation_t *array)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !id)
+		return vrx_reject("Invalid graph array name or capacity");
+	vrx_gring_slice_t slice;
+	if (!vrx_gring_alloc(w->owner->ring, array, &slice))
+		return vrx_reject("Invalid or exhausted VRX graph array");
+	append(w, INPUT)->input = (input_t){.id = id, .origin = VRX_HOST_WRITE, .array = *array, .request = slice.request, .owner = slice.instance_owner};
+	return slice.cpu_ptr;
+}
+
+static bool resident(vrx_worker_t *w, vrx_version_id_t id, vrx_buffer_slice_t slice, vrx_origin_t origin, vrx_allocation_t array)
+{
+	if (!space(w, sizeof(event_t)) || !id || (origin != VRX_PRODUCED && origin != VRX_IMPORTED_INITIALIZED) ||
+	    !vrx_registry_pin_resident(w->owner->resources, &slice.buffer, 1))
+		return vrx_logical_fail("invalid resident buffer", NULL, id, NULL, 0);
+	append(w, INPUT)->input = (input_t){.id = id, .origin = origin, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = slice}, .array = array};
+	return true;
+}
+
+bool vrx_graph_buffer(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_slice_t slice, vrx_origin_t origin)
+{
+	return resident(active(e), id, slice, origin, (vrx_allocation_t){VRX_ALLOC_STORAGE, slice.byte_size, {0, 1, 1}});
+}
+
+bool vrx_graph_vertices(vrx_encoder_t e, vrx_version_id_t id, const vrx_vertex_range_t *v)
+{
+	if (!v || !v->stride || !v->count || v->count > UINT32_MAX / v->stride)
+		return vrx_logical_fail("invalid vertex range", NULL, id, NULL, 0);
+	vrx_buffer_slice_t slice = {v->buffer, v->offset, v->count * v->stride};
+	return vrx_vertex_layout(slice, v->stride) && resident(active(e), id, slice, v->origin, (vrx_allocation_t){VRX_ALLOC_VERTEX, v->count, {0, v->stride, 4}});
+}
+
+bool vrx_graph_indices(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_slice_t slice, vrx_index_format_t format, vrx_origin_t origin)
+{
+	if (!vrx_index_layout(slice, format) || slice.byte_size % format)
+		return false;
+	return resident(active(e), id, slice, origin, (vrx_allocation_t){VRX_ALLOC_INDEX, slice.byte_size / format, {0, format, format}});
+}
+
+size_t vrx_graph_capacity(const vrx_recording_t *r)
+{
+	size_t bytes = r->graph_capacity;
+	for (size_t i = 0; i < r->limits.workers; i++)
+		if (r->workers[i].log)
+			bytes += r->workers[i].log->capacity;
+	return bytes;
+}
+
+bool vrx_graph_mesh(vrx_encoder_t e, vrx_mesh_t ids, const vrx_geometry_t *g)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, 2 * sizeof(event_t)) || !ids.vertices || !ids.indices || !g || !vrx_geometry_layout(g, true))
+		return false;
+	if (!vrx_registry_pin_resident(w->owner->resources, (vrx_buffer_handle_t[]){g->vertices.buffer, g->indices.buffer}, 2))
+		return vrx_logical_fail("invalid mesh", NULL, ids.vertices, NULL, ids.indices);
+	append(w, INPUT)->input = (input_t){.id = ids.vertices, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = g->vertices}, .array = {VRX_ALLOC_VERTEX, g->vertices.byte_size / g->vertex_stride, {0, g->vertex_stride, 4}}};
+	append(w, INPUT)->input = (input_t){.id = ids.indices, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}, .array = {VRX_ALLOC_INDEX, g->count, {0, g->index_format, g->index_format}}};
+	return true;
+}
+
+bool vrx_graph_texture(vrx_encoder_t e, vrx_version_id_t id, vrx_texture_view_t view)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !id || !view.texture.id)
+		return false;
+	append(w, INPUT)->input = (input_t){.id = id, .origin = VRX_IMPORTED_INITIALIZED, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = view}};
+	return true;
+}
+
+bool vrx_graph_replace(vrx_encoder_t e, vrx_version_id_t id, vrx_version_id_t previous)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !id || !previous)
+		return false;
+	append(w, INPUT)->input = (input_t){.id = id, .previous = previous};
+	return true;
+}
+
+bool vrx_graph_render(vrx_encoder_t e, const vrx_graph_render_t *render)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !render || !render->id || !render->color.output || !w->owner->target.texture.id)
+		return false;
+	append(w, RENDER)->render = *render;
+	return true;
+}
+
+bool vrx_graph_copy(vrx_encoder_t e, const vrx_graph_copy_t *copy)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !copy || !copy->id)
+		return false;
+	append(w, COPY)->copy = *copy;
+	return true;
+}
+
+bool vrx_graph_dispatch(vrx_encoder_t e, const vrx_graph_dispatch_t *dispatch)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !dispatch || !dispatch->id)
+		return false;
+	append(w, DISPATCH)->dispatch = *dispatch;
+	return true;
+}
+
+bool vrx_graph_root(vrx_encoder_t e, vrx_root_kind_t kind, vrx_version_id_t id)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !id)
+		return false;
+	append(w, ROOT)->root = (vrx_root_t){kind, id};
+	return true;
+}
+
+bool vrx_graph_edge(vrx_encoder_t e, vrx_work_id_t before, vrx_work_id_t after)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !before || !after)
+		return false;
+	append(w, EDGE)->edge = (vrx_edge_t){before, after};
+	return true;
+}
+
+bool vrx_graph_pass(vrx_encoder_t e, vrx_logical_pass_t pass)
+{
+	vrx_worker_t *w = active(e);
+	if (!w || !pass.phases || !pass.phase_count || pass.phase_count > 65536)
+		return false;
+	size_t   bytes = pass.phase_count * sizeof(*pass.phases);
+	uint32_t n     = 0;
+	for (unsigned i = 0; i < pass.phase_count; i++) {
+		const vrx_logical_phase_t *p = pass.phases + i;
+		if (!p->groups || !p->group_count || p->group_count > 65536 - n)
+			return false;
+		n += p->group_count;
+	}
+	size_t ids = ((n + 1u) & ~1u) * sizeof(vrx_work_id_t);
+	if (!space(w, sizeof(event_t) + bytes + ids))
+		return false;
+	vrx_logical_phase_t *phases = claim(w->log, bytes);
+	vrx_work_id_t       *groups = claim(w->log, ids);
+	for (unsigned i = 0; i < pass.phase_count; i++) {
+		phases[i] = pass.phases[i];
+		memcpy(groups, phases[i].groups, phases[i].group_count * sizeof(*groups));
+		phases[i].groups = groups;
+		groups += phases[i].group_count;
+	}
+	pass.phases           = phases;
+	append(w, PASS)->pass = pass;
+	return true;
+}
+
+static vrx_draw_input_t *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_graph_bindings_t *b, const vrx_graph_color_t *c, vrx_work_id_t work)
+{
+	vrx_worker_t *w = active(e);
+	if (!w)
+		return NULL;
+	vrx_recording_t *r     = w->owner;
+	size_t           n     = tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t);
+	size_t           bytes = (size_t)b->sample_count * sizeof(*b->samples);
+	if (!work || (b->flags & ~(VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE)) || (bytes && !b->samples) ||
+	    w->count == r->limits.draws || n > r->limits.payload_bytes - (w->bytes - w->count * sizeof(vrx_packet_t)) ||
+	    !space(w, sizeof(vrx_draw_input_t) + bytes + (c->output ? sizeof(event_t) : 0)))
+		return vrx_reject("Invalid graph draw or encoder budget exhausted");
+	unsigned        pipeline = b->slots.pipeline, material = b->slots.material;
+	vrx_bindings_t *m = r->bindings;
+	if (m) {
+		if (pipeline || material || !b->pipeline.id || !b->material.id ||
+		    m->pipelines.live[pipeline = vrx_binding_slot(b->pipeline.id)] != b->pipeline.id ||
+		    m->materials.live[material = vrx_binding_slot(b->material.id)] != b->material.id)
+			return vrx_reject("Invalid VRX pipeline or material handle");
+	} else if (b->pipeline.id || b->material.id || pipeline > UINT16_MAX || material > UINT16_MAX)
+		return vrx_reject("Invalid low-level graph binding");
+	if (c->output) {
+		if (!vrx_graph_render(e, &(vrx_graph_render_t){.id = work, .color = *c, .observable = !!(b->flags & VRX_SIDE_EFFECT)}))
+			return vrx_reject("Invalid graph color action");
+	} else if (c->input || c->load || c->store || c->clear[0] || c->clear[1] || c->clear[2] || c->clear[3])
+		return vrx_reject("Missing graph color output");
+	if (m) {
+		vrx_pool_pin(&m->pipelines, pipeline);
+		vrx_pool_pin(&m->materials, material);
+	}
+	vrx_packet_t *p         = (void *)(w->arena + w->bytes);
+	*p                      = (vrx_packet_t){b->sequence, b->depth, 0, pipeline, material, tag, b->flags};
+	vrx_draw_input_t *input = w->log->draws + w->count++;
+	input->work             = work;
+	input->packet           = p;
+	input->vertex_stride    = b->vertex_stride;
+	input->sample_count     = b->sample_count;
+	input->samples          = bytes ? memcpy(claim(w->log, bytes), b->samples, bytes) : NULL;
+	w->bytes += sizeof(*p) + n;
+	return input;
+}
+
+bool vrx_graph_draw_indexed(vrx_encoder_t e, const vrx_graph_indexed_t *d)
+{
+	if (!d || (d->flags & ~(VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE)))
+		return false;
+	vrx_draw_input_t *in = draw(e, VRX_INDEXED, &d->bindings, &d->color, d->id);
+	if (!in)
+		return false;
+	in->mesh                  = d->mesh;
+	in->instances             = d->instances;
+	in->vertices              = d->vertex_range;
+	in->indices               = d->index_range;
+	in->records               = d->instance_range;
+	vrx_indexed_packet_t *out = (void *)(in->packet + 1);
+	out->flags                = d->flags;
+	return true;
+}
+
+bool vrx_graph_draw_array(vrx_encoder_t e, const vrx_graph_array_t *d)
+{
+	if (!d)
+		return false;
+	vrx_draw_input_t *in = draw(e, VRX_ARRAY, &d->bindings, &d->color, d->id);
+	if (!in)
+		return false;
+	in->mesh              = (vrx_mesh_t){.vertices = d->vertices};
+	in->instances         = 0;
+	in->vertices          = d->vertex_range;
+	vrx_gcmd_array_t *out = (void *)(in->packet + 1);
+	memcpy(out->model_matrix, d->model, sizeof(d->model));
+	out->instance_count = d->instance_count ? d->instance_count : 1;
+	return true;
+}
+
+/* Only the joined coordinator can read names or publish reservations.
+ * Layout and owner follow explicit ancestry, never a buffer lookup. */
+typedef struct {
+	vrx_recording_t    *r;
+	vrx_version_t      *versions;
+	vrx_work_t         *work;
+	vrx_logical_pass_t *passes;
+	vrx_name_t         *values, *groups;
+	const input_t     **arrays;
+	vrx_access_t       *access;
+	vrx_dispatch_t     *dispatch;
+} join_t;
+
+static uint32_t lookup(const join_t *j, vrx_version_id_t id)
+{
+	return vrx_find_name(j->values, j->r->joined->desc.version_count, id);
+}
+
+static bool select_array(const join_t *j, vrx_version_id_t id, vrx_allocation_kind_t kind, vrx_elements_t range,
+vrx_buffer_slice_t *slice, const input_t **result)
+{
+	uint32_t index = lookup(j, id);
+	if (index == UINT32_MAX)
+		return false;
+	const input_t *a = j->arrays[index];
+	if (!a || a->array.kind != kind || range.first >= a->array.count || range.count > a->array.count - range.first)
+		return false;
+	*result = a;
+	*slice  = a->extent.buffer;
+	slice->byte_offset += range.first * a->array.layout.stride;
+	slice->byte_size = (range.count ? range.count : a->array.count - range.first) * a->array.layout.stride;
+	return true;
+}
+
+static bool resolve_draw(const join_t *j, vrx_draw_input_t *d, const vrx_device_t *device)
+{
+	uint32_t k = vrx_find_name(j->groups, j->r->group_count, d->work);
+	if (k == UINT32_MAX || j->work[k].kind != VRX_WORK_RENDER)
+		return vrx_logical_fail("missing render group", &(vrx_work_t){.id = d->work}, d->mesh.vertices, NULL, 0);
+	const vrx_work_t   *w      = j->work + k;
+	vrx_render_input_t *render = j->r->joined->renders + k;
+	vrx_packet_t       *p      = d->packet;
+	p->group                   = k;
+	bool           indexed     = p->tag == VRX_INDEXED;
+	const input_t *a;
+	vrx_geometry_t g  = {0};
+	uint32_t       vi = lookup(j, d->mesh.vertices);
+	const input_t *v  = vi == UINT32_MAX ? NULL : j->arrays[vi];
+	if (!v || (v->array.kind != VRX_ALLOC_VERTEX && !(v->array.kind == VRX_ALLOC_STORAGE && v->origin != VRX_HOST_WRITE)))
+		return vrx_logical_fail("invalid vertex selection", w, d->mesh.vertices, NULL, 0);
+	g.vertices      = v->extent.buffer;
+	g.vertex_stride = v->array.layout.stride == 1 ? d->vertex_stride : v->array.layout.stride;
+	if (!vrx_vertex_layout(g.vertices, g.vertex_stride) || (v->array.layout.stride != 1 && d->vertex_stride) ||
+	    d->vertices.first >= g.vertices.byte_size / g.vertex_stride ||
+	    d->vertices.count > g.vertices.byte_size / g.vertex_stride - d->vertices.first)
+		return vrx_logical_fail("invalid vertex range or layout", w, d->mesh.vertices, NULL, 0);
+	g.vertices.byte_offset += d->vertices.first * g.vertex_stride;
+	g.vertices.byte_size = d->vertices.count ? d->vertices.count * g.vertex_stride : g.vertices.byte_size - d->vertices.first * g.vertex_stride;
+	vrx_pipeline_inputs_t pipeline;
+	if (!device->pipeline(device->context, p->pipeline, &pipeline) || !!pipeline.instances.id != indexed ||
+	    !device->material(device->context, p->material, &d->material) || d->material.count != d->sample_count ||
+	    (d->sample_count && !d->material.views) ||
+	    (pipeline.stride && (pipeline.stride != g.vertex_stride || pipeline.samplers != d->sample_count)))
+		return vrx_logical_fail("invalid pipeline layout or material", w, d->mesh.vertices, NULL, d->instances);
+	if (indexed) {
+		if (!select_array(j, d->mesh.indices, VRX_ALLOC_INDEX, d->indices, &g.indices, &a))
+			return vrx_logical_fail("invalid index selection", w, d->mesh.indices, NULL, 0);
+		g.index_format = a->array.layout.stride;
+		g.count        = g.indices.byte_size / a->array.layout.stride;
+		vrx_buffer_slice_t selected;
+		if (!select_array(j, d->instances, VRX_ALLOC_INSTANCE, d->records, &selected, &a) ||
+		    a->array.layout.id != pipeline.instances.id || a->array.layout.stride != pipeline.instances.stride || a->array.layout.alignment != pipeline.instances.alignment)
+			return vrx_logical_fail("invalid instance selection or pipeline layout", w, d->instances, NULL, 0);
+		vrx_indexed_packet_t *draw = (void *)(p + 1);
+		d->instance_buffer         = selected.buffer;
+		draw->geometry             = g;
+		draw->instance_count       = selected.byte_size / a->array.layout.stride;
+		draw->instance_offset      = selected.byte_offset;
+		draw->instance_bytes       = selected.byte_size;
+		draw->instance_owner       = a->owner;
+	} else {
+		g.count                                 = g.vertices.byte_size / g.vertex_stride;
+		((vrx_gcmd_array_t *)(p + 1))->geometry = g;
+	}
+	if (render->last)
+		render->last->next = d;
+	else
+		render->first = d;
+	d->next      = NULL;
+	render->last = d;
+	render->reads += (indexed ? 3ull : 1ull) + d->sample_count;
+	++render->group.draw_count;
+	return true;
+}
+
+static bool access(join_t *j, vrx_work_t *w, vrx_version_id_t id, vrx_bytes_t bytes, vrx_intent_t intent)
+{
+	uint32_t i = lookup(j, id);
+	if (i == UINT32_MAX || j->versions[i].extent.kind != VRX_BUFFER_RANGE)
+		return vrx_logical_fail("invalid buffer operand", w, id, NULL, 0);
+	vrx_region_t        range = j->versions[i].extent;
+	vrx_buffer_slice_t *s     = &range.buffer;
+	if (bytes.offset >= s->byte_size || bytes.size > s->byte_size - bytes.offset)
+		return vrx_logical_fail("invalid buffer range", w, id, NULL, 0);
+	s->byte_offset += bytes.offset;
+	s->byte_size = bytes.size ? bytes.size : s->byte_size - bytes.offset;
+	bool copy    = w->kind == VRX_WORK_COPY;
+	*j->access++ = (vrx_access_t){.version = id, .stage = copy ? VRX_STAGE_TRANSFER : VRX_STAGE_COMPUTE, .role = copy ? VRX_ACCESS_TRANSFER : VRX_ACCESS_STORAGE, .intent = intent, .range = range};
+	++w->access_count;
+	return true;
+}
+
+static bool resolve_dispatch(join_t *j, vrx_work_t *w, const vrx_graph_dispatch_t *d)
+{
+	*j->dispatch = (vrx_dispatch_t){d->pipeline, {d->groups[0], d->groups[1], d->groups[2]}};
+	vrx_buffer_slice_t outputs[VRX_COMPUTE_BINDINGS];
+	w->dispatch = j->dispatch++;
+	w->accesses = j->access;
+	for (unsigned set = 0; set < 3; set++) {
+		bool ended = false;
+		for (unsigned i = 0; i < VRX_COMPUTE_BINDINGS; i++) {
+			vrx_version_id_t id    = set == 0 ? d->reads[i] : set == 1 ? d->writes[i] :
+			                                                             d->prior[i];
+			vrx_bytes_t      range = set ? d->write_ranges[i] : d->read_ranges[i];
+			if (set == 2 && !id)
+				continue;
+			if (!id && !range.offset && !range.size) {
+				ended = true;
+				continue;
+			}
+			if (!id || ended || (set == 2 && !d->writes[i]))
+				return vrx_logical_fail("invalid storage binding order", w, id, NULL, 0);
+			if (!access(j, w, id, range, set == 1 ? VRX_WRITE : VRX_READ))
+				return false;
+			vrx_buffer_slice_t slice = j->access[-1].range.buffer;
+			if (set == 1)
+				outputs[i] = slice;
+			if (set == 2 && (slice.buffer.id != outputs[i].buffer.id || slice.byte_offset != outputs[i].byte_offset || slice.byte_size != outputs[i].byte_size))
+				return vrx_logical_fail("in-place range differs from output", w, id, NULL, d->writes[i]);
+		}
+	}
+	return true;
+}
+
+static bool resolve_inputs(join_t *j)
+{
+	const vrx_logical_desc_t *d = &j->r->joined->desc;
+	for (uint32_t i = 0; i < d->version_count; i++)
+		j->values[i] = (vrx_name_t){j->versions[i].id, i};
+	if (!vrx_unique_names(j->values, d->version_count)) {
+		for (uint32_t i = 1; i < d->version_count; i++)
+			if (j->values[i].id == j->values[i - 1].id)
+				return vrx_logical_fail("duplicate version", NULL, j->values[i].id, NULL, 0);
+		return false;
+	}
+	for (uint32_t i = 0; i < d->version_count; i++) {
+		vrx_version_t *v = j->versions + i;
+		if (v->previous) {
+			uint32_t k = i;
+			for (uint32_t n = 0; !j->arrays[k]; n++) {
+				vrx_version_id_t prior = j->versions[k].previous;
+				if (!prior || n >= d->version_count || (k = lookup(j, prior)) == UINT32_MAX)
+					return vrx_logical_fail("missing or cyclic predecessor", NULL, v->id, NULL, prior);
+			}
+			j->arrays[i] = j->arrays[k];
+			v->extent    = j->arrays[k]->extent;
+		}
+		if (v->extent.kind == VRX_BUFFER_RANGE && !vrx_registry_gpu_range(j->r->resources, v->extent.buffer))
+			return vrx_logical_fail("invalid graph buffer extent", NULL, v->id, NULL, 0);
+	}
+	return true;
+}
+
+static bool membership(join_t *j)
+{
+	vrx_joined_t       *joined = j->r->joined;
+	vrx_logical_desc_t *d      = &joined->desc;
+	for (uint32_t i = 0; i < d->pass_count; i++) {
+		const vrx_logical_pass_t *pass = j->passes + i;
+		for (uint32_t p = 0; p < pass->phase_count; p++) {
+			const vrx_logical_phase_t *phase = pass->phases + p;
+			for (uint32_t a = 0; a < phase->group_count; a++) {
+				vrx_work_id_t id = phase->groups[a];
+				uint32_t      k  = vrx_find_name(j->groups, d->work_count, id);
+				if (k == UINT32_MAX || !j->work[k].render || joined->renders[k].ordered)
+					return vrx_logical_fail("invalid group membership", &(vrx_work_t){.id = id}, 0, NULL, 0);
+				joined->renders[k].ordered = true;
+			}
+		}
+	}
+	for (uint32_t i = 0; i < d->work_count; i++) {
+		vrx_render_input_t *r = joined->renders + i;
+		if (j->work[i].render && !r->ordered)
+			j->passes[d->pass_count++] = (vrx_logical_pass_t){j->work[i].id, &r->phase, 1};
+	}
+	return true;
+}
+
+bool vrx_graph_join(vrx_recording_t *r, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
+{
+	size_t n[KINDS] = {0};
+	for (size_t i = 0; i < r->limits.workers; i++) {
+		log_t *l = r->workers[i].log;
+		for (unsigned k = 0; k < KINDS; k++)
+			n[k] += l->counts[k];
+		stats->peak_bytes += sizeof(log_t) + l->capacity - l->top + r->workers[i].count * sizeof(vrx_draw_input_t);
+	}
+	size_t count = n[RENDER] + n[COPY] + n[DISPATCH], values = n[INPUT] + n[RENDER];
+	if (count > 65536 || n[PASS] > n[RENDER] || values > UINT32_MAX || n[EDGE] > UINT32_MAX || n[ROOT] > UINT32_MAX)
+		return vrx_logical_fail("graph declaration limit exceeded", NULL, 0, NULL, 0);
+	/* All arrays have eight-byte-multiple element sizes. Keep one reusable
+	 * allocation and lay out only the columns needed by this recording. */
+	size_t bytes = sizeof(vrx_joined_t) + count * (sizeof(vrx_scheduled_dispatch_t) + sizeof(vrx_work_t) + sizeof(vrx_render_input_t) + sizeof(vrx_name_t)) +
+	               values * (sizeof(vrx_version_t) + sizeof(input_t *) + sizeof(vrx_name_t)) +
+	               n[RENDER] * sizeof(vrx_logical_pass_t) + n[EDGE] * sizeof(vrx_edge_t) + n[ROOT] * sizeof(vrx_root_t) +
+	               (2 * n[COPY] + 3 * VRX_COMPUTE_BINDINGS * n[DISPATCH]) * sizeof(vrx_access_t) + n[DISPATCH] * sizeof(vrx_dispatch_t);
+	if (bytes > r->graph_capacity) {
+		vrx_joined_t *p = realloc(r->joined, bytes);
+		if (!p)
+			return vrx_logical_fail("graph join allocation failed", NULL, 0, NULL, 0);
+		r->joined         = p;
+		r->graph_capacity = bytes;
+	}
+	vrx_joined_t *s = r->joined;
+	memset(s, 0, bytes);
+	stats->peak_bytes += bytes;
+	join_t j              = {.r = r, .groups = s->names, .values = s->names + count};
+	s->dispatches         = (void *)(j.values + values);
+	j.work                = (void *)(s->dispatches + count);
+	s->renders            = (void *)(j.work + count);
+	j.versions            = (void *)(s->renders + count);
+	j.arrays              = (void *)(j.versions + values);
+	j.passes              = (void *)(j.arrays + values);
+	vrx_edge_t *edges     = (void *)(j.passes + n[RENDER]);
+	vrx_root_t *roots     = (void *)(edges + n[EDGE]);
+	j.access              = (void *)(roots + n[ROOT]);
+	j.dispatch            = (void *)(j.access + 2 * n[COPY] + 3 * VRX_COMPUTE_BINDINGS * n[DISPATCH]);
+	vrx_logical_desc_t *d = &s->desc;
+	*d                    = (vrx_logical_desc_t){.work = j.work, .versions = j.versions, .passes = j.passes, .edges = edges, .roots = roots};
+	for (size_t i = 0; i < r->limits.workers; i++) {
+		for (event_t *a = r->workers[i].log->first; a; a = a->next) {
+			switch (a->kind) {
+			case INPUT: {
+				input_t       *in = &a->input;
+				uint32_t       k  = d->version_count++;
+				vrx_version_t *v  = j.versions + k;
+				if (in->origin == VRX_HOST_WRITE) {
+					if (!vrx_producer_version(r->ring, r->generation, in->request, in->id, v))
+						return vrx_logical_fail("expired graph reservation", NULL, in->id, NULL, 0);
+					in->extent = v->extent;
+				} else
+					*v = (vrx_version_t){.id = in->id, .extent = in->extent, .origin = in->origin, .previous = in->previous};
+				if (!in->previous)
+					j.arrays[k] = in;
+				break;
+			}
+			case RENDER: {
+				const vrx_graph_render_t *g     = &a->render;
+				uint32_t                  k     = d->work_count++;
+				vrx_render_input_t       *input = s->renders + k;
+				input->color                    = (vrx_attachment_t){.view = r->target, .load = g->color.load, .store = g->color.store, .input = g->color.input, .output = g->color.output};
+				memcpy(input->color.clear, g->color.clear, sizeof(g->color.clear));
+				input->group                   = (vrx_render_group_t){.attachments = &input->color, .attachment_count = 1};
+				input->phase                   = (vrx_logical_phase_t){g->id, g->order, &j.work[k].id, 1};
+				j.work[k]                      = (vrx_work_t){.id = g->id, .name = g->name, .render = &input->group, .observable = g->observable};
+				j.versions[d->version_count++] = (vrx_version_t){.id = g->color.output, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = r->target}};
+				break;
+			}
+			case COPY:
+				j.work[d->work_count++] = (vrx_work_t){.id = a->copy.id, .kind = VRX_WORK_COPY, .name = a->copy.name, .observable = a->copy.observable};
+				break;
+			case DISPATCH:
+				j.work[d->work_count++] = (vrx_work_t){.id = a->dispatch.id, .kind = VRX_WORK_COMPUTE, .name = a->dispatch.name, .observable = a->dispatch.observable};
+				break;
+			case PASS:
+				j.passes[d->pass_count++] = a->pass;
+				break;
+			case EDGE:
+				edges[d->edge_count++] = a->edge;
+				break;
+			case ROOT:
+				roots[d->root_count++] = a->root;
+				break;
+			case KINDS:
+				abort();
+			}
+		}
+	}
+	r->group_count = d->work_count;
+	if (!vrx_index_work(d, j.groups)) {
+		for (unsigned k = 1; k < count; k++)
+			if (j.groups[k].id == j.groups[k - 1].id)
+				return vrx_logical_fail("duplicate work ID", j.work + j.groups[k].index, 0, NULL, 0);
+		return false;
+	}
+	if (!resolve_inputs(&j) || !membership(&j))
+		return false;
+	unsigned k = 0;
+	for (size_t i = 0; i < r->limits.workers; i++) {
+		vrx_worker_t *w = r->workers + i;
+		for (event_t *a = w->log->first; a; a = a->next) {
+			if (a->kind == RENDER)
+				k++;
+			if (a->kind == COPY) {
+				vrx_work_t *op = j.work + k++;
+				op->accesses   = j.access;
+				if (!access(&j, op, a->copy.source, a->copy.read, VRX_READ) || !access(&j, op, a->copy.destination, a->copy.write, VRX_WRITE))
+					return false;
+			}
+			if (a->kind == DISPATCH && !resolve_dispatch(&j, j.work + k++, &a->dispatch))
+				return false;
+		}
+		for (uint32_t p = 0; p < w->count; p++)
+			if (!resolve_draw(&j, w->log->draws + p, &snapshot->device))
+				return false;
+	}
+	return true;
+}

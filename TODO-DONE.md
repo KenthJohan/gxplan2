@@ -4,6 +4,30 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 7I. Readable render graph API and Flecs example
+
+Verified 2026-12-24 in the working tree following `a5b6994` against unchanged `92c15e2`. [Contract](vendor/vrx/README.md#graph-compilation) · [Example](examples/flecs_render_graph/src/graph.c) · [Shared checks](docs/benchmarks/recording.md#shared-checks)
+
+All three subsections passed. A reader can follow extraction, both draws, the dispatch and presentation in one function. Named selections replace positional updates. The [8.1 control](docs/benchmarks/recording.md#execution-control-for-81) preserves the 7H command and table bytes. The [Radeon color follow-up](TODO.md#follow-up-from-7h4) remains independent.
+
+### 7I.1 Publish graph counts from compilation
+
+Verified 2026-12-24 against `92c15e2`. [Count-only checks](docs/data/vrx-7i/counts/) · [Window evidence](docs/benchmarks/recording.md#window-and-title-checks)
+
+The compiler reports declared and scheduled logical operations across all kinds. Explicit and failed compiles report zero. Skips retain counts and execute no work. **G** reads statistics after end, with three declared groups and one or three live. Both modes matched public inspection, including clear-only, target-free, culled and recompiled frames. All 84 title comparisons preserved commands and upload bytes without another application graph build.
+
+### 7I.2 Record each graph operation once
+
+Verified 2026-12-24 against `92c15e2`. [Public API](vendor/vrx/include/vrx/vrx_record.h) · [Recording and validation](docs/benchmarks/recording.md#from-extraction-to-presentation) · [Tests](docs/data/vrx-7i/gpu.log)
+
+Exclusive workers record named arrays, draws, color actions, copies and dispatches. Joining resolves forward references, subranges and exact versions before culling. Shuffled workers, stale bindings, dead invalid groups, retries, cancellation and fence reuse passed. Frozen selections rejected substitutions across copies and dispatches before unmap. The overlay records first, both producers precede it when live and **V** selects only the presentation root. Standalone analysis and the pinned matrix control remain available.
+
+### 7I.3 Verify the example and graph workloads
+
+Verified 2026-12-24 against `92c15e2`. [Audit](docs/data/vrx-7i/graph/audit.csv) · [Paired frames](docs/benchmarks/recording.md#paired-frame-cost) · [Investigation](docs/benchmarks/recording.md#regression-investigation)
+
+Both modes on SDL and Vulkan matched seven paused cases, 1,344 window attempts and 52 graph rows, including live work, dependencies, exact outputs, native transfers and retirement. The first implementation lost about 21% resident throughput. Direct access expansion and shared name indices brought paired 10k resident FPS about 51% above control on both backends. Compact frames retain a small compile cost and additional arena storage. Their FPS varied across repeats. Timings and paused comparisons cover RTX only.
+
 ## 7H. Generic instance data and unified frame allocation
 
 Verified 2026-12-22 at `33e85b4` against the checklist in `79c87b0`. [Frame allocation](vendor/vrx/README.md#frame-allocation) · [Draw contract](vendor/vrx/README.md#draw-contract) · [Controls for 8.1](docs/benchmarks/compact-asteroids.md#graph-control-for-81)

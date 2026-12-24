@@ -148,8 +148,8 @@ if (!vrx_render_array(worker, draw, &particles)) {
 return vrx_renderer_end(r);
 ```
 
-Begin acquires a slot and copies the explicit schedule or indexes the borrowed
-graph work names. Invalid begin declarations cancel the new mapping. Reserve arrays with `vrx_renderer_alloc`. Join producers before end or cancel. End runs
+Begin acquires a slot and copies the explicit schedule or opens worker-local
+graph arenas. Invalid begin declarations cancel the new mapping. Reserve arrays with `vrx_renderer_alloc`. Join producers before end or cancel. End runs
 `vrx_renderer_compile` then `vrx_renderer_submit` and cancels any remaining
 mapping on failure. Calling those steps separately permits retry of sealed
 inputs and inspection of compilation statistics. Both use the configured
@@ -353,13 +353,52 @@ at the start of the velocity input. This keeps both projection reads
 inside declared ranges. A generated 16-byte reference still addresses
 each instance independently of the payload size.
 
-Use `vrx_frame_begin_graph` or `vrx_renderer_begin_graph` in place of
-explicit begin. Supply a logical description with at most 65,536 operations.
-Keep the work table, IDs and kinds fixed from begin. Finish the remaining
-declarations and join writers before compilation. Keep the description and
-its arrays immutable through the last compile, including retries. The
-compiler expands the logical declarations at the join. Submission and
-retirement need no application description.
+Start a managed graph with `vrx_graph_begin(renderer, target)`. It returns
+encoder zero by value. Check `frame.worker` before recording. Low-level callers
+use `vrx_frame_begin_graph` with the same target view (zero for target-free
+work). Give each producer exclusive use of one current encoder. Join them
+before compiling, presenting or cancelling. `vrx_graph_present(frame, id)`
+selects the presentation root and returns submitted, skipped or failed.
+An empty schedule without a presentation root returns empty through renderer
+statistics. Explicit cancellation reports a failed frame.
+For multiple outputs or no presentation, use `vrx_graph_root` and the normal
+compile/submit or end calls. Cancel drops pins and the mapping without
+rotating. Expired encoders cannot cancel or publish another generation.
+
+Each accepted render, copy or dispatch fixes its ID and kind. An inline color
+action defines a standalone strict group. For multiple draws or clears use
+`vrx_graph_render` once and omit the draws' color actions. `vrx_graph_pass`
+copies ordered phases and group IDs. Unlisted groups use their work ID as
+both pass and phase ID, unique alongside explicit names. Order across groups
+of a phase requires increasing sequence. Use `vrx_graph_edge` for additional
+order and mark independent effects observable. Keep diagnostic names alive
+through retries. The remaining inputs are copied. Access expansion reuses the joined work and version indices. The join indexes unique
+nonzero names across workers (up to 65,536 operations), resolves forward
+references, and validates every group before culling. Duplicate definitions,
+conflicting sequences, missing inputs, uncovered reads and invalid bindings
+fail even on dead branches. No registration order implies a dependency.
+
+Each worker writes private graph metadata without heap allocation. Begin
+reserves a private arena for selections and variable metadata. Its capacity
+is the larger of the worker payload budget and the space for one selection
+per allowed draw plus 16 KiB for operations, phases and sampled names.
+Unused selection space is available to other metadata. Name complete frame arrays
+with `vrx_graph_alloc`, initialize them, then join writers. Only the join
+publishes the original request, useful slice, count, layout and instance
+owner for that generation. Name initialized resident geometry with
+`vrx_graph_mesh`, active vertex ranges with `vrx_graph_vertices`, buffer
+operands with `vrx_graph_buffer` and initialized sampled views with
+`vrx_graph_texture`. Each color output defines a distinct version of the
+same target. `vrx_graph_replace` names a new version inheriting the extent
+and layout of an earlier array. Select versions explicitly across overwrites.
+Draw subranges use elements. For a raw resident buffer or byte-addressed
+vertex allocation (stride one), supply the vertex pitch in the draw bindings.
+An open-ended selection binds the remaining bytes, including any owned
+trailing bytes, and draws only complete vertices. Typed inputs already
+supply their pitch. Copy and dispatch subranges use relative bytes.
+Zero lengths select the remaining range. New draw inputs pin their managed
+bindings and named resident arrays pin their allocations at recording.
+The joined recording supports recompilation without any application tables.
 
 Compilation and `vrx_graph_build` share validation, dependency analysis,
 liveness and deterministic scheduling. Only the public result materializes
@@ -369,24 +408,10 @@ includes order preserved through culled groups. An edge ending in dead
 work alone does not split a copy interval. Lowering consumes this temporary
 schedule before releasing the logical groups.
 
-Set `work` to the render group ID on each draw and leave `pass` and
-`phase` zero. Explicit frames leave `work` zero. List each group's
-logical draws in increasing sequence, continuing across groups of the
-same phase. Supply the draw's sequence, instance count, indexed flags,
-ordering flags and either low-level binding slots or managed handles.
-Compilation matches every packet, including culled work, against one
-declaration. It checks full geometry, instance slices, declared strides and sampled views
-in slot order. Array draws have no instance slice or indexed flags.
-Use one group per ordering interval and isolate effects. A group's phase
-policy controls sorting. Only individually permitted draws can batch.
-
-After joining producers, use `vrx_frame_producer_version` or
-`vrx_renderer_producer_version` with the returned slice's request index.
-For blocks add the element index. These versions describe exact producer
-reservations at revision zero and remain valid across recompiles until
-unmap. Select them for frame slices. Persistent inputs use initialized
-imports. Generated tables belong to a single compiled revision and can
-never be graph inputs. Both modes can compile the same sealed recording.
+A draw selects vertex, index, sampled and instance versions once. VRX
+derives concrete reads from the recorded selections, pipeline layout and
+material views. The standalone logical API remains available for analysis.
+Generated tables belong to one compiled revision and cannot be graph inputs.
 
 Each live render group opens one physical pass on the single frame color
 target. Name that image with one nonzero texture identity at mip and layer
@@ -401,12 +426,13 @@ including reservations used only by culled branches. Only surviving draws
 generate instance tables. A fully culled graph emits zero bytes, drops its uploads and ends
 the mapping without acquiring a target, submitting or rotating the slot.
 Recording pins survive retries. Only bindings referenced by validated
-commands transfer to the submission fence. Inspect `vrx_logical_error()`
-for graph diagnostics.
+commands transfer to the submission fence. Check recording returns and cancel after rejection. Use `vrx_encoder_error()`
+for draw and allocation errors. Inspect `vrx_logical_error()` for graph
+compilation diagnostics, including work and version IDs.
 
 ### Scheduled copies
 
-Declare one `VRX_WORK_COPY` per buffer region with one transfer read
+Record one `vrx_graph_copy` per buffer region with one transfer read
 and one complete transfer write. The resolved byte lengths must match.
 For execution, use four-byte aligned offsets and lengths, nonoverlapping
 source and destination and GPU buffers. A transfer write range is the
@@ -425,8 +451,8 @@ overlapping writers without retaining a fully superseded producer.
 
 Use joined frame inputs or registered GPU buffers. Frame operands must
 lie in useful producer ranges of this generation. A produced frame result
-can replace those bytes, never compiler tables or alignment gaps. Keep
-copy-only registrations live until first compilation pins them. Imports
+can replace those bytes, never compiler tables or alignment gaps. Recording pins
+persistent operands as each buffer version is named. Imports
 must support the actual native transfer uses (Vulkan transfer source
 and/or destination usage bits). Give each allocation a single identity
 and synchronize outside use. Export and readback roots may select
@@ -455,13 +481,13 @@ limit and maximum storage bytes per allocation. A zero invocation limit
 means unavailable. SDL GPU uses the conservative Vulkan limits on its
 SPIR-V path. Native Vulkan checks the selected graphics queue and limits.
 
-Use `VRX_WORK_COMPUTE` with a `dispatch` and three positive group counts.
+Record `vrx_graph_dispatch` with three positive group counts.
 Analysis also accepts abstract compute work. Live execution requires
 one to four bindings, at least one writable. List the exact compute
 storage accesses in binding order, first reads (set 0), then complete
 writes (set 1), numbered from zero in each set. For an in-place update
-append a read of the identical range on the version supplying the old
-bytes for each writable binding that reads them. Keep writable allocations distinct
+select the old version in `prior` at that write index. VRX derives a read
+of the identical range. Keep writable allocations distinct
 from all other bindings in that dispatch. Both sets address buffers from
 byte zero.
 Set 2 binding 0 is a std140 block of two uvec4 values giving absolute
@@ -471,7 +497,7 @@ producer ranges for frame storage. Imported buffers need the declared
 native usages. Bounded outputs, indirect execution, images and scratch
 remain analysis-only.
 
-The compiler pins pipelines and buffers at the first live compile and
+Keep compute pipelines live until compilation pins them. The compiler
 freezes one sequence of render groups, dispatches and copy requests
 independent of application memory. A dispatch ends any copy merge.
 Submission checks T2 against that sequence before replay. Released
@@ -615,8 +641,8 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
 ```
 
 1. Backend begin waits for the selected slot, retires completed references
-   and maps staging. Frame begin copies explicit declarations or borrows
-   graph declarations and claims this generation once. Keep the backend at a stable address until you have
+   and maps staging. Frame begin copies explicit declarations or opens
+   graph recording and claims this generation once. Keep the backend at a stable address until you have
    finished recording, compiling and submitting. Each frame owns its workers.
    An encoder expires on sealing, cancellation or frame teardown.
 2. Get each worker's encoder for this generation. Allocate and initialize
@@ -721,9 +747,8 @@ complete slice against the original request and pipeline before culling
 or batching. Adjacent reservations remain distinct after physical merging.
 Ordinary storage never qualifies. The slice starts on a record boundary
 and contains whole records for at least `instance_count` instances. Graph
-draws declare `instance_stride` matching the pipeline, select
-`instance_version` and read exactly the first `instance_count`
-records of that slice. A selected copy or compute result may replace those
+draws inherit stride and owner from their named array and read exactly
+the selected elements. A selected copy or compute result may replace those
 bytes without changing the allocation layout or generation.
 For each live graph render group the compiler freezes the cumulative number
 of indexed inputs through that group from the ordered packets. Empty and
@@ -880,7 +905,12 @@ reuse a compiled list after recompiling. Benchmark each mode from fresh inputs.
 ## Measurements
 
 Read `list.stats` after a successful compile. Counts describe the T2 plan,
-even if presentation is skipped. Batches count runs combining multiple
+even if presentation is skipped. `declared_groups` counts all logical operations
+before culling. `live_groups` counts the final schedule, one per render group
+(including clears), device copy or dispatch regardless of merging, pass or
+draw count. Both are zero for explicit frames and failed compiles. A fully
+culled graph retains its declared count. Skipping acquisition retains both
+counts but executes no work. Batches count runs combining multiple
 draws. `dispatches` counts live compute commands. Changes count emitted
 bindings, including rebinds and compute storage slots.
 Each live scheduled transfer and each slice request one logical copy, including each element of a block
@@ -890,7 +920,7 @@ cover occupied T1 packets, compiler references and scratch, phase ranges,
 staging high water per active partition, upload records, any frozen
 order indices, useful ranges, instance ownership entries, frozen selections, phase
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
-all recorded inputs, the work name index, live physical declarations,
+the occupied graph arena, joined arrays and name indices, live physical declarations,
 and the frozen sequence including original copy ranges and dispatch bindings.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. The [graph experiment](../../docs/benchmarks/graph.md#measurement-boundary)
@@ -899,7 +929,8 @@ The [execution comparison](../../benchmarks/README.md#integrated-graph-execution
 measures private schedule publication within partition time and reports
 reusable compiler capacities after a peak.
 `t1_bytes` includes each packet header
-and its payload. Compile time includes gathering, phase partitioning, local
+and its payload. Graph selection storage contributes to peak bytes separately.
+Compile time includes joining, gathering, phase partitioning, local
 ordering (including key generation), validation, batching and encoding.
 The ten stage counters are exclusive elapsed nanoseconds within `compile_ns`.
 Parallel stage times include dispatch and join. They measure wall time.
@@ -911,8 +942,8 @@ medians taken independently need not sum to the median trial.
 
 | Counter | Timed work |
 |---|---|
-| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Graph partition time includes declaration matching, analysis and live scheduling. Sorting includes uniqueness checks |
-| `resolve_ns`, `validate_ns` | Snapshot pinned buffer descriptors and device capabilities, then check draw ranges, layouts and counts in worker order before phase partitioning |
+| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Graph partition time includes access expansion, analysis and live scheduling. Sorting includes uniqueness checks |
+| `resolve_ns`, `validate_ns` | Snapshot pinned descriptors and device capabilities. For graphs join worker names and resolve version selections. Then check packet ranges, layouts and counts in worker order before phase partitioning |
 | `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign storage and freeze ordered selections and group counts, then fill records |
 | `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes, any sizing, prefix sums, reservation, dispatch and joins |
 

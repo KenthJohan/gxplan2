@@ -76,7 +76,11 @@ bash benchmarks/vrx/gpu/graph/run.sh "$out/control" "$out/build" control
 The [Flecs render graph probe](vrx/gpu/asteroids/run.sh) compares the
 pinned matrix example and the compact example at three window sizes in
 both modes on both backends. Run the [offscreen measurements](vrx/gpu/asteroids/measure.py)
-in its output directory to check the final images against the same controls.
+with `--run` in its output directory to check final images against the same
+controls. The windows record which application uses the graph recorder.
+For the [paired recording comparison](../docs/benchmarks/recording.md#reproduction),
+build both compact applications with [paired.sh](vrx/gpu/graph/paired.sh). This compares the
+same shader and layout before and after the API change.
 See the [X11 prerequisites and commands](../docs/benchmarks/compact-asteroids.md#reproduction).
 
 For full integration run both Bake rebuilds after header changes. The

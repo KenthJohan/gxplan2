@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../../../support/gpu/transfers.h"
+#include "graph/execution.h"
+#include "recording/graph.h"
 
 static unsigned live, order[PRODUCERS + VIEWS];
 static size_t   pairs, accesses;
@@ -12,11 +14,12 @@ static void     reference(scene_t s)
 	binary = fopen(path, "wb");
 	assert(binary);
 	pairs = accesses = live = 0;
-	if (s.explicit)
-		return;
-	vrx_logical_t *l = vrx_logical_build(&desc);
-	assert(l);
-	for (uint32_t i = 0; i < desc.work_count; i++)
+}
+
+extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
+vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *l)
+{
+	for (unsigned i = 0; i < l->desc->work_count; i++)
 		accesses += l->groups[i].access_count;
 	vrx_graph_t *g = vrx_graph_build(l);
 	assert(g);
@@ -27,7 +30,11 @@ static void     reference(scene_t s)
 	assert(fwrite(order, sizeof(*order), live, binary) == live);
 	assert(fwrite(g->dependencies, sizeof(*g->dependencies), pairs, binary) == pairs);
 	vrx_graph_free(g);
-	vrx_logical_free(l);
+	vrx_execution_t *execution = __real_vrx_execution_build(l);
+	assert(execution && execution->count == live);
+	for (unsigned i = 0; i < live; i++)
+		assert(l->groups[execution->steps[i].group].work->id == order[i]);
+	return execution;
 }
 
 /* Save actual bytes separately from the normalized 7F.2 comparison.
@@ -91,7 +98,8 @@ static void inspect(scene_t s)
 {
 	const vrx_t2cmd_list_t  *list = &r->commands;
 	const vrx_upload_plan_t *plan = list->ring->uploads;
-	assert(plan->operation_count == live);
+	assert(plan->operation_count == live && list->stats.live_groups == live);
+	assert(list->stats.declared_groups == (s.explicit ? 0 : (s.views + s.writers)));
 	selections(s, list);
 	char path[80];
 	snprintf(path, sizeof(path), "%s.records", s.name);
@@ -99,8 +107,7 @@ static void inspect(scene_t s)
 	assert(raw);
 	for (unsigned i = 0; i < live; i++) {
 		const vrx_operation_t *op = plan->operations + i;
-		const vrx_work_t      *w  = work + order[i] - 1;
-		assert(op->kind == w->kind);
+		assert(op->kind == (order[i] <= s.views ? VRX_WORK_RENDER : VRX_WORK_COMPUTE));
 		if (op->kind == VRX_WORK_RENDER)
 			assert(op->render.work == order[i]);
 		else
@@ -137,8 +144,8 @@ static void readback(scene_t s)
 	vrx_compile_stats_t      a        = list->stats;
 	assert(transfers == a.transferred_bytes && regions == a.emitted_copies);
 	assert(transfers == p->producers.useful + p->table_bytes);
-	unsigned removed  = s.explicit ? 0 : desc.work_count - live;
-	size_t   capacity = r->frame.recording->work_capacity * sizeof(vrx_name_t) +
+	unsigned removed  = s.explicit ? 0 : (s.views + s.writers) - live;
+	size_t   capacity = vrx_graph_capacity(r->frame.recording) +
 	                  schedule->graph_capacity * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t)) +
 	                  p->operation_capacity * sizeof(vrx_operation_t);
 	size_t spans = 2 * schedule->capacity * sizeof(vrx_entry_t) + schedule->phase_capacity * sizeof(uint32_t);

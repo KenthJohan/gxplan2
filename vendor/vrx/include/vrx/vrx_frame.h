@@ -34,23 +34,14 @@ bool vrx_frame_init(vrx_frame_t *frame, const vrx_encoder_desc_t *desc);
  */
 bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_frame_desc_t *desc);
 
-/** @brief Frame boundary. Begin graph recording with a borrowed work table.
+/** @brief Frame boundary. Begin recording a graph on one target (zero for target-free work).
  * @param frame Initialized frame with joined workers.
  * @param resources Active registry.
  * @param ring Active frame allocator from the same backend.
- * @param desc Keep work identities fixed. Complete inputs before the first compile and retain through the last.
- * @return False for invalid work names, allocation failure or an unavailable generation.
+ * @param target Single frame color view or zero.
+ * @return False for invalid inputs, allocation failure or an unavailable generation.
  */
-bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, const vrx_logical_desc_t *desc);
-
-/** @brief Frame boundary. Describe a joined producer reservation before compilation.
- * @param frame Active frame after joining writers.
- * @param request Original reservation index from the producer slice.
- * @param id Application-assigned result name.
- * @param out Generation-scoped version, stable across recompilation.
- * @return False for an inactive frame, invalid ID or nonexistent producer.
- */
-bool vrx_frame_producer_version(const vrx_frame_t *frame, uint32_t request, vrx_version_id_t id, vrx_version_t *out);
+bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, vrx_texture_view_t target);
 
 /** @brief Get an exclusive encoder for this generation.
  * @param frame Initialized frame.

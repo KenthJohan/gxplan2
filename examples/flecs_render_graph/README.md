@@ -48,7 +48,7 @@ Vertex attribute 2 and the first pair of floats in the compute motion
 input carry the same projection. Try both wide and tall windows while
 paused. The bodies should retain their shape and the arrows their alignment.
 
-The [graph](src/graph.c) fixes three work IDs and kinds at begin. It records
+The [graph](src/graph.c) names both arrays and the initialized mesh. It records
 the overlay first, before completing the [compute dispatch](../../support/rendering/shaders/arrows.comp).
 The scene clears and stores the first color. The overlay selects that
 color for load and the generated vertices for input, then stores a second
@@ -64,10 +64,9 @@ and 16N for the generated instance table. At 96 asteroids this is 3,848 B
 per frame, excluding mesh setup. The GPU writes the arrow vertices
 directly. The output version and draw cover only the current population.
 
-**G** requests a separate [public graph inspection](../../vendor/vrx/README.md#dependencies-and-liveness)
-before submission. Emitted work and transfer counts come from the renderer's
-compiled plan. A skipped presentation executes none of that work. The
+**G** reads the compiled plan through `vrx_renderer_stats` after frame end.
+It adds no graph build, commands or transfers. A skipped presentation executes none of that work. The
 example continues on a skip and exits on a failure.
 
-See the [matrix comparison and reproduction steps](../../docs/benchmarks/compact-asteroids.md)
-for both backends.
+See the [recording comparison](../../docs/benchmarks/recording.md) and
+[matrix controls](../../docs/benchmarks/compact-asteroids.md) for both backends.
