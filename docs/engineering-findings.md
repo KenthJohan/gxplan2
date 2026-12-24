@@ -36,7 +36,7 @@ in seven mixed scenes. Prefer state order where legal. At 3200 × 2400
 expensive shading from eight passing layers to two with clustered materials.
 Cycling materials kept eight layers and raised draws from eight to 64.
 
-**Plan once and assign disjoint outputs.** Reserve generated tables together.
+**Plan emission once per frame and assign disjoint outputs.** Reserve generated tables together.
 Keep [parallel emission](benchmarks/emission.md#milestone-6f-allocation-planning-and-t2-emission)
 at four or more workers and 16,384 planned draws. Earlier dispatch by bytes
 or sampler changes raised aggregate CPU and sometimes tails. A fast pool
@@ -82,8 +82,10 @@ explained most of the replay increase from 1k to 100k unique draws. At
 made 2.24 billion comparisons on both SDL paths. Verify any change with
 unmodified timing builds. Keep direct Vulkan and compare actual memory
 flags. The [6L bgfx comparison](benchmarks/placement.md#native-vrx-and-bgfx)
-favored cached native VRX by median completed FPS on RTX and Radeon across
-ten offscreen workloads. Earlier measurements used different placement.
+favored cached native VRX with explicit frames by median completed FPS on RTX
+and Radeon across ten offscreen workloads. The [bgfx control](../benchmarks/external/bgfx.c)
+uses sequential views. This comparison leaves reusable graph plans unmeasured.
+Earlier measurements used different placement.
 
 **Retain slice binding and explicit T2 operands.** [First index alone](benchmarks/backends.md#addressing-and-t2)
 reduced 10k index bindings to one and improved unique pairs with either
@@ -145,8 +147,13 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 - [Recorded selections](benchmarks/recording.md#paired-frame-cost) let
   access expansion reuse checked packet ranges and joined name indices.
   Rebuilding logical draws lost 21% resident FPS. Direct expansion brought
-  the 10k graph to 0.77–0.78 ms CPU against 0.27 ms explicit on RTX.
-  Keep resolution separate from partitioning when comparing the
+  the 10k resident graph to 0.77–0.78 ms CPU against 0.27 ms explicit on RTX.
+  Both emit one draw. On Vulkan, [scheduling took 91 µs and resolution
+  254 µs](benchmarks/recording.md#what-changed-inside-a-frame).
+  [Reusing a graph plan](architecture.md#target-compilation-pipeline) could
+  save structural work, but current bindings and ranges still require checks.
+  Measure cold builds and steady instantiation separately. Keep resolution
+  separate from partitioning when comparing the
   [earlier 0.93 ms completed-frame gap](benchmarks/execution.md#live-work-and-entry-uploads).
   The default graph arena retains 512 KiB per worker. Small frames paid
   [extra compile time](benchmarks/recording.md#regression-investigation)

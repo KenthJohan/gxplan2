@@ -27,7 +27,7 @@ flowchart TD
 
 Under `vendor/vrx/`, keep portable contracts separate from native setup.
 The [implemented modules](#current-recording-and-ordering) share one compiler.
-Lifetime analysis and transient pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
+Reusable execution plans, lifetime analysis and transient pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
 
 ```text
 include/vrx.h           portable entry point
@@ -46,7 +46,7 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. The explicit sequence, worker path and [logical declarations and graph analysis](#current-logical-declarations) are implemented. The compiler executes scheduled render groups, device copies and buffer compute dispatches on one queue. [Temporal scheduling](#target-temporal-scheduling) is an optional experiment after persistent descriptions.
+Arrows show data and control flow. Solid arrows show the implemented paths on one queue. Dashed arrows show [reusable plans](#target-compilation-pipeline) and the later [temporal scheduling experiment](#target-temporal-scheduling).
 
 ```mermaid
 flowchart TD
@@ -56,10 +56,16 @@ flowchart TD
     Workers -->|Joined graph recording| Logical[Versioned operations and accesses]
     App -->|Standalone analysis| Logical
     Logical --> Graph[Optional render graph analysis]
+    App -.-> Definition[Stable groups, versioned accesses and allowed roots]
+    Definition -.->|Compile on structural change| Plan[Immutable execution plan]
+    Plan -.-> Frame[Check current bindings and select live work]
+    Workers -.->|Dynamic draw lists and ranges| Frame
+    Resources -.->|Current generation| Frame
+    Frame -.->|Instantiated schedule| Compiler
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
     Resources -.->|Valid retained results| Selection
-    Selection -.->|Selected producers and inputs| Logical
+    Selection -.->|Selected producers and inputs| Frame
     Selection -.->|Work to record this frame| Workers
     Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
     Sequence --> Compiler
@@ -134,11 +140,31 @@ flowchart LR
 
 ## Target compilation pipeline
 
-Extend the [current compiler](#current-recording-and-ordering) after it has a
-legal live order. [Milestone 8](../TODO.md#8-optimize-physical-passes-and-transient-memory)
-adds lifetime intervals and physical planning before merging passes or
-reusing transient storage. Preserve logical group boundaries through emission
-and independent submission validation.
+Today the [compiler](../vendor/vrx/src/compiler/graph.c) builds and frees a
+schedule for one joined recording. [Milestone 8.1](../TODO.md#81-execution-plans-and-lifetime-analysis)
+separates the structure of the graph from the contents of a frame. See the
+[target data flow](#target-system-architecture).
+
+| Lifetime | Owner and contents |
+|---|---|
+| Graph definition | The application declares stable render groups, copies, dispatches, ordering, effects, possible roots and versioned resource slots. A render group accepts a variable-length draw list. |
+| Compiled plan | Graph analysis proves dependency order and lifetimes for the declared access patterns. The compiler owns immutable scheduling, pass and synchronization decisions, including how to select live work for supported roots. |
+| Frame instance | Workers supply current draw lists, bindings, active ranges and dispatch sizes. After the join, the compiler validates them against the plan, selects live work, orders and batches draws, and creates fresh tables and T2. Resources and the backend retain each submission's bindings through completion. |
+
+Compile once for a stable definition. Resource slots describe permitted
+layouts, versions, ranges and sharing. At instantiation check actual coverage
+and overlaps, including older versions read across writes. A larger buffer
+can replace a smaller one if it preserves those assumptions. Reject an
+undeclared dependency or unsafe alias before execution. A structural change
+requires an explicit new plan. In-flight frames keep their original bindings.
+
+The [Flecs example](../examples/flecs_render_graph/src/graph.c) can use one
+plan with two allowed presentation roots. The scene needs one live group.
+The overlay also needs arrow generation and must follow both producers.
+Population determines the instance count, active vertex range and dispatch
+size each frame. The plan holds no frame pointers, handles tied to a slot,
+or recorded commands. Later pass merging and transient pooling must preserve
+the selected schedule's logical boundaries and lifetime guarantees.
 
 ## Current logical declarations
 
