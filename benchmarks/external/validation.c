@@ -126,6 +126,10 @@ void observe_validation(const vrx_backend_t *b, const vrx_t2cmd_list_t *list, Va
 
 void print_validation(Validation v)
 {
+#ifdef VRX_SELECTION_TIMING
+	printf("allocate_ns=%" PRIu64 " reserve_ns=%" PRIu64 " walk_ns=%" PRIu64 " selection_B=%" PRIu64 " capacity_B=%" PRIu64 " ",
+	v.allocate_ns, v.reserve_ns, v.walk_ns, v.selection_bytes, v.capacity_bytes);
+#endif
 	if (validation_audit)
 		printf("decoded=%" PRIu64 " records=%" PRIu64 " ", v.decoded, v.records);
 #ifdef VRX_LAYOUT

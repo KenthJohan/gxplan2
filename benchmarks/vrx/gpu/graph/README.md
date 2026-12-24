@@ -20,6 +20,32 @@ upload counters, command and output hashes and retirement. The audit
 reports compiler peak separately from equivalence checks. Historical
 builder allocation probes stay in the archived builds.
 
+## Plan reuse
+
+Use the [8.1.3 commands](../../../../docs/benchmarks/reuse.md#reproduction)
+to collect or recheck the full comparison and compact repeat. Build with
+`paired.sh OUT reuse`. Use `paired.py OUT --reuse --memory` before
+`paired.py OUT --reuse --run`. Omit `--run` for saved frames. Keep
+`--compact-repeat` on all three steps for the eight-round compact repeat.
+Pipe checked summary rows to `recovery.py OUT` for paired recovery estimates.
+`mixed.sh OUT` uses that build's extracted sources and shaders.
+
+Compare fresh graph frames and retained schedules with the same draws,
+outputs and slot order. Keep explicit frames as a separate control.
+Setup time covers the first definition compilation in a new process. Charge
+one dependency build and one schedule per allowed root set. Frame samples
+separate preparation, recording, resolution, access expansion, scheduling,
+binding checks, packet validation, ordering, batching, table creation,
+emission and submission validation. Setup lifetime analysis is nested in
+projection. Use a separate allocation audit for concurrent requested bytes
+and for the storage that survives setup. Keep the peaks separate.
+
+`current.sh` runs the full matrix twice per backend and mode. It compares
+fresh recording with [stable per-input bounds](definition.h) and checks
+both against the 7H and 7F.2 controls. The audit reserves frame generations
+before allocating plan revisions so commands can be compared byte for byte.
+Timing builds use ordinary generation order.
+
 For [7H.3](../../../../docs/benchmarks/instance-addressing.md#correctness),
 `current.sh` also compares raw `.records` files between backends and saves
 their hashes. The historical `.bin` comparison requires 64-byte alignment
@@ -30,8 +56,8 @@ in the indexed vertex shader. The actual shaders have separate hashes.
 ## Recording comparison
 
 [7I](../../../../docs/benchmarks/recording.md#reproduction) compares the
-compact example, resident graph and explicit path at `92c15e2` and in the
-working tree. Build with `paired.sh OUT` and run `python3 -B
+compact example, resident graph and explicit path at `92c15e2` and
+`11be242`. Build with `paired.sh OUT` and run `python3 -B
 benchmarks/vrx/gpu/graph/paired.py OUT --run`. Omit `--run` to check saved
 frames and regenerate per-window statistics without a GPU. The two builds
 use the same timing probes. Neither runs public graph inspection. Pass
@@ -84,6 +110,7 @@ Recheck saved results without a GPU.
 
 ```sh
 python3 -B benchmarks/vrx/gpu/graph/check.py docs/data/vrx-7f2/frames
+python3 -B benchmarks/vrx/gpu/graph/test_check.py
 ```
 
 - `audit.csv` covers both modes, public schedules, T2, tables, copies,

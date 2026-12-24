@@ -302,3 +302,7 @@ Set `FLECS_DIR` to the absolute Flecs checkout path for contention runs.
 The [7F.2 comparison](vrx/gpu/graph/README.md) remains available from the
 current checkout as `--execution DIR`. Its builder extracts both graph
 fixtures and all candidate patches from `74f110c`.
+
+For [plan reuse](vrx/gpu/graph/README.md#plan-reuse), follow the
+[8.1.3 collection and replay commands](../docs/benchmarks/reuse.md#reproduction).
+Run the allocation audit separately from the timed graph and shared-input windows.

@@ -29,13 +29,12 @@ static const scene_t scenes[] = {
 static const float        points[6] = {-.125f, -.125f, .125f, -.125f, 0, .125f};
 static vrx_texture_view_t target_view;
 
+#include "definition.h"
+
+static vrx_execution_plan_t *selected;
+
 static void record(scene_t s, float camera)
 {
-	enum { MODELS = 1,
-		INDICES,
-		VERTICES,
-		COLORS = VERTICES + PRODUCERS,
-		INPUTS = COLORS + VIEWS };
 	unsigned               per        = s.draws / s.views;
 	vrx_geometry_t         mesh       = {.vertices = {vertices, 0, 24}, .vertex_stride = 8, .indices = {indices, 0, 6}, .index_format = VRX_INDEX_U16, .count = 3};
 	const vrx_allocation_t array_desc = {VRX_ALLOC_INSTANCE, s.draws, {1, 64, 64}};
@@ -50,7 +49,7 @@ static void record(scene_t s, float camera)
 		assert(vrx_renderer_alloc(r, &array_desc, &models));
 		m = models.cpu_ptr;
 	} else {
-		e = vrx_graph_begin(r, target_view);
+		e = selected ? vrx_plan_begin(r, selected, 0, target_view) : vrx_graph_begin(r, target_view);
 		assert(e.worker);
 		if (s.indexed) {
 			m = vrx_graph_alloc(e, MODELS, &array_desc);
@@ -62,11 +61,12 @@ static void record(scene_t s, float camera)
 		}
 		for (unsigned i = 0; i < s.writers; i++)
 			assert(vrx_graph_vertices(e, VERTICES + i, &(vrx_vertex_range_t){.buffer = generated, .offset = 24 * i, .count = 3, .stride = 8}));
-		for (unsigned i = 0; i < s.views; i++) {
-			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = i + 1, .color = {.output = COLORS + i, .clear = {0, 0, 1, 1}}, .order = s.order, .observable = i < s.live}));
-			if (i)
-				assert(vrx_graph_edge(e, i, i + 1));
-		}
+		if (!selected)
+			for (unsigned i = 0; i < s.views; i++) {
+				assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = i + 1, .color = {.output = COLORS + i, .clear = {0, 0, 1, 1}}, .order = s.order, .observable = i < s.live}));
+				if (i)
+					assert(vrx_graph_edge(e, i, i + 1));
+			}
 	}
 	if (s.indexed) {
 		memset(m, 0, s.draws * 64);
@@ -107,7 +107,10 @@ static void record(scene_t s, float camera)
 		memcpy(data, points, sizeof(points));
 		data[6] = 0;
 		data[7] = camera;
-		assert(vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = s.views + 1 + i, .pipeline = compute, .groups = {6, 1, 1}, .reads = {INPUTS + i}, .writes = {VERTICES + i}}));
+		if (selected)
+			assert(vrx_plan_dispatch(e, s.views + 1 + i, (vrx_dispatch_t){compute, {6, 1, 1}}));
+		else
+			assert(vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = s.views + 1 + i, .pipeline = compute, .groups = {6, 1, 1}, .reads = {INPUTS + i}, .writes = {VERTICES + i}}));
 	}
 }
 
@@ -164,7 +167,7 @@ static void frame(scene_t s, unsigned index)
 
 int main(int argc, char **argv)
 {
-	assert(argc == 3);
+	assert(argc == 3 || (argc == 4 && !strcmp(argv[3], "plan")));
 	bool native = !strcmp(argv[1], "vulkan");
 	assert(native || !strcmp(argv[1], "sdl"));
 	vrx_compile_mode_t mode = atoi(argv[2]);
@@ -173,13 +176,20 @@ int main(int argc, char **argv)
 	puts("");
 
 	target_view = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	for (unsigned j = 0; j < sizeof(scenes) / sizeof(*scenes); j++) {
+	if (argc == 4)
+		reserve_generations();
+	for (unsigned j = 0; j < SDL_arraysize(scenes); j++) {
 		scene_t s = scenes[j];
+		if (argc == 4 && !s.explicit)
+			selected = scene_definition(s);
 		transfers = regions = 0;
 		frame(s, 0);
 		readback(s);
 		verify_output(s, camera(s, 0));
+		vrx_plan_release(selected);
+		selected = NULL;
 	}
+	assert(!pending_generations);
 	retire();
 	close_device();
 }

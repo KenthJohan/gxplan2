@@ -4,6 +4,27 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.1 Execution plans and lifetime analysis
+
+Verified 2026-12-24 through [8.1.3](#813-verify-reuse-and-measure-frame-cost) on `3d1ddb0` with the verification probes in this change. [Contracts](vendor/vrx/README.md#reusable-execution-plans) · [Shared checks](docs/benchmarks/reuse.md#shared-checks)
+
+[Setup](#811-compile-a-reusable-plan) and [dynamic frames](#812-populate-dynamic-draw-lists) passed with merging and pooling disabled. The scheduling unit is a group. Compatible frames reuse the selected schedule and lifetimes without further graph compilation. Submission independently checks each frame's commands.
+
+| Change | Required behavior |
+|---|---|
+| Add, remove or hide objects, change camera, transforms, draw or instance counts, depth or dispatch dimensions | Populate the current frame within declared groups, ordering rules and access bounds. Reuse the plan. |
+| Switch declared outputs, including scene and overlay | Select the corresponding live work and lifetimes, preserving observable effects. Reuse the plan. |
+| Replace compatible meshes, materials or pipelines, resize a compatible target or grow a buffer | Rebind or reallocate as needed. Recheck layout, coverage, sharing and synchronization assumptions. Reuse the plan when they hold. |
+| Change graph operations, ordering rules, effects or dependencies, or require a different layout or sharing contract | Reject use of the old plan for that change. Compile a new definition explicitly. Invalid frame data and budget failures remain errors. |
+
+## 8.1.3 Verify reuse and measure frame cost
+
+Verified 2026-12-24 in the working tree following `3d1ddb0`. [Build counts and execution audit](docs/benchmarks/reuse.md#counting-builds-and-checking-execution) · [Frame costs](docs/benchmarks/reuse.md#paired-frame-cost) · [Memory checks](docs/benchmarks/reuse.md#scratch-and-retained-capacity) · [Shared inputs](docs/benchmarks/reuse.md#shared-inputs-and-independent-validation)
+
+In both modes, nine compatible frames through 10k draws, instance changes, shrinkage, replacement and buffer growth kept one definition, one dependency build and two schedules. A new read across an overwrite failed until explicit replacement added the dependency. The replacement supported a second frame. Both backends preserved execution, output and retirement for the 13-scene audit. With matching generations both paths reproduced 7H command and table bytes and 7F.2 unchanged bytes and decoded references.
+
+On RTX, 100k repeated reads recovered setup in a frame and gained about 26% completed FPS. The 10k resident plan lost 14–15% and binding 128 producers roughly halved SDL throughput. Compact compilation improved with variable FPS. Shared-input checks beat binary search on permuted arrays but lost against 7H.1. Exact pre-unmap rejection remains required. [Cost follow-ups](TODO.md#follow-up-from-813) stay open. No production strategy changed.
+
 ## 8.1.2 Populate dynamic draw lists
 
 Verified 2026-12-24 in the working tree following `c0d7f22`. [Contracts](vendor/vrx/README.md#reusable-execution-plans) · [Verification and controls](docs/benchmarks/dynamic-lists.md)
@@ -12,7 +33,7 @@ Each frame retains a plan choice and a fresh slot generation. Exclusive workers 
 
 Both paths share ordering, batching, table generation, emission and submission. Both backends and modes rejected swapped IDs, valid vertex offsets across copies and dispatches, and [indexed substitutions](docs/benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. Restored commands succeeded. Split, combined and parallel cases passed. The [Flecs example](examples/flecs_render_graph/) compiled once through population, projection, arrow range, dispatch and root changes. [Window and title checks](docs/benchmarks/dynamic-lists.md#window-and-title-checks) matched fresh recording and verified the cancellation error.
 
-The independent geometry check adds 56 B per emitted graph draw on x86-64. Sharing checks compare declared version pairs. [8.1.3](TODO.md#813-verify-reuse-and-measure-frame-cost) retains the cost and reuse comparison. Merging and pooling remain open.
+The independent geometry check adds 56 B per emitted graph draw on x86-64. Sharing checks compare declared version pairs. [8.1.3](#813-verify-reuse-and-measure-frame-cost) measures reuse and cost. Merging and pooling remain open.
 
 ## 8.1.1 Compile a reusable plan
 
@@ -50,7 +71,7 @@ Both modes on SDL and Vulkan matched seven paused cases, 1,344 window attempts a
 
 Verified 2026-12-22 at `33e85b4` against the checklist in `79c87b0`. [Frame allocation](vendor/vrx/README.md#frame-allocation) · [Draw contract](vendor/vrx/README.md#draw-contract) · [Controls for 8.1](docs/benchmarks/compact-asteroids.md#graph-control-for-81)
 
-All four subsections and shared checks passed. [7H.1](#7h1-isolate-the-command-validation-regression) established validation controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified vertex, index, storage and instance allocation. [7H.3](#7h3-instance-addressing-and-independent-validation) verified application layouts, selected versions and independent rejection. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) matched outputs on both RTX backends and retained inline array matrices. [Small writes](TODO.md#84-upload-placement-and-staging-budgets) and [selection cost](TODO.md#81-execution-plans-and-lifetime-analysis) remain open.
+All four subsections and shared checks passed. [7H.1](#7h1-isolate-the-command-validation-regression) established validation controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified vertex, index, storage and instance allocation. [7H.3](#7h3-instance-addressing-and-independent-validation) verified application layouts, selected versions and independent rejection. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) matched outputs on both RTX backends and retained inline array matrices. [Small writes](TODO.md#84-upload-placement-and-staging-budgets) and [selection cost](TODO.md#follow-up-from-813) remain open.
 
 ## 7H.4 Compact asteroid data and integrated verification
 
@@ -64,7 +85,7 @@ The paused image results above cover RTX 5080. An [independent comparison](docs/
 
 Addressing and record checks verified 2026-12-22 at `4a01bee` against the checklist in `7652ee8`. [Contract](vendor/vrx/README.md#draw-contract) · [Results and reproduction](docs/benchmarks/instance-addressing.md) · [Paired steps and cumulative costs](docs/data/vrx-7h3/comparison.csv) · [Graph audit](docs/data/vrx-7h3/graph/audit.csv)
 
-Both modes and backends passed the 10k-input comparison with a Flecs producer, matrix and byte addressing, three lookup designs and ordered and permuted reads across 1, 100 and 10k arrays. Checked owner IDs and frozen selections rejected same-array and cross-array substitutions before unmap, including splits, retries and reuse. Mixed strides, graph, placement, Flecs and shared checks passed. On Ryzen and RTX, permuted arrays improved over binary search. Ordered shared input [lost throughput against 7H.1](TODO.md#81-execution-plans-and-lifetime-analysis). The optional bgfx toolchain was unavailable.
+Both modes and backends passed the 10k-input comparison with a Flecs producer, matrix and byte addressing, three lookup designs and ordered and permuted reads across 1, 100 and 10k arrays. Checked owner IDs and frozen selections rejected same-array and cross-array substitutions before unmap, including splits, retries and reuse. Mixed strides, graph, placement, Flecs and shared checks passed. On Ryzen and RTX, permuted arrays improved over binary search. Ordered shared input [lost throughput against 7H.1](docs/benchmarks/reuse.md#attribution-and-limits). The optional bgfx toolchain was unavailable.
 
 Graph reads verified 2026-12-22 on `80247d1` plus this change. [Independent evaluation](docs/benchmarks/instance-addressing.md#graph-selection-boundaries) exposed valid addresses selecting the wrong version. [Cumulative group boundaries](docs/benchmarks/instance-addressing.md#group-verification) rejected draw exchanges across copies and dispatches before unmap while preserving retry and record checks. Empty groups, array draws, splits, combinations, restored bytes and images, graph audits and shared checks passed. Explicit timings cannot isolate graph submission cost.
 

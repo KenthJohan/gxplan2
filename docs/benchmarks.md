@@ -41,6 +41,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 7I | [Readable recording and the Flecs example](benchmarks/recording.md) | Compiler counts, paired frame costs, selected ranges, retained memory and the [8.1 baseline](benchmarks/recording.md#execution-control-for-81) |
 | 8.1.1 | [Reusable plan compilation](benchmarks/plans.md) | Root choices, revision ownership, independent lifetime checks and frame-local regression controls |
 | 8.1.2 | [Dynamic draw lists](benchmarks/dynamic-lists.md) | Binding and range checks, frozen geometry cost, Flecs window checks and byte comparisons with fresh recording |
+| 8.1.3 | [Plan reuse and frame cost](benchmarks/reuse.md) | Build counts, command equivalence, setup recovery, concurrent scratch, retained capacity and [shared-input costs](benchmarks/reuse.md#shared-inputs-and-independent-validation) |
 
 ## Using saved samples
 

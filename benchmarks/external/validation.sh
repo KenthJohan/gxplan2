@@ -42,8 +42,12 @@ validation_build() (
     cd "$dir"
     patch -s -F0 -d "$src" -p1 < "$tools/validation.patch"
     cp "$tools"/validation.{c,h} "$src/"
-    if [[ $experiment == instances ]]; then
+    if [[ $experiment == instances || $experiment == reuse ]]; then
         python3 -B "$tools/instances/prepare.py" "$name"
+        if [[ $experiment == reuse ]]; then
+            flags+=(-DVRX_SELECTION_TIMING)
+            python3 -B "$tools/instances/stages.py" "$name"
+        fi
         cp "$tools/instances/producer.h" "$src/"
         sed 's/triangle_vert/native_vert/' support/rendering/triangle_vert.h > "$src/native_vert.h"
         flags+=(-DVRX_SELECTION_AUDIT)
@@ -65,7 +69,7 @@ validation_build() (
     sha256sum support/rendering/triangle_vert.h benchmarks/flecs/src/scaling_spv.h
     flags+=(-DNDEBUG -DFLECS_NDEBUG -DVRX_DIRECT_VULKAN -pthread -Ivendor/vrx/include -I"$flecs" -I"$out")
     local wraps=(-Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
-    if [[ $experiment == allocation || $experiment == instances ]]; then
+    if [[ $experiment == allocation || $experiment == instances || $experiment == reuse ]]; then
         # Both builds record one input per object. Only the compiler may batch.
         sed -i '/^static bool record_range(/,/^}/ { /if (s->resident)/,+2d; }' "$src/sdl.c"
         sed -i '/measuring->validate =/a\    measuring->validation.compiler_validation_ns = list->stats.validate_ns;' "$src/probes.c"
@@ -146,6 +150,13 @@ validation_build() (
 if [[ $experiment == allocation ]]; then
     validation_build 7g "$revision"
     validation_build 7h2 561ae26
+    exit 0
+fi
+if [[ $experiment == reuse ]]; then
+    validation_build 7g 781a1ad
+    validation_build matrix 561ae26
+    validation_build owner 92c15e2
+    validation_build frozen 92c15e2
     exit 0
 fi
 if [[ $experiment == instances ]]; then

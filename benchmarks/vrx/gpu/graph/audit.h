@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../../support/gpu/transfers.h"
-#include "graph/execution.h"
+#include "compiler/execution.h"
 #include "recording/graph.h"
 
 static unsigned live, order[PRODUCERS + VIEWS];
@@ -16,19 +16,45 @@ static void     reference(scene_t s)
 	pairs = accesses = live = 0;
 }
 
-extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
-vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *l)
+/* Reserve real frame generations in the historical order before setup
+ * consumes identities for plan revisions. Only frame_allocator.o uses
+ * this link probe. Each identity is issued once, with no T2 edits. */
+extern __typeof__(vrx_next_generation) __real_vrx_next_generation;
+static uint64_t                        generations[SDL_arraysize(scenes)];
+static unsigned                        pending_generations;
+
+static void reserve_generations(void)
+{
+	while (pending_generations < SDL_arraysize(scenes))
+		generations[pending_generations++] = __real_vrx_next_generation();
+}
+
+uint64_t __wrap_vrx_next_generation(void)
+{
+	if (!pending_generations)
+		return __real_vrx_next_generation();
+	return generations[SDL_arraysize(scenes) - pending_generations--];
+}
+
+static void schedule(const vrx_logical_t *l, const vrx_graph_t *g)
 {
 	for (unsigned i = 0; i < l->desc->work_count; i++)
 		accesses += l->groups[i].access_count;
-	vrx_graph_t *g = vrx_graph_build(l);
-	assert(g);
 	pairs = g->dependency_count;
 	live  = g->live_count;
 	for (unsigned i = 0; i < live; i++)
 		order[i] = g->schedule[i]->work->id;
 	assert(fwrite(order, sizeof(*order), live, binary) == live);
 	assert(fwrite(g->dependencies, sizeof(*g->dependencies), pairs, binary) == pairs);
+}
+
+extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
+vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *l)
+{
+	assert(!selected);
+	vrx_graph_t *g = vrx_graph_build(l);
+	assert(g);
+	schedule(l, g);
 	vrx_graph_free(g);
 	vrx_execution_t *execution = __real_vrx_execution_build(l);
 	assert(execution && execution->count == live);
@@ -98,6 +124,8 @@ static void inspect(scene_t s)
 {
 	const vrx_t2cmd_list_t  *list = &r->commands;
 	const vrx_upload_plan_t *plan = list->ring->uploads;
+	if (selected)
+		schedule(selected->logical, r->frame.recording->plan.schedule->graph);
 	assert(plan->operation_count == live && list->stats.live_groups == live);
 	assert(list->stats.declared_groups == (s.explicit ? 0 : (s.views + s.writers)));
 	selections(s, list);

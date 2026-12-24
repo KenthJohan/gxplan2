@@ -8,6 +8,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 base=$PWD/docs/data/vrx-7h1/graph
 bench=$PWD/benchmarks/vrx/gpu/graph
 previous=$PWD/docs/data/vrx-7h4/graph
+frozen=$PWD/docs/data/vrx-7f2/frames
 lib=vendor/vrx
 tests=$lib/tests
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
@@ -16,13 +17,19 @@ glslc -mfmt=c "$bench/scene.vert" -o "$tmp/indexed_spv.h"
 glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"
 glslc -mfmt=c -DPLAIN "$tests/ids.frag" -o "$tmp/fragment_spv.h"
 glslc -mfmt=c "$bench/cull.comp" -o "$tmp/buffer_spv.h"
-cc "${flags[@]}" -r "$lib"/src/{*.c,recording/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$tmp/library.o"
+allocator="$lib/src/resources/frame_allocator.c"
+units=()
+for source in "$lib"/src/{*.c,recording/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c}; do
+    if [[ $source != "$allocator" ]]; then units+=("$source"); fi
+done
+cc "${flags[@]}" -r "${units[@]}" -o "$tmp/library.o"
+cc "${flags[@]}" -c "$allocator" -o "$tmp/allocator.o"
 cc "${flags[@]}" -r "$lib"/src/graph/*.c -o "$tmp/analysis.o"
-cc "${flags[@]}" "$bench/run.c" "$tmp/library.o" "$tmp/analysis.o" -Wl,--wrap=vrx_execution_build "${libs[@]}" \
+cc "${flags[@]}" "$bench/run.c" "$tmp/library.o" "$tmp/allocator.o" "$tmp/analysis.o" -Wl,--wrap={vrx_execution_build,vrx_next_generation} "${libs[@]}" \
     -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer} -o "$tmp/audit"
 for suite in integration copies compute; do
     cc "${flags[@]}" "$tests/$suite.c" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
-        "$tests/support/test_gpu.c" "$tmp/library.o" "$tmp/analysis.o" "${libs[@]}" -o "$tmp/$suite"
+        "$tests/support/test_gpu.c" "$tmp/library.o" "$tmp/allocator.o" "$tmp/analysis.o" "${libs[@]}" -o "$tmp/$suite"
     "$tmp/$suite" > "$tmp/$suite.trace"
 done
 # Prove the unit conversion is the only shader change.
@@ -36,16 +43,29 @@ glslc -mfmt=c matrix.vert -o indexed_spv.h
 sha256sum --quiet -c "$base/shaders.sha256"
 # Omit historical workspace instrumentation columns. Keep actual compiler peak.
 head -1 "$base/audit.csv" | cut -d, -f2-19 > "$out/audit.csv"
+head -1 "$out/audit.csv" > "$out/plan.csv"
 for api in sdl vulkan; do
     for mode in 0 1; do
-        mkdir "$api-$mode"
-        (cd "$api-$mode" && VK_LAYER_VALIDATE_SYNC=1 ../audit "$api" "$mode") > rows 2> validation.log
-        cat validation.log >&2
-        if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' validation.log; then exit 1; fi
-        tail -n +2 rows | cut -d, -f1-16 | sed "s/^/$api,$mode,/" >> "$out/audit.csv"
+        for path in audit plan; do
+            dir="$api-$mode"
+            args=()
+            if [[ $path == plan ]]; then dir="plan-$dir"; args=(plan); fi
+            mkdir "$dir"
+            if ! (cd "$dir" && VK_LAYER_VALIDATE_SYNC=1 ../audit "$api" "$mode" "${args[@]}") > rows 2> validation.log; then
+                cat validation.log >&2
+                exit 1
+            fi
+            cat validation.log >&2
+            if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' validation.log rows; then exit 1; fi
+            tail -n +2 rows | sed "s/^/$api,$mode,/" >> "$out/$path.csv"
+        done
+        diff -qr "$api-$mode" "plan-$api-$mode"
     done
     sed -n "s/  sdl-/  $api-/p" "$base/outputs.sha256" | sha256sum --quiet -c -
 done
+# Compare the normalized matrix command stream directly to 7F.2.
+sed -n '/  sdl-/p' "$frozen/outputs.sha256" | sha256sum --quiet -c -
+diff -u <(cut -d, -f1-3,5-15,18 "$out/audit.csv") <(cut -d, -f1-3,5-15,18 "$out/plan.csv")
 for file in sdl-{0,1}/*.{records,t2,csv}; do
     cmp "$file" "vulkan-${file#sdl-}"
 done

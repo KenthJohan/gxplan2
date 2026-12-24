@@ -24,8 +24,7 @@ A plan retains its declared producers even when a group receives no draws.
 The plan checks one group's access bounds at a time. Sharing checks compare
 pairs of declared versions, so their cost can grow quadratically with the
 number of versions. Draws do not add versions or dependency nodes. These
-tests exercise correctness. Cold construction, retained plan bytes and
-amortization remain [8.1.3 work](../../TODO.md#813-verify-reuse-and-measure-frame-cost).
+tests exercise correctness. [8.1.3](reuse.md#setup-and-recovery) measures cold construction, retained plan bytes and amortization.
 
 ## Selection and memory cost
 

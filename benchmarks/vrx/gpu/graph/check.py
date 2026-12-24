@@ -43,8 +43,20 @@ def require(ok: bool, label: object) -> None:
         raise ValueError(f"invalid execution sample {label}")
 
 
-def audit(root: Path) -> None:
-    rows = read(root, "audit")
+def peaks(a: dict[str, int], key: tuple[str, ...]) -> None:
+    # Category maxima need not coincide. The concurrent high-water mark
+    # must fit between the largest category and their sum.
+    groups = ("decl", "index", "edge", "other", "pub")
+    for group in (*groups, "total"):
+        require(0 <= a[group + "_used"] <= a[group + "_reserved"], key)
+    for field in ("used", "reserved"):
+        values = [a[group + "_" + field] for group in groups]
+        require(max(values) <= a["total_" + field] <= sum(values), key)
+    require(a["decl_reserved"] >= a["access_B"] and
+            a["edge_reserved"] >= a["arc_B"] + a["lookup_B"], key)
+
+
+def audit_rows(rows: Iterator[Row]) -> None:
     sizes: dict[tuple[int, str], tuple[int, ...]] = {}
     storage: dict[tuple[str, int, str], dict[str, int]] = {}
     for arm in ARMS:
@@ -52,6 +64,7 @@ def audit(root: Path) -> None:
         compact = arm in ("live", "pairlive")
         for backend in BACKENDS:
             for mode in (0, 1):
+                max_groups = max_passes = max_draws = 0
                 for scene, work in WORK.items():
                     row = next(rows)
                     key = arm, backend, str(mode), scene
@@ -81,6 +94,16 @@ def audit(root: Path) -> None:
                     require(a["access_B"] >= 72 * uses and (arm != "exact" or a["access_B"] == 72 * uses), key)
                     require(a["total_reserved"] >= a["total_used"] >= a["pub_reserved"] and
                             a["total_reserved"] >= a["access_B"] + a["lookup_B"], key)
+                    peaks(a, key)
+                    # Frozen 7F.2 x86-64 layout. Count *inputs* before culling
+                    # and keep the high water even through explicit frames.
+                    inputs = (entry - 32 * cameras) // 64 if records else draws
+                    max_draws = max(max_draws, inputs)
+                    max_groups = max(max_groups, live + removed)
+                    max_passes = max(max_passes, live - dispatches)
+                    spans = 2 * 16 * max_draws + 4 * (max_groups + 1)
+                    graph = (16 + 96 + 4 * (arm == "reuse")) * max_groups + 40 * max_passes
+                    require((a["span_capacity_B"], a["graph_capacity_B"]) == (spans, graph), key)
                     signature = tuple(a[k] for k in ("regions", "t1_B", "t2_B", "span_capacity_B"))
                     require(sizes.setdefault((mode, scene), signature) == signature, key)
                     require(storage.setdefault((arm, mode, scene), a) == a, key)
@@ -88,6 +111,10 @@ def audit(root: Path) -> None:
                     extra = 4 * (live + removed) if arm == "reuse" else 0
                     require(a["compiler_B"] == control["compiler_B"] + extra, key)
     require(next(rows, None) is None, "extra audit")
+
+
+def audit(root: Path) -> None:
+    audit_rows(read(root, "audit"))
 
 
 def controls(root: Path) -> None:

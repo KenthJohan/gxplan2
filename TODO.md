@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.1.3 Verify reuse and measure frame cost](#813-verify-reuse-and-measure-frame-cost).** Compare equal work on fresh and retained schedules and account for setup, frame time and memory.
+**Next → [8.2 Physical render-pass optimization](#82-physical-render-pass-optimization).** Check merge decisions against every live schedule and preserve logical group and selection boundaries.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -20,32 +20,7 @@ Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Use 
 
 ### 8.1 Execution plans and lifetime analysis
 
-Implement the [target compilation pipeline](docs/architecture.md#target-compilation-pipeline) before pass merging or pooling. A group is a scheduling boundary. Adding elements to its draw list must not add graph nodes or repeat dependency analysis.
-
-| Change | Required behavior |
-|---|---|
-| Add, remove or hide objects, change camera, transforms, draw or instance counts, depth or dispatch dimensions | Populate the current frame within declared groups, ordering rules and access bounds. Reuse the plan. |
-| Switch declared outputs, including scene and overlay | Select the corresponding live work and lifetimes, preserving observable effects. Reuse the plan. |
-| Replace compatible meshes, materials or pipelines, resize a compatible target or grow a buffer | Rebind or reallocate as needed. Recheck layout, coverage, sharing and synchronization assumptions. Reuse the plan when they hold. |
-| Change graph operations, ordering rules, effects or dependencies, or require a different layout or sharing contract | Reject use of the old plan for that change. Compile a new definition explicitly. Invalid frame data and budget failures remain errors. |
-
-**Verified** [8.1.1 Compile a reusable plan](TODO-DONE.md#811-compile-a-reusable-plan). Setup owns immutable schedules and lifetime intervals for the declared root choices.
-
-**Verified** [8.1.2 Populate dynamic draw lists](TODO-DONE.md#812-populate-dynamic-draw-lists). Plan frames validate current bindings and draw selections before using the retained schedule. The Flecs example uses one plan for both roots.
-
-#### 8.1.3 Verify reuse and measure frame cost
-
-Requires [8.1.2](TODO-DONE.md#812-populate-dynamic-draw-lists). Keep standalone inspection outside timing. Track the [small-frame compile cost and Vulkan variation](docs/benchmarks/recording.md#regression-investigation).
-
-- [ ] Count definition compilations, dependency builds, schedule builds and frame instantiations independently. With fixed dependencies, grow a draw list from zero to 10k elements, shrink it and refill it with different compatible bindings. Vary instance count independently. Require one initial plan build and zero graph rebuilds across the sequence, including buffer growth. Introduce a new dependency and verify rejection, explicit replacement and reuse of the replacement.
-- [ ] Alternate fresh graph compilation and plan reuse at equal work on the [7I compact and 10k resident controls](docs/benchmarks/recording.md#paired-frame-cost). Retain the 10k explicit baseline. Report cold build cost, steady frame cost, rebuild reasons, frames to recover setup cost and retained plan bytes. Time preparation, binding, validation, sorting, batching and emission separately from graph compilation.
-- [ ] Before comparing memory, strengthen the [execution checker](benchmarks/vrx/gpu/graph/check.py) with independent capacity and peak checks. Reject zero retained span or graph capacity after the 100k peak and a tenfold inflated builder reservation even when both backend rows agree.
-- [ ] Measure planning time, concurrent scratch and retained capacity on [100k repeated reads and 128 unique pairs](docs/benchmarks/execution.md#publication-and-frame-cost). Separate input resolution, access expansion, scheduling and lifetime analysis. Account for work moved from compilation into recording since 7H.
-- [ ] Repeat the [7H.3 shared-input comparison](docs/benchmarks/instance-addressing.md#independent-selection-cost) for 10k ordered and permuted reads across 1, 100 and 10k arrays. Match 7H against 7H.1, [7H.2 binary search and checked owners alone](docs/benchmarks/instance-addressing.md#lookup-choice) at equal physical work on both backends. Vary order, validator placement and counters. Separate owner locality, selection allocation and traversal from submission validation. Preserve exact pre-unmap checks, split and combined draws. Report stage times, GPU intervals, completed FPS, live and retained bytes after large and mixed frames. Account for losses against 7H.1 and flag residual uncertainty.
-
-**Done when** build counters prove reuse, measurements isolate its costs and the [7I audit](docs/benchmarks/recording.md#execution-control-for-81) preserves outputs and retirement. Within each mode, require byte-identical T2 and generated tables against 7H for matching inputs and generations. Compare unchanged encodings byte for byte with 7F.2 and changed encodings by decoded operands and references on the matched matrix workload.
-
-**8.1 is done when** 8.1.1–8.1.3 pass with merging and pooling disabled. Compatible changes perform zero further graph compilations and each submitted frame has independently validated current commands.
+**Verified** [8.1](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) covers [compilation and lifetimes](TODO-DONE.md#811-compile-a-reusable-plan), [dynamic lists](TODO-DONE.md#812-populate-dynamic-draw-lists) and [reuse verification and cost](TODO-DONE.md#813-verify-reuse-and-measure-frame-cost). Compatible changes reuse the schedule and each frame validates current bindings and commands. Keep the [compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) and track [binding and selection costs](#follow-up-from-813) separately.
 
 ### 8.2 Physical render-pass optimization
 
@@ -93,7 +68,7 @@ Requires 8.1–8.4.
 
 Requires 8. Compare persistent element descriptions with rebuilding draw lists each frame using the same compiled plan. Keep stable renderer handles independent of Flecs IDs.
 
-- [ ] Invalidate affected element descriptions on geometry, material, pipeline or layout changes. Apply the [8.1 compatibility rules](#81-execution-plans-and-lifetime-analysis) separately to the plan. Rebuild visibility, depth, transforms, ordering, bindings and commands per view. Test additions, removals, migration, handle reuse, cancellation and replacement while two views read an older version. Retire descriptions and outputs safely across slots.
+- [ ] Invalidate affected element descriptions on geometry, material, pipeline or layout changes. Apply the [8.1 compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) separately to the plan. Rebuild visibility, depth, transforms, ordering, bindings and commands per view. Test additions, removals, migration, handle reuse, cancellation and replacement while two views read an older version. Retire descriptions and outputs safely across slots.
 - [ ] Repeat [resident materials](docs/benchmarks/placement.md#native-vrx-and-bgfx) at 10k inputs, 256 draws and equal uploads with the final allocator, ordinary and binned producers, persistence and bgfx. Compare IDs, images, grouping, packing, T1, compilation, replay and completed FPS.
 - [ ] Replay [clustered and scattered updates](benchmarks/flecs/tools/patterns.py) including the [10–25% crossover](docs/benchmarks/flecs.md#incremental-extraction-and-replay) on both backends. Compare full rebuilds, dirty ranges and multiple page sizes at equal work. Verify unchanged records. Expose changed ranges to scheduling.
 
@@ -144,6 +119,11 @@ Run the [five-path core, threading and scaling controls](benchmarks/external/REA
 Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
 
 ## Independent follow-ups
+
+### Follow-up from 8.1.3
+
+- [ ] Isolate the [10k resident and 128-producer binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame). Separate range lookup from sharing checks. Test indexing declared reads and reducing pair scans with the same coverage, overlap and pre-unmap rejection. Retain the fresh, explicit and 100k repeated-read controls and [compact tails](docs/benchmarks/reuse.md#compact-repeat).
+- [ ] Investigate [shared-input losses against 7H.1](docs/benchmarks/reuse.md#attribution-and-limits) with identical owner order and exact selections. Isolate packet traversal and validation locality, preserve mixed and split table checks and compare CPU cost, completed rates and capacity on both backends.
 
 ### Follow-up from 7H.4
 

@@ -8,9 +8,16 @@
 #include <time.h>
 
 typedef struct {
-	uint64_t record, expand, schedule, validation;
+	uint64_t record, expand, schedule, validation, bind;
 } intervals_t;
 static intervals_t intervals;
+
+#ifdef VRX_SPACE
+#include "space.h"
+#endif
+#ifdef VRX_REUSE
+#include "setup.h"
+#endif
 
 extern __typeof__(vrx_backend_begin) __real_vrx_backend_begin;
 bool                                 __wrap_vrx_backend_begin(vrx_backend_t *b)
@@ -35,6 +42,9 @@ extern __typeof__(vrx_expand_recording) __real_vrx_expand_recording;
 vrx_logical_t                          *__wrap_vrx_expand_recording(const vrx_joined_t *d)
 #endif
 {
+#ifdef VRX_SPACE
+	tracing = true;
+#endif
 	uint64_t start = SDL_GetTicksNS();
 #ifdef VRX_CONTROL
 	vrx_logical_t *l = __real_vrx_logical_build(d);
@@ -42,15 +52,24 @@ vrx_logical_t                          *__wrap_vrx_expand_recording(const vrx_jo
 	vrx_logical_t *l = __real_vrx_expand_recording(d);
 #endif
 	intervals.expand = SDL_GetTicksNS() - start;
+#ifdef VRX_SPACE
+	tracing = false;
+#endif
 	return l;
 }
 
 extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
 vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *l)
 {
+#ifdef VRX_SPACE
+	tracing = true;
+#endif
 	uint64_t         start = SDL_GetTicksNS();
 	vrx_execution_t *g     = __real_vrx_execution_build(l);
 	intervals.schedule     = SDL_GetTicksNS() - start;
+#ifdef VRX_SPACE
+	tracing = false;
+#endif
 	return g;
 }
 
@@ -78,9 +97,23 @@ static size_t retained(const vrx_renderer_t *renderer)
 		bytes += w->phases[i].capacity * sizeof(vrx_batch_t);
 #ifdef VRX_CONTROL
 	return bytes + f->work_capacity * sizeof(vrx_name_t);
+#elif defined(VRX_7I)
+	return bytes + vrx_graph_capacity(f);
 #else
 	return bytes + vrx_graph_capacity(f) + p->draw_capacity * sizeof(vrx_frozen_draw_t);
 #endif
+}
+
+static void window_stats(vrx_renderer_t *renderer, uint64_t elapsed, uint64_t cpu)
+{
+#ifdef VRX_SPACE
+	space_report(false);
+#endif
+#ifdef VRX_REUSE
+	printf("build_ns=%" PRIu64 " build_expand_ns=%" PRIu64 " project_ns=%" PRIu64 " lifetime_ns=%" PRIu64 " builds=%u schedules=%u ",
+	setup.total, setup.expand, setup.project, setup.lifetime, setup.builds, setup.schedules);
+#endif
+	printf("elapsed_ns=%" PRIu64 " process_ns=%" PRIu64 " retained_B=%zu\n", elapsed, cpu, retained(renderer));
 }
 
 typedef struct {
@@ -94,6 +127,9 @@ static void report(const timed_frame_t *sample, unsigned index)
 	const vrx_compile_stats_t *a = &sample->stats.compile;
 	assert(sample->stats.outcome == VRX_FRAME_SUBMITTED && a->useful_bytes == a->transferred_bytes);
 	intervals_t t = sample->time;
+	printf("bind_ns=%" PRIu64 " gather_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64
+	       " allocate_ns=%" PRIu64 " instance_ns=%" PRIu64 " copy_ns=%" PRIu64 " emit_ns=%" PRIu64 " ",
+	t.bind, a->gather_ns, a->partition_ns, a->sort_ns, a->batch_ns, a->allocate_ns, a->instance_ns, a->copy_ns, a->emit_ns);
 	printf("frame=%u extract_ns=%" PRIu64 " record_ns=%" PRIu64 " resolve_ns=%" PRIu64 " expand_ns=%" PRIu64 " schedule_ns=%" PRIu64
 	       " validate_ns=%" PRIu64 " compile_ns=%" PRIu64 " validation_ns=%" PRIu64 " frame_ns=%" PRIu64
 	       " inputs=%u draws=%u dispatches=%u instances=%" PRIu64 " copies=%u transfer_B=%" PRIu64 " t1_B=%" PRIu64 " t2_B=%zu peak_B=%" PRIu64 "\n",

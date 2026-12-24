@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.1.2 dynamic draw lists**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.1.3 reuse and frame cost**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -51,9 +51,13 @@ alignment from the reservation origin even on cache hits. With [10k permuted
 arrays feeding one RTX draw](benchmarks/instance-addressing.md#lookup-choice),
 binary search and probing the next owner reached about 520 and 550 FPS.
 Checked IDs reached about 1,850 before independent checks and 1,800 with
-them. [One ordered array still lost about 10%](benchmarks/instance-addressing.md#independent-selection-cost)
-against the earlier matrix path. Measure lookup separately from selection
-storage, traversal and validation.
+them. The [matched repeat](benchmarks/reuse.md#attribution-and-limits)
+still lost 10–19% against the 7H.1 bitmap. Selection capacity checks took
+about 0.02 µs warm. Walking 10k packets took 10–11 µs for owners and
+14 µs for exact selections. Owner locality also affected packet and
+submission validation. Preserve exact checks across splits. Track
+[unused capacity](benchmarks/reuse.md#large-and-mixed-frames) separately
+when one indexed draw shares a frame with many arrays.
 
 ## Where frame time goes
 
@@ -157,15 +161,18 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   earlier lifetimes. Empty lists can keep extra producers live because
   schedules cover all declared reads. [Plan frames](benchmarks/dynamic-lists.md#frame-validation)
   reject a growing read that would cross an unordered write. They reuse
-  the schedule when setup already covers that read. Binding checks compare
-  declared version pairs, so scale array counts independently of draw counts.
-  Measure cold builds and steady instantiation separately. Keep resolution
-  separate from partitioning when comparing the
-  [earlier 0.93 ms completed-frame gap](benchmarks/execution.md#live-work-and-entry-uploads).
-  The default graph arena retains 512 KiB per worker. Small frames paid
-  [extra compile time](benchmarks/recording.md#regression-investigation)
-  with variable FPS. Use compile counts for titles and reserve public
-  inspection for dependency reasons. Culling three views saved 12 KiB of
+  the schedule when setup already covers that read.
+- [Count rebuilds and measure binding separately](benchmarks/reuse.md#what-changes-each-frame).
+  On RTX, 100k reads of one output recovered setup in one frame and gained
+  26% completed FPS. The 10k indexed case lost 14–15% because checks for
+  three ranges per input cost more than expansion and scheduling. With 128
+  producers, pairwise sharing checks and linear permission scans coincided
+  with twice the process CPU on Vulkan even as GPU work masked the loss.
+  Vary version count independently of draw count before choosing a lookup
+  strategy. [Compact compilation](benchmarks/reuse.md#compact-repeat) saved
+  0.6–0.8 µs with variable throughput. The default graph arena retains
+  512 KiB per worker. Use compile counts for titles and reserve public
+  inspection for dependency reasons. [Culling three views](benchmarks/execution.md#live-work-and-entry-uploads) saved 12 KiB of
   generated records but left 65,664 entry bytes.
   Reverse scene order and check warm-up spikes before attributing savings to
   sharing. [Reusable scratch](benchmarks/graph.md#scratch-ownership) retained

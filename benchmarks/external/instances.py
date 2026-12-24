@@ -12,16 +12,19 @@ from integrated import (Checks, Trial, VRX_PATHS, check_bindings, collect, perce
 from native import MATCHED, UNIQUE, VRX, breakdown
 from samples import pair_frames, require
 
-GROUPS = {"lookup": ("7g", "matrix", "bytes", "next", "owner"),
+GROUPS = {"reuse": ("7g", "matrix", "owner", "frozen"),
+          "lookup": ("7g", "matrix", "bytes", "next", "owner"),
           "selection": ("7g", "owner", "frozen")}
 OFFSETS = (0, 48)
 Case = tuple[str, int, int, int, Trial]
 
 
 def cases(group: str) -> Iterator[Case]:
-    for scene in (0, UNIQUE):
+    for scene in ((0,) if group == "reuse" else (0, UNIQUE)):
         yield "probe", 0, 1, 0, Trial(scene, 10000, VRX, MATCHED, "7g-0")
-    workloads = [(0, n, p) for n in (1, 100, 10000) for p in (0, 1)] + [(UNIQUE, 1, 0)]
+    workloads = [(0, n, p) for n in (1, 100, 10000) for p in (0, 1)]
+    if group != "reuse":
+        workloads.append((UNIQUE, 1, 0))
     trials = [(n, p, Trial(scene, 10000, api, binary=f"{arm}-{offset}"))
               for scene, n, p in workloads for api in VRX_PATHS
               for offset in OFFSETS for arm in GROUPS[group]]
@@ -77,6 +80,15 @@ def summary(group: str, data: bytes) -> bytes:
             row.update(arrays=n, order="permuted" if p else "ordered", table_B=160000)
             frames = pair_frames(iter(body.decode().splitlines()[2:]), case.name(), 207)
             percentiles(row, "instance_ns", [f["instance_ns"] for f in frames[5:106]])
+            if group == "reuse":
+                width = {"owner": 8, "frozen": 16}.get(case.binary.split("-")[0], 0)
+                for f in frames:
+                    require(f["capacity_B"] == f["selection_B"] == 10000 * width, "selection bytes")
+                    require(f["reserve_ns"] + f["walk_ns"] <= f["allocate_ns"] <= f["compile_ns"]
+                            and (f["walk_ns"] > 0) == bool(width), "selection stages")
+                for field in ("allocate_ns", "reserve_ns", "walk_ns", "selection_B", "capacity_B"):
+                    percentiles(row, field, [f[field] for f in frames[5:106]])
+                row["cold_reserve_ns"] = frames[0]["reserve_ns"]
             if writer is None:
                 writer = csv.DictWriter(out, list(row), lineterminator="\n")
                 writer.writeheader()

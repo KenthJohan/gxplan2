@@ -21,6 +21,10 @@ if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)
 if [[ ${1:-} != --placement ]]; then
+    cc "${flags[@]}" tests/reuse.c tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" \
+        -Wl,--wrap={vrx_plan_compile,vrx_graph_dependencies,vrx_graph_select,vrx_instantiate} -o "$build/reuse"
+    "$build/reuse"
+    echo "Plan build counts, draw list reuse and dependency replacement passed"
     for suite in stream compiler planning dynamic backend_dispatch renderer resources uploads coalesce replay integration copies compute; do
         cc "${flags[@]}" "tests/$suite.c" tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" -o "$build/$suite"
         "$build/$suite"

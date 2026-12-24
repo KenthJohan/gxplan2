@@ -9,10 +9,14 @@
 #include <stdlib.h>
 #include <time.h>
 
-enum { WIDTH   = 1120,
-	HEIGHT     = 700,
-	BYTES      = WIDTH * HEIGHT * 4,
-	WARM       = 32,
+enum { WIDTH = 1120,
+	HEIGHT   = 700,
+	BYTES    = WIDTH * HEIGHT * 4,
+#ifdef VRX_SPACE
+	WARM = 0,
+#else
+	WARM = 32,
+#endif
 	MAX_FRAMES = 3001 };
 #include "vulkan_images.h"
 
@@ -182,7 +186,7 @@ vrx_frame_outcome_t __wrap_render_frame(const Scene *scene, const Field *field, 
 	cpu              = process_ns() - cpu;
 	capture(scene->renderer);
 #ifdef VRX_PAIRED
-	printf("elapsed_ns=%" PRIu64 " process_ns=%" PRIu64 " retained_B=%zu\n", elapsed, cpu, retained(scene->renderer));
+	window_stats(scene->renderer, elapsed, cpu);
 	for (unsigned i = 0; i < WARM + frames; i++)
 		report(samples + i, i);
 #else

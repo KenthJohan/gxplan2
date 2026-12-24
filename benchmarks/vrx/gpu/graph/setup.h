@@ -1,0 +1,74 @@
+#pragma once
+#include "compiler/execution.h"
+#include "graph/internal.h"
+
+/* In setup, time projection including lifetime publication. The nested
+ * lifetime clock accumulates all root sets. No public graph inspection. */
+static struct {
+	uint64_t total, expand, project, lifetime;
+	unsigned builds, schedules;
+} setup;
+
+extern __typeof__(vrx_logical_build) __real_vrx_logical_build;
+vrx_logical_t                       *__wrap_vrx_logical_build(const vrx_logical_desc_t *d)
+{
+	uint64_t       start = SDL_GetTicksNS();
+	vrx_logical_t *l     = __real_vrx_logical_build(d);
+	setup.expand         = SDL_GetTicksNS() - start;
+	return l;
+}
+
+extern __typeof__(vrx_graph_project) __real_vrx_graph_project;
+bool                                 __wrap_vrx_graph_project(const vrx_logical_t *l, const vrx_root_set_t *choices, uint32_t count,
+                                vrx_graph_t **graphs, vrx_execution_t **executions)
+{
+	uint64_t start = SDL_GetTicksNS();
+	bool     ok    = __real_vrx_graph_project(l, choices, count, graphs, executions);
+	setup.project  = SDL_GetTicksNS() - start;
+	return ok;
+}
+
+extern __typeof__(vrx_graph_lifetimes) __real_vrx_graph_lifetimes;
+bool                                   __wrap_vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
+{
+	uint64_t start = SDL_GetTicksNS();
+	bool     ok    = __real_vrx_graph_lifetimes(g, graph);
+	setup.lifetime += SDL_GetTicksNS() - start;
+	++setup.schedules;
+	return ok;
+}
+
+extern __typeof__(vrx_plan_compile) __real_vrx_plan_compile;
+vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_definition_t *d)
+{
+	++setup.builds;
+	assert(setup.builds == 1);
+#ifdef VRX_SPACE
+	tracing = true;
+#endif
+	uint64_t              start = SDL_GetTicksNS();
+	vrx_execution_plan_t *p     = __real_vrx_plan_compile(d);
+	setup.total                 = SDL_GetTicksNS() - start;
+	assert(p && setup.schedules == d->choice_count);
+#ifdef VRX_SPACE
+	tracing = false;
+	space_report(true);
+#endif
+	return p;
+}
+
+extern __typeof__(vrx_instantiate) __real_vrx_instantiate;
+bool                               __wrap_vrx_instantiate(const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
+{
+	assert(!intervals.bind);
+#ifdef VRX_SPACE
+	tracing = true;
+#endif
+	uint64_t start = SDL_GetTicksNS();
+	bool     ok    = __real_vrx_instantiate(r, snapshot);
+	intervals.bind = SDL_GetTicksNS() - start;
+#ifdef VRX_SPACE
+	tracing = false;
+#endif
+	return ok;
+}

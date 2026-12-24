@@ -454,3 +454,10 @@ uses disposable trees for the historical index and byte encodings, a next-owner
 probe and checked owner IDs with and without independent selection checks.
 The [runner](instances.py) audits both modes before timing optimized frames.
 The [report](instances/report.py) pairs by validator position, counter and run.
+
+The [8.1.3 repeat](../../docs/benchmarks/reuse.md#reproduction) uses
+`validation.sh BUILD reuse`, `instances.py reuse OUT BUILD` and
+`instances/report.py OUT --reuse`. It pins all four historical builds and
+times selection reservation and traversal separately from packet and
+submission validation. Omit BUILD from the Python runner to replay the
+saved evidence. The owner-only build is a measurement control.

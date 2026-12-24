@@ -99,31 +99,6 @@ static void lists(void)
 	assert(vrx_backend_fini(&b));
 }
 
-/* The copy overwrites [12,24). An entry read bounded to [0,12) may
- * follow it. A fourth vertex needs a different order. A whole-version
- * declaration must put the reader first even on an empty draw list. */
-static vrx_execution_plan_t *boundary(bool whole)
-{
-	vrx_version_t versions[]        = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_buffer(2, 1, 24, VRX_PRODUCED),
-	       plan_buffer(3, 3, 12, VRX_IMPORTED_INITIALIZED), plan_image(4, 4, VRX_PRODUCED)};
-	versions[1].previous            = 1;
-	const vrx_plan_buffer_t rules[] = {{1, {0, 4, 4}, 7}, {2, {0, 4, 4}, 7}};
-	vrx_access_t            copy[]  = {plan_device(2, true, VRX_WRITE), plan_device(3, true, VRX_READ)};
-	copy[0].range                   = plan_range(12, 12);
-	vrx_access_t read               = plan_read(1, VRX_ACCESS_VERTEX);
-	if (!whole)
-		read.range = plan_range(0, 12);
-	const vrx_attachment_t    color  = plan_color(0, 4);
-	const vrx_render_group_t  render = {.attachments = &color, .attachment_count = 1};
-	const vrx_work_t          work[] = {{.id = 9, .render = &render, .accesses = &read, .access_count = 1},
-	         {.id = 1, .kind = VRX_WORK_COPY, .observable = true, .accesses = copy, .access_count = 2}};
-	const vrx_logical_phase_t phase  = {1, VRX_PHASE_STRICT, &work[0].id, 1};
-	const vrx_logical_pass_t  pass   = {1, &phase, 1};
-	const vrx_root_t          root   = {VRX_ROOT_PRESENT, 4};
-	const vrx_root_set_t      sets[] = {{&root, 1}, {0}};
-	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = 4, .work = work, .work_count = 2, .passes = &pass, .pass_count = 1, .buffers = rules, .buffer_count = 2, .choices = sets, .choice_count = 2});
-}
-
 static void hazards(void)
 {
 	vrx_backend_t b;
@@ -148,7 +123,7 @@ static void hazards(void)
 		EFFECT_ONLY,
 		RETRY };
 	for (unsigned whole = 0; whole < 2; ++whole) {
-		vrx_execution_plan_t *plan = boundary(whole);
+		vrx_execution_plan_t *plan = plan_boundary(whole);
 		assert(plan);
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)
 			for (unsigned test = 0; test <= RETRY; ++test) {

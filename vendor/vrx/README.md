@@ -1041,6 +1041,13 @@ tracks concurrent analysis storage separately, including unused capacity.
 The [execution comparison](../../benchmarks/README.md#integrated-graph-execution)
 measures private schedule publication within partition time and reports
 reusable compiler capacities after a peak.
+The [reuse probes](../../benchmarks/vrx/gpu/graph/README.md#plan-reuse)
+count definition compilation, structural dependency construction, schedule
+selection per root set and frame instantiation at separate call sites.
+Count attempts, including rejected bindings. A compatible frame instantiates
+once per compile attempt without building a schedule. Explicit replacement
+starts a new revision. Measure setup storage separately from frame scratch
+and persistent compiler capacity. Inspection stays outside timed frames.
 `t1_bytes` includes each packet header
 and its payload. Graph selection storage contributes to peak bytes separately.
 Compile time includes joining, gathering, phase partitioning, local
@@ -1119,6 +1126,8 @@ with fresh recording through growth, shrinkage, empty lists and replacement.
 It exercises active copy lengths, translated slots and reads across an
 overwrite. [Renderer tests](tests/renderer.c) cover revision replacement,
 stale generations, rejected frames and delayed completion across all slots.
+The [reuse test](tests/reuse.c) counts builds through 10k draws, changes
+instance counts independently and adds a read across a scheduled overwrite.
 
 The runner compiles recording, compiler, planning, backend dispatch, resource,
 upload, coalescing, managed renderer and replay tests with warnings as errors. SDL doubles in

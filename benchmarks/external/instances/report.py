@@ -18,6 +18,11 @@ def measurements(row: dict[str, str]) -> Metrics:
     for field in ("peak_B", "t1_B", "t2_B"):
         result[field] = int(row[f"{field}_p50"])
     result["table_B"] = int(row["table_B"])
+    if "cold_reserve_ns" in row:
+        for field in ("allocate", "reserve", "walk"):
+            result[field + "_us"] = int(row[field + "_ns_p50"]) / 1000
+        result["cold_reserve_us"] = int(row["cold_reserve_ns"]) / 1000
+        result["selection_B"] = int(row["selection_B_p50"])
     return result
 
 
@@ -32,6 +37,8 @@ def compare(directory: Path, group: str) -> list[dict[str, str | float]]:
             assert pair not in samples
             samples[pair] = measurements(row)
     bases = {"matrix": "7g", "bytes": "matrix", "next": "bytes", "owner": "bytes", "frozen": "owner"}
+    if group == "reuse":
+        bases["owner"] = "matrix"
     result: list[dict[str, str | float]] = []
     for (scene, api, n, order), arms in groups.items():
         for arm, runs in arms.items():
@@ -55,7 +62,8 @@ def compare(directory: Path, group: str) -> list[dict[str, str | float]]:
 
 
 if __name__ == "__main__":
-    data = [row for experiment in ("lookup", "selection") for row in compare(Path(sys.argv[1]), experiment)]
+    experiments = ("reuse",) if "--reuse" in sys.argv else ("lookup", "selection")
+    data = [row for experiment in experiments for row in compare(Path(sys.argv[1]), experiment)]
     writer = csv.DictWriter(sys.stdout, list(data[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(data)
