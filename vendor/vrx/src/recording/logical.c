@@ -95,7 +95,7 @@ uint32_t vrx_work_index(const vrx_logical_t *logical, vrx_work_id_t id)
 
 uint32_t vrx_version_index(const vrx_logical_t *logical, vrx_version_id_t id)
 {
-	return find(((const indexed_t *)logical)->versions, logical->desc->version_count, id)->index;
+	return vrx_find_name(((const indexed_t *)logical)->versions, logical->desc->version_count, id);
 }
 
 static const vrx_version_t *version(const builder_t *b, vrx_version_id_t id)
@@ -113,13 +113,13 @@ static vrx_work_group_t *group(const builder_t *b, vrx_work_id_t id)
 static bool input(const vrx_version_t *v)
 {
 	bool frame = v->origin == VRX_HOST_WRITE || v->origin == VRX_GENERATED_WRITE;
-	if (!vrx_region_valid(v->extent) || frame != !!v->write.ring)
+	if (!vrx_region_valid(v->extent) || frame != !!v->write.ring || (v->slot && (frame || vrx_region_backing(v->extent))))
 		return false;
 	switch (v->origin) {
 	case VRX_PRODUCED:
 		return true;
 	case VRX_IMPORTED_INITIALIZED:
-		return vrx_region_backing(v->extent) != 0;
+		return v->slot || vrx_region_backing(v->extent);
 	case VRX_HOST_WRITE:
 	case VRX_GENERATED_WRITE:
 		return vrx_upload_version_current(v);
@@ -171,6 +171,11 @@ static bool output_size(const vrx_version_t *v, uint64_t bytes)
 	return v && v->origin == VRX_PRODUCED && v->extent.kind == VRX_BUFFER_RANGE && v->extent.buffer.byte_size == bytes;
 }
 
+static bool overlap(const vrx_version_t *a, const vrx_version_t *b)
+{
+	return vrx_same_storage(a, b) && vrx_region_intersection(a->extent, b->extent).kind;
+}
+
 static bool prefix(builder_t *b, const vrx_work_t *w)
 {
 	const vrx_prefix_t  *p       = w->prefix;
@@ -179,8 +184,7 @@ static bool prefix(builder_t *b, const vrx_work_t *w)
 	    !output_size(count, 4) || !output_size(overflow, 4) ||
 	    (count->extent.buffer.byte_offset | overflow->extent.buffer.byte_offset) % 4 ||
 	    records == count || records == overflow || count == overflow ||
-	    vrx_regions_overlap(records->extent, count->extent) || vrx_regions_overlap(records->extent, overflow->extent) ||
-	    vrx_regions_overlap(count->extent, overflow->extent))
+	    overlap(records, count) || overlap(records, overflow) || overlap(count, overflow))
 		return vrx_logical_fail("invalid bounded output", w, p->records, NULL, 0);
 
 	/* The flag is observable even when the guarded reader draws nothing. */
@@ -224,26 +228,33 @@ static bool declarations(builder_t *b)
 		const vrx_version_t *old    = version(b, v->previous);
 		vrx_region_t         extent = v->extent;
 		if (!old || v->origin != VRX_PRODUCED || extent.kind != VRX_BUFFER_RANGE ||
-		    !extent.buffer.buffer.id || !vrx_region_resolve(old->extent, &extent) ||
+		    !vrx_same_storage(old, v) || !vrx_region_resolve(old->extent, &extent) ||
 		    old->extent.buffer.byte_size != extent.buffer.byte_size)
 			return vrx_logical_fail("invalid partial update", NULL, v->id, NULL, v->previous);
 	}
 	for (uint32_t i = 0; i < d->edge_count; ++i)
 		if (!group(b, d->edges[i].before) || !group(b, d->edges[i].after))
 			return vrx_logical_fail("unknown order endpoint", &(vrx_work_t){.id = d->edges[i].before}, 0, &(vrx_work_t){.id = d->edges[i].after}, 0);
-	for (uint32_t i = 0; i < d->root_count; ++i) {
-		const vrx_root_t    *r = d->roots + i;
-		const vrx_version_t *v = version(b, r->version);
-		if (!v)
-			return vrx_logical_fail("undeclared root read", NULL, r->version, NULL, 0);
-		if ((unsigned)r->kind > VRX_ROOT_READBACK ||
-		    (r->kind == VRX_ROOT_PRESENT && (v->extent.kind != VRX_TEXTURE_RANGE || v->extent.texture.aspects != VRX_ASPECT_COLOR)))
-			return false;
-	}
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		const vrx_work_t *w = d->work + i;
 		if ((w->render && !b->groups[i].phase) || (w->prefix && !prefix(b, w)))
 			return false;
+	}
+	return true;
+}
+
+bool vrx_check_roots(const vrx_logical_t *logical, const vrx_root_t *roots, uint32_t count)
+{
+	const indexed_t *indexed = (const indexed_t *)logical;
+	for (uint32_t i = 0; i < count; ++i) {
+		const vrx_root_t *r = roots + i;
+		const vrx_name_t *n = find(indexed->versions, logical->desc->version_count, r->version);
+		if (!n)
+			return vrx_logical_fail("undeclared root read", NULL, r->version, NULL, 0);
+		vrx_region_t extent = logical->desc->versions[n->index].extent;
+		if ((unsigned)r->kind > VRX_ROOT_READBACK ||
+		    (r->kind == VRX_ROOT_PRESENT && (extent.kind != VRX_TEXTURE_RANGE || extent.texture.aspects != VRX_ASPECT_COLOR)))
+			return vrx_logical_fail("invalid root", NULL, r->version, NULL, 0);
 	}
 	return true;
 }
@@ -402,7 +413,8 @@ static bool expand(expansion_t *e)
 		if (a[0].intent != VRX_READ || a[1].intent != VRX_WRITE ||
 		    a[0].range.kind != VRX_BUFFER_RANGE || a[1].range.kind != VRX_BUFFER_RANGE ||
 		    a[0].range.buffer.byte_size != a[1].range.buffer.byte_size ||
-		    vrx_regions_overlap(a[0].range, a[1].range))
+		    (vrx_same_storage(version(e->builder, a[0].version), version(e->builder, a[1].version)) &&
+		     vrx_region_intersection(a[0].range, a[1].range).kind))
 			return vrx_logical_fail("invalid buffer copy", w, a[0].version, NULL, a[1].version);
 	}
 	if (w->render) {
@@ -531,7 +543,7 @@ static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_joined_t *joi
 	if (!ok)
 		vrx_logical_fail("index allocation failed", NULL, 0, NULL, 0);
 	else {
-		ok = (joined || index_declarations(d, index->names)) && declarations(&b);
+		ok = (joined || index_declarations(d, index->names)) && declarations(&b) && vrx_check_roots(&index->view, d->roots, d->root_count);
 		if (!ok && !diagnostic[0])
 			vrx_logical_fail("invalid logical declarations", NULL, 0, NULL, 0);
 	}

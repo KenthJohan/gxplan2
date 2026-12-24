@@ -2,6 +2,7 @@
  * declaration and access array positions. */
 #include "variable_work.h"
 #include "copies.h"
+#include "lifetimes.h"
 #include "../src/graph/execution.h"
 #include <assert.h>
 #include <stdio.h>
@@ -331,22 +332,31 @@ static void partial_ranges(void)
 		assert(l);
 		vrx_graph_t *g = checked_graph(l);
 		assert(g);
-		unsigned seen = 0;
+		unsigned seen        = 0;
+		unsigned first[5][3] = {0}, last[5][3] = {0};
 		for (size_t i = 0; i < g->live_count; ++i) {
 			const vrx_work_t *w = g->schedule[i]->work;
 			seen |= 1u << w->id;
 			if (w->id == 4) {
 				assert(actual[read] == intermediate);
+				last[intermediate ? 4 - intermediate : 0][read] = i + 1;
 				continue;
 			}
 			vrx_buffer_slice_t range = w->accesses[1].range.buffer;
-			for (unsigned j = 0; j < range.byte_size / 4; ++j)
-				actual[range.byte_offset / 4 + j] = w->id;
+			for (unsigned j = 0; j < range.byte_size / 4; ++j) {
+				unsigned word          = range.byte_offset / 4 + j;
+				actual[word]           = w->id;
+				first[4 - w->id][word] = last[4 - w->id][word] = i + 1;
+				last[4][j]                                     = i + 1; /* Copy source at entry. */
+			}
 		}
 		unsigned needed = (1u << 4) | (1u << intermediate);
 		for (unsigned j = 0; j < 3; ++j) {
 			assert(actual[j] == expected[j]);
 			needed |= 1u << expected[j];
+			last[expected[j] ? 4 - expected[j] : 0][j] = g->live_count + 1;
+			for (unsigned k = 0; k < COUNT(v); ++k)
+				check_bytes(g, v[k].id, 4 * j, 4, first[k][j], last[k][j]);
 		}
 		assert(seen == (needed & ~1u)); /* Zero denotes the initialized import. */
 		vrx_graph_free(g);
@@ -453,6 +463,20 @@ static void subresources(void)
 	vrx_dependency_t   deps[] = {{1, 5, VRX_DEP_RAW}, {2, 5, VRX_DEP_RAW}, {2, 6, VRX_DEP_WAW}, {3, 5, VRX_DEP_RAW},
 	  {3, 6, VRX_DEP_WAW}, {4, 5, VRX_DEP_RAW}, {5, 6, VRX_DEP_WAR}};
 	verify(&d, (vrx_work_id_t[]){1, 2, 3, 4, 5, 6}, 6, deps, COUNT(deps));
+	vrx_logical_t *l = vrx_logical_build(&d);
+	vrx_graph_t   *g = checked_graph(l);
+	assert(g);
+	for (unsigned mip = 1; mip <= 2; ++mip)
+		for (unsigned layer = 3; layer < 7; ++layer) {
+			check_use(g, 6, mip, layer, VRX_ASPECT_DEPTH, mip == 1 ? 1 : layer < 5 ? 2 :
+			                                                                         3,
+			5);
+			check_use(g, 6, mip, layer, VRX_ASPECT_STENCIL, 4, 5);
+			bool replaced = mip == 2 && layer >= 4 && layer < 6;
+			check_use(g, 7, mip, layer, VRX_ASPECT_DEPTH, replaced ? 6 : 0, replaced ? 7 : 0);
+		}
+	vrx_graph_free(g);
+	vrx_logical_free(l);
 	uses[3].range.texture.layer_count = 3;
 	reject(&d, "missing producer", "Sample", "version 6");
 	uses[3].range.texture.layer_count = 4;

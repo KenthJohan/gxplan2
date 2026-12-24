@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.1 Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis).** Start with [8.1.1](#811-compile-a-reusable-plan). Compile a stable graph once and let each render group accept a changing draw list every frame.
+**Next → [8.1.2 Populate dynamic draw lists](#812-populate-dynamic-draw-lists).** Bind each frame to a compiled plan and let each render group accept a changing draw list.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -29,18 +29,11 @@ Implement the [target compilation pipeline](docs/architecture.md#target-compilat
 | Replace compatible meshes, materials or pipelines, resize a compatible target or grow a buffer | Rebind or reallocate as needed. Recheck layout, coverage, sharing and synchronization assumptions. Reuse the plan when they hold. |
 | Change graph operations, ordering rules, effects or dependencies, or require a different layout or sharing contract | Reject use of the old plan for that change. Compile a new definition explicitly. Invalid frame data and budget failures remain errors. |
 
-#### 8.1.1 Compile a reusable plan
-
-- [ ] Define public contracts for a graph definition, immutable execution plan and frame instance. Declare stable work and version IDs, phases, attachment actions, access roles, range relationships, allowed sharing, effects and roots once. Allow variable-length draw lists and parameterized copy and dispatch ranges. Keep each concrete draw selection in one place.
-- [ ] In `graph/`, validate every branch before culling. Reject imported color loads whether selected or dead, with work and version IDs. Compile dependencies and legal order for supported root choices. Preserve order paths through dead groups and distinguish guaranteed writes from potential writes. Define which producers remain necessary when a draw list becomes empty.
-- [ ] Derive first and last use from each live schedule on the current single queue. Check inherited byte ranges, texture subresources, entry values, shared readers and exit roots against independent expectations for [partial updates](vendor/vrx/tests/graph.c) and [interleaved views](vendor/vrx/tests/integration.c). Keep these intervals separate from allocation capacity and fence retirement.
-- [ ] In `compiler/`, retain the [compact schedule](vendor/vrx/src/graph/execution.h), synchronization requirements and one physical pass per live render group. Own all plan metadata after the definition is released. Exclude worker pointers, frame handles, command bytes and generated tables. Define plan replacement and release while frames still reference an earlier revision.
-
-**Done when** one build produces a self-contained plan whose supported schedules, dependencies, diagnostics and lifetimes agree with fresh analysis. Releasing the definition and reusing compiler scratch leave the plan valid.
+**Verified** [8.1.1 Compile a reusable plan](TODO-DONE.md#811-compile-a-reusable-plan). Setup owns immutable schedules and lifetime intervals for the declared root choices.
 
 #### 8.1.2 Populate dynamic draw lists
 
-Requires 8.1.1.
+Requires [8.1.1](TODO-DONE.md#811-compile-a-reusable-plan).
 
 - [ ] Bind each frame to a plan revision and a fresh slot generation. Let exclusive workers append zero or more draws per group without heap allocation. After joining, check all selections, generations, layouts, active ranges, initialized coverage, overlap and alias constraints before selecting live work. Test a growing range that crosses a write boundary. Reject new hazards explicitly. Preserve live clears and effects even with empty draw lists.
 - [ ] Share ordering, batching, table generation, T2 emission and submission with frame-local recording. Freeze actual draw counts, work IDs, geometry ranges and [indexed selections](docs/benchmarks/instance-addressing.md#group-verification) per frame. Reject swapped group IDs before unmap. Separately exchange valid vertex offsets across a copy or dispatch with IDs and counts intact. Require rejection before unmap and successful retry with restored commands. Repeat the 7H.3 exchanges, split and combined draws and parallel emission.

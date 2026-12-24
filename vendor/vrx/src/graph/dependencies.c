@@ -2,57 +2,44 @@
 #include "../resources/versions.h"
 #include <stdlib.h>
 
-typedef struct use {
-	const vrx_access_t *access;
-	uint32_t            node;
-	struct use         *next;
-} use_t;
-
-typedef struct {
-	const vrx_version_t *version;
-	use_t               *readers, *writers;
-	use_t               *roots;
-	uint32_t             children;
-} result_t;
-
 /* Only terminal uses and the inherited fragments of partial buffer reads
  * need their own range. Ordinary uses borrow the expanded declarations. */
 typedef struct fragment {
 	vrx_access_t     access;
-	use_t            use;
+	vrx_use_t        use;
 	struct fragment *next;
 } fragment_t;
 
-static bool select_range(fragment_t **pool, result_t *v, vrx_region_t range, const use_t *reader)
+static bool select_range(fragment_t **pool, vrx_result_t *v, vrx_region_t range, const vrx_use_t *source)
 {
 	fragment_t *item = malloc(sizeof(*item));
 	if (!item)
 		return vrx_logical_fail("range allocation failed", NULL, v->version->id, NULL, 0);
 	item->next           = *pool;
 	*pool                = item;
-	item->access         = reader ? *reader->access : (vrx_access_t){0};
+	item->access         = source->access ? *source->access : (vrx_access_t){0};
 	item->access.version = v->version->id;
 	item->access.range   = range;
-	use_t **list         = reader ? &v->readers : &v->roots;
-	item->use            = (use_t){&item->access, reader ? reader->node : UINT32_MAX, *list};
+	vrx_use_t **list     = source->node == UINT32_MAX ? &v->roots : &v->readers;
+	item->use            = (vrx_use_t){&item->access, source->node, source->choice, *list};
 	*list                = &item->use;
 	return true;
 }
 
-static bool terminal(const result_t *v, vrx_region_t overlap)
+static bool terminal(const vrx_analysis_t *g, const vrx_result_t *v, vrx_region_t overlap)
 {
-	for (const use_t *r = v->roots; r; r = r->next)
-		if (vrx_region_intersection(r->access->range, overlap).kind)
+	for (const vrx_use_t *r = v->roots; r; r = r->next)
+		if (r->choice == g->choice && vrx_region_intersection(r->access->range, overlap).kind)
 			return true;
 	return false;
 }
 
-static const vrx_work_t *owner(const vrx_analysis_t *g, const use_t *use)
+static const vrx_work_t *owner(const vrx_analysis_t *g, const vrx_use_t *use)
 {
 	return use ? g->logical->groups[use->node].work : NULL;
 }
 
-static bool index_uses(vrx_analysis_t *g, result_t *results, use_t *items, fragment_t **pool)
+static bool index_uses(vrx_analysis_t *g, vrx_result_t *results, vrx_use_t *items, const vrx_root_set_t *choices, uint32_t count)
 {
 	const vrx_logical_desc_t *d = g->logical->desc;
 	for (uint32_t i = 0; i < d->version_count; ++i) {
@@ -63,24 +50,30 @@ static bool index_uses(vrx_analysis_t *g, result_t *results, use_t *items, fragm
 		if (v->previous)
 			++results[vrx_version_index(g->logical, v->previous)].children;
 	}
-	for (uint32_t i = 0; i < d->root_count; ++i) {
-		result_t *v = results + vrx_version_index(g->logical, d->roots[i].version);
-		if (!v->roots && !select_range(pool, v, v->version->extent, NULL))
-			return false;
+	for (uint32_t c = 0; c < count; ++c) {
+		const vrx_root_set_t *set  = choices + c;
+		vrx_use_t             root = {.node = UINT32_MAX, .choice = c};
+		for (uint32_t i = 0; i < set->count; ++i) {
+			vrx_result_t *v = results + vrx_version_index(g->logical, set->roots[i].version);
+			if ((!v->roots || v->roots->choice != c) && !select_range(&g->fragments, v, v->version->extent, &root))
+				return false;
+		}
 	}
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		const vrx_work_group_t *group = &g->logical->groups[i];
-		g->nodes[i].live              = group->observable;
 		for (size_t j = 0; j < group->access_count; ++j) {
 			const vrx_access_t *a    = &group->accesses[j];
-			result_t           *v    = &results[vrx_version_index(g->logical, a->version)];
+			vrx_result_t       *v    = &results[vrx_version_index(g->logical, a->version)];
 			bool                read = a->intent == VRX_READ || a->intent == VRX_READ_PREFIX;
-			use_t             **head = read ? &v->readers : &v->writers;
+			vrx_use_t         **head = read ? &v->readers : &v->writers;
+			if (read && a->role == VRX_ACCESS_ATTACHMENT && a->range.texture.aspects == VRX_ASPECT_COLOR &&
+			    v->version->origin != VRX_PRODUCED)
+				return vrx_logical_fail("imported color load", group->work, a->version, NULL, 0);
 			/* Visit update writes in address order to project each gap exactly once. */
 			if (!read && v->version->previous)
 				while (*head && (*head)->access->range.buffer.byte_offset < a->range.buffer.byte_offset)
 					head = &(*head)->next;
-			*items = (use_t){a, i, *head};
+			*items = (vrx_use_t){a, i, 0, *head};
 			*head  = items++;
 		}
 	}
@@ -103,7 +96,7 @@ static area_t area(vrx_region_t r)
 	r.texture.aspects & VRX_ASPECT_STENCIL ? n : 0};
 }
 
-static bool inherit(fragment_t **pool, result_t *old, const use_t *reader, uint32_t first, uint32_t end)
+static bool inherit(fragment_t **pool, vrx_result_t *old, const vrx_use_t *reader, uint32_t first, uint32_t end)
 {
 	vrx_region_t gap       = old->version->extent;
 	gap.buffer.byte_offset = first;
@@ -111,13 +104,13 @@ static bool inherit(fragment_t **pool, result_t *old, const use_t *reader, uint3
 	return select_range(pool, old, gap, reader);
 }
 
-static bool cover(vrx_analysis_t *g, const result_t *v, const use_t *use, result_t *old, fragment_t **pool)
+static bool cover(vrx_analysis_t *g, const vrx_result_t *v, const vrx_use_t *use, vrx_result_t *old, fragment_t **pool)
 {
-	const use_t *reader  = use->node == UINT32_MAX ? NULL : use;
-	vrx_region_t range   = use->access->range;
-	area_t       missing = area(range);
-	uint32_t     cursor  = old ? range.buffer.byte_offset : 0;
-	for (const use_t *w = v->writers; w; w = w->next) {
+	const vrx_use_t *reader  = use->node == UINT32_MAX ? NULL : use;
+	vrx_region_t     range   = use->access->range;
+	area_t           missing = area(range);
+	uint32_t         cursor  = old ? range.buffer.byte_offset : 0;
+	for (const vrx_use_t *w = v->writers; w; w = w->next) {
 		const vrx_access_t *a = w->access;
 		if (a->intent == VRX_MAY_WRITE ||
 		    (a->intent == VRX_WRITE_PREFIX && (!reader || reader->access->intent != VRX_READ_PREFIX)))
@@ -127,21 +120,19 @@ static bool cover(vrx_analysis_t *g, const result_t *v, const use_t *use, result
 			continue;
 		if (old) {
 			uint32_t first = overlap.buffer.byte_offset;
-			if (first > cursor && !inherit(pool, old, reader, cursor, first))
+			if (first > cursor && !inherit(pool, old, use, cursor, first))
 				return false;
 			cursor = first + overlap.buffer.byte_size;
 		}
 		area_t supplied = area(overlap);
 		missing.main -= supplied.main;
 		missing.stencil -= supplied.stencil;
-		if (!reader)
-			g->nodes[w->node].live = true;
-		else if (!vrx_graph_link(g, w->node, reader->node, VRX_DEP_RAW))
+		if (reader && !vrx_graph_link(g, w->node, reader->node, VRX_DEP_RAW))
 			return false;
 	}
 	if (old) {
 		uint32_t end = range.buffer.byte_offset + range.buffer.byte_size;
-		return cursor == end || inherit(pool, old, reader, cursor, end);
+		return cursor == end || inherit(pool, old, use, cursor, end);
 	}
 	if (missing.main || missing.stencil)
 		return vrx_logical_fail(reader ? "missing producer for read" : "missing producer for root",
@@ -149,20 +140,20 @@ static bool cover(vrx_analysis_t *g, const result_t *v, const use_t *use, result
 	return true;
 }
 
-static bool data_flow(vrx_analysis_t *g, const result_t *v, result_t *old, fragment_t **pool)
+static bool data_flow(vrx_analysis_t *g, const vrx_result_t *v, vrx_result_t *old, fragment_t **pool)
 {
 	if (v->version->origin != VRX_PRODUCED)
 		return true;
 	if (old && !v->writers)
 		return vrx_logical_fail("partial update without writes", NULL, v->version->id, NULL, 0);
-	for (const use_t *a = v->writers; a; a = a->next)
-		for (const use_t *b = a->next; b; b = b->next)
+	for (const vrx_use_t *a = v->writers; a; a = a->next)
+		for (const vrx_use_t *b = a->next; b; b = b->next)
 			if (vrx_region_intersection(a->access->range, b->access->range).kind)
 				return vrx_logical_fail("ambiguous writes", owner(g, a), v->version->id, owner(g, b), 0);
-	for (const use_t *r = v->readers; r; r = r->next)
+	for (const vrx_use_t *r = v->readers; r; r = r->next)
 		if (!cover(g, v, r, old, pool))
 			return false;
-	for (const use_t *r = v->roots; r; r = r->next)
+	for (const vrx_use_t *r = v->roots; r; r = r->next)
 		if (!cover(g, v, r, old, pool))
 			return false;
 	return true;
@@ -170,16 +161,16 @@ static bool data_flow(vrx_analysis_t *g, const result_t *v, result_t *old, fragm
 
 /* Process descendants first. The last child visits its parent, with all
  * preserved reads now attributed to that parent. No recursion on user data. */
-static bool coverage(vrx_analysis_t *g, result_t *results, fragment_t **pool)
+static bool coverage(vrx_analysis_t *g, vrx_result_t *results, fragment_t **pool)
 {
 	uint32_t n = g->logical->desc->version_count, visited = 0;
 	for (uint32_t i = 0; i < n; ++i) {
-		result_t *v = results + i;
+		vrx_result_t *v = results + i;
 		if (v->children)
 			continue;
 		for (;;) {
 			vrx_version_id_t previous = v->version->previous;
-			result_t        *old      = previous ? results + vrx_version_index(g->logical, previous) : NULL;
+			vrx_result_t    *old      = previous ? results + vrx_version_index(g->logical, previous) : NULL;
 			if (!data_flow(g, v, old, pool))
 				return false;
 			++visited;
@@ -198,9 +189,9 @@ static bool coverage(vrx_analysis_t *g, result_t *results, fragment_t **pool)
 
 /* Reuse is a constraint on surviving work only. Readers of bytes outside
  * the particular intersection can still run after the replacement. */
-static bool protect(vrx_analysis_t *g, const result_t *old, const use_t *writer, vrx_region_t overlap)
+static bool protect(vrx_analysis_t *g, const vrx_result_t *old, const vrx_use_t *writer, vrx_region_t overlap)
 {
-	for (const use_t *r = old->readers; r; r = r->next) {
+	for (const vrx_use_t *r = old->readers; r; r = r->next) {
 		if (g->nodes[r->node].live && r->node != writer->node &&
 		    vrx_region_intersection(r->access->range, overlap).kind &&
 		    !vrx_graph_link(g, r->node, writer->node, VRX_DEP_WAR))
@@ -210,8 +201,8 @@ static bool protect(vrx_analysis_t *g, const result_t *old, const use_t *writer,
 }
 
 typedef struct {
-	const result_t *result;
-	const use_t    *writer;
+	const vrx_result_t *result;
+	const vrx_use_t    *writer;
 } output_t;
 
 typedef struct {
@@ -226,7 +217,7 @@ typedef struct {
 
 static bool conflict(vrx_analysis_t *g, conflicts_t *c, output_t a, output_t b, vrx_region_t overlap)
 {
-	if (a.writer->node == b.writer->node || (terminal(a.result, overlap) && terminal(b.result, overlap)))
+	if (a.writer->node == b.writer->node || (terminal(g, a.result, overlap) && terminal(g, b.result, overlap)))
 		return vrx_logical_fail("ambiguous writes to shared storage", owner(g, a.writer), a.result->version->id,
 		owner(g, b.writer), b.result->version->id);
 	if (c->count == c->capacity) {
@@ -243,28 +234,28 @@ static bool conflict(vrx_analysis_t *g, conflicts_t *c, output_t a, output_t b, 
 	return true;
 }
 
-static bool shared(vrx_analysis_t *g, conflicts_t *c, const result_t *a, const result_t *b)
+static bool shared(vrx_analysis_t *g, conflicts_t *c, const vrx_result_t *a, const vrx_result_t *b)
 {
 	/* A value already present at entry always precedes a produced value. */
 	if (a->version->origin != VRX_PRODUCED) {
-		const result_t *swap = a;
-		a                    = b;
-		b                    = swap;
+		const vrx_result_t *swap = a;
+		a                        = b;
+		b                        = swap;
 	}
-	for (const use_t *x = a->writers; x; x = x->next) {
+	for (const vrx_use_t *x = a->writers; x; x = x->next) {
 		if (!g->nodes[x->node].live)
 			continue;
 		if (b->version->origin != VRX_PRODUCED) {
 			vrx_region_t overlap = vrx_region_intersection(x->access->range, b->version->extent);
 			if (!overlap.kind)
 				continue;
-			if (terminal(b, overlap))
+			if (terminal(g, b, overlap))
 				return vrx_logical_fail("overwrite of initialized root", owner(g, x), a->version->id, NULL, b->version->id);
 			if (!protect(g, b, x, overlap))
 				return false;
 			continue;
 		}
-		for (const use_t *y = b->writers; y; y = y->next) {
+		for (const vrx_use_t *y = b->writers; y; y = y->next) {
 			if (!g->nodes[y->node].live)
 				continue;
 			vrx_region_t overlap = vrx_region_intersection(x->access->range, y->access->range);
@@ -296,7 +287,7 @@ static bool resolve(vrx_analysis_t *g, conflicts_t *c)
 			reuse_t  p   = c->pairs[i];
 			output_t old = p.a, next = p.b;
 			bool     ab = precedes(g, p.a, p.b), ba = precedes(g, p.b, p.a);
-			bool     last_a = terminal(p.a.result, p.overlap), last_b = terminal(p.b.result, p.overlap);
+			bool     last_a = terminal(g, p.a.result, p.overlap), last_b = terminal(g, p.b.result, p.overlap);
 			if ((ab && last_a) || (ba && last_b))
 				return vrx_logical_fail("overwrite of preserved root", owner(g, p.a.writer), p.a.result->version->id, owner(g, p.b.writer), p.b.result->version->id);
 			if (ba || last_a || (!ab && !last_b && vrx_graph_reaches(g, p.b.writer->node, p.a.writer->node))) {
@@ -327,7 +318,10 @@ static uint32_t start(vrx_region_t r)
 
 static int compare(const void *x, const void *y)
 {
-	vrx_region_t a = ((const result_t *)x)->version->extent, b = ((const result_t *)y)->version->extent;
+	const vrx_version_t *vx = ((const vrx_result_t *)x)->version, *vy = ((const vrx_result_t *)y)->version;
+	if (vx->slot != vy->slot)
+		return vx->slot < vy->slot ? -1 : 1;
+	vrx_region_t a = vx->extent, b = vy->extent;
 	if (a.kind != b.kind)
 		return a.kind < b.kind ? -1 : 1;
 	if (vrx_region_backing(a) != vrx_region_backing(b))
@@ -337,19 +331,17 @@ static int compare(const void *x, const void *y)
 
 /* The logical name index is no longer needed here. Visit only versions
  * of the same allocation whose byte or mip intervals can intersect. */
-static bool storage(vrx_analysis_t *g, result_t *results, conflicts_t *c)
+static bool storage(vrx_analysis_t *g, vrx_result_t *results, conflicts_t *c)
 {
 	uint32_t n = g->logical->desc->version_count;
-	if (n)
-		qsort(results, n, sizeof(*results), compare);
 	for (uint32_t i = 0; i < n; ++i) {
 		vrx_region_t a = results[i].version->extent;
-		if (!vrx_region_backing(a))
+		if (!results[i].version->slot && !vrx_region_backing(a))
 			continue;
 		uint32_t end = start(a) + (a.kind == VRX_BUFFER_RANGE ? a.buffer.byte_size : a.texture.mip_count);
 		for (uint32_t j = i + 1; j < n; ++j) {
 			vrx_region_t b = results[j].version->extent;
-			if (a.kind != b.kind || vrx_region_backing(a) != vrx_region_backing(b) || start(b) >= end)
+			if (!vrx_same_storage(results[i].version, results[j].version) || start(b) >= end)
 				break;
 			if (vrx_region_intersection(a, b).kind && !shared(g, c, results + i, results + j))
 				return false;
@@ -358,36 +350,61 @@ static bool storage(vrx_analysis_t *g, result_t *results, conflicts_t *c)
 	return resolve(g, c);
 }
 
-bool vrx_graph_dependencies(vrx_analysis_t *g)
+bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t choice_count)
 {
 	const vrx_logical_desc_t *d     = g->logical->desc;
 	size_t                    count = 0;
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		size_t n = g->logical->groups[i].access_count;
-		if (n > SIZE_MAX / sizeof(use_t) - count)
+		if (n > SIZE_MAX / sizeof(vrx_use_t) - count)
 			return vrx_logical_fail("too many accesses", NULL, 0, NULL, 0);
 		count += n;
 	}
-	result_t   *results   = calloc(d->version_count, sizeof(*results));
-	use_t      *items     = calloc(count, sizeof(*items));
+	g->results = calloc(d->version_count, sizeof(*g->results));
+	g->items   = calloc(count, sizeof(*g->items));
+	if ((d->version_count && !g->results) || (count && !g->items))
+		return vrx_logical_fail("access index allocation failed", NULL, 0, NULL, 0);
+	if (!index_uses(g, g->results, g->items, choices, choice_count) || !coverage(g, g->results, &g->fragments))
+		return false;
+	if (d->version_count)
+		qsort(g->results, d->version_count, sizeof(*g->results), compare);
+	/* A symbolic slot identifies one allocation even on dead branches.
+	 * Physical handles already have separate namespaces by type. */
+	for (uint32_t i = 1; i < d->version_count; ++i) {
+		const vrx_version_t *a = g->results[i - 1].version, *b = g->results[i].version;
+		if (a->slot && a->slot == b->slot && a->extent.kind != b->extent.kind)
+			return vrx_logical_fail("incompatible storage slot", NULL, a->id, NULL, b->id);
+	}
+	return true;
+}
+
+/* Data flow and inherited reads are shared. Terminal ownership, live
+ * producers, bridges and storage constraints depend on the root set. */
+bool vrx_graph_select(vrx_analysis_t *g)
+{
+	const vrx_logical_desc_t *d = g->logical->desc;
+	for (uint32_t i = 0; i < d->work_count; ++i)
+		g->nodes[i].live = g->logical->groups[i].observable;
+	for (uint32_t i = 0; i < d->version_count; ++i) {
+		vrx_result_t *v = g->results + i;
+		if (v->roots)
+			for (vrx_use_t *w = v->writers; w; w = w->next)
+				if (terminal(g, v, w->access->range))
+					g->nodes[w->node].live = true;
+	}
 	conflicts_t conflicts = {0};
-	fragment_t *pool      = NULL;
-	bool        ok        = false;
-	if ((d->version_count && !results) || (count && !items)) {
-		vrx_logical_fail("access index allocation failed", NULL, 0, NULL, 0);
-		goto done;
-	}
-	if (!index_uses(g, results, items, &pool) || !coverage(g, results, &pool))
-		goto done;
-	ok = vrx_graph_cull(g) && storage(g, results, &conflicts);
-done:
-	while (pool) {
-		fragment_t *next = pool->next;
-		free(pool);
-		pool = next;
-	}
+	bool        ok        = vrx_graph_cull(g) && storage(g, g->results, &conflicts);
 	free(conflicts.pairs);
-	free(results);
-	free(items);
 	return ok;
+}
+
+void vrx_graph_free_uses(vrx_analysis_t *g)
+{
+	while (g->fragments) {
+		fragment_t *next = g->fragments->next;
+		free(g->fragments);
+		g->fragments = next;
+	}
+	free(g->results);
+	free(g->items);
 }

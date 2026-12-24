@@ -298,7 +298,9 @@ thread for the reason, work labels and IDs and relevant version IDs.
 An undeclared version, missing binding selection or out-of-extent read fails
 during expansion. Additional shader accesses remain the caller's responsibility.
 
-Analysis validates every declared read, including dead branches. A produced
+Analysis validates every declared read, including dead branches. Color
+attachment loads require a produced version even if their group is dead.
+An imported color load reports the work ID and input version. A produced
 version permits disjoint writers. Each byte or mip, layer and aspect must
 have exactly one guaranteed source wherever read. For partial buffers,
 follow `previous` through just the gaps between guaranteed writes. A potential write
@@ -315,7 +317,9 @@ culled groups. Ordering alone never makes a group live. Cycles in declared
 order or data flow fail even when unreachable.
 
 Use the same backing identity for every version sharing an allocation.
-Unbacked versions have independent storage until assigned. Rebuild analysis
+A nonzero `slot` supplies an abstract identity in place of a handle. It
+can represent one buffer or one image across versions. A version with
+neither a slot nor a handle has independent storage until assigned. Rebuild analysis
 when the assignment changes. For overlapping live writes to different
 versions the graph requires a proven order from dependencies, explicit
 sequencing, explicit version ancestry or terminal output ownership. Otherwise the writes are ambiguous.
@@ -339,6 +343,76 @@ only. Each build ends the lifetime of its scratch on success or failure.
 Earlier results and their borrowed groups remain readable across another
 build until explicitly freed. Analysis issues no commands and changes no
 frame state.
+
+## Reusable execution plans
+
+At setup, call `vrx_plan_compile` with a [graph definition](include/vrx/vrx_plan.h).
+The compiler borrows the arrays and names only for that call. A successful
+plan owns immutable declarations, one schedule per enumerated root set
+(including an explicitly empty set), dependency reasons, access stages and ranges, copy boundaries
+and one physical pass per live render group. A failure in any choice
+rejects the definition. See `vrx_logical_error()`. The `sync` array pairs
+each live dependency with conservative source and destination stage masks.
+Each hazard includes all reads or writes on its corresponding side.
+Order-only edges carry zero masks. Native synchronization remains on the
+existing frame-local execution path.
+
+Use the logical work, phase, pass and edge contracts. Each version names
+a nonzero abstract storage slot. Clear all handles and frame-write fields.
+Equal slots share coordinates and storage. Distinct slots must remain
+independent. Entry values use `VRX_IMPORTED_INITIALIZED`, including inputs
+to be supplied by a joined upload. Produced values can inherit uncovered
+bytes from a previous version of the same slot. Use a single color slot,
+one whole frame color attachment per render group and no imported color
+loads, even in dead work. An image root must select the final stored color.
+
+Declare the union of permitted draw reads for each group. Leave its draw
+array empty. A live group keeps every declared input producer, even with
+zero draws. A clear or load followed by store guarantees initialization.
+Discard and potential writes cannot supply a read. Observable work survives
+every root choice. Concrete vertex, index, instance and sample selections
+belong only to each frame's recorded draws. Dispatch pipelines and group
+counts also belong to the frame. Declare compute storage in binding order,
+including any matching in-place reads after the writes.
+
+Declare a buffer rule per typed input version. Use zero layout ID and
+the vertex stride or index width for geometry, and the pipeline layout
+for vertex-stage instance reads. Raw copy and compute buffers may omit the
+rule when their lengths are fixed. Use fragment-stage sampled reads for
+borrowed image subresources. Render storage writes, explicit scratch,
+indirect commands and bounded compute outputs remain analysis-only.
+Copy and compute operands use word-aligned byte ranges. Export and readback
+roots for execution select produced versions.
+
+The buffer rule can also name an active byte length. A zero parameter
+means fixed size. A nonzero parameter selects a positive prefix up to the declared byte bound. Whole-version operands follow that
+length. Both ends of a parameterized copy must share the same parameter
+and maximum length. In-place compute inputs use the output offset, length
+and parameter. Explicit subranges
+stay fixed and must fit the current prefix. Replacements preserve layout
+and length parameters. A frame must preserve coverage, disjointness and
+all ordering proofs. Allocation size and device limits are separate checks.
+
+`vrx_plan_acquire` selects a zero-based choice and retains the revision
+for one frame. Release each frame once with `vrx_plan_frame_release`.
+To replace a plan, compile a new one, publish it for subsequent frames
+and drop the old owner with `vrx_plan_release`. Serialize publication and
+acquisition. Existing frames retain the old metadata until their last
+release. No frame handles, command bytes, generated tables, worker arenas
+or compiler scratch belong to a plan. These frames currently support
+selection and inspection. Dynamic recording and submission still use the
+frame-local API below.
+
+### Single-queue lifetimes
+
+Standalone inspection and reusable schedules report inclusive intervals
+per source version and region. Zero means entry, steps are one-based in
+live order and `live_count + 1` means exit. Count writes even if there is
+no reader. Split on different last readers, preserving mip, layer and
+aspect intersections. Attribute inherited bytes to the version supplying
+them, including at exit. Unused entry bytes and culled accesses contribute
+nothing. These are bounds at the declared extents. They confer no storage
+capacity, alias permission or fence completion.
 
 ## Graph compilation
 
@@ -400,9 +474,10 @@ Zero lengths select the remaining range. New draw inputs pin their managed
 bindings and named resident arrays pin their allocations at recording.
 The joined recording supports recompilation without any application tables.
 
-Compilation and `vrx_graph_build` share validation, dependency analysis,
-liveness and deterministic scheduling. Only the public result materializes
-sorted dependency pairs. Compilation takes the ordered live group indices
+Frame-local compilation, plans and `vrx_graph_build` share validation,
+dependency analysis, liveness and deterministic scheduling. Inspection and
+plans materialize sorted dependency pairs and lifetimes. Frame-local
+compilation takes the ordered live group indices
 and a flag on each copy with an outgoing order edge to live work. This
 includes order preserved through culled groups. An edge ending in dead
 work alone does not split a copy interval. Lowering consumes this temporary
@@ -991,6 +1066,8 @@ diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled sc
 including the [consumer-first visibility fixture](tests/support/variable_work.h).
 It compares public schedules with the compiler's compact projection for
 every graph build, including failures, live group identity and copy cuts.
+The [plan suite](tests/plans.c) compares each selection with fresh builds
+and exercises lifetime bounds, dead branches and retained earlier revisions.
 The portable device also verifies a zero-byte graph submission,
 [duplicate sequence rejection in dead work](tests/integration.c) and
 [copy boundaries across dead groups](tests/copies.c).

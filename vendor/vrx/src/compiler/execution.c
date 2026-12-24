@@ -1,0 +1,282 @@
+#include "execution.h"
+#include "../logical.h"
+#include "../resources/registry.h"
+#include "../resources/versions.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* Immutable arrays share one owner. Tracking blocks as they are created
+ * also makes partially constructed nested declarations safe to release. */
+typedef struct vrx_declarations {
+	struct vrx_declarations *next;
+	_Alignas(vrx_version_t) unsigned char data[];
+} block_t;
+
+static bool exhausted(void)
+{
+	return vrx_logical_fail("plan allocation failed", NULL, 0, NULL, 0);
+}
+
+static void *copy(vrx_execution_plan_t *p, const void *source, size_t count, size_t size)
+{
+	if (!count)
+		return NULL;
+	if (!source) {
+		vrx_logical_fail("missing declaration array", NULL, 0, NULL, 0);
+		return NULL;
+	}
+	if (count > (SIZE_MAX - sizeof(block_t)) / size) {
+		exhausted();
+		return NULL;
+	}
+	block_t *block = malloc(sizeof(*block) + count * size);
+	if (!block) {
+		exhausted();
+		return NULL;
+	}
+	block->next = p->storage;
+	p->storage  = block;
+	return memcpy(block->data, source, count * size);
+}
+
+#define COPY(array, n) copy(p, array, n, sizeof(*(array)))
+
+static bool capture(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
+{
+	vrx_graph_definition_t *out = &p->definition;
+	*out                        = *d;
+	vrx_work_t         *work    = COPY(d->work, d->work_count);
+	vrx_logical_pass_t *passes  = COPY(d->passes, d->pass_count);
+	vrx_root_set_t     *choices = COPY(d->choices, d->choice_count);
+	out->versions               = COPY(d->versions, d->version_count);
+	out->edges                  = COPY(d->edges, d->edge_count);
+	out->buffers                = COPY(d->buffers, d->buffer_count);
+	if ((d->version_count && !out->versions) || (d->edge_count && !out->edges) || (d->buffer_count && !out->buffers) ||
+	    (d->work_count && !work) || (d->pass_count && !passes) || !choices)
+		return false;
+	out->work    = work;
+	out->passes  = passes;
+	out->choices = choices;
+	for (uint32_t i = 0; i < d->version_count; ++i) {
+		const vrx_version_t     *v = out->versions + i;
+		const vrx_frame_write_t *f = &v->write;
+		if (!v->slot || !vrx_region_valid(v->extent) || vrx_region_backing(v->extent) || (v->origin != VRX_PRODUCED && v->origin != VRX_IMPORTED_INITIALIZED) ||
+		    f->ring || f->generation || f->revision || f->slot || f->request || f->source || f->initialized_bytes)
+			return vrx_logical_fail("expected abstract version", NULL, v->id, NULL, 0);
+	}
+	for (uint32_t i = 0; i < d->work_count; ++i) {
+		vrx_work_t *w = work + i;
+		if (w->dispatch || w->prefix || w->scratch_bytes || w->scratch_alignment ||
+		    (w->render && (w->render->draws || w->render->draw_count || w->render->attachment_count != 1)))
+			return vrx_logical_fail("invalid plan operation", w, 0, NULL, 0);
+		if (w->name && !(w->name = COPY(w->name, strlen(w->name) + 1)))
+			return false;
+		vrx_access_t *accesses = COPY(w->accesses, w->access_count);
+		if (w->access_count && !accesses)
+			return false;
+		/* Whole-version shorthand has no active range union member. */
+		for (uint32_t j = 0; j < w->access_count; ++j)
+			if (accesses[j].range.kind == VRX_WHOLE_VERSION)
+				accesses[j].range = (vrx_region_t){0};
+		w->accesses = accesses;
+		if (w->render) {
+			vrx_render_group_t *r = COPY(w->render, 1);
+			if (!r || !(r->attachments = COPY(r->attachments, 1)))
+				return false;
+			w->render = r;
+		}
+	}
+	for (uint32_t i = 0; i < d->pass_count; ++i) {
+		vrx_logical_pass_t  *pass   = passes + i;
+		vrx_logical_phase_t *phases = COPY(pass->phases, pass->phase_count);
+		if (pass->phase_count && !phases)
+			return false;
+		pass->phases = phases;
+		for (uint32_t j = 0; j < pass->phase_count; ++j) {
+			vrx_logical_phase_t *phase = phases + j;
+			phase->groups              = COPY(phase->groups, phase->group_count);
+			if (phase->group_count && !phase->groups)
+				return false;
+		}
+	}
+	for (uint32_t i = 0; i < d->choice_count; ++i) {
+		choices[i].roots = COPY(choices[i].roots, choices[i].count);
+		if (choices[i].count && !choices[i].roots)
+			return false;
+	}
+	p->desc = (vrx_logical_desc_t){.versions = out->versions, .version_count = d->version_count, .passes = passes, .pass_count = d->pass_count, .work = work, .work_count = d->work_count, .edges = out->edges, .edge_count = d->edge_count};
+	return true;
+}
+#undef COPY
+
+/* An order cut alone requires no memory barrier. Combine the read and
+ * write scopes of every hazard carried by a pair, including in-place work. */
+static bool synchronization(const vrx_execution_plan_t *p, vrx_plan_schedule_t *s)
+{
+	const vrx_graph_t *g = s->graph;
+	if (!g->dependency_count)
+		return true;
+	typedef struct {
+		uint32_t reads, writes;
+	} stages_t;
+	stages_t        *stages = calloc(p->desc.work_count, sizeof(*stages));
+	vrx_plan_sync_t *sync   = calloc(g->dependency_count, sizeof(*sync));
+	if (!stages || !sync) {
+		free(stages);
+		free(sync);
+		return exhausted();
+	}
+	for (uint32_t i = 0; i < g->live_count; ++i) {
+		const vrx_work_group_t *group = g->schedule[i];
+		stages_t               *scope = stages + (group - p->logical->groups);
+		for (size_t j = 0; j < group->access_count; ++j) {
+			const vrx_access_t *a = group->accesses + j;
+			if (a->intent == VRX_READ)
+				scope->reads |= 1u << a->stage;
+			else
+				scope->writes |= 1u << a->stage;
+		}
+	}
+	for (size_t i = 0; i < g->dependency_count; ++i) {
+		vrx_dependency_t dep = g->dependencies[i];
+		stages_t         a   = stages[vrx_work_index(p->logical, dep.before)];
+		stages_t         b   = stages[vrx_work_index(p->logical, dep.after)];
+		if (dep.reasons & VRX_DEP_WAR)
+			sync[i].source |= a.reads;
+		if (dep.reasons & (VRX_DEP_RAW | VRX_DEP_WAW))
+			sync[i].source |= a.writes;
+		if (dep.reasons & VRX_DEP_RAW)
+			sync[i].destination |= b.reads;
+		if (dep.reasons & (VRX_DEP_WAR | VRX_DEP_WAW))
+			sync[i].destination |= b.writes;
+	}
+	free(stages);
+	s->sync = sync;
+	return true;
+}
+
+static bool physical(vrx_execution_plan_t *p, uint32_t choice)
+{
+	const vrx_execution_t *execution = p->executions[choice];
+	vrx_plan_schedule_t   *s         = p->schedules + choice;
+	s->graph                         = p->graphs[choice];
+	if (!synchronization(p, s))
+		return false;
+	uint32_t count = 0;
+	for (uint32_t i = 0; i < execution->count; ++i)
+		count += p->desc.work[execution->steps[i].group].kind == VRX_WORK_RENDER;
+	vrx_plan_pass_t *passes = calloc(count, sizeof(*passes));
+	if (count && !passes)
+		return exhausted();
+	s->passes               = passes;
+	vrx_version_id_t stored = 0;
+	for (uint32_t i = 0; i < execution->count; ++i) {
+		const vrx_work_group_t *group = p->logical->groups + execution->steps[i].group;
+		if (group->work->kind != VRX_WORK_RENDER)
+			continue;
+		vrx_plan_pass_t *pass = passes + s->pass_count++;
+		*pass                 = (vrx_plan_pass_t){.step = i + 1, .work = group->work->id, .order = group->order};
+		if (!vrx_physical_color(group->work, &stored, &pass->color))
+			return false;
+	}
+	vrx_root_set_t set = p->definition.choices[choice];
+	for (uint32_t i = 0; i < set.count; ++i) {
+		vrx_version_id_t     id = set.roots[i].version;
+		const vrx_version_t *v  = p->desc.versions + vrx_version_index(p->logical, id);
+		if (v->origin != VRX_PRODUCED || (v->extent.kind == VRX_TEXTURE_RANGE && id != stored))
+			return vrx_logical_fail("unavailable frame output", NULL, id, NULL, stored);
+	}
+	return true;
+}
+
+static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
+{
+	if (!capture(p, d))
+		return false;
+	p->logical = vrx_logical_build(&p->desc);
+	if (!p->logical || !vrx_graph_check_definition(&p->definition, p->logical))
+		return false;
+	uint32_t n    = d->choice_count;
+	p->graphs     = calloc(n, sizeof(*p->graphs));
+	p->executions = calloc(n, sizeof(*p->executions));
+	p->schedules  = calloc(n, sizeof(*p->schedules));
+	if (!p->graphs || !p->executions || !p->schedules)
+		return exhausted();
+	if (!vrx_graph_project(p->logical, p->definition.choices, n, p->graphs, p->executions))
+		return false;
+	p->published = n;
+	for (uint32_t i = 0; i < n; ++i)
+		if (!physical(p, i))
+			return false;
+	p->revision = vrx_next_generation();
+	return p->revision || vrx_logical_fail("plan revision exhausted", NULL, 0, NULL, 0);
+}
+
+vrx_execution_plan_t *vrx_plan_compile(const vrx_graph_definition_t *definition)
+{
+	vrx_logical_clear();
+	if (!definition || !definition->choice_count || definition->work_count > UINT16_MAX + 1u) {
+		vrx_logical_fail("invalid graph definition", NULL, 0, NULL, 0);
+		return NULL;
+	}
+	vrx_execution_plan_t *p = calloc(1, sizeof(*p));
+	if (!p) {
+		exhausted();
+		return NULL;
+	}
+	atomic_init(&p->references, 1);
+	if (!compile(p, definition)) {
+		vrx_plan_release(p);
+		return NULL;
+	}
+	return p;
+}
+
+const vrx_graph_definition_t *vrx_plan_definition(const vrx_execution_plan_t *p)
+{
+	return &p->definition;
+}
+
+vrx_plan_frame_t vrx_plan_acquire(vrx_execution_plan_t *p, uint32_t choice)
+{
+	if (!p || choice >= p->definition.choice_count) {
+		vrx_logical_fail("unsupported root choice", NULL, 0, NULL, 0);
+		return (vrx_plan_frame_t){0};
+	}
+	uint32_t refs = atomic_load_explicit(&p->references, memory_order_relaxed);
+	do {
+		if (refs == UINT32_MAX) {
+			vrx_logical_fail("plan reference limit", NULL, 0, NULL, 0);
+			return (vrx_plan_frame_t){0};
+		}
+	} while (!atomic_compare_exchange_weak_explicit(&p->references, &refs, refs + 1, memory_order_relaxed, memory_order_relaxed));
+	return (vrx_plan_frame_t){p, p->revision, choice, p->schedules + choice};
+}
+
+void vrx_plan_frame_release(vrx_plan_frame_t *frame)
+{
+	vrx_plan_release(frame->plan);
+	*frame = (vrx_plan_frame_t){0};
+}
+
+void vrx_plan_release(vrx_execution_plan_t *p)
+{
+	if (!p || atomic_fetch_sub_explicit(&p->references, 1, memory_order_acq_rel) != 1)
+		return;
+	for (uint32_t i = 0; i < p->published; ++i) {
+		vrx_graph_free(p->graphs[i]);
+		free(p->executions[i]);
+		free((void *)p->schedules[i].passes);
+		free((void *)p->schedules[i].sync);
+	}
+	free(p->schedules);
+	free(p->graphs);
+	free(p->executions);
+	vrx_logical_free(p->logical);
+	while (p->storage) {
+		block_t *next = p->storage->next;
+		free(p->storage);
+		p->storage = next;
+	}
+	free(p);
+}

@@ -17,3 +17,5 @@ uint32_t vrx_version_index(const vrx_logical_t *logical, vrx_version_id_t id);
 void vrx_logical_clear(void);
 bool vrx_logical_fail(const char *reason, const vrx_work_t *a, vrx_version_id_t x,
 const vrx_work_t *b, vrx_version_id_t y);
+
+bool vrx_check_roots(const vrx_logical_t *logical, const vrx_root_t *roots, uint32_t count);

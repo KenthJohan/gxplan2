@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.1.1 Compile a reusable plan
+
+Verified 2026-12-24 in the working tree following `e4089be`. [Contracts](vendor/vrx/README.md#reusable-execution-plans) · [Plan tests](vendor/vrx/tests/plans.c) · [Verification and controls](docs/benchmarks/plans.md)
+
+One build owns the stable declarations, validates every branch and produces a schedule per declared root set. Fresh analysis matched live order, dependencies, copy cuts, diagnostics and single-queue lifetimes. Independent expectations covered 648 partial updates, interleaved views and texture subresources. Imported color loads fail before culling with work and version IDs. Order through dead work and observable effects survive selection. Empty draw lists conservatively retain declared inputs. Only guaranteed writes initialize values.
+
+Each revision retains compact steps, synchronization scopes and one physical pass per live render group. Frames kept their selections through declaration release, further compilation, replacement and owner release. The [frame-local audit](docs/benchmarks/plans.md#frame-local-regression-checks) preserved successful execution outputs. Frames currently select metadata only. [8.1.2](TODO.md#812-populate-dynamic-draw-lists) adds dynamic recording and execution. Reuse cost, pooling and merging remain open.
+
 ## 7I. Readable render graph API and Flecs example
 
 Verified 2026-12-24 in the working tree following `a5b6994` against unchanged `92c15e2`. [Contract](vendor/vrx/README.md#graph-compilation) · [Example](examples/flecs_render_graph/src/graph.c) · [Shared checks](docs/benchmarks/recording.md#shared-checks)

@@ -1,4 +1,6 @@
 #include "submission.h"
+#include "lifetimes.h"
+#include "../src/recording/graph.h"
 #include "../src/compiler/plan.h"
 #include "../src/backend/internal.h"
 #include <pthread.h>
@@ -123,6 +125,16 @@ static void substituted_index(vrx_backend_t *b, vrx_t2cmd_list_t *list)
 	assert(!vrx_validate_commands(b, list, &checked) && gpu.mapped);
 }
 
+static void view_lifetimes(const vrx_frame_t *frame)
+{
+	vrx_logical_t *l = vrx_expand_recording(frame->recording->joined);
+	assert(l);
+	vrx_graph_t *g = vrx_graph_build(l);
+	check_views(g);
+	vrx_graph_free(g);
+	vrx_logical_free(l);
+}
+
 static void views(bool adjacent)
 {
 	vrx_backend_t b;
@@ -170,6 +182,7 @@ static void views(bool adjacent)
 	assert(vrx_buffer_release(b.resources, unused) && vrx_buffer_release(b.resources, vertices) && vrx_buffer_release(b.resources, indices));
 	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
 	check_order(&ref, false);
+	view_lifetimes(&frame);
 	substituted_index(&b, &ref);
 	vrx_version_t generated;
 	assert(vrx_upload_version(&ref, 1, 10, &generated));

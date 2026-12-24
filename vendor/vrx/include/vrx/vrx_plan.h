@@ -1,0 +1,103 @@
+#pragma once
+/** @file
+ * @brief Reusable graph structure, compiled schedules and revision ownership.
+ */
+#include "vrx/vrx_graph.h"
+
+/** @brief A supported combination of terminal reads. Effects are always live. */
+typedef struct {
+	const vrx_root_t *roots; /**< Whole versions selected together. */
+	uint32_t          count; /**< Zero for effects only. */
+} vrx_root_set_t;
+
+/** @brief Optional buffer contract. Omitted versions are fixed-size raw bytes. */
+typedef struct {
+	vrx_version_id_t version;          /**< Buffer version ID. */
+	vrx_layout_t     layout;           /**< Array interpretation, zero for raw bytes. */
+	uint32_t         length_parameter; /**< Equal nonzero IDs share a frame-supplied active byte length. */
+} vrx_plan_buffer_t;
+
+/** @brief Borrowed setup data. Use abstract slots and handle-free ranges.
+ * Render accesses bound a variable draw list. Leave concrete draws, frame
+ * writes, dispatch commands and analysis-only prefix outputs absent.
+ */
+typedef struct {
+	const vrx_version_t      *versions;      /**< Produced and initialized versions. */
+	uint32_t                  version_count; /**< Number of versions. */
+	const vrx_logical_pass_t *passes;        /**< Ordered phase membership. */
+	uint32_t                  pass_count;    /**< Number of passes. */
+	const vrx_work_t         *work;          /**< Stable operations, effects, accesses and color actions. */
+	uint32_t                  work_count;    /**< Number of groups, at most 65536. */
+	const vrx_edge_t         *edges;         /**< Additional required order. */
+	uint32_t                  edge_count;    /**< Number of edges. */
+	const vrx_plan_buffer_t  *buffers;       /**< Layout and range parameters keyed by version. */
+	uint32_t                  buffer_count;  /**< Number of buffer contracts. */
+	const vrx_root_set_t     *choices;       /**< All legal terminal selections. */
+	uint32_t                  choice_count;  /**< At least one choice. */
+} vrx_graph_definition_t;
+
+/** @brief One physical pass in a compiled single-queue schedule. */
+typedef struct {
+	uint32_t               step;  /**< One-based live step. */
+	vrx_work_id_t          work;  /**< Logical render group. */
+	vrx_phase_order_t      order; /**< Draw ordering within this group. */
+	vrx_color_attachment_t color; /**< Load, store and clear values. */
+} vrx_plan_pass_t;
+
+/** @brief Conservative pipeline scopes for one live dependency.
+ * Use one bit per vrx_stage_t. Pure order constraints have zero scopes.
+ */
+typedef struct {
+	uint32_t source;      /**< Earlier stages participating in a memory hazard. */
+	uint32_t destination; /**< Later stages waiting for them. */
+} vrx_plan_sync_t;
+
+/** @brief Immutable schedule for one root choice. */
+typedef struct {
+	const vrx_graph_t     *graph;      /**< Live accesses, dependencies and lifetime bounds. */
+	const vrx_plan_sync_t *sync;       /**< One scope pair per graph dependency, in the same order. */
+	const vrx_plan_pass_t *passes;     /**< Physical passes in execution order. */
+	uint32_t               pass_count; /**< One per live render group. */
+} vrx_plan_schedule_t;
+
+/** @brief Owned immutable plan revision. */
+typedef struct vrx_execution_plan vrx_execution_plan_t;
+
+/** @brief One retained selection. Treat as read-only and do not copy.
+ * The instance owns no mapped resources or recorded commands.
+ */
+typedef struct {
+	vrx_execution_plan_t      *plan;     /**< Retained owner, null on failed acquisition. */
+	uint64_t                   revision; /**< Stable across selections of the same plan. */
+	uint32_t                   choice;   /**< Index of the selected root set. */
+	const vrx_plan_schedule_t *schedule; /**< Borrowed until frame release. */
+} vrx_plan_frame_t;
+
+/** @brief Setup. Validate all branches and compile all root choices.
+ * @param definition Borrowed only for this call.
+ * @return Owned revision or NULL. See vrx_logical_error.
+ */
+vrx_execution_plan_t *vrx_plan_compile(const vrx_graph_definition_t *definition);
+
+/** @brief Inspect all declarations, including dead groups and buffer parameters.
+ * @param plan A retained revision.
+ * @return Immutable definition borrowed for the revision's lifetime.
+ */
+const vrx_graph_definition_t *vrx_plan_definition(const vrx_execution_plan_t *plan);
+
+/** @brief Frame boundary. Select a schedule without rebuilding the graph.
+ * @param plan An owned revision.
+ * @param choice Zero-based root choice.
+ * @return Independently retained instance or a zero instance on failure.
+ */
+vrx_plan_frame_t vrx_plan_acquire(vrx_execution_plan_t *plan, uint32_t choice);
+
+/** @brief Release and clear a joined frame selection.
+ * @param frame Instance returned by vrx_plan_acquire.
+ */
+void vrx_plan_frame_release(vrx_plan_frame_t *frame);
+
+/** @brief Drop the application reference. Outstanding instances remain valid.
+ * @param plan Result of vrx_plan_compile or NULL.
+ */
+void vrx_plan_release(vrx_execution_plan_t *plan);

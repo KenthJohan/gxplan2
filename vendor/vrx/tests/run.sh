@@ -14,6 +14,9 @@ echo "logical declarations passed"
 cc "${flags[@]}" tests/graph.c "${sources[@]}" -o "$build/graph"
 "$build/graph"
 echo "graph dependencies and liveness passed"
+cc "${flags[@]}" tests/plans.c "${sources[@]}" -o "$build/plans"
+"$build/plans"
+echo "reusable plans, lifetime intervals and revision ownership passed"
 if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)

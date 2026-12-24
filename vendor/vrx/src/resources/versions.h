@@ -14,3 +14,10 @@ static inline uint64_t vrx_region_backing(vrx_region_t r)
 
 /* Validated coordinates in the same version or allocation. Zero kind means empty. */
 vrx_region_t vrx_region_intersection(vrx_region_t a, vrx_region_t b);
+
+static inline bool vrx_same_storage(const vrx_version_t *a, const vrx_version_t *b)
+{
+	if (a->extent.kind != b->extent.kind || a->slot != b->slot)
+		return false;
+	return a->slot || (vrx_region_backing(a->extent) && vrx_region_backing(a->extent) == vrx_region_backing(b->extent));
+}

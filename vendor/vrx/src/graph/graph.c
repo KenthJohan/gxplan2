@@ -1,6 +1,6 @@
 #include "internal.h"
-#include "execution.h"
 #include <stdlib.h>
+#include <string.h>
 
 static bool exhausted(void)
 {
@@ -184,9 +184,7 @@ static bool bridge(vrx_analysis_t *g, uint32_t after)
 
 bool vrx_graph_cull(vrx_analysis_t *g)
 {
-	uint32_t count;
-	if (!order(g, false, &count))
-		return false;
+	uint32_t count = g->logical->desc->work_count;
 	while (count) {
 		uint32_t i = g->order[--count];
 		if (!g->nodes[i].live)
@@ -246,40 +244,23 @@ static vrx_graph_t *publish(vrx_analysis_t *g, uint32_t count)
 		else
 			deps[used++] = deps[i];
 	}
-	*graph = (vrx_graph_t){schedule, count, deps, used};
-	return graph;
-}
-
-/* Both consumers validate all work, including unreachable cycles. */
-static bool analyze(vrx_analysis_t *g, uint32_t *count)
-{
-	uint32_t n = g->logical->desc->work_count;
-	g->nodes   = calloc(n, sizeof(*g->nodes));
-	g->order   = calloc(n, sizeof(*g->order));
-	g->queue   = calloc(n, sizeof(*g->queue));
-	if (n && (!g->nodes || !g->order || !g->queue))
-		return exhausted();
-	return sequence(g) && vrx_graph_dependencies(g) && order(g, true, count);
-}
-
-static void release(vrx_analysis_t *g)
-{
-	free(g->nodes);
-	free(g->order);
-	free(g->queue);
-	free(g->arcs);
-}
-
-vrx_graph_t *vrx_graph_build(const vrx_logical_t *logical)
-{
-	if (!logical) {
-		vrx_logical_fail("missing logical declarations", NULL, 0, NULL, 0);
+	/* Do not retain duplicate arc capacity for the life of a plan. */
+	if (used < n) {
+		vrx_dependency_t *pairs = realloc(deps, used * sizeof(*pairs));
+		if (!pairs) {
+			free(deps);
+			free(schedule);
+			free(graph);
+			exhausted();
+			return NULL;
+		}
+		deps = pairs;
+	}
+	*graph = (vrx_graph_t){.schedule = schedule, .live_count = count, .dependencies = deps, .dependency_count = used};
+	if (!vrx_graph_lifetimes(g, graph)) {
+		vrx_graph_free(graph);
 		return NULL;
 	}
-	vrx_analysis_t g = {.logical = logical};
-	uint32_t       count;
-	vrx_graph_t   *graph = analyze(&g, &count) ? publish(&g, count) : NULL;
-	release(&g);
 	return graph;
 }
 
@@ -297,25 +278,97 @@ static bool order_after(const vrx_analysis_t *g, uint32_t node)
 	return false;
 }
 
+static vrx_execution_t *compact(const vrx_analysis_t *g, uint32_t count)
+{
+	/* Frame and plan declarations cap the table at 65,536 operations. */
+	vrx_execution_t *result = malloc(sizeof(*result) + count * sizeof(*result->steps));
+	if (!result) {
+		exhausted();
+		return NULL;
+	}
+	result->count = count;
+	for (uint32_t i = 0; i < count; ++i) {
+		uint32_t group   = g->order[i];
+		result->steps[i] = (vrx_step_t){group, order_after(g, group)};
+	}
+	return result;
+}
+
+bool vrx_graph_project(const vrx_logical_t *logical, const vrx_root_set_t *choices, uint32_t count,
+vrx_graph_t **graphs, vrx_execution_t **executions)
+{
+	vrx_analysis_t g = {.logical = logical};
+	uint32_t       n = logical->desc->work_count, live, done = 0;
+	g.nodes        = calloc(n, sizeof(*g.nodes));
+	g.queue        = calloc(n, sizeof(*g.queue));
+	g.order        = calloc(n, sizeof(*g.order));
+	uint32_t *base = count > 1 ? calloc(n, sizeof(*base)) : NULL;
+	if (n && (!g.nodes || !g.queue || !g.order || (count > 1 && !base))) {
+		exhausted();
+		goto finish;
+	}
+	if (!sequence(&g) || !vrx_graph_dependencies(&g, choices, count) || !order(&g, false, &live))
+		goto finish;
+
+	/* Preserve the topological order of the entire graph, even dead
+	 * branches. Only arcs appended after this point are choice-specific. */
+	size_t structural = g.count;
+	if (count > 1 && n)
+		memcpy(base, g.order, n * sizeof(*base));
+	for (; done < count; ++done) {
+		g.choice = done;
+		if (done && n) {
+			while (g.count > structural) {
+				vrx_arc_t a                = g.arcs[--g.count];
+				g.nodes[a.before].outgoing = a.outgoing;
+				g.nodes[a.after].incoming  = a.incoming;
+			}
+			memcpy(g.order, base, n * sizeof(*base));
+		}
+		if (!vrx_graph_select(&g) || !order(&g, true, &live))
+			break;
+		if (graphs && !(graphs[done] = publish(&g, live)))
+			break;
+		if (executions && !(executions[done] = compact(&g, live))) {
+			if (graphs)
+				vrx_graph_free(graphs[done]);
+			break;
+		}
+	}
+finish:
+	free(base);
+	vrx_graph_free_uses(&g);
+	free(g.nodes);
+	free(g.order);
+	free(g.queue);
+	free(g.arcs);
+	if (done == count)
+		return true;
+	for (uint32_t i = 0; i < done; ++i) {
+		if (graphs)
+			vrx_graph_free(graphs[i]);
+		if (executions)
+			free(executions[i]);
+	}
+	return false;
+}
+
+vrx_graph_t *vrx_graph_build(const vrx_logical_t *logical)
+{
+	if (!logical) {
+		vrx_logical_fail("missing logical declarations", NULL, 0, NULL, 0);
+		return NULL;
+	}
+	vrx_root_set_t choice = {logical->desc->roots, logical->desc->root_count};
+	vrx_graph_t   *graph;
+	return vrx_graph_project(logical, &choice, 1, &graph, NULL) ? graph : NULL;
+}
+
 vrx_execution_t *vrx_execution_build(const vrx_logical_t *logical)
 {
-	vrx_analysis_t   g      = {.logical = logical};
-	vrx_execution_t *result = NULL;
-	uint32_t         count;
-	if (analyze(&g, &count)) {
-		/* Frame begin limits the work table to 65,536 operations. */
-		result = malloc(sizeof(*result) + count * sizeof(*result->steps));
-		if (result) {
-			result->count = count;
-			for (uint32_t i = 0; i < count; ++i) {
-				uint32_t group   = g.order[i];
-				result->steps[i] = (vrx_step_t){group, order_after(&g, group)};
-			}
-		} else
-			exhausted();
-	}
-	release(&g);
-	return result;
+	vrx_root_set_t   choice = {logical->desc->roots, logical->desc->root_count};
+	vrx_execution_t *execution;
+	return vrx_graph_project(logical, &choice, 1, NULL, &execution) ? execution : NULL;
 }
 
 void vrx_graph_free(vrx_graph_t *graph)
@@ -324,5 +377,6 @@ void vrx_graph_free(vrx_graph_t *graph)
 		return;
 	free((void *)graph->schedule);
 	free((void *)graph->dependencies);
+	free((void *)graph->lifetimes);
 	free(graph);
 }

@@ -1,0 +1,28 @@
+frame=1 input=3 draws=3 batches=0 instances=34 pipelines=2 materials=2 buffers=5 requests=5 copies=5 useful_B=226 transfer_B=228 peak_B=1592 t2_B=460 t1_B=296 gather_ns=410 partition_ns=130 sort_ns=511 batch_ns=651 resolve_ns=221 validate_ns=1273 allocate_ns=561 instance_ns=341 copy_ns=2795 emit_ns=2084 samplers=0 compile_ns=9538 cpu_ns=1163467
+frame=2 input=3 draws=2 batches=1 instances=34 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=226 transfer_B=228 peak_B=1420 t2_B=376 t1_B=296 gather_ns=150 partition_ns=110 sort_ns=391 batch_ns=190 resolve_ns=131 validate_ns=531 allocate_ns=281 instance_ns=220 copy_ns=491 emit_ns=701 samplers=0 compile_ns=3496 cpu_ns=1209493
+images=equal pixels=480000
+timestamp_device=NVIDIA GeForce RTX 5080
+frame=1 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=311 partition_ns=130 sort_ns=671 batch_ns=622 resolve_ns=250 validate_ns=1152 allocate_ns=470 instance_ns=281 copy_ns=761 emit_ns=1764 samplers=0 compile_ns=6923 cpu_ns=1556233
+frame=2 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=150 partition_ns=100 sort_ns=251 batch_ns=200 resolve_ns=130 validate_ns=481 allocate_ns=261 instance_ns=290 copy_ns=451 emit_ns=691 samplers=0 compile_ns=3306 cpu_ns=1709649
+frame=3 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=181 partition_ns=130 sort_ns=311 batch_ns=270 resolve_ns=160 validate_ns=561 allocate_ns=321 instance_ns=260 copy_ns=581 emit_ns=862 samplers=0 compile_ns=4007 cpu_ns=14415344
+frame=4 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=220 partition_ns=140 sort_ns=310 batch_ns=271 resolve_ns=170 validate_ns=582 allocate_ns=391 instance_ns=250 copy_ns=551 emit_ns=1012 samplers=0 compile_ns=4348 cpu_ns=5680250
+frame=5 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=201 partition_ns=140 sort_ns=331 batch_ns=300 resolve_ns=210 validate_ns=641 allocate_ns=311 instance_ns=300 copy_ns=632 emit_ns=881 samplers=0 compile_ns=4328 cpu_ns=6719554
+frame=6 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=180 partition_ns=140 sort_ns=311 batch_ns=270 resolve_ns=181 validate_ns=571 allocate_ns=321 instance_ns=270 copy_ns=592 emit_ns=881 samplers=0 compile_ns=4077 cpu_ns=16208540
+frame=7 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=181 partition_ns=130 sort_ns=612 batch_ns=270 resolve_ns=190 validate_ns=751 allocate_ns=401 instance_ns=250 copy_ns=581 emit_ns=872 samplers=0 compile_ns=4679 cpu_ns=16698887
+frame=8 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=180 partition_ns=130 sort_ns=301 batch_ns=361 resolve_ns=231 validate_ns=561 allocate_ns=320 instance_ns=251 copy_ns=641 emit_ns=852 samplers=0 compile_ns=4178 cpu_ns=33365375
+frame=9 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=391 partition_ns=130 sort_ns=571 batch_ns=491 resolve_ns=250 validate_ns=972 allocate_ns=441 instance_ns=261 copy_ns=731 emit_ns=1122 samplers=0 compile_ns=5941 cpu_ns=16071203
+frame=10 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=341 partition_ns=120 sort_ns=371 batch_ns=251 resolve_ns=240 validate_ns=561 allocate_ns=360 instance_ns=231 copy_ns=731 emit_ns=842 samplers=0 compile_ns=4398 cpu_ns=16555099
+frame=11 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=231 partition_ns=110 sort_ns=401 batch_ns=250 resolve_ns=220 validate_ns=501 allocate_ns=281 instance_ns=240 copy_ns=641 emit_ns=732 samplers=0 compile_ns=3917 cpu_ns=16915823
+frame=12 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=190 partition_ns=130 sort_ns=641 batch_ns=321 resolve_ns=251 validate_ns=922 allocate_ns=421 instance_ns=270 copy_ns=641 emit_ns=882 samplers=0 compile_ns=5159 cpu_ns=16452647
+gpu_frame=1 gpu_ns=10112 regions=3 bytes=148
+gpu_frame=2 gpu_ns=8544 regions=3 bytes=148
+gpu_frame=3 gpu_ns=9216 regions=3 bytes=148
+gpu_frame=4 gpu_ns=8896 regions=3 bytes=148
+gpu_frame=5 gpu_ns=9696 regions=3 bytes=148
+gpu_frame=6 gpu_ns=8736 regions=3 bytes=148
+gpu_frame=7 gpu_ns=8192 regions=3 bytes=148
+gpu_frame=8 gpu_ns=8832 regions=3 bytes=148
+gpu_frame=9 gpu_ns=9760 regions=3 bytes=148
+gpu_frame=10 gpu_ns=7968 regions=3 bytes=148
+gpu_frame=11 gpu_ns=8128 regions=3 bytes=148
+gpu_frame=12 gpu_ns=8768 regions=3 bytes=148

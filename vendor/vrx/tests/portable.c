@@ -135,6 +135,18 @@ int main(void)
 	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
 	assert(vrx_backend_submit(&b, &list) && !submissions && !mapped);
 	assert(b.outcome == VRX_FRAME_EMPTY);
+	vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	for (unsigned selected = 0; selected < 2; ++selected) {
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, color));
+		vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+		assert(vrx_graph_texture(e, 61, color));
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 39, .color = {.load = VRX_LOAD, .input = 61, .output = 62}}));
+		if (selected)
+			assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 62));
+		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		assert(strstr(vrx_logical_error(), "imported color load") && strstr(vrx_logical_error(), "#39") && strstr(vrx_logical_error(), "version 61"));
+		assert(mapped && vrx_backend_cancel(&b));
+	}
 	for (unsigned j = 0; j < 4; ++j) {
 		if (j == 3) {
 			fail_wait = true;

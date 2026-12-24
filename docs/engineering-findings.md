@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **7I graph recording**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.1.1 reusable plan compilation**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -15,8 +15,10 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 
 ## Which optimizations earned their place
 
-**Publish only what the consumer uses.** Public inspection needs sorted pairs
-and reasons. The compiler needs live indices and copy cuts. For [100k reads
+**Publish only what the consumer uses.** Public inspection needs sorted pairs,
+reasons and lifetime intervals. Frame-local compilation needs only live
+indices and copy cuts. [Reusable plans](benchmarks/plans.md#plan-and-lifetime-checks)
+retain both representations per root choice. For [100k reads
 of one dispatch output](benchmarks/execution.md#publication-and-frame-cost),
 compact publication lowered completed frame time from 18.19 to 14.47 ms on
 SDL and 17.76 to 14.43 ms on Vulkan on RTX. Builder scratch still peaked at
@@ -150,9 +152,11 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   the 10k resident graph to 0.77–0.78 ms CPU against 0.27 ms explicit on RTX.
   Both emit one draw. On Vulkan, [scheduling took 91 µs and resolution
   254 µs](benchmarks/recording.md#what-changed-inside-a-frame).
-  [Reusing a graph plan](architecture.md#target-compilation-pipeline) could
-  save structural work, but current bindings and ranges still require checks.
-  Measure cold builds and steady instantiation separately. Keep resolution
+  [Setup analysis](benchmarks/plans.md#plan-and-lifetime-checks) now shares
+  producer discovery across root choices. Only inherited regions extend
+  earlier lifetimes. Empty lists can keep extra producers live because
+  schedules cover all declared reads. Current bindings and ranges still
+  require checks. Measure cold builds and steady instantiation separately. Keep resolution
   separate from partitioning when comparing the
   [earlier 0.93 ms completed-frame gap](benchmarks/execution.md#live-work-and-entry-uploads).
   The default graph arena retains 512 KiB per worker. Small frames paid

@@ -53,6 +53,7 @@ typedef struct {
 typedef struct {
 	vrx_version_id_t  id;       /**< Stable result name. */
 	vrx_origin_t      origin;   /**< Specifies initialization. */
+	uint32_t          slot;     /**< Nonzero abstract storage identity for handle-free analysis or planning. */
 	vrx_region_t      extent;   /**< Bounds and optional backing. */
 	vrx_frame_write_t write;    /**< Only for host and generated writes. */
 	vrx_version_id_t  previous; /**< Partial buffer update. Inherit bytes outside explicit writes from this version. */

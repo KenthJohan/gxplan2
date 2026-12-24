@@ -1,7 +1,7 @@
 #include "plan.h"
 #include "../recording/graph.h"
 #include "../resources/compute.h"
-#include "../graph/execution.h"
+#include "execution.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -70,6 +70,17 @@ static bool reserve(vrx_schedule_t *s, uint32_t count)
 	return true;
 }
 
+bool vrx_physical_color(const vrx_work_t *work, vrx_version_id_t *stored, vrx_color_attachment_t *color)
+{
+	const vrx_attachment_t *a = work->render->attachments;
+	if (a->load == VRX_LOAD && a->input != *stored)
+		return vrx_logical_fail("selected attachment version is not stored", work, a->input, NULL, *stored);
+	*stored = a->store == VRX_STORE ? a->output : 0;
+	*color  = (vrx_color_attachment_t){.load = a->load, .store = a->store};
+	memcpy(color->clear, a->clear, sizeof(color->clear));
+	return true;
+}
+
 /* Preserve every live group at its exact index in the graph schedule. */
 static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r)
 {
@@ -108,12 +119,9 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 			op->dispatch = r->joined->dispatches[graph->steps[i].group];
 			continue;
 		}
-		const vrx_attachment_t *a = w->render->attachments;
-		if (a->load == VRX_LOAD && a->input != stored)
-			return vrx_logical_fail("selected attachment version is not stored", w, a->input, NULL, stored);
-		stored                       = a->store == VRX_STORE ? a->output : 0;
-		vrx_color_attachment_t color = {.load = a->load, .store = a->store};
-		memcpy(color.clear, a->clear, sizeof(color.clear));
+		vrx_color_attachment_t color;
+		if (!vrx_physical_color(w, &stored, &color))
+			return false;
 		op->render.work           = w->id;
 		op->render.color          = color;
 		s->graph_passes[passes]   = (vrx_pass_t){color, passes, 1};

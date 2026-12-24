@@ -27,14 +27,16 @@ flowchart TD
 
 Under `vendor/vrx/`, keep portable contracts separate from native setup.
 The [implemented modules](#current-recording-and-ordering) share one compiler.
-Reusable execution plans, lifetime analysis and transient pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
+[Reusable plans](../vendor/vrx/README.md#reusable-execution-plans) compile
+schedules and lifetimes at setup. Recording against these plans and transient
+pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
 
 ```text
 include/vrx.h           portable entry point
 include/vrx/            public contracts and backend-specific headers
 src/
   recording/            named graph inputs, logical descriptions and typed worker packets
-  graph/                dependencies, live order and future lifetime analysis
+  graph/                dependencies, live order and single-queue lifetime analysis
   compiler/             ordering, batching, physical planning and T2 emission
   resources/            identity, allocation, uploads and future transient pools
   backend/              common validation, submission and retirement
@@ -46,7 +48,7 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. Solid arrows show the implemented paths on one queue. Dashed arrows show [reusable plans](#target-compilation-pipeline) and the later [temporal scheduling experiment](#target-temporal-scheduling).
+Arrows show data and control flow. Solid arrows show the implemented paths on one queue. Dashed arrows show [dynamic plan execution](#target-compilation-pipeline) and the later [temporal scheduling experiment](#target-temporal-scheduling).
 
 ```mermaid
 flowchart TD
@@ -56,9 +58,10 @@ flowchart TD
     Workers -->|Joined graph recording| Logical[Versioned operations and accesses]
     App -->|Standalone analysis| Logical
     Logical --> Graph[Optional render graph analysis]
-    App -.-> Definition[Stable groups, versioned accesses and allowed roots]
-    Definition -.->|Compile on structural change| Plan[Immutable execution plan]
-    Plan -.-> Frame[Check current bindings and select live work]
+    App --> Definition[Stable groups, versioned accesses and allowed roots]
+    Definition -->|Compile on structural change| Plan[Immutable execution plan]
+    Plan --> Instance[Retain revision and select a schedule]
+    Instance -.-> Frame[Check current bindings and live work]
     Workers -.->|Dynamic draw lists and ranges| Frame
     Resources -.->|Current generation| Frame
     Frame -.->|Instantiated schedule| Compiler
@@ -140,9 +143,18 @@ flowchart LR
 
 ## Target compilation pipeline
 
-Today the [compiler](../vendor/vrx/src/compiler/graph.c) builds and frees a
-schedule for one joined recording. [Milestone 8.1](../TODO.md#81-execution-plans-and-lifetime-analysis)
-separates the structure of the graph from the contents of a frame. See the
+**Implemented.** [Frame-local compilation](../vendor/vrx/src/compiler/graph.c)
+builds and frees a schedule for one joined recording. At setup a separate
+[plan compiler](../vendor/vrx/src/compiler/execution.c) owns declarations
+and shares the same [graph analysis](#current-logical-declarations). It
+builds the producer edges once and projects each root set independently.
+A frame selection holds one reference to its immutable revision through
+release. Replacing the application reference leaves earlier selections
+intact. The [public contract](../vendor/vrx/README.md#reusable-execution-plans)
+defines range parameters, empty lists and ownership.
+
+**Target execution.** [8.1.2](../TODO.md#812-populate-dynamic-draw-lists)
+connects these selections to recording and submission. See the
 [target data flow](#target-system-architecture).
 
 | Lifetime | Owner and contents |
@@ -178,6 +190,7 @@ flowchart TD
     Frozen[Frozen reservations] -->|Analysis of a single compilation| Inputs
     Inputs --> Index[Index IDs and validate membership]
     Work --> Index
+    Definition[Owned plan declarations and abstract slots] --> Index
     Index --> Uses[Expand ranges and stage intents per work group]
     Views[Geometry, portable material views and attachments] --> Uses
     Prefix[Capacity, count and overflow contract] --> Uses
@@ -186,13 +199,16 @@ flowchart TD
     Gaps --> Coverage[Check disjoint producers and exact read coverage]
     Coverage --> Data[Add producer edges and required order]
     Data --> Validate[Check the entire logical graph for cycles]
-    Validate --> Live[Follow producer edges backwards from outputs and effects]
+    Validate -->|Per root choice| Live[Follow producer edges backwards from outputs and effects]
     Live --> Sequence[Preserve order across culled groups]
     Sequence --> Storage[Constrain live writers and readers of shared storage]
     Storage --> Schedule[Schedule the smallest ready work ID or report a cycle]
-    Schedule -->|Public analysis| Pairs[Live groups and sorted pairs with combined reasons]
+    Schedule -->|Inspection and plans| Pairs[Live groups and sorted pairs with combined reasons]
+    Pairs --> UsesBySource[Split source regions by first and last live step]
     Schedule -->|Compilation| Steps[Live group indices and copy merge boundaries]
-    Steps --> Execute[Lower live renders, copies and dispatches in order]
+    Steps -->|Frame-local| Execute[Lower live renders, copies and dispatches in order]
+    Steps -->|Plan| Retain[Retain schedule, physical passes and synchronization scopes]
+    UsesBySource -->|Plan| Retain
 ```
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
@@ -200,7 +216,10 @@ flowchart TD
 | [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
 | [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Trace inherited byte ranges, prove coverage per version, identify roots and order overlapping uses of a backing allocation |
 | [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Validate cycles, retain required producers, preserve group order and compute one deterministic live schedule |
-| [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Give the compiler the scheduled group indices and explicit copy boundaries without publishing dependency pairs |
+| [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
+| [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
+| [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Publish compact group indices and copy boundaries independently of inspection data |
+| [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, pass decisions and stage masks for each choice |
 | [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
 | [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
 | [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a joined host request or a frozen upload in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
@@ -212,10 +231,13 @@ overflow flag](../vendor/vrx/tests/support/variable_work.h). After culling,
 overlapping uses of the same allocation constrain reuse. Entry values must
 exist at entry and exported ranges must survive through exit.
 
-Public inspection publishes sorted pairs with combined reasons. The compiler
-receives only live indices and copy cuts, including order paths across dead
-groups. [Graph tests](../vendor/vrx/tests/graph.c) compare both projections.
-Explicit frames bypass analysis.
+Public inspection publishes sorted pairs with combined reasons and source
+lifetimes. Frame-local compilation requests only live indices and copy cuts,
+including order paths across dead groups. Reusable plans retain both
+projections. Their intervals include entry values and terminal uses on the
+single queue. Allocation capacity and fence retirement remain independent.
+[Graph tests](../vendor/vrx/tests/graph.c) and [plan tests](../vendor/vrx/tests/plans.c)
+compare these results. Explicit frames bypass analysis.
 
 ## Current recording and ordering
 
