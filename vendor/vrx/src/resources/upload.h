@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vrx/vrx_gring.h"
+#include "vrx/vrx_geometry.h"
 #include "vrx/vrx_logical.h"
 #include <stdatomic.h>
 
@@ -50,6 +51,13 @@ typedef struct {
 	uint32_t count, first, sequence;
 } vrx_selection_t;
 _Static_assert(sizeof(vrx_selection_t) == 16, "one selection per live indexed packet");
+
+/* Independent of encoded state changes, one per emitted graph draw. */
+typedef struct {
+	vrx_geometry_t geometry;
+	uint32_t       instances;
+	uint16_t       pipeline, material;
+} vrx_frozen_draw_t;
 
 typedef struct {
 	uint32_t owners;
@@ -115,6 +123,8 @@ struct vrx_upload_plan {
 	vrx_instance_owner_t *owners;
 	vrx_selection_t      *selections;
 	uint32_t              selection_count, selection_capacity;
+	vrx_frozen_draw_t    *draws;
+	uint32_t              draw_count, draw_capacity;
 	/* Only the producer prefix may need a stable permutation. Compiler
 	 * tables are already the final storage suffix in both orders. */
 	uint32_t           *order;

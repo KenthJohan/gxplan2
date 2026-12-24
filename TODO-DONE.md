@@ -4,13 +4,23 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.1.2 Populate dynamic draw lists
+
+Verified 2026-12-24 in the working tree following `c0d7f22`. [Contracts](vendor/vrx/README.md#reusable-execution-plans) · [Verification and controls](docs/benchmarks/dynamic-lists.md)
+
+Each frame retains a plan choice and a fresh slot generation. Exclusive workers append zero or more draws per group in their arenas. The join validates layouts, generations, active ranges, coverage, sharing and current selections before culling. A read growing across an overwrite failed unless setup already ordered the reader first. Empty lists preserved live clears and effects. Cancellation, skips, empty and failed frames, stale handles, compatible growth, replacement and delayed fences across all three slots preserved earlier bindings and later reuse.
+
+Both paths share ordering, batching, table generation, emission and submission. Both backends and modes rejected swapped IDs, valid vertex offsets across copies and dispatches, and [indexed substitutions](docs/benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. Restored commands succeeded. Split, combined and parallel cases passed. The [Flecs example](examples/flecs_render_graph/) compiled once through population, projection, arrow range, dispatch and root changes. [Window and title checks](docs/benchmarks/dynamic-lists.md#window-and-title-checks) matched fresh recording and verified the cancellation error.
+
+The independent geometry check adds 56 B per emitted graph draw on x86-64. Sharing checks compare declared version pairs. [8.1.3](TODO.md#813-verify-reuse-and-measure-frame-cost) retains the cost and reuse comparison. Merging and pooling remain open.
+
 ## 8.1.1 Compile a reusable plan
 
 Verified 2026-12-24 in the working tree following `e4089be`. [Contracts](vendor/vrx/README.md#reusable-execution-plans) · [Plan tests](vendor/vrx/tests/plans.c) · [Verification and controls](docs/benchmarks/plans.md)
 
 One build owns the stable declarations, validates every branch and produces a schedule per declared root set. Fresh analysis matched live order, dependencies, copy cuts, diagnostics and single-queue lifetimes. Independent expectations covered 648 partial updates, interleaved views and texture subresources. Imported color loads fail before culling with work and version IDs. Order through dead work and observable effects survive selection. Empty draw lists conservatively retain declared inputs. Only guaranteed writes initialize values.
 
-Each revision retains compact steps, synchronization scopes and one physical pass per live render group. Frames kept their selections through declaration release, further compilation, replacement and owner release. The [frame-local audit](docs/benchmarks/plans.md#frame-local-regression-checks) preserved successful execution outputs. Frames currently select metadata only. [8.1.2](TODO.md#812-populate-dynamic-draw-lists) adds dynamic recording and execution. Reuse cost, pooling and merging remain open.
+Each revision retains compact steps, synchronization scopes and one physical pass per live render group. Frames kept their selections through declaration release, further compilation, replacement and owner release. The [frame-local audit](docs/benchmarks/plans.md#frame-local-regression-checks) preserved successful execution outputs. At this stage frames selected metadata only. [8.1.2](#812-populate-dynamic-draw-lists) adds dynamic recording and execution. Reuse cost, pooling and merging remain open.
 
 ## 7I. Readable render graph API and Flecs example
 

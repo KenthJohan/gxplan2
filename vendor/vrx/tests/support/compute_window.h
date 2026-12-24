@@ -1,4 +1,5 @@
 #pragma once
+#include "plan_inputs.h"
 #include <stdio.h>
 /* Inject only the result of acquisition. Commands, fences, storage and
  * the successful presentation control run on the native devices. */
@@ -82,8 +83,66 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 		check_bytes(r, device, download, exported_bytes, &exported);
 		check_bytes(r, device, download, counter_bytes, &counter);
 	}
+	/* The second choice keeps only the observable in-place dispatch. */
+	vrx_version_t versions[]        = {plan_buffer(3, 3, 4, VRX_IMPORTED_INITIALIZED), plan_buffer(4, 3, 4, VRX_PRODUCED), plan_image(5, 5, VRX_PRODUCED)};
+	versions[1].previous            = 3;
+	const vrx_access_t       uses[] = {plan_device(4, false, VRX_WRITE), plan_device(3, false, VRX_READ)};
+	const vrx_attachment_t   output = plan_color(0, 5);
+	const vrx_render_group_t render = {.attachments = &output, .attachment_count = 1};
+	const vrx_work_t         work[] = {
+    {.id = 2, .kind = VRX_WORK_COMPUTE, .observable = true, .accesses = uses, .access_count = 2},
+    {.id = 3, .render = &render}};
+	const vrx_logical_phase_t phase     = {1, VRX_PHASE_STRICT, &work[1].id, 1};
+	const vrx_logical_pass_t  pass      = {1, &phase, 1};
+	const vrx_root_t          present   = {VRX_ROOT_PRESENT, 5};
+	const vrx_root_set_t      choices[] = {{&present, 1}, {0}};
+	vrx_execution_plan_t     *plan      = vrx_plan_compile(&(vrx_graph_definition_t){
+	         .versions = versions, .version_count = 3, .work = work, .work_count = 2, .passes = &pass, .pass_count = 1, .choices = choices, .choice_count = 2});
+	assert(plan);
+	for (unsigned i = 0; i < 8; ++i) {
+		bool windowed      = i % 4 != 2;
+		no_image           = !(i % 4);
+		unsigned      slot = state->slot, before = acquisitions;
+		vrx_encoder_t e = vrx_plan_begin(r, plan, !windowed, color);
+		assert(vrx_graph_buffer(e, 3, counter_bytes, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_plan_dispatch(e, 2, (vrx_dispatch_t){h, {1, 1, 1}}));
+		assert(vrx_renderer_end(r) == !no_image);
+		vrx_renderer_stats_t stats = vrx_renderer_stats(r);
+		assert(stats.compile.live_groups == 1u + windowed && !stats.compile.emitted_draws);
+		assert(stats.outcome == (no_image ? VRX_FRAME_SKIPPED : VRX_FRAME_SUBMITTED));
+		assert(acquisitions == before + windowed && state->pending[slot] && state->slot == (slot + 1) % VRX_FRAMES_IN_FLIGHT);
+		assert(state->compute.pool.counts[slot] == !no_image);
+		counter += !no_image;
+		check_bytes(r, device, download, counter_bytes, &counter);
+	}
+	vrx_plan_release(plan);
 	no_image = false;
-	assert(vrx_renderer_release_compute(r, h));
+
+	/* All commands must validate before culling, even when the sole
+	 * dispatch has no observable effect and the choice has no roots. */
+	vrx_work_t dead = work[0];
+	dead.observable = false;
+	plan            = vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = 2, .work = &dead, .work_count = 1, .choices = choices + 1, .choice_count = 1});
+	assert(plan);
+	enum { MISSING,
+		DUPLICATE,
+		BAD_SIZE,
+		VALID,
+		STALE };
+	for (unsigned i = 0; i <= STALE; ++i) {
+		if (i == STALE)
+			assert(vrx_renderer_release_compute(r, h));
+		vrx_encoder_t e = vrx_plan_begin(r, plan, 0, (vrx_texture_view_t){0});
+		assert(vrx_graph_buffer(e, 3, counter_bytes, VRX_IMPORTED_INITIALIZED));
+		vrx_dispatch_t d = {h, {1, i != BAD_SIZE, 1}};
+		if (i != MISSING)
+			assert(vrx_plan_dispatch(e, 2, d));
+		if (i == DUPLICATE)
+			assert(vrx_plan_dispatch(e, 2, d));
+		assert(vrx_renderer_compile(r) == (i == VALID));
+		assert(vrx_graph_cancel(e));
+	}
+	vrx_plan_release(plan);
 	if (!device)
 		test_images_fini(&images);
 	assert(vrx_renderer_destroy(r));

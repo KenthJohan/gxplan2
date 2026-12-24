@@ -14,7 +14,7 @@ static void freeze_selections(const vrx_phase_plan_t *phase, vrx_upload_plan_t *
 	}
 }
 
-static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
+static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, size_t draws)
 {
 	size_t count = plan->table_count ? w->schedule.count : 0;
 	if (count > plan->selection_capacity) {
@@ -32,6 +32,15 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
 				freeze_selections(w->phases + i, plan);
 		return true;
 	}
+	if (draws > plan->draw_capacity) {
+		if (draws > SIZE_MAX / sizeof(vrx_frozen_draw_t))
+			return false;
+		vrx_frozen_draw_t *p = realloc(plan->draws, draws * sizeof(*p));
+		if (!p)
+			return false;
+		plan->draws         = p;
+		plan->draw_capacity = draws;
+	}
 	/* Graph lowering assigns one ordered phase per live render group.
 	 * Publish both counts even when the group has no indexed inputs. */
 	uint32_t phase = 0;
@@ -42,6 +51,11 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan)
 		const vrx_phase_plan_t *p = w->phases + phase++;
 		if (count)
 			freeze_selections(p, plan);
+		for (size_t j = 0; j < p->used; ++j) {
+			const vrx_batch_t  *batch       = p->batches + j;
+			const vrx_packet_t *packet      = p->entries[batch->first].packet;
+			plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};
+		}
 		op->render.draws         = p->used;
 		op->render.selection_end = plan->selection_count;
 	}
@@ -67,7 +81,7 @@ bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_co
 	vrx_reservation_t base;
 	if (tables && !vrx_reserve_instances(ring, tables, bytes, &base))
 		return false;
-	if (!freeze_inputs(w, ring->uploads))
+	if (!freeze_inputs(w, ring->uploads, draws))
 		return false;
 	if (!tables)
 		return true;

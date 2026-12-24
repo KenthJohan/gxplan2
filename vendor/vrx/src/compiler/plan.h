@@ -1,5 +1,6 @@
 #pragma once
 #include "schedule.h"
+#include "../resources/geometry.h"
 #include "coalesce.h"
 #include "../resources/registry.h"
 
@@ -67,18 +68,7 @@ static inline bool vrx_t2_add_size(size_t *total, size_t bytes)
 	return true;
 }
 
-static inline bool vrx_same_slice(vrx_buffer_slice_t a, vrx_buffer_slice_t b)
-{
-	return a.buffer.id == b.buffer.id && a.byte_offset == b.byte_offset && a.byte_size == b.byte_size;
-}
-
 static inline bool vrx_divisible(const vrx_packet_t *packet, const vrx_indexed_packet_t *draw)
 {
 	return (draw->flags & VRX_GCMD_INDEXED_BATCHABLE) && !(packet->flags & VRX_SIDE_EFFECT);
-}
-
-static inline bool vrx_same_geometry(const vrx_geometry_t *g, const vrx_geometry_t *h)
-{
-	return vrx_same_slice(g->vertices, h->vertices) && vrx_same_slice(g->indices, h->indices) &&
-	       g->vertex_stride == h->vertex_stride && g->index_format == h->index_format && g->count == h->count;
 }

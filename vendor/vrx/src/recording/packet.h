@@ -37,6 +37,13 @@ static inline const void *vrx_payload(const vrx_packet_t *packet)
 	return packet + 1;
 }
 
+static inline const vrx_geometry_t *vrx_packet_geometry(const vrx_packet_t *packet)
+{
+	if (packet->tag == VRX_ARRAY)
+		return &((const vrx_gcmd_array_t *)vrx_payload(packet))->geometry;
+	return &((const vrx_indexed_packet_t *)vrx_payload(packet))->geometry;
+}
+
 typedef struct vrx_worker {
 	struct vrx_recording *owner;
 	uint8_t              *arena;
@@ -60,6 +67,7 @@ typedef struct vrx_recording {
 	bool                   graph;
 	vrx_renderer_t        *renderer;
 	vrx_texture_view_t     target;
+	vrx_plan_frame_t       plan;
 	struct vrx_joined     *joined;
 	size_t                 graph_capacity;
 	uint16_t               lookup[256];

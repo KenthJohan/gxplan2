@@ -15,6 +15,10 @@ for layout in matrix compact; do
             if [[ $layout == compact ]]; then
                 NO_TITLE_COUNTS=1 MODE=$mode COMMANDS="$name-plain.bin" "$out/$layout" "${args[@]}" --frames 21 2>&1 | tee -a "$name.log"
                 cmp "$name.bin" "$name-plain.bin"
+                if FAIL_RECORDING=1 MODE=$mode "$out/$layout" "${args[@]}" --frames 1 > "$name-failure.log" 2>&1; then
+                    exit 1
+                fi
+                grep -F 'Cannot record asteroid frame: Invalid graph draw or encoder budget exhausted' "$name-failure.log"
             fi
             if grep -E 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$name.log"; then exit 1; fi
         done

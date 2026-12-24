@@ -122,13 +122,6 @@ static bool logical_ids(const vrx_packet_t *packet)
 	return indexed->flags & VRX_GCMD_INDEXED_LOGICAL_IDS;
 }
 
-static const vrx_geometry_t *geometry(const vrx_packet_t *packet)
-{
-	if (packet->tag == VRX_ARRAY)
-		return &((const vrx_gcmd_array_t *)vrx_payload(packet))->geometry;
-	return &((const vrx_indexed_packet_t *)vrx_payload(packet))->geometry;
-}
-
 static bool emit_draw(writer_t *out, const vrx_snapshot_t *snapshot, bindings_t *state,
 const vrx_packet_t *packet, const vrx_batch_t *batch)
 {
@@ -143,8 +136,8 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 	}
 	if (!material(out, state, &snapshot->device, packet->material))
 		return false;
-	const vrx_geometry_t *g   = geometry(packet);
-	const vrx_geometry_t *old = state->packet ? geometry(state->packet) : NULL;
+	const vrx_geometry_t *g   = vrx_packet_geometry(packet);
+	const vrx_geometry_t *old = state->packet ? vrx_packet_geometry(state->packet) : NULL;
 	if (!old || !vrx_same_slice(g->vertices, old->vertices) || g->vertex_stride != old->vertex_stride) {
 		if (!emit_buffer(out, VRX_T2OP_BIND_VERTEX_BUFFER, g->vertices, g->vertex_stride))
 			return false;

@@ -48,8 +48,11 @@ Vertex attribute 2 and the first pair of floats in the compute motion
 input carry the same projection. Try both wide and tall windows while
 paused. The bodies should retain their shape and the arrows their alignment.
 
-The [graph](src/graph.c) names both arrays and the initialized mesh. It records
-the overlay first, before completing the [compute dispatch](../../support/rendering/shaders/arrows.comp).
+At setup, [`scene_plan`](src/graph.c) compiles one plan with two presentation
+choices. It declares the mesh, arrays, maximum sizes and allowed reads.
+Each frame, `vrx_plan_begin` selects the choice and opens a new mapping.
+Workers can fill the groups in any order. Here the overlay draw precedes
+the [compute dispatch](../../support/rendering/shaders/arrows.comp) in recording order.
 The scene clears and stores the first color. The overlay selects that
 color for load and the generated vertices for input, then stores a second
 version of the same target. Those reads order both producers before the
@@ -64,9 +67,9 @@ and 16N for the generated instance table. At 96 asteroids this is 3,848 B
 per frame, excluding mesh setup. The GPU writes the arrow vertices
 directly. The output version and draw cover only the current population.
 
-**G** reads the compiled plan through `vrx_renderer_stats` after frame end.
+**G** reads the current frame counts through `vrx_renderer_stats` after frame end.
 It adds no graph build, commands or transfers. A skipped presentation executes none of that work. The
 example continues on a skip and exits on a failure.
 
-See the [recording comparison](../../docs/benchmarks/recording.md) and
+See the [plan checks](../../docs/benchmarks/dynamic-lists.md), [recording comparison](../../docs/benchmarks/recording.md) and
 [matrix controls](../../docs/benchmarks/compact-asteroids.md) for both backends.

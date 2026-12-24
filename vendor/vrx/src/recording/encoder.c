@@ -16,6 +16,7 @@ void vrx_frame_fini(vrx_frame_t *frame)
 	}
 	free(r->workers);
 	free(r->phases);
+	vrx_plan_frame_release(&r->plan);
 	free(r->joined);
 	free(r);
 	frame->recording = NULL;
@@ -100,6 +101,8 @@ static bool begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allo
 	if (!vrx_registry_active(resources, ring, ring->generation) || !ring->mapped_base ||
 	    ring->uploads->state != VRX_MAPPED || !(graph ? vrx_graph_reset(r, *graph) : declare_passes(r, desc)))
 		return false;
+	if (r->plan.plan)
+		vrx_plan_frame_release(&r->plan);
 	r->graph             = graph != NULL;
 	ring->uploads->state = VRX_RECORDING;
 	r->resources         = resources;
@@ -120,6 +123,20 @@ bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_a
 bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, vrx_texture_view_t target)
 {
 	return begin(frame, resources, ring, NULL, &target);
+}
+
+bool vrx_frame_begin_plan(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring,
+vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target)
+{
+	vrx_plan_frame_t selection = vrx_plan_acquire(plan, choice);
+	if (!selection.plan)
+		return false;
+	if (!begin(frame, resources, ring, NULL, &target)) {
+		vrx_plan_frame_release(&selection);
+		return false;
+	}
+	frame->recording->plan = selection;
+	return true;
 }
 
 vrx_encoder_t vrx_frame_encoder(const vrx_frame_t *frame, size_t worker)

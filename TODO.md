@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.1.2 Populate dynamic draw lists](#812-populate-dynamic-draw-lists).** Bind each frame to a compiled plan and let each render group accept a changing draw list.
+**Next → [8.1.3 Verify reuse and measure frame cost](#813-verify-reuse-and-measure-frame-cost).** Compare equal work on fresh and retained schedules and account for setup, frame time and memory.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -31,20 +31,11 @@ Implement the [target compilation pipeline](docs/architecture.md#target-compilat
 
 **Verified** [8.1.1 Compile a reusable plan](TODO-DONE.md#811-compile-a-reusable-plan). Setup owns immutable schedules and lifetime intervals for the declared root choices.
 
-#### 8.1.2 Populate dynamic draw lists
-
-Requires [8.1.1](TODO-DONE.md#811-compile-a-reusable-plan).
-
-- [ ] Bind each frame to a plan revision and a fresh slot generation. Let exclusive workers append zero or more draws per group without heap allocation. After joining, check all selections, generations, layouts, active ranges, initialized coverage, overlap and alias constraints before selecting live work. Test a growing range that crosses a write boundary. Reject new hazards explicitly. Preserve live clears and effects even with empty draw lists.
-- [ ] Share ordering, batching, table generation, T2 emission and submission with frame-local recording. Freeze actual draw counts, work IDs, geometry ranges and [indexed selections](docs/benchmarks/instance-addressing.md#group-verification) per frame. Reject swapped group IDs before unmap. Separately exchange valid vertex offsets across a copy or dispatch with IDs and counts intact. Require rejection before unmap and successful retry with restored commands. Repeat the 7H.3 exchanges, split and combined draws and parallel emission.
-- [ ] Exercise cancellation, skip, empty and failed frames, stale handles, compatible growth, replacement and delayed fences across all three slots. Preserve the old frame's bindings until completion. Verify that a rejected frame leaves the plan usable and that the [example](examples/flecs_render_graph/) reports recording errors after cancellation.
-- [ ] Move the Flecs example's stable declarations to setup. Vary population, projection, active arrow range and dispatch size per frame. Switch **V** between both roots and read **G** from frame statistics. Repeat the [7I window and title checks](docs/benchmarks/recording.md#window-and-title-checks) with one plan through resize, population changes and slot reuse. Keep Flecs outside VRX.
-
-**Done when** both backends and modes match fresh recording across compatible changes and reject out-of-contract accesses before execution. Changing the population or selecting either root never rebuilds the graph.
+**Verified** [8.1.2 Populate dynamic draw lists](TODO-DONE.md#812-populate-dynamic-draw-lists). Plan frames validate current bindings and draw selections before using the retained schedule. The Flecs example uses one plan for both roots.
 
 #### 8.1.3 Verify reuse and measure frame cost
 
-Requires 8.1.2. Keep standalone inspection outside timing. Track the [small-frame compile cost and Vulkan variation](docs/benchmarks/recording.md#regression-investigation).
+Requires [8.1.2](TODO-DONE.md#812-populate-dynamic-draw-lists). Keep standalone inspection outside timing. Track the [small-frame compile cost and Vulkan variation](docs/benchmarks/recording.md#regression-investigation).
 
 - [ ] Count definition compilations, dependency builds, schedule builds and frame instantiations independently. With fixed dependencies, grow a draw list from zero to 10k elements, shrink it and refill it with different compatible bindings. Vary instance count independently. Require one initial plan build and zero graph rebuilds across the sequence, including buffer growth. Introduce a new dependency and verify rejection, explicit replacement and reuse of the replacement.
 - [ ] Alternate fresh graph compilation and plan reuse at equal work on the [7I compact and 10k resident controls](docs/benchmarks/recording.md#paired-frame-cost). Retain the 10k explicit baseline. Report cold build cost, steady frame cost, rebuild reasons, frames to recover setup cost and retained plan bytes. Time preparation, binding, validation, sorting, batching and emission separately from graph compilation.

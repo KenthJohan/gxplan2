@@ -6,6 +6,8 @@
 #include <vulkan/vulkan.h>
 #include <vrx.h>
 #include "graph/execution.h"
+#include "recording/graph.h"
+#include "resources/geometry.h"
 #include "backend/internal.h"
 #include "../../../../support/rendering/shaders/arrow_layout.h"
 #include "../../../../support/rendering/vertex.h"
@@ -52,13 +54,17 @@ vrx_renderer_t                      *__wrap_vrx_sdlgpu_create(const vrx_sdlgpu_d
 {
 	vrx_sdlgpu_desc_t desc = *d;
 	desc.renderer.mode     = atoi(getenv("MODE"));
-	return renderer        = __real_vrx_sdlgpu_create(&desc);
+	if (getenv("FAIL_RECORDING"))
+		desc.renderer.encoders.draws = 1;
+	return renderer = __real_vrx_sdlgpu_create(&desc);
 }
 vrx_renderer_t *__wrap_vrx_vulkan_create(const vrx_vulkan_desc_t *d)
 {
 	vrx_vulkan_desc_t desc = *d;
 	desc.renderer.mode     = atoi(getenv("MODE"));
-	return renderer        = __real_vrx_vulkan_create(&desc);
+	if (getenv("FAIL_RECORDING"))
+		desc.renderer.encoders.draws = 1;
+	return renderer = __real_vrx_vulkan_create(&desc);
 }
 
 static unsigned    frame, inspections;
@@ -67,7 +73,7 @@ static SDL_Window *window;
 extern __typeof__(SDL_PollEvent)                         __real_SDL_PollEvent;
 extern __typeof__(SDL_SetWindowTitle)                    __real_SDL_SetWindowTitle;
 extern __typeof__(vrx_graph_build)                       __real_vrx_graph_build;
-extern __typeof__(vrx_graph_present)                     __real_vrx_graph_present;
+extern __typeof__(vrx_renderer_end)                      __real_vrx_renderer_end;
 extern __typeof__(SDL_WaitAndAcquireGPUSwapchainTexture) __real_SDL_WaitAndAcquireGPUSwapchainTexture;
 extern __typeof__(vkAcquireNextImageKHR)                 __real_vkAcquireNextImageKHR;
 
@@ -117,38 +123,72 @@ vrx_graph_t *__wrap_vrx_graph_build(const vrx_logical_t *logical)
 	abort(); // The application must never run a second analysis.
 }
 
-extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
-vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *logical)
+static vrx_execution_plan_t        *compiled;
+extern __typeof__(vrx_plan_compile) __real_vrx_plan_compile;
+vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_definition_t *definition)
 {
-	const vrx_logical_desc_t *d = logical->desc;
-	vrx_graph_t              *g = __real_vrx_graph_build(logical);
-	assert(g && d->work_count == 3 && !d->edge_count && d->root_count == 1);
-	unsigned count   = steps[frame / HOLD].count;
+	assert(!compiled && !frame && definition->choice_count == 2 && definition->work_count == 3 && !definition->edge_count);
+	compiled = __real_vrx_plan_compile(definition);
+	assert(compiled);
+	return compiled;
+}
+
+vrx_execution_t *__wrap_vrx_execution_build(const vrx_logical_t *logical)
+{
+	(void)logical;
+	abort(); // No frame-local analysis, including with G enabled.
+}
+
+extern __typeof__(vrx_graph_cancel) __real_vrx_graph_cancel;
+bool                                __wrap_vrx_graph_cancel(vrx_encoder_t e)
+{
+	assert(getenv("FAIL_RECORDING") && renderer->backend.ring.mapped_base);
+	assert(__real_vrx_graph_cancel(e) && !renderer->backend.ring.mapped_base);
+	assert(vrx_renderer_stats(renderer).outcome == VRX_FRAME_FAILED);
+	return true;
+}
+
+static void inspect(const vrx_t2cmd_list_t *list)
+{
+	const vrx_recording_t    *recording = renderer->frame.recording;
+	const vrx_plan_frame_t   *selection = &recording->plan;
+	const vrx_logical_desc_t *d         = &recording->joined->desc;
+	const vrx_graph_t        *g         = selection->schedule->graph;
+	const vrx_upload_plan_t  *plan      = list->ring->uploads;
+	const Step               *step      = steps + frame / HOLD;
+	unsigned                  count     = step->count;
+	assert(selection->plan == compiled && selection->choice == step->overlay);
+	assert(g->live_count == (step->overlay ? 3u : 1u) && plan->operation_count == g->live_count);
+	assert(g->schedule[0]->work->id == 2 && plan->operations[0].render.work == 2);
+	assert(plan->draw_count == 1 + step->overlay && plan->draws[0].instances == count);
 	unsigned checked = 0;
-	for (unsigned i = 0; i < d->version_count; i++) {
+	for (unsigned i = 0; i < d->version_count; ++i) {
 		const vrx_version_t *v = d->versions + i;
 		if (v->id == 3 || v->id == 4) {
-			assert(v->write.slot == frame % VRX_FRAMES_IN_FLIGHT);
+			assert(v->write.slot == frame % VRX_FRAMES_IN_FLIGHT && v->write.generation == list->generation);
 			assert(v->extent.buffer.byte_size == (v->id == 3 ? STRIDE * count : 8 * (count + 1)));
 			++checked;
 		}
-	}
-	for (unsigned i = 0; i < d->work_count; i++) {
-		const vrx_work_group_t *w = logical->groups + i;
-		for (size_t j = 0; j < w->access_count; j++) {
-			const vrx_access_t *use = w->accesses + j;
-			if (use->version == 5) {
-				assert(!use->range.buffer.byte_offset && use->range.buffer.byte_size == count * ARROW_VERTICES * sizeof(vertex_t));
-				assert((w->work->id == 1 && use->role == VRX_ACCESS_VERTEX && use->intent == VRX_READ) ||
-				       (w->work->id == 3 && use->role == VRX_ACCESS_STORAGE && use->intent == VRX_WRITE));
-				++checked;
+		if (v->id == 5) {
+			vrx_buffer_slice_t a = v->extent.buffer;
+			assert(!a.byte_offset && a.byte_size == count * ARROW_VERTICES * sizeof(vertex_t));
+			for (unsigned j = 0; j < d->work_count; ++j) {
+				if (d->work[j].id == 1) {
+					const vrx_packet_t *packet = recording->joined->renders[j].first->packet;
+					assert(vrx_same_slice(a, vrx_packet_geometry(packet)->vertices));
+					++checked;
+				}
+				if (d->work[j].id == 3) {
+					const vrx_scheduled_dispatch_t *dispatch = &recording->joined->devices[j].dispatch;
+					assert(vrx_same_slice(a, dispatch->buffers[2]));
+					assert(dispatch->command.groups[0] == (count + ARROW_THREADS - 1) / ARROW_THREADS);
+					++checked;
+				}
 			}
 		}
 	}
 	assert(checked == 4);
-	assert(g->live_count == (steps[frame / HOLD].overlay ? 3u : 1u));
-	assert(g->schedule[0]->work->id == 2);
-	if (g->live_count == 3) {
+	if (step->overlay) {
 		assert(g->schedule[1]->work->id == 3 && g->schedule[2]->work->id == 1);
 		assert(g->dependency_count == 2);
 		for (unsigned j = 0; j < 2; j++) {
@@ -156,13 +196,7 @@ vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logi
 			assert(dep.before == 2 + j && dep.after == 1 && (dep.reasons & VRX_DEP_RAW));
 		}
 	}
-	vrx_execution_t *execution = __real_vrx_execution_build(logical);
-	assert(execution && execution->count == g->live_count);
-	for (unsigned j = 0; j < execution->count; ++j)
-		assert(g->schedule[j] == logical->groups + execution->steps[j].group);
-	vrx_graph_free(g);
 	++inspections;
-	return execution;
 }
 
 /* Slot reuse still changes generational operands. Compare identical
@@ -170,6 +204,7 @@ vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logi
 extern __typeof__(vrx_backend_submit) __real_vrx_backend_submit;
 bool                                  __wrap_vrx_backend_submit(vrx_backend_t *b, const vrx_t2cmd_list_t *list)
 {
+	inspect(list);
 	if (frame < 3 * HOLD) {
 		FILE *trace = fopen(getenv("COMMANDS"), frame ? "ab" : "wb");
 		assert(trace && fwrite(&list->head, sizeof(list->head), 1, trace) == 1);
@@ -214,7 +249,7 @@ static void capture(unsigned step)
 		assert(SDL_SetWindowSize(window, next.x, next.y) && SDL_SyncWindow(window));
 }
 
-vrx_frame_outcome_t __wrap_vrx_graph_present(vrx_encoder_t e, vrx_version_id_t root)
+bool __wrap_vrx_renderer_end(vrx_renderer_t *r)
 {
 	// Outside frame submission only the initial mesh and changed projection upload.
 	unsigned i       = frame / HOLD;
@@ -228,13 +263,13 @@ vrx_frame_outcome_t __wrap_vrx_graph_present(vrx_encoder_t e, vrx_version_id_t r
 		printf("attempt=%u setup_bytes=%zu regions=%zu\n", frame + 1, transfers, regions);
 	transfers = regions = 0;
 
-	vrx_frame_outcome_t        result = __real_vrx_graph_present(e, root);
-	bool                       ok     = result == VRX_FRAME_SUBMITTED;
-	vrx_renderer_stats_t       stats  = vrx_renderer_stats(renderer);
-	const vrx_compile_stats_t *c      = &stats.compile;
+	assert(r == renderer);
+	bool                       ok    = __real_vrx_renderer_end(r);
+	vrx_renderer_stats_t       stats = vrx_renderer_stats(renderer);
+	const vrx_compile_stats_t *c     = &stats.compile;
 
 	const Step *step = &steps[i];
-	assert(inspections == 1 && result == stats.outcome && root == (step->overlay ? 7u : 6u));
+	assert(inspections == 1);
 	assert(c->declared_groups == 3 && c->live_groups == 1 + 2 * step->overlay);
 	inspections = 0;
 	assert(ok == (frame != SKIP_FRAME));
@@ -247,5 +282,5 @@ vrx_frame_outcome_t __wrap_vrx_graph_present(vrx_encoder_t e, vrx_version_id_t r
 	if (!getenv("NO_TITLE_COUNTS") && frame % HOLD == HOLD - 1)
 		capture(i);
 	frame++;
-	return result;
+	return ok;
 }

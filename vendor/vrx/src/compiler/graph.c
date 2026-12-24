@@ -5,28 +5,34 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Validate ordering and every device operand before liveness. Keep the
- * resolved dispatch for lowering so pinning and range checks happen once. */
-static bool check_groups(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_recording_t *r,
-const vrx_snapshot_t *snapshot)
+bool vrx_check_device_group(const vrx_recording_t *r, const vrx_snapshot_t *snapshot, const vrx_work_group_t *group, uint32_t i)
+{
+	const vrx_work_t   *w   = group->work;
+	const vrx_access_t *a   = group->accesses;
+	vrx_device_input_t *out = r->joined->devices + i;
+	if (w->kind == VRX_WORK_COPY) {
+		if (!vrx_registry_pin_copy(r->resources, a[0].range.buffer, a[1].range.buffer))
+			return vrx_logical_fail("invalid scheduled buffer copy", w, a[0].version, NULL, a[1].version);
+		out->copy = (vrx_scheduled_copy_t){.source = a[0].range.buffer, .destination = a[1].range.buffer};
+	} else if (!vrx_pin_dispatch(r->resources, snapshot->device.compute, group, &out->dispatch))
+		return vrx_logical_fail("invalid compute pipeline, group count or storage bindings", w, group->access_count ? a[0].version : 0, NULL, group->access_count ? a[group->access_count - 1].version : 0);
+	return true;
+}
+
+static bool check_groups(const vrx_logical_t *logical, const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
+{
+	for (uint32_t i = 0; i < logical->desc->work_count; i++) {
+		const vrx_work_group_t *group = logical->groups + i;
+		if (group->work->kind != VRX_WORK_RENDER && !vrx_check_device_group(r, snapshot, group, i))
+			return false;
+	}
+	return true;
+}
+
+/* Validate all ordered groups before selecting live spans. */
+static bool sequences(vrx_schedule_t *s, const vrx_logical_t *logical)
 {
 	const vrx_logical_desc_t *d = logical->desc;
-	for (uint32_t i = 0; i < d->work_count; i++) {
-		const vrx_work_group_t *group = logical->groups + i;
-		const vrx_work_t       *w     = group->work;
-		const vrx_access_t     *a     = group->accesses;
-		if (w->kind == VRX_WORK_COPY) {
-			if (!vrx_registry_pin_copy(r->resources, a[0].range.buffer, a[1].range.buffer))
-				return vrx_logical_fail("invalid scheduled buffer copy", w, a[0].version, NULL, a[1].version);
-		} else if (w->kind == VRX_WORK_COMPUTE) {
-			if (!vrx_pin_dispatch(r->resources, snapshot->device.compute, group, &r->joined->dispatches[i]))
-				return vrx_logical_fail("invalid compute pipeline, group count or storage bindings", w, group->access_count ? a[0].version : 0, NULL, group->access_count ? a[group->access_count - 1].version : 0);
-		} else {
-			for (size_t j = 0; j < group->access_count; j++)
-				if (a[j].role == VRX_ACCESS_SAMPLED && a[j].range.texture.texture.id == r->target.texture.id)
-					return vrx_logical_fail("cannot sample frame color", w, a[j].version, NULL, 0);
-		}
-	}
 	for (uint32_t i = 0; i < d->pass_count; i++) {
 		const vrx_logical_pass_t *pass = d->passes + i;
 		for (uint32_t j = 0; j < pass->phase_count; j++) {
@@ -84,10 +90,12 @@ bool vrx_physical_color(const vrx_work_t *work, vrx_version_id_t *stored, vrx_co
 /* Preserve every live group at its exact index in the graph schedule. */
 static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r)
 {
-	vrx_upload_plan_t *plan    = r->ring->uploads;
-	uint32_t           renders = 0;
-	for (uint32_t i = 0; i < graph->count; ++i)
-		renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;
+	vrx_upload_plan_t         *plan     = r->ring->uploads;
+	const vrx_plan_schedule_t *compiled = r->plan.schedule;
+	uint32_t                   renders  = compiled ? compiled->pass_count : 0;
+	if (!compiled)
+		for (uint32_t i = 0; i < graph->count; ++i)
+			renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;
 	if (graph->count > plan->operation_capacity) {
 		vrx_operation_t *p = realloc(plan->operations, graph->count * sizeof(*p));
 		if (!p)
@@ -108,25 +116,26 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 		vrx_operation_t        *op    = plan->operations + i;
 		op->kind                      = w->kind;
 		if (w->kind == VRX_WORK_COPY) {
-			const vrx_access_t *a   = group->accesses;
-			vrx_buffer_slice_t  src = a[0].range.buffer, dst = a[1].range.buffer;
-			op->copy = (vrx_scheduled_copy_t){.source = src, .destination = dst, .join_previous = join && !group->observable};
-			join     = !group->observable && !graph->steps[i].order_after;
+			op->copy               = r->joined->devices[graph->steps[i].group].copy;
+			op->copy.join_previous = join && !group->observable;
+			join                   = !group->observable && !graph->steps[i].order_after;
 			continue;
 		}
 		join = false;
 		if (w->kind == VRX_WORK_COMPUTE) {
-			op->dispatch = r->joined->dispatches[graph->steps[i].group];
+			op->dispatch = r->joined->devices[graph->steps[i].group].dispatch;
 			continue;
 		}
 		vrx_color_attachment_t color;
-		if (!vrx_physical_color(w, &stored, &color))
+		if (compiled)
+			color = compiled->passes[passes].color;
+		else if (!vrx_physical_color(w, &stored, &color))
 			return false;
 		op->render.work           = w->id;
 		op->render.color          = color;
 		s->graph_passes[passes]   = (vrx_pass_t){color, passes, 1};
 		s->graph_phases[passes++] = (vrx_phase_desc_t){group->order};
-		uint32_t n                = w->render->draw_count;
+		uint32_t n                = r->joined->renders[graph->steps[i].group].group.draw_count;
 		if (n) {
 			uint32_t first = s->offsets[group - logical->groups];
 			memcpy(s->scratch + count, s->entries + first, n * sizeof(*s->entries));
@@ -156,7 +165,7 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 	for (uint32_t i = 0; i < graph->count; ++i) {
 		const vrx_work_t *w = logical->groups[graph->steps[i].group].work;
 		if (w->kind == VRX_WORK_RENDER) {
-			s->offsets[phase + 1] = s->offsets[phase] + w->render->draw_count;
+			s->offsets[phase + 1] = s->offsets[phase] + r->joined->renders[graph->steps[i].group].group.draw_count;
 			++phase;
 		}
 	}
@@ -165,19 +174,26 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 
 bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
-	vrx_logical_t *logical = vrx_expand_recording(r->joined);
+	const vrx_execution_plan_t *p       = r->plan.plan;
+	vrx_logical_t              *fresh   = p ? NULL : vrx_expand_recording(r->joined);
+	const vrx_logical_t        *logical = p ? p->logical : fresh;
 	if (!logical)
 		return false;
-	vrx_execution_t *graph = NULL;
-	if (check_groups(s, logical, r, snapshot))
-		graph = vrx_execution_build(logical);
+	vrx_execution_t       *built = NULL;
+	const vrx_execution_t *graph = NULL;
+	if ((p ? vrx_instantiate(r, snapshot) : check_groups(logical, r, snapshot)) && sequences(s, logical)) {
+		if (p)
+			graph = p->executions[r->plan.choice];
+		else
+			graph = built = vrx_execution_build(logical);
+	}
 	bool ok = graph && lower(s, logical, graph, r);
 	if (ok) {
 		stats->declared_groups = r->group_count;
 		stats->live_groups     = graph->count;
 		stats->peak_bytes += s->pass_count * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t));
 	}
-	free(graph);
-	vrx_logical_free(logical);
+	free(built);
+	vrx_logical_free(fresh);
 	return ok;
 }

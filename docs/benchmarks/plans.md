@@ -25,7 +25,7 @@ permitted list. Only guaranteed writes can initialize reads.
 These are [single-queue bounds](../../vendor/vrx/README.md#single-queue-lifetimes)
 at the declared extents. Capacity, physical sharing and fence retirement
 remain separate. Frame instances select metadata. Dynamic population and
-submission follow in [8.1.2](../../TODO.md#812-populate-dynamic-draw-lists).
+submission follow in [8.1.2](../../TODO-DONE.md#812-populate-dynamic-draw-lists).
 No performance variant was selected or rejected here. Build counts, retained
 bytes and amortized frame costs need the [8.1.3 comparison](../../TODO.md#813-verify-reuse-and-measure-frame-cost).
 

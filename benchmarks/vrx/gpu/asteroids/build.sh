@@ -17,7 +17,7 @@ for layout in matrix compact; do
     (
     stride=16
     schedule=vrx_execution_build
-    end=vrx_graph_present
+    end=vrx_renderer_end
     if [[ $layout == matrix ]]; then
         cd "$out"
         stride=64
@@ -32,7 +32,7 @@ for layout in matrix compact; do
     common=("${flags[@]}" "$lib/backend/submit.c" -DSTRIDE="$stride" -I"$app" "$app"/*.c "$out/$layout-library.o" "$out/$layout-graph.o" "$out/$layout-validate.o" -L"$HOME/bake3/x64-Linux/debug/lib" -lflecs "${libs[@]}" -lm
         -Wl,--wrap={vrx_sdlgpu_create,vrx_vulkan_create})
     probe=()
-    if [[ $layout == compact ]]; then probe+=(-Wl,--wrap={vrx_graph_build,vrx_backend_submit}); fi
+    if [[ $layout == compact ]]; then probe+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_cancel,vrx_graph_build,vrx_backend_submit}); fi
     cc "$src/controls.c" "${common[@]}" "${probe[@]}" -lX11 \
         -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer,SDL_PollEvent,SDL_SetWindowTitle,"$end","$schedule",SDL_WaitAndAcquireGPUSwapchainTexture,vkAcquireNextImageKHR} \
         -o "$out/$layout"

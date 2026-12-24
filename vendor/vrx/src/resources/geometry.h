@@ -23,3 +23,14 @@ static inline bool vrx_geometry_layout(const vrx_geometry_t *g, bool indexed)
 	return g->index_format == VRX_INDEX_NONE && !g->indices.buffer.id && !g->indices.byte_size &&
 	       !g->indices.byte_offset && (uint64_t)g->count * g->vertex_stride <= g->vertices.byte_size;
 }
+
+static inline bool vrx_same_slice(vrx_buffer_slice_t a, vrx_buffer_slice_t b)
+{
+	return a.buffer.id == b.buffer.id && a.byte_offset == b.byte_offset && a.byte_size == b.byte_size;
+}
+
+static inline bool vrx_same_geometry(const vrx_geometry_t *g, const vrx_geometry_t *h)
+{
+	return vrx_same_slice(g->vertices, h->vertices) && vrx_same_slice(g->indices, h->indices) &&
+	       g->vertex_stride == h->vertex_stride && g->index_format == h->index_format && g->count == h->count;
+}

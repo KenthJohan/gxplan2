@@ -26,15 +26,30 @@ typedef struct {
 	bool                ordered;
 } vrx_render_input_t;
 
+typedef struct {
+	vrx_version_id_t id, previous;
+	vrx_origin_t     origin;
+	vrx_region_t     extent;
+	vrx_allocation_t array;
+	uint32_t         request, owner;
+} vrx_input_t;
+
+typedef union {
+	vrx_scheduled_dispatch_t dispatch;
+	vrx_scheduled_copy_t     copy;
+} vrx_device_input_t;
+
 typedef struct vrx_joined {
-	vrx_logical_desc_t        desc;
-	vrx_render_input_t       *renders;
-	vrx_scheduled_dispatch_t *dispatches;
-	vrx_name_t                names[]; /* Sorted work IDs followed by sorted version IDs. */
+	vrx_logical_desc_t  desc;
+	vrx_render_input_t *renders;
+	vrx_device_input_t *devices;
+	const vrx_input_t **arrays;
+	vrx_access_t       *operands;
+	vrx_name_t          names[]; /* Sorted work IDs followed by sorted version IDs. */
 } vrx_joined_t;
 
 void          *vrx_reject(const char *reason);
 size_t         vrx_graph_capacity(const vrx_recording_t *r);
 bool           vrx_graph_reset(vrx_recording_t *r, vrx_texture_view_t target);
-bool           vrx_graph_join(vrx_recording_t *r, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
+bool           vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
 vrx_logical_t *vrx_expand_recording(const vrx_joined_t *joined);

@@ -28,8 +28,8 @@ flowchart TD
 Under `vendor/vrx/`, keep portable contracts separate from native setup.
 The [implemented modules](#current-recording-and-ordering) share one compiler.
 [Reusable plans](../vendor/vrx/README.md#reusable-execution-plans) compile
-schedules and lifetimes at setup. Recording against these plans and transient
-pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
+schedules and lifetimes at setup. Workers populate fresh draw lists against
+those schedules. Pass merging and transient pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
 
 ```text
 include/vrx.h           portable entry point
@@ -48,7 +48,7 @@ src/
 
 ## Target system architecture
 
-Arrows show data and control flow. Solid arrows show the implemented paths on one queue. Dashed arrows show [dynamic plan execution](#target-compilation-pipeline) and the later [temporal scheduling experiment](#target-temporal-scheduling).
+Arrows show data and control flow. Solid arrows show the implemented paths on one queue. Dashed arrows show the [temporal scheduling experiment](#target-temporal-scheduling).
 
 ```mermaid
 flowchart TD
@@ -61,10 +61,10 @@ flowchart TD
     App --> Definition[Stable groups, versioned accesses and allowed roots]
     Definition -->|Compile on structural change| Plan[Immutable execution plan]
     Plan --> Instance[Retain revision and select a schedule]
-    Instance -.-> Frame[Check current bindings and live work]
-    Workers -.->|Dynamic draw lists and ranges| Frame
-    Resources -.->|Current generation| Frame
-    Frame -.->|Instantiated schedule| Compiler
+    Instance --> Frame[Check current bindings and live work]
+    Workers -->|Dynamic draw lists and ranges| Frame
+    Resources -->|Current generation| Frame
+    Frame -->|Instantiated schedule| Compiler
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
     Resources -.->|Valid retained results| Selection
@@ -153,9 +153,14 @@ release. Replacing the application reference leaves earlier selections
 intact. The [public contract](../vendor/vrx/README.md#reusable-execution-plans)
 defines range parameters, empty lists and ownership.
 
-**Target execution.** [8.1.2](../TODO.md#812-populate-dynamic-draw-lists)
-connects these selections to recording and submission. See the
-[target data flow](#target-system-architecture).
+**Implemented frame execution.** Begin retains a revision and a root choice
+for the current mapping. After all workers join, the compiler resolves
+names with setup indices and [checks the frame](../vendor/vrx/src/compiler/instantiate.c).
+It translates each slot as a unit and restricts whole operands to active
+prefixes. Fixed operands must still fit. Matching lengths across replacements
+preserve the coverage proved at setup. Each draw must stay within its
+declared reads, even in a culled group. Only the live schedule enters
+[shared lowering and emission](#current-recording-and-ordering).
 
 | Lifetime | Owner and contents |
 |---|---|
@@ -170,7 +175,7 @@ can replace a smaller one if it preserves those assumptions. Reject an
 undeclared dependency or unsafe alias before execution. A structural change
 requires an explicit new plan. In-flight frames keep their original bindings.
 
-The [Flecs example](../examples/flecs_render_graph/src/graph.c) can use one
+The [Flecs example](../examples/flecs_render_graph/src/graph.c) uses one
 plan with two allowed presentation roots. The scene needs one live group.
 The overlay also needs arrow generation and must follow both producers.
 Population determines the instance count, active vertex range and dispatch
@@ -245,21 +250,28 @@ The [explicit frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequ
 
 ```mermaid
 flowchart TD
-    Begin[Claim generation and copy explicit passes or open a graph] --> Workers[Exclusive workers pin resources and write typed packets]
-    Workers -->|Graph| Names[Record named arrays, draws, color actions, copies and dispatches]
+    Begin[Claim generation and copy passes, open a graph or retain a plan choice] --> Workers[Exclusive workers pin resources and write typed packets]
+    Workers -->|Frame-local graph| Names[Record named arrays, draws, color actions, copies and dispatches]
     Names --> Join[Application joins producers]
+    Workers -->|Plan| Inputs[Bind versions and supply draw lists and dispatch dimensions]
+    Inputs --> Join
     Workers -->|Explicit| Join
     Join --> Seal[Seal reservations and snapshot resources and device limits]
-    Seal -->|Graph| Resolve[Check unique IDs and resolve each selection to its named layout and slice]
+    Seal -->|Both graph paths| Resolve[Resolve unique names, layouts and slices with fresh or retained indices]
     Resolve --> Gather[Gather packet references in worker order]
     Seal -->|Explicit| Gather
     Gather --> Validate[Validate contiguous arena slices concurrently or inline]
     Validate --> Reduce[Join and compare shared geometry proofs]
     Reduce --> Spans[Prefix group counts and scatter only if interleaved]
     Spans -->|Explicit phases| Jobs[Assign disjoint phase spans to ordering jobs]
-    Spans -->|Graph groups| Expand[Derive reads from selected packet ranges and material views]
+    Spans -->|Frame-local groups| Expand[Derive reads from selected packet ranges and material views]
+    Spans -->|Plan groups| Bounds[Check slot sharing, active lengths and all declared read bounds]
+    Bounds --> Check
     Expand --> Check[Validate sequences and pin device operations before culling]
-    Check --> Schedule[Schedule live groups and check attachment versions]
+    Check -->|Frame-local| Build[Build graph and check attachment versions]
+    Check -->|Plan| Select[Use retained steps and attachment actions]
+    Build --> Schedule[Lower live groups using current draw counts]
+    Select --> Schedule
     Schedule --> Counts[Publish declared and live counts with a successful compile]
     Schedule -->|Live copies and dispatches| Device[Record each operation in schedule order]
     Device --> Copies
@@ -290,7 +302,7 @@ flowchart TD
     Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     Full --> JoinPlans
     JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
-    Allocate --> Snapshot[Save ordered indexed inputs and cumulative counts per graph group]
+    Allocate --> Snapshot[Save indexed selections, emitted geometry and group counts]
     Snapshot --> Instances[Gather into disjoint table ranges]
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
@@ -304,7 +316,7 @@ flowchart TD
     Size -->|Failure| Fail
     Write -->|Failure| Fail
     Prefix -->|Overflow or exhaustion| Fail
-    Publish --> Check[Validate T2, coverage and group boundaries while mapped]
+    Publish --> Submit[Validate T2, geometry, coverage and group boundaries while mapped]
 ```
 
 | Current module under `vendor/vrx/src/` | Responsibility |
@@ -312,12 +324,13 @@ flowchart TD
 | `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
 | [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references after the join |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
+| [compiler/instantiate.c](../vendor/vrx/src/compiler/instantiate.c) | Check all bindings, sharing, translated device operands and selected reads against immutable access bounds |
 | [compiler/graph.c](../vendor/vrx/src/compiler/graph.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |
 | `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
-| `compiler/instances.c` | Reserve generated tables together, snapshot ordered inputs and group boundaries, assign one request per indexed draw and fill disjoint records |
+| `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per indexed draw and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
 | `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
@@ -337,6 +350,7 @@ Compiler reference on x86-64
 Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
+  56 B per emitted graph draw   geometry | instance count | pipeline | material
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
 ```
@@ -344,7 +358,9 @@ Phase plan on x86-64
 **Scheduling.** After the producer join, seal packets and reservations. Check
 references in arena order against a pinned snapshot. [Graph compilation](../vendor/vrx/README.md#graph-compilation)
 resolves forward references after every writer joins. Each selection retains
-its version across overwrites. Expansion uses the checked packet ranges.
+its version across overwrites. Frame-local expansion uses the checked packet ranges.
+Plan frames check these ranges against declared bounds without expanding
+packets into graph accesses.
 Standalone analysis still accepts application declarations. Only the
 compiler publishes counts for the frame title.
 The explicit path uses array order. Sequence numbers must be unique within
@@ -405,7 +421,7 @@ flowchart TD
     Writers --> Mode{Upload policy}
     Mode -->|Reference or shared source| Original[Keep reservation order]
     Mode -->|Optimized with partitions| Group[Stable producer order by buffer then generated tables]
-    Original --> Freeze[Freeze upload log, operation order and revision]
+    Original --> Freeze[Freeze upload log, operations, draw selections and revision]
     Group --> Freeze
     Freeze -->|Reference| Separate[One copy per request]
     Freeze -->|Optimized| Merge[Join contiguous producer ranges including initialized tails]
@@ -476,8 +492,10 @@ separate two copies even when there are no draws.
 
 Before unmapping, submission checks the frozen operations independently
 against T2 and pinned resources. Render groups must match work ID, draw
-count and cumulative completed indexed inputs with no partial input. A
-correct address can hold the wrong version across an overwrite.
+count and cumulative completed indexed inputs with no partial input.
+Compare each emitted draw's effective vertex and index slices, strides,
+counts, pipeline and material with its frozen selection. A valid address
+can select the wrong geometry across an overwrite.
 [Compute checks](../vendor/vrx/README.md#compute-and-synchronization)
 cover pipeline generation, group counts and storage slices.
 
@@ -501,9 +519,9 @@ flowchart TD
     Ready --> Copy[Copy persistent data with padded final word]
     Copy -->|Setup fence completes| Ready
     Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
-    Ready --> Begin[Acquire slot and open a frame]
+    Ready --> Begin[Acquire slot and open a frame with optional plan choice]
     Begin --> Record[Record and join workers]
-    Record -->|Present| Root[Select a stored color version]
+    Record -->|Frame-local present| Root[Select a stored color version]
     Root --> Compile[Compile into owned list]
     Record -->|End or explicit compile| Compile
     Compile -->|End or explicit submit| Validate[Shared T2 validation]
@@ -557,13 +575,13 @@ Each state describes one frame slot. A new recording generation begins after the
 stateDiagram-v2
     [*] --> Available
     Available --> Mapped : Wait for fence and map staging
-    Mapped --> Recording : Claim generation and establish declarations
+    Mapped --> Recording : Claim generation and establish declarations or plan choice
     Mapped --> Available : Cancel
     Recording --> Available : Join and cancel
     Recording --> Sealed : Join and start compilation
     Sealed --> Sealed : Join jobs and roll back on failure
     Sealed --> Available : Cancel
-    Sealed --> Frozen : Assign tables, join writers and freeze operation order
+    Sealed --> Frozen : Assign tables, join writers and freeze operations and draw selections
     Frozen --> Sealed : Join failed emission and roll back tables and operation order
     Frozen --> Frozen : Join writers and publish ordered commands
     Frozen --> Sealed : Recompile identical producer inputs

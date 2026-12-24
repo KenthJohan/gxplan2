@@ -1,4 +1,5 @@
 #include "pool.h"
+#include "plan_inputs.h"
 #include "test_gpu.h"
 #include "../src/compiler/plan.h"
 #include "../src/backend/internal.h"
@@ -138,26 +139,54 @@ static void planned(enum failure failure)
 	assert(vrx_backend_fini(&backend));
 }
 
+static vrx_execution_plan_t *split_plan(const vrx_logical_phase_t *phase)
+{
+	const vrx_version_t     versions[] = {plan_buffer(1, 1, 12, VRX_IMPORTED_INITIALIZED), plan_buffer(2, 2, 6, VRX_IMPORTED_INITIALIZED),
+	    plan_buffer(3, 3, 320, VRX_IMPORTED_INITIALIZED), plan_image(4, 4, VRX_PRODUCED), plan_image(5, 4, VRX_PRODUCED),
+	    plan_image(6, 4, VRX_PRODUCED), plan_image(7, 4, VRX_PRODUCED)};
+	const vrx_plan_buffer_t rules[]    = {{1, {0, 4, 4}, 0}, {2, {0, 2, 2}, 0}, {3, {1, 64, 64}, 0}};
+	const vrx_access_t      inputs[]   = {plan_read(1, VRX_ACCESS_VERTEX), plan_read(2, VRX_ACCESS_INDEX), plan_read(3, VRX_ACCESS_STORAGE)};
+	vrx_attachment_t        colors[4];
+	vrx_render_group_t      render[4];
+	vrx_work_t              work[4];
+	for (unsigned i = 0; i < 4; i++) {
+		colors[i] = plan_color(i ? 3 + i : 0, 4 + i);
+		memset(colors[i].clear, 0, sizeof(colors[i].clear));
+		render[i] = (vrx_render_group_t){.attachments = colors + i, .attachment_count = 1};
+		work[i]   = (vrx_work_t){.id = phase->groups[i], .render = render + i, .accesses = inputs, .access_count = i == 1 ? 0 : i == 2 ? 1 :
+		                                                                                                                                 3};
+	}
+	const vrx_logical_pass_t pass = {1, phase, 1};
+	const vrx_root_t         root = {VRX_ROOT_EXPORT, 7};
+	const vrx_root_set_t     set  = {&root, 1};
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = 7, .buffers = rules, .buffer_count = 3, .work = work, .work_count = 4, .passes = &pass, .pass_count = 1, .choices = &set, .choice_count = 1});
+}
+
 /* One input split over two draws, an empty load, an array draw, then two
  * inputs that can share a draw. Only the indexed packets advance the ends. */
-static void group_selections(void)
+static void group_selections(bool reuse)
 {
 	vrx_backend_t b;
 	test_backend_init(&b, 1024);
 	b.max_instances_per_draw = 2;
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 512}));
-	vrx_geometry_t     mesh    = {.vertices = {test_buffer(&b, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3};
-	vrx_buffer_slice_t indices = {test_buffer(&b, VRX_BUFFER_INDEX, 6), 0, 6};
-	vrx_texture_view_t color   = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, color));
-	vrx_encoder_t       e     = vrx_frame_encoder(&frame, 0);
-	vrx_work_id_t       ids[] = {4, 3, 2, 1};
-	vrx_logical_phase_t phase = {1, VRX_PHASE_STRICT, ids, 4};
-	assert(vrx_graph_pass(e, (vrx_logical_pass_t){1, &phase, 1}));
-	assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 7));
-	for (unsigned i = 0; i < 4; i++)
-		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = ids[i], .color = {.load = i ? VRX_LOAD : VRX_CLEAR, .input = i ? 3 + i : 0, .output = 4 + i}}));
+	vrx_geometry_t        mesh     = {.vertices = {test_buffer(&b, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3};
+	vrx_buffer_slice_t    indices  = {test_buffer(&b, VRX_BUFFER_INDEX, 6), 0, 6};
+	vrx_texture_view_t    color    = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_work_id_t         ids[]    = {4, 3, 2, 1};
+	vrx_logical_phase_t   phase    = {1, VRX_PHASE_STRICT, ids, 4};
+	vrx_execution_plan_t *compiled = reuse ? split_plan(&phase) : NULL;
+	assert(vrx_backend_begin(&b));
+	assert(reuse ? vrx_frame_begin_plan(&frame, b.resources, &b.ring, compiled, 0, color) : vrx_frame_begin_graph(&frame, b.resources, &b.ring, color));
+	vrx_plan_release(compiled);
+	vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+	if (!reuse) {
+		assert(vrx_graph_pass(e, (vrx_logical_pass_t){1, &phase, 1}));
+		assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 7));
+		for (unsigned i = 0; i < 4; i++)
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = ids[i], .color = {.load = i ? VRX_LOAD : VRX_CLEAR, .input = i ? 3 + i : 0, .output = 4 + i}}));
+	}
 	void *matrices = vrx_graph_alloc(e, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 5, {1, 64, 64}});
 	assert(matrices);
 	memset(matrices, 0, 320);
@@ -168,9 +197,17 @@ static void group_selections(void)
 	for (unsigned i = 0; i < 3; i++) {
 		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = ids[i ? 3 : 0], .bindings.sequence = i ? i + 1 : 0, .mesh = {1, 2}, .instances = 3, .instance_range = {i ? i + 2 : 0, i ? 1 : 3}, .flags = VRX_GCMD_INDEXED_BATCHABLE}));
 	}
-	vrx_t2cmd_list_t list = {0};
+	vrx_t2cmd_list_t list = {0}, serial = {0};
+	test_pool_t      pool = {.delay = true};
+	pool_init(&pool, 4);
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &serial, mode));
+		uint8_t expected[80];
+		memcpy(expected, b.ring.mapped_base + 320, sizeof(expected));
+		pool.calls = 0;
+		assert(vrx_compile(&frame, &list, mode, &pool.executor, (vrx_thresholds_t){0}));
+		assert(pool.calls == 6 && serial.head == list.head && !memcmp(serial.buffer, list.buffer, list.head));
+		assert(!memcmp(expected, b.ring.mapped_base + 320, sizeof(expected)));
 		vrx_upload_plan_t *plan = b.ring.uploads;
 		assert(plan->operation_count == 4 && plan->selection_count == 3);
 		assert(list.stats.batches == (mode == VRX_COMPILE_OPTIMIZED));
@@ -196,6 +233,8 @@ static void group_selections(void)
 		assert(!vrx_validate_commands(&b, &list, &checked));
 	}
 	assert(vrx_backend_cancel(&b));
+	pool_fini(&pool);
+	vrx_t2cmd_list_free(&serial);
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&b));
@@ -604,7 +643,8 @@ int main(void)
 	planned(SUCCESS);
 	planned(ALLOCATION);
 	planned(EMISSION);
-	group_selections();
+	group_selections(false);
+	group_selections(true);
 	reject_indivisible();
 	reject_large_indivisible();
 	reject_missing_pairs();

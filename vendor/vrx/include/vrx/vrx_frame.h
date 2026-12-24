@@ -3,7 +3,7 @@
  * @brief Begin, record, compile and submit joined frames.
  */
 #include "vrx/vrx_encoder.h"
-#include "vrx/vrx_logical.h"
+#include "vrx/vrx_plan.h"
 #include "vrx/vrx_pass.h"
 #include "vrx/vrx_t2.h"
 
@@ -42,6 +42,18 @@ bool vrx_frame_begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_a
  * @return False for invalid inputs, allocation failure or an unavailable generation.
  */
 bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring, vrx_texture_view_t target);
+
+/** @brief Frame boundary. Bind a compiled plan to a fresh mapped generation.
+ * @param frame Initialized frame. Retains this selection until next begin or teardown.
+ * @param resources Active registry.
+ * @param ring Active frame allocator from the same backend.
+ * @param plan Owned plan revision.
+ * @param choice Zero-based root choice.
+ * @param target Single frame color view or zero for target-free work.
+ * @return False for an unavailable generation, invalid inputs or allocation failure.
+ */
+bool vrx_frame_begin_plan(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring,
+vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target);
 
 /** @brief Get an exclusive encoder for this generation.
  * @param frame Initialized frame.

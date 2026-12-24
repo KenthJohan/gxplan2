@@ -10,7 +10,8 @@
  *  wrong phase.
  *
  *  Managed explicit frames use vrx_renderer_begin and vrx_renderer_end.
- *  Graph frames use vrx_graph_begin and vrx_graph_present. Both allow
+ *  Graph frames use vrx_graph_begin and vrx_graph_present or vrx_plan_begin
+ *  and vrx_renderer_end for a compiled plan. All allow
  *  concurrent recording followed by a join and separate compile and submit.
  *  See the VRX README for the lifecycle and draw contracts.
  */

@@ -1,0 +1,8 @@
+compact-sdl-0-plain.bin: OK
+sdl mode 0 matched all 21 plan frames at equal generations
+compact-sdl-1-plain.bin: OK
+sdl mode 1 matched all 21 plan frames at equal generations
+compact-vulkan-0-plain.bin: OK
+vulkan mode 0 matched all 21 plan frames at equal generations
+compact-vulkan-1-plain.bin: OK
+vulkan mode 1 matched all 21 plan frames at equal generations

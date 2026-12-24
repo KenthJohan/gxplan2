@@ -66,6 +66,8 @@ static bool capture(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 	}
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		vrx_work_t *w = work + i;
+		if (w->access_count > p->max_operands)
+			p->max_operands = w->access_count;
 		if (w->dispatch || w->prefix || w->scratch_bytes || w->scratch_alignment ||
 		    (w->render && (w->render->draws || w->render->draw_count || w->render->attachment_count != 1)))
 			return vrx_logical_fail("invalid plan operation", w, 0, NULL, 0);
@@ -194,7 +196,10 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 	if (!capture(p, d))
 		return false;
 	p->logical = vrx_logical_build(&p->desc);
-	if (!p->logical || !vrx_graph_check_definition(&p->definition, p->logical))
+	p->rules   = calloc(d->version_count, sizeof(*p->rules));
+	if (d->version_count && !p->rules)
+		return exhausted();
+	if (!p->logical || !vrx_graph_check_definition(&p->definition, p->logical, p->rules))
 		return false;
 	uint32_t n    = d->choice_count;
 	p->graphs     = calloc(n, sizeof(*p->graphs));
@@ -269,6 +274,7 @@ void vrx_plan_release(vrx_execution_plan_t *p)
 		free((void *)p->schedules[i].passes);
 		free((void *)p->schedules[i].sync);
 	}
+	free(p->rules);
 	free(p->schedules);
 	free(p->graphs);
 	free(p->executions);

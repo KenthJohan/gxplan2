@@ -164,8 +164,8 @@ The distinct handle types in `vrx_resource.h` carry a slot and generation
 in an opaque ID. Managed recording validates full pipeline and material identities before
 storing compact indices. Pins follow the same lifetime as buffer pins.
 A zero ID is invalid. The low eight bits select a slot. The remaining 56 bits
-are a nonzero process-wide generation, shared by frame begins and resource
-registrations. Exhaustion fails new requests permanently before wraparound.
+are a nonzero process-wide generation, shared by frame begins, plan
+revisions and resource registrations. Exhaustion fails new requests permanently before wraparound.
 Copy handles by value. Never construct IDs from slot numbers.
 
 A `vrx_buffer_desc_t` describes bytes, usage, memory class and an optional
@@ -355,7 +355,7 @@ rejects the definition. See `vrx_logical_error()`. The `sync` array pairs
 each live dependency with conservative source and destination stage masks.
 Each hazard includes all reads or writes on its corresponding side.
 Order-only edges carry zero masks. Native synchronization remains on the
-existing frame-local execution path.
+shared execution path for both recording modes.
 
 Use the logical work, phase, pass and edge contracts. Each version names
 a nonzero abstract storage slot. Clear all handles and frame-write fields.
@@ -399,9 +399,42 @@ To replace a plan, compile a new one, publish it for subsequent frames
 and drop the old owner with `vrx_plan_release`. Serialize publication and
 acquisition. Existing frames retain the old metadata until their last
 release. No frame handles, command bytes, generated tables, worker arenas
-or compiler scratch belong to a plan. These frames currently support
-selection and inspection. Dynamic recording and submission still use the
-frame-local API below.
+or compiler scratch belong to a plan.
+
+For recording, use `vrx_plan_begin(renderer, plan, choice, target)` or
+`vrx_frame_begin_plan` after low-level backend begin. Begin retains its own
+selection in the recording until the next successful begin or frame teardown.
+It pairs that revision with the new mapped generation, including on a reused
+slot. The application can release its reference after begin. Sealed retries
+keep the selection. Only the submitted physical bindings need fence lifetime.
+
+Supply the frame target for the color slot. Name each other version without
+a predecessor exactly once using the graph array, mesh, vertex, index,
+buffer or texture functions. Include inputs to dead groups. Replacements
+inherit their backing automatically. A frame upload satisfies an initialized
+import. Its original request determines its useful extent and owner. Match
+the declared layout, initialization and image subresources. Buffer offsets
+may translate together within one slot. Equal slots must select the same
+backing with the same translation. Separate slots cannot overlap. Disjoint
+frame reservations can share an arena. Active byte lengths come from these
+bindings, including the current size of each parameterized array.
+
+Append any number of `vrx_graph_draw_array` or `vrx_graph_draw_indexed`
+packets to declared groups without inline color actions. Each read must fit
+a declared range for its version and role. A side effect requires a single
+draw in an observable group. Supply one `vrx_plan_dispatch` per compute
+operation. The plan fixes its operands, all copies, effects, pass membership,
+attachments and roots. Changing these requires a new definition.
+Join all encoders and use the usual compile and submit calls or
+`vrx_renderer_end`. Check the outcome in renderer statistics. On recording
+failure read `vrx_encoder_error()` and cancel the generation.
+
+The join validates all bindings and fixed subranges before using the chosen
+schedule. Restricting whole accesses to a prefix preserves established
+coverage because every replacement has the same length parameter and every
+fixed write must still fit. A common translation preserves relative offsets
+across overwrites. No new overlap or dependency is allowed. A failed check
+leaves the plan unchanged. No draw list or root change runs graph analysis.
 
 ### Single-queue lifetimes
 
@@ -416,10 +449,10 @@ capacity, alias permission or fence completion.
 
 ## Graph compilation
 
-The [Flecs render graph example](../../examples/flecs_render_graph/) records
-a draw that reads compute-generated vertices before it finishes declaring
-the dispatch. Selecting either stored color for presentation demonstrates
-which work and entry uploads survive. It uses the managed public API.
+The [Flecs render graph example](../../examples/flecs_render_graph/) compiles
+one plan at setup and records a draw that reads compute-generated vertices
+before it supplies the dispatch dimensions. Selecting either stored color
+for presentation demonstrates which work and entry uploads survive. It uses the managed public API.
 Its indexed draw selects 16-byte application records containing world
 position and a scaled rotation axis. The mesh supplies projection as
 a vertex attribute. Compute reads the same records and the projection
@@ -427,7 +460,7 @@ at the start of the velocity input. This keeps both projection reads
 inside declared ranges. A generated 16-byte reference still addresses
 each instance independently of the payload size.
 
-Start a managed graph with `vrx_graph_begin(renderer, target)`. It returns
+For a frame-local graph, start recording with `vrx_graph_begin(renderer, target)`. It returns
 encoder zero by value. Check `frame.worker` before recording. Low-level callers
 use `vrx_frame_begin_graph` with the same target view (zero for target-free
 work). Give each producer exclusive use of one current encoder. Join them
@@ -825,6 +858,10 @@ and contains whole records for at least `instance_count` instances. Graph
 draws inherit stride and owner from their named array and read exactly
 the selected elements. A selected copy or compute result may replace those
 bytes without changing the allocation layout or generation.
+For both kinds of graph recording the compiler freezes each emitted draw's
+geometry, counts, pipeline and material independently of T2. Submission
+checks the effective bindings, including inherited ranges, before unmapping.
+A valid slice selected for another draw cannot replace the expected slice.
 For each live graph render group the compiler freezes the cumulative number
 of indexed inputs through that group from the ordered packets. Empty and
 array-only groups carry the preceding count forward. At group end submission
@@ -996,7 +1033,8 @@ staging high water per active partition, upload records, any frozen
 order indices, useful ranges, instance ownership entries, frozen selections, phase
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
 the occupied graph arena, joined arrays and name indices, live physical declarations,
-and the frozen sequence including original copy ranges and dispatch bindings.
+and the frozen sequence including original copy ranges, dispatch bindings and
+per-draw geometry. Setup plan storage is separate.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. The [graph experiment](../../docs/benchmarks/graph.md#measurement-boundary)
 tracks concurrent analysis storage separately, including unused capacity.
@@ -1017,9 +1055,9 @@ medians taken independently need not sum to the median trial.
 
 | Counter | Timed work |
 |---|---|
-| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Graph partition time includes access expansion, analysis and live scheduling. Sorting includes uniqueness checks |
+| `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Graph partition time includes frame-local analysis or plan binding checks, then live scheduling. Sorting includes uniqueness checks |
 | `resolve_ns`, `validate_ns` | Snapshot pinned descriptors and device capabilities. For graphs join worker names and resolve version selections. Then check packet ranges, layouts and counts in worker order before phase partitioning |
-| `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign storage and freeze ordered selections and group counts, then fill records |
+| `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign storage and freeze ordered selections, graph geometry and group counts, then fill records |
 | `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes, any sizing, prefix sums, reservation, dispatch and joins |
 
 The CSV divides total packet and command bytes by input draws, emitted draws
@@ -1075,6 +1113,12 @@ The portable device also verifies a zero-byte graph submission,
 With SDL3 development files, pkg-config, pthreads and a GNU C11 compiler,
 run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`
 from the repository root. The suite needs no display, GPU or Flecs installation.
+
+The [dynamic suite](tests/dynamic.c) compares four workers filling a plan
+with fresh recording through growth, shrinkage, empty lists and replacement.
+It exercises active copy lengths, translated slots and reads across an
+overwrite. [Renderer tests](tests/renderer.c) cover revision replacement,
+stale generations, rejected frames and delayed completion across all slots.
 
 The runner compiles recording, compiler, planning, backend dispatch, resource,
 upload, coalescing, managed renderer and replay tests with warnings as errors. SDL doubles in

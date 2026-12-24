@@ -36,7 +36,7 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 
 void vrx_uploads_rollback(vrx_upload_plan_t *plan)
 {
-	plan->selection_count = 0;
+	plan->draw_count = plan->selection_count = 0;
 	plan->operation_count = plan->render_count = 0;
 	plan->table_count = plan->table_bytes = 0;
 	plan->ordered                         = 0;
@@ -77,6 +77,7 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 {
 	uint64_t bytes = (uint64_t)plan->used.count * sizeof(*plan->requests) + (uint64_t)plan->ordered * sizeof(*plan->order);
+	bytes += (uint64_t)plan->draw_count * sizeof(*plan->draws);
 	bytes += (uint64_t)plan->selection_count * sizeof(*plan->selections);
 	bytes += (uint64_t)plan->used.owners * sizeof(*plan->owners);
 	if (plan->graph)

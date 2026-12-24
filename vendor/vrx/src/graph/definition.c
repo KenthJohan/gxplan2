@@ -140,15 +140,10 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules)
 	return true;
 }
 
-bool vrx_graph_check_definition(const vrx_graph_definition_t *d, const vrx_logical_t *l)
+bool vrx_graph_check_definition(const vrx_graph_definition_t *d, const vrx_logical_t *l, vrx_plan_buffer_t *rules)
 {
 	for (uint32_t i = 0; i < d->choice_count; ++i)
 		if (!vrx_check_roots(l, d->choices[i].roots, d->choices[i].count))
 			return false;
-	vrx_plan_buffer_t *rules = calloc(d->version_count, sizeof(*rules));
-	if (d->version_count && !rules)
-		return vrx_logical_fail("buffer contract allocation failed", NULL, 0, NULL, 0);
-	bool ok = buffers(d, l, rules) && operations(l, rules);
-	free(rules);
-	return ok;
+	return buffers(d, l, rules) && operations(l, rules);
 }

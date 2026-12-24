@@ -1,4 +1,5 @@
 #include "submission.h"
+#include "plan_inputs.h"
 #include <string.h>
 
 static int                          device_token, window_token, tokens[300];
@@ -314,6 +315,119 @@ static void graph_pins(void)
 	}
 }
 
+static vrx_execution_plan_t *draw_plan(void)
+{
+	vrx_version_t v[]                   = {plan_buffer(1, 1, 96, VRX_IMPORTED_INITIALIZED), plan_image(2, 2, VRX_IMPORTED_INITIALIZED), plan_image(3, 3, VRX_PRODUCED)};
+	v[1].extent.texture                 = (vrx_texture_view_t){{0}, 1, 2, 2, 3, VRX_ASPECT_COLOR};
+	const vrx_plan_buffer_t   rule      = {1, {0, 4, 4}, 1};
+	const vrx_attachment_t    color     = plan_color(0, 3);
+	const vrx_render_group_t  render    = {.attachments = &color, .attachment_count = 1};
+	const vrx_access_t        inputs[]  = {plan_read(1, VRX_ACCESS_VERTEX), plan_read(2, VRX_ACCESS_SAMPLED)};
+	const vrx_work_t          work      = {.id = 1, .render = &render, .accesses = inputs, .access_count = 2};
+	const vrx_logical_phase_t phase     = {1, VRX_PHASE_STRICT, &work.id, 1};
+	const vrx_logical_pass_t  pass      = {1, &phase, 1};
+	const vrx_root_t          root      = {VRX_ROOT_PRESENT, 3};
+	const vrx_root_set_t      choices[] = {{&root, 1}, {0}};
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 3, .buffers = &rule, .buffer_count = 1, .work = &work, .work_count = 1, .passes = &pass, .pass_count = 1, .choices = choices, .choice_count = 2});
+}
+
+/* Rebind all three registration types on each frame. Retain the old
+ * objects through failed waits even when their compact slots are reused. */
+static void plan_pins(vrx_compile_mode_t mode)
+{
+	vrx_renderer_t       *r    = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .renderer.mode = mode});
+	vrx_execution_plan_t *plan = draw_plan();
+	assert(r && plan);
+	vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	assert(!vrx_plan_begin(r, plan, 2, target).worker && !gpu.mapped);
+	vrx_encoder_t          expired = {0};
+	vrx_graph_array_t      last    = {0};
+	vrx_vertex_range_t     old     = {0};
+	unsigned               pipes[3], buffers[3];
+	const vrx_version_id_t sample = 2;
+	enum { CANCEL,
+		BAD_SAMPLE,
+		EMPTY,
+		SKIPPED,
+		FAILED,
+		FIRST,
+		SECOND,
+		THIRD };
+	for (unsigned i = 0; i <= THIRD; ++i) {
+		unsigned             pipe = created, buffer = gpu.created;
+		vrx_render_draw_t    draw = register_draw(r, 2 * i, (vrx_layout_t){0});
+		vrx_material_views_t views;
+		assert(vrx_renderer_material_views(r, draw.material, &views));
+		vrx_texture_view_t view = *views.views;
+		if (i == BAD_SAMPLE)
+			view.texture = vrx_texture_identity();
+		vrx_vertex_range_t v = {.count = 3 * (i + 1), .stride = 4, .origin = VRX_IMPORTED_INITIALIZED};
+		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){v.count * 4, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, NULL, &v.buffer));
+		vrx_graph_array_t d = {.id = 1, .bindings = {.pipeline = draw.pipeline, .material = draw.material, .samples = &sample, .sample_count = 1}, .vertices = 1, .vertex_range.count = 3};
+		if (i == CANCEL) {
+			/* The material uses disjoint mips of the frame image. Sampling
+			 * that image is still forbidden on the single-target path. */
+			vrx_texture_view_t alias = target;
+			alias.texture            = view.texture;
+			vrx_encoder_t dead       = vrx_plan_begin(r, plan, 1, alias);
+			assert(vrx_graph_draw_array(dead, &d) && vrx_graph_texture(dead, 2, view) && vrx_graph_vertices(dead, 1, &v));
+			assert(!vrx_renderer_compile(r) && gpu.mapped && strstr(vrx_logical_error(), "sampling frame color"));
+			assert(vrx_graph_cancel(dead));
+		}
+		vrx_encoder_t e = vrx_plan_begin(r, plan, i == EMPTY || i == BAD_SAMPLE, target);
+		assert(e.worker && e.generation != expired.generation && !vrx_graph_cancel(expired));
+		if (i) {
+			assert(!vrx_graph_vertices(e, 1, &old));
+			assert(!vrx_graph_draw_array(e, &last));
+			assert(!vrx_graph_draw_array(expired, &last));
+		}
+		assert(vrx_graph_draw_array(e, &d));
+		assert(vrx_graph_texture(e, 2, view) && vrx_graph_vertices(e, 1, &v));
+		assert(vrx_renderer_release_pipeline(r, draw.pipeline) && vrx_renderer_release_material(r, draw.material));
+		assert(vrx_renderer_release_buffer(r, v.buffer));
+		expired = e;
+		last    = d;
+		old     = v;
+		if (i == CANCEL)
+			assert(vrx_graph_cancel(e));
+		else if (i == BAD_SAMPLE) {
+			assert(!vrx_renderer_compile(r) && gpu.mapped && strstr(vrx_logical_error(), "version 2"));
+			assert(vrx_graph_cancel(e));
+		} else {
+			outcome = i == SKIPPED ? SKIP : i == FAILED ? ACQUIRE_FAILED :
+			                                              PRESENT;
+			if (i == SECOND) {
+				vrx_plan_release(plan);
+				plan = draw_plan();
+				assert(plan);
+			}
+			assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
+			assert(vrx_renderer_submit(r) == (i == EMPTY || i >= FIRST));
+			assert(vrx_renderer_stats(r).outcome == (i == EMPTY ? VRX_FRAME_EMPTY : i == SKIPPED ? VRX_FRAME_SKIPPED :
+			                                                                        i == FAILED  ? VRX_FRAME_FAILED :
+			                                                                                       VRX_FRAME_SUBMITTED));
+		}
+		assert(!gpu.mapped && freed[pipe] == (i < FIRST) && gpu.buffers[buffer].released == (i < FIRST));
+		if (i >= FIRST) {
+			pipes[i - FIRST]   = pipe;
+			buffers[i - FIRST] = buffer;
+			assert(bound_pipeline == (SDL_GPUGraphicsPipeline *)&tokens[pipe] && (void *)bound == &gpu.buffers[buffer]);
+			assert(sampled.texture == (SDL_GPUTexture *)&tokens[2 * i]);
+		}
+	}
+	for (unsigned i = 0; i < 3; ++i) {
+		gpu.fail_wait = true;
+		assert(!vrx_plan_begin(r, plan, 0, target).worker && !gpu.mapped);
+		for (unsigned j = i; j < 3; ++j)
+			assert(!freed[pipes[j]] && !gpu.buffers[buffers[j]].released);
+		gpu.fail_wait = false;
+		assert(vrx_renderer_begin(r, &test_desc) && freed[pipes[i]] && gpu.buffers[buffers[i]].released);
+		assert(vrx_renderer_end(r));
+	}
+	vrx_plan_release(plan);
+	assert(vrx_renderer_destroy(r));
+}
+
 int main(void)
 {
 	test_lifetime();
@@ -322,5 +436,7 @@ int main(void)
 	test_reference_executor();
 	test_budget_diagnostics();
 	graph_pins();
+	plan_pins(VRX_COMPILE_REFERENCE);
+	plan_pins(VRX_COMPILE_OPTIMIZED);
 	assert(!gpu.mapped && !gpu.transfers && gpu.created == gpu.released && created == released);
 }

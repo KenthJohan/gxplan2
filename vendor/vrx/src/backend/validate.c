@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <string.h>
 #include "../attachment.h"
+#include "../resources/geometry.h"
 
 /* Inheritance is legal only across equal texture AND sampler identities.
  * The previous count is zero at a pipeline or layout change. */
@@ -77,7 +78,7 @@ vrx_validated_frame_t *validated)
 	const vrx_device_t   *device   = &snapshot.device;
 	const vrx_bindings_t *bindings = backend->state->bindings;
 	sampler_state_t       samplers = {0};
-	uint32_t              layout   = 0;
+	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0;
 	bool                  pass = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
 	bool                  stored   = false;
 	size_t                draws    = 0;
@@ -194,10 +195,11 @@ vrx_validated_frame_t *validated)
 					return "Invalid VRX pipeline or material";
 				if (bindings)
 					result.pipelines[cmd.handle / 64] |= UINT64_C(1) << (cmd.handle % 64);
-				pipeline = true;
-				owner    = (vrx_owner_cache_t){0};
-				samplers = (sampler_state_t){0};
-				layout   = 0;
+				pipeline_id = cmd.handle;
+				pipeline    = true;
+				owner       = (vrx_owner_cache_t){0};
+				samplers    = (sampler_state_t){0};
+				layout      = 0;
 				material = vertex = matrix = index = false;
 				payload_table = index_table = instance_index_offset = false;
 			} else {
@@ -302,6 +304,19 @@ vrx_validated_frame_t *validated)
 			++draws;
 			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
 				return "Invalid VRX draw count";
+			if (plan->graph) {
+				if (next_draw == plan->draw_count)
+					goto invalid;
+				const vrx_frozen_draw_t *expected = plan->draws + next_draw++;
+				vrx_geometry_t           actual   = {.vertices = vertex_binding.slice, .vertex_stride = vertex_binding.element_size, .count = cmd.count};
+				if (op.op == VRX_T2OP_DRAW_INDEXED) {
+					actual.indices      = index_binding.slice;
+					actual.index_format = index_binding.element_size;
+				}
+				if (pipeline_id != expected->pipeline || samplers.current != expected->material ||
+				    cmd.instance_count != expected->instances || !vrx_same_geometry(&actual, &expected->geometry))
+					return "Invalid VRX graph draw selection";
+			}
 			if (op.op == VRX_T2OP_DRAW_INDEXED) {
 				/* Each indexed draw consumes its own compiler reservation.
 				 * Storage offsets cannot address the independent CPU mapping. */
@@ -342,7 +357,7 @@ vrx_validated_frame_t *validated)
 		}
 	}
 	if (pass || copy || passes != plan->render_count || selection != plan->selection_count ||
-	    operation != plan->operation_count ||
+	    next_draw != plan->draw_count || operation != plan->operation_count ||
 	    next_upload != plan->used.count || next_table != plan->used.count)
 		goto invalid;
 	result.renders = passes != 0;

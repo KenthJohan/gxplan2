@@ -147,7 +147,7 @@ static void readback(scene_t s)
 	unsigned removed  = s.explicit ? 0 : (s.views + s.writers) - live;
 	size_t   capacity = vrx_graph_capacity(r->frame.recording) +
 	                  schedule->graph_capacity * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t)) +
-	                  p->operation_capacity * sizeof(vrx_operation_t);
+	                  p->operation_capacity * sizeof(vrx_operation_t) + p->draw_capacity * sizeof(vrx_frozen_draw_t);
 	size_t spans = 2 * schedule->capacity * sizeof(vrx_entry_t) + schedule->phase_capacity * sizeof(uint32_t);
 	printf("%s,%zu,%zu,%u,%u,%u,%u,%zu,%zu,%u,%u,%" PRIu64 ",%zu,%" PRIu64 ",%zu,%zu",
 	s.name, accesses, pairs, live, removed, p->producers.useful, p->table_bytes, regions, transfers,

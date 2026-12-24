@@ -7,6 +7,7 @@ static const vrx_layout_t asteroid_layout = {2, sizeof(Asteroid), 16};
 
 typedef struct {
 	vrx_renderer_t       *renderer;
+	vrx_execution_plan_t *plan;
 	vrx_geometry_t        mesh;
 	Vec2                  projection;
 	vrx_buffer_handle_t   arrows;
@@ -16,4 +17,5 @@ typedef struct {
 	vrx_texture_view_t    target;
 } Scene;
 
-vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool arrows);
+vrx_execution_plan_t *scene_plan(const Scene *scene);
+vrx_frame_outcome_t   render_frame(const Scene *scene, const Field *field, bool arrows);

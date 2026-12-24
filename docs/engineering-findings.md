@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.1.1 reusable plan compilation**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.1.2 dynamic draw lists**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -10,7 +10,7 @@ Workers can record out of order. VRX must preserve declared outputs and side eff
 |---|---|
 | Find live producers by version, then constrain storage reuse. | [Seven of ten groups survived](benchmarks/graph.md#graph-checks) 128 shuffled declarations. Two readers had to precede an overwrite. A disjoint reader could follow it. Following every order edge would keep dead producers. Preserve order paths through removed groups. |
 | Keep reservations authoritative. | [Logical coverage](benchmarks/logical.md#declaration-and-placement-checks) survived all eight placements on both devices, even with no native storage copies. Propagate only uncovered bytes to predecessors. [Two adjacent updates](benchmarks/scheduled-copies.md#scheduled-execution-checks) merged unless an intervening draw needed the old value. |
-| Preserve operation order, group identity and input boundaries. | A [compute dispatch](benchmarks/compute.md#scheduled-execution-checks) observed 20 and 3 between writes that left 20 and 30 with zero render passes. [Exchanging draws across an overwrite](benchmarks/instance-addressing.md#group-verification) changed 312 pixels despite valid addresses, IDs, draw counts and final bytes. Check frozen selections and fully consumed indexed inputs at every group boundary before unmap. Maintain that proof through [future pass merging](../TODO.md#82-physical-render-pass-optimization). |
+| Preserve operation order, group identity and input boundaries. | A [compute dispatch](benchmarks/compute.md#scheduled-execution-checks) observed 20 and 3 between writes that left 20 and 30 with zero render passes. [Exchanging draws across an overwrite](benchmarks/instance-addressing.md#group-verification) changed 312 pixels despite valid addresses, IDs, draw counts and final bytes. Compare effective geometry against [frozen draw selections](benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. This caught valid vertex offset exchanges across copies and dispatches at 56 B per emitted graph draw on x86-64. Check fully consumed indexed inputs at group boundaries, including through [future pass merging](../TODO.md#82-physical-render-pass-optimization). |
 | Tie lifetime to completion and publication to successful execution. | [Pins](architecture.md#current-buffer-lifecycle) outlive release and sealed retries. An [acquisition skip](benchmarks/compute.md#submission-outcomes) fenced an empty submission and skipped independent effects. On [Vulkan](benchmarks/native-execution.md#output-and-lifetime-checks) render fences protect slot resources. Presentation semaphore reuse waits for image reacquisition. |
 
 ## Which optimizations earned their place
@@ -155,8 +155,11 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   [Setup analysis](benchmarks/plans.md#plan-and-lifetime-checks) now shares
   producer discovery across root choices. Only inherited regions extend
   earlier lifetimes. Empty lists can keep extra producers live because
-  schedules cover all declared reads. Current bindings and ranges still
-  require checks. Measure cold builds and steady instantiation separately. Keep resolution
+  schedules cover all declared reads. [Plan frames](benchmarks/dynamic-lists.md#frame-validation)
+  reject a growing read that would cross an unordered write. They reuse
+  the schedule when setup already covers that read. Binding checks compare
+  declared version pairs, so scale array counts independently of draw counts.
+  Measure cold builds and steady instantiation separately. Keep resolution
   separate from partitioning when comparing the
   [earlier 0.93 ms completed-frame gap](benchmarks/execution.md#live-work-and-entry-uploads).
   The default graph arena retains 512 KiB per worker. Small frames paid

@@ -40,6 +40,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 7H.4 | [Compact asteroid data and integrated verification](benchmarks/compact-asteroids.md) | Paused resize comparisons, [Radeon and RTX projection checks](benchmarks/compact-asteroids.md#cross-device-projection), native transfers, paired frame costs and the [7H control for 8.1](benchmarks/compact-asteroids.md#graph-control-for-81) |
 | 7I | [Readable recording and the Flecs example](benchmarks/recording.md) | Compiler counts, paired frame costs, selected ranges, retained memory and the [8.1 baseline](benchmarks/recording.md#execution-control-for-81) |
 | 8.1.1 | [Reusable plan compilation](benchmarks/plans.md) | Root choices, revision ownership, independent lifetime checks and frame-local regression controls |
+| 8.1.2 | [Dynamic draw lists](benchmarks/dynamic-lists.md) | Binding and range checks, frozen geometry cost, Flecs window checks and byte comparisons with fresh recording |
 
 ## Using saved samples
 

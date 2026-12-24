@@ -120,29 +120,39 @@ bool vrx_renderer_buffer(vrx_renderer_t *r, const vrx_buffer_desc_t *desc, const
 	return true;
 }
 
-static bool begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc, const vrx_texture_view_t *graph)
+static bool begin(vrx_renderer_t *r)
 {
-	vrx_backend_t *b = &r->backend;
-	if (!vrx_backend_begin(b))
+	if (!vrx_backend_begin(&r->backend))
 		return false;
 	vrx_t2cmd_list_clear(&r->commands);
-	bool ok = graph ? vrx_frame_begin_graph(&r->frame, b->resources, &b->ring, *graph) :
-	                  vrx_frame_begin(&r->frame, b->resources, &b->ring, desc);
-	if (!ok) {
-		vrx_backend_cancel(b);
-		return r->backend.state->ops->error("VRX pass declaration or allocation failed");
-	}
 	return true;
+}
+
+static bool check_begin(vrx_renderer_t *r, bool ok)
+{
+	if (ok)
+		return true;
+	vrx_renderer_cancel(r);
+	return r->backend.state->ops->error("VRX frame declaration, plan selection or allocation failed");
 }
 
 bool vrx_renderer_begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc)
 {
-	return begin(r, desc, NULL);
+	return begin(r) && check_begin(r, vrx_frame_begin(&r->frame, r->backend.resources, &r->backend.ring, desc));
 }
 
 vrx_encoder_t vrx_graph_begin(vrx_renderer_t *r, vrx_texture_view_t target)
 {
-	return begin(r, NULL, &target) ? vrx_frame_encoder(&r->frame, 0) : (vrx_encoder_t){0};
+	if (!begin(r) || !check_begin(r, vrx_frame_begin_graph(&r->frame, r->backend.resources, &r->backend.ring, target)))
+		return (vrx_encoder_t){0};
+	return vrx_frame_encoder(&r->frame, 0);
+}
+
+vrx_encoder_t vrx_plan_begin(vrx_renderer_t *r, vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target)
+{
+	if (!begin(r) || !check_begin(r, vrx_frame_begin_plan(&r->frame, r->backend.resources, &r->backend.ring, plan, choice, target)))
+		return (vrx_encoder_t){0};
+	return vrx_frame_encoder(&r->frame, 0);
 }
 
 static vrx_renderer_t *active_graph(vrx_encoder_t e)

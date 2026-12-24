@@ -103,6 +103,11 @@ static bool run(SDL_Window *window, Scene *scene, Field *field, int frames)
 	int  width, height;
 	if (!SDL_GetWindowSizeInPixels(window, &width, &height))
 		return false;
+	if (!project_mesh(scene, width, height))
+		return false;
+	scene->plan = scene_plan(scene);
+	if (!scene->plan)
+		return SDL_SetError("Cannot compile asteroid plan: %s", vrx_logical_error());
 	uint64_t last = SDL_GetTicksNS();
 	for (;;) {
 		SDL_Event event;
@@ -184,6 +189,7 @@ cleanup:
 		ecs_query_fini(field.query);
 	if (field.world)
 		ecs_fini(field.world);
+	vrx_plan_release(scene.plan);
 	if (!vrx_renderer_destroy(scene.renderer)) {
 		fprintf(stderr, "VRX teardown failed: %s\n", SDL_GetError());
 		return 1;

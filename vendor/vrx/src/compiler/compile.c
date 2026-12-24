@@ -1,4 +1,5 @@
 #include "plan.h"
+#include "execution.h"
 #include "../resources/compute.h"
 #include "../recording/graph.h"
 #include <stdlib.h>
@@ -206,7 +207,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	uint64_t             stage = now_ns(clock_ns);
 	vrx_snapshot_t       snapshot;
 	vrx_registry_resolve(r->resources, &snapshot);
-	if (r->graph && !vrx_graph_join(r, &snapshot, stats))
+	if (r->graph && !vrx_graph_join(r, r->plan.plan ? r->plan.plan->logical : NULL, r->plan.plan ? r->plan.plan->max_operands : 0, &snapshot, stats))
 		goto fail;
 	stats->resolve_ns = elapsed(clock_ns, &stage);
 	if (!w || !vrx_schedule_gather(&w->schedule, r, stats))

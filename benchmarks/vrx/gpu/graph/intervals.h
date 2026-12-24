@@ -79,7 +79,7 @@ static size_t retained(const vrx_renderer_t *renderer)
 #ifdef VRX_CONTROL
 	return bytes + f->work_capacity * sizeof(vrx_name_t);
 #else
-	return bytes + vrx_graph_capacity(f);
+	return bytes + vrx_graph_capacity(f) + p->draw_capacity * sizeof(vrx_frozen_draw_t);
 #endif
 }
 
