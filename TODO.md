@@ -4,7 +4,9 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8C. Evaluate temporal scheduling and frame budgets](#8c-evaluate-temporal-scheduling-and-frame-budgets).** [9](#9-add-gpu-driven-rendering-incrementally) can proceed independently after [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates). Both 10 and 11 depend on 9. The [Radeon image discrepancy](#follow-up-from-7h4) remains independent.
+**Next → [8C. Evaluate temporal scheduling and frame budgets](#8c-evaluate-temporal-scheduling-and-frame-budgets).** Start with the [retained view image checks](#retained-view-image-checks). [9](#9-add-gpu-driven-rendering-incrementally) can proceed independently after [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates). Both 10 and 11 depend on 9.
+
+The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
 ## Architecture and module boundaries
 
@@ -12,10 +14,10 @@ Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ord
 
 ## 8C. Evaluate temporal scheduling and frame budgets
 
-Requires [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates). Keep [temporal scheduling](docs/architecture.md#target-temporal-scheduling) opt-in. Test a required main view, skippable effect and deferred minimap or reflection shared by two views.
+Requires [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates). Keep [temporal scheduling](docs/architecture.md#target-temporal-scheduling) opt-in. Test a required main view, skippable effect and deferred minimap or reflection shared by two views. Verify [image sensitivity to depth and camera changes](#retained-view-image-checks) before using the 8B fixture as a reference.
 
 - [ ] Select among declared producers, retained versions and roots before recording. Vary freshness and priority within the compiled choices without rebuilding dependencies each frame. Specify deadlines, per-reader age, invalidation and supersession independently of phase order. Start with fixed intervals, then stable deadline and priority selection. Test shuffled requests, starvation, bounded backlog and mandatory overruns.
-- [ ] Verify versions, order, effects and images against a frame reference on both backends through first use, expiry, camera cuts, resize, replacement, cancellation, failure, late completion and fence reuse.
+- [ ] Verify versions, order, effects and images against a frame reference on both backends through first use, expiry, camera cuts, resize, replacement, cancellation, failure, late completion and fence reuse. When a reader skips revisions, accumulate all intervening [changed runs](vendor/vrx/README.md#persistent-render-descriptions) or rebuild its inputs.
 - [ ] Replay identical bursts and sustained overload in both orders. Compare full updates, application intervals, round-robin and VRX priorities, then isolate measured CPU/GPU estimates. Count every request outcome, queue depth, age distribution and maximum, deadline and budget misses, completed P50/P95/P99, scheduler wall, CPU, GPU and retained bytes. Measure error against full updates and disabled overhead via [permanent controls](#permanent-external-comparisons).
 
 **Done when** required work, freshness and retirement hold under overload. Retain only repeated improvements in budget misses or tails over the best application control at comparable update rates and equal quality limits.
@@ -24,7 +26,7 @@ Requires [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs
 
 Requires [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates) with temporal scheduling disabled. Keep indirect capabilities in backend, strategy in compiler and persistent GPU tables in resources.
 
-- [ ] Maintain geometry, material, object and transform tables. Compare dirty ranges and pages, CPU repacking and supported compute scatter across 8B update patterns. Check unchanged records, CPU/GPU time, transfers, copy count and scratch.
+- [ ] Maintain geometry, material, object and transform tables. Replay the [8B update patterns](docs/benchmarks/elements.md#flecs-updates) against a full repack and upload. Compare exact ranges, several page sizes and supported compute scatter on persistent GPU storage. Verify unchanged records and full images through slot reuse. Choose granularity from measured CPU and GPU time, useful and transferred bytes, copy count, scratch and completed frame time. Keep CPU extraction thresholds separate.
 - [ ] Compile dependencies from compute writes to indirect and shader reads. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Verify CPU-generated indirect T2 against direct and instanced draws before compute frustum culling and argument generation, then evaluate occlusion. Vary GPU draw counts on one plan. Check [empty, partial, full and overflowing outputs](vendor/vrx/tests/support/variable_work.h) for stale records.
 - [ ] Extend [direct Vulkan](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with supported multi-draw indirect and GPU counts. Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse). Evaluate bindless resources and meshlets separately.
 
@@ -55,6 +57,26 @@ Run the [five-path core, threading and scaling controls](benchmarks/external/REA
 Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
 
 ## Independent follow-ups
+
+### Retained view image checks
+
+- [ ] Keep the [three-slot geometry and lifetime checks](vendor/vrx/tests/support/element_images.h). Add overlapping draws with distinct materials on replacement and make the [shader](vendor/vrx/tests/ids.vert) move geometry using the changing camera coefficient. Match full rebuilds pixel for pixel. On the persistent path alone, reverse the depths and reuse the previous camera matrix in separate runs. Each fault must cause an image mismatch in reference and optimized modes on SDL GPU and native Vulkan. Repeat on RTX and Radeon.
+- [ ] Exercise real pipeline and instance layout changes across [published revisions](docs/benchmarks/elements.md#correctness-and-lifetime). Reuse the plan for a compatible pipeline replacement. Reject an incompatible layout before unmap, render with a new plan and verify both older views against their original references.
+
+### Flecs extraction and revision costs
+
+Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptions) optional. Preserve the [binding optimizations](docs/benchmarks/elements.md#binding) and group known opaque materials only where order permits.
+
+- [ ] Extend the [8B comparison](benchmarks/external/elements.py) for one current view. Compare a full gather, [exact updates to the existing Flecs cache](benchmarks/flecs/src/Vrx.c) and the same updates with [immutable publication](benchmarks/external/elements.c). Replay all clustered and scattered rates at 100k slots on both backends. Hold the plan, allocator, grouping and draws fixed. Upload 8 MB in one region per frame.
+- [ ] Separately retain two readers of the old revision across replacement. Compare immutable publication with full snapshots at equal lifetimes. Preserve each reader's handles, asset definitions and transforms through its last use. Audit generations, exact changed runs, unchanged records, draw order and full images outside timing.
+- [ ] Measure tracking, extraction, page copying, publication, retirement, changed-run traversal, per-view handle resolution, projection and packing separately. Test cheaper publication and traversal independently against unchanged 8B. Repeat in both orders without probes. Report process CPU, GPU time, completed FPS, latency tails and peak retained bytes by reader count.
+
+**Done when** the report identifies which costs dominate at each change rate and reader count. Adopt an optimization only if repeated frame gains justify CPU, memory and tail costs at equivalent outputs and lifetimes. Keep full rebuilding available.
+
+### Incremental Flecs example
+
+- [ ] Add one example in `examples/flecs_incremental` using the [public element API](vendor/vrx/include/vrx/vrx_elements.h). Show the previous revision of a mostly static scene beside the current one. Keep a stable handle across a Flecs table move, replace a material, delete an entity and reuse its slot with a new generation. Cancel an edit without changing the published table or handle mapping.
+- [ ] Display changed ranges separately from frame uploads. Toggle incremental extraction and full rebuilding with matching output for each view. Document controls and build commands. Extend [example smoke runs](examples/smoke.sh) to cover both modes on both backends. Keep correctness tests in `vendor/vrx/tests/` and timings in `benchmarks/`.
 
 ### Follow-up from 8B
 

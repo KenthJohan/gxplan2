@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8B persistent descriptions and incremental updates**, reviewed 2026-12-26 in the working tree after `5a119db`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8B persistent descriptions and incremental updates**, reviewed 2026-12-26 at `cff5555`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -181,12 +181,15 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 - Keep visibility and order per view. [Column culling](benchmarks/flecs.md#visibility-and-reuse)
   reduced two-view uploads from 16 to 9.6 MB. At 100k slots [dirty CPU extraction](benchmarks/flecs.md#incremental-extraction-and-replay)
   helped through 10% changed, varied at 25% and lost to rebuilding at 50–100%.
-  [Including revision publication and projection](benchmarks/elements.md#flecs-updates)
-  changed the tradeoff. Exact extraction still saved CPU at 10%, but
-  completed FPS fell by 10–11% clustered and 21–23% scattered. At 1%
-  scattered, pages of 64 fetched about 62 times the requested records.
-  Expose exact destinations. Keep a full rebuild control. Every matrix
-  still uploads, so GPU table granularity remains open.
+- Separate extraction from immutable publication. In the [8B single-view runs](benchmarks/elements.md#flecs-updates),
+  exact extraction saved CPU at 10% changed, but completed FPS fell by
+  10–11% clustered and 21–23% scattered. The [timed path](../benchmarks/external/elements.c)
+  also published revisions, checked changed runs and resolved handles per view.
+  An [incrementally updated cache](../benchmarks/flecs/src/Vrx.c) isolates
+  extraction for a current view. Older readers need preserved snapshots.
+  At 1% scattered, pages of 64 fetched about 62 times the requested records.
+  Keep exact destinations and a full rebuild control. Every matrix still
+  uploads, so GPU table granularity remains open.
 - [Compact 2D bodies](benchmarks/compact-asteroids.md#paired-frame-cost)
   cut 96-body uploads from 8,456 to 3,848 B. Paused offscreen FPS varied at
   96 and gained 5–8% at 512 on RTX. Projection updates add a synchronous
@@ -258,8 +261,13 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   inflated 2.65 ms to 20.06 ms. Measure ordinary totals, vary placement and
   count nested records and requests separately.
 - [Temporal scheduling](architecture.md#target-temporal-scheduling) needs
-  quality, age and tail comparisons against application controls.
-  [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
+  quality, age and tail comparisons against application controls. The
+  [three-slot test](../vendor/vrx/tests/support/element_images.h) checks
+  replacement and output lifetime. Its draws occupy separate rows and the
+  [array shader](../vendor/vrx/tests/ids.vert) ignores the changing matrix
+  coefficient. Matching pixels there cannot establish depth order or camera
+  freshness.
+- [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
   need matched compute and indirect baselines. Current scaling covers CPU-issued draws.
 
 Use [one host clock](benchmarks/contracts.md#verification-and-reproduction) for nested intervals. Combining two monotonic sources made a measured frame exceed its enclosing interval. For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.
