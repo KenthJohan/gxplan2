@@ -224,3 +224,31 @@ python3 -B benchmarks/vrx/gpu/graph/test_check.py
   for device intervals and placement.
 - `cpu.csv.gz` replays construction in both orders. Private publication
   checks the public pair count outside timing.
+
+## Integrated verification
+
+The [8.5 comparison](../../../../docs/benchmarks/integration-8.md) uses
+the shipped 7F.2, 7H and 7I recorders with their own libraries and shaders.
+Build on Linux with full history. Select one Vulkan device and the same
+display for all trials. Use the repository root and a new output directory.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+graph=benchmarks/vrx/gpu/graph
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
+bash "$graph/integrated.sh" "$out/matrix"
+python3 -B "$graph/integration.py" "$out/matrix" --run > "$out/matrix/summary.csv"
+python3 -B "$graph/integration.py" "$out/matrix" | cmp - "$out/matrix/summary.csv"
+```
+
+Compare equal inputs in both orders. Keep validation and readback outside
+the timed windows. Measure the same two copies and four indexed groups
+with a reused plan, rebuilding the identical plan per frame, separate
+passes, independent storage or adaptive upload partitions. Only one
+setting changes per contrast. Keep normal shared staging as the baseline.
+Repeat with only the observable group and its producer live, then without
+effects or roots. An empty compile has no GPU sample or submitted FPS.
+Check collected evidence again by omitting `--run`. Run the
+[external controls](../../../external/README.md#integrated-controls)
+and [working tree verification](#working-tree-verification) separately.

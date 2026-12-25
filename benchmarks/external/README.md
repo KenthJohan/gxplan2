@@ -252,6 +252,7 @@ performance observations.
 | modes | Strict validation across scenes, reference and optimized two-pass image and work checks |
 | variants | Full 207-frame audits, staging, addressing and private stream experiments, four runs per counter setting |
 | core | Five scenes, dynamic and resident paths, producer grouping, draw order and staging controls |
+| graphs | The same VRX core producers with explicit passes, fresh graphs and reused plans against sequential bgfx |
 | bins | Fixed asteroid bins, four runs per counter setting |
 | scale | Three resident geometry distributions from 1k through 1M inputs |
 | threads | Strict 50k scenes, one, two or five application threads with and without competing simulation |
@@ -274,6 +275,20 @@ vertical bar separates different observed frames. The RTX baseline is
 device-specific. Select a measured baseline before comparing results on
 another device. Preserve capacity notices in the log and omit those cases
 from timing tables. Other execution or allocation failures stop the run.
+
+For the [milestone 8 comparison](../../docs/benchmarks/integration-8.md),
+run `graphs` like `core` with the `--vulkan --controls` build. The variant
+column distinguishes explicit `slices`, `fresh` and `plan`. Use one render
+group, one borrowed color target and one sampled version per possible
+texture. Declare the same packed vertex, index and matrix arrays in both
+graph paths. Include the one-time definition compilation in setup and
+report it separately as `plan_ns`. Charge frame bindings and declarations
+to the renderer. Compare native work across paths and T2 digests between
+the graph paths. In fresh audits alone reserve the generation used by the
+plan revision so frame handles match. Explicit passes have a different
+begin command.
+Use `graph-repeat` with that same build to repeat just the producer-binned
+materials and asteroids cases and their resident sequential bgfx controls.
 
 Replay [the saved comparison](../../docs/benchmarks/backends.md) without
 a GPU or dependencies beyond Python. Omit the build argument to print a

@@ -537,7 +537,7 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	static vrx_vulkan_material_t bindings[MATERIALS];
 	for (unsigned j = 0; j < MATERIALS; ++j) {
 		pairs[j]    = (vrx_vulkan_pair_t){textures[j].view, sampler};
-		bindings[j] = (vrx_vulkan_material_t){pairs + j, 1, NULL};
+		bindings[j] = (vrx_vulkan_material_t){pairs + j, 1, s->controls.recording ? s->samples + j : NULL};
 	}
 	static vrx_vulkan_pipeline_t      graphics;
 	VkVertexInputAttributeDescription attributes[] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(vertex_t, position)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)}};

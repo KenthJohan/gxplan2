@@ -2,6 +2,7 @@
 #include "../../support/rendering/triangle.h"
 #include "../support/gpu/vrx_gpu_assets.h"
 #include "../support/gpu/direct_draw.h"
+#include "graph.h"
 
 static SDL_GPUDevice               *device;
 static SDL_Window                  *window;
@@ -123,6 +124,10 @@ static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
 static Draw               bins[MESHES];
 
+static vrx_execution_plan_t *plan;
+static vrx_texture_view_t    color_view;
+uint64_t                     plan_ns;
+
 static void setup_vrx(const SceneInput *s, bool managed, bool native)
 {
 	if (!native)
@@ -139,6 +144,24 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 	unsigned           capacity = (s->count + workers - 1) / workers;
 	vrx_encoder_desc_t encoders = {workers, capacity, capacity * sizeof(vrx_gcmd_indexed_t)};
 	vrx_frame_limits_t limits   = {v + i + m, v, i, m, s->count + 3};
+	if (s->controls.recording) {
+		/* Size the selection arena for sampled packets and up to 256 imports. */
+		encoders.payload_bytes = 256 * capacity + 128 * 1024;
+		color_view             = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+		if (!native)
+			for (unsigned j = 0; j < MATERIALS; j++)
+				materials[j].views = s->samples + j;
+		if (s->controls.recording == REUSED_PLAN) {
+			uint64_t start = SDL_GetTicksNS();
+			plan           = compile_scene(s);
+			plan_ns        = SDL_GetTicksNS() - start;
+			CHECK(plan);
+		} else if (s->controls.audit) {
+			/* The plan revision consumes one generation. Reserve that same
+			 * identity before comparing the unmodified command digests. */
+			CHECK(vrx_texture_identity().id);
+		}
+	}
 	if (managed) {
 		renderer = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.device = device, .window = window, .offscreen_target = target, .renderer.limits = limits, .renderer.encoders = encoders});
 		CHECK(renderer);
@@ -214,7 +237,10 @@ static bool record_range(void *arg, unsigned worker)
 		if (s->resident)
 			while (end < stop && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
 				end++;
-		encode(encoder, job->matrices, b, j, end - j, s->batch);
+		if (s->controls.recording)
+			graph_draw(encoder, b, j, end - j, s->batch);
+		else
+			encode(encoder, job->matrices, b, j, end - j, s->batch);
 		j = end;
 	}
 	return true;
@@ -223,7 +249,7 @@ static bool record_range(void *arg, unsigned worker)
 static void render_vrx(const SceneInput *s, Observation *o)
 {
 	uint64_t         start    = SDL_GetTicksNS();
-	vrx_phase_desc_t phase    = {s->batch && s->kind != PAINTER ? VRX_PHASE_OPAQUE : VRX_PHASE_STRICT};
+	vrx_phase_desc_t phase    = {scene_order(s)};
 	vrx_pass_desc_t  pass     = {.color = {.load = VRX_CLEAR, .store = VRX_STORE, .clear = {0, 0, 0, 1}}, .phases = &phase, .phase_count = 1};
 	vrx_pass_desc_t  passes[] = {pass, pass};
 	passes[1].id              = 1;
@@ -233,10 +259,15 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		CHECK(vrx_renderer_begin(renderer, &desc));
 	else {
 		CHECK(vrx_backend_begin(&backend));
-		CHECK(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
+		if (plan)
+			CHECK(vrx_frame_begin_plan(&frame, backend.resources, &backend.ring, plan, 0, color_view));
+		else if (s->controls.recording == FRESH_GRAPH)
+			CHECK(vrx_frame_begin_graph(&frame, backend.resources, &backend.ring, color_view));
+		else
+			CHECK(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
 	}
 	uint64_t begun = SDL_GetTicksNS();
-	if (!s->resident) {
+	if (!s->resident && !s->controls.recording) {
 		vrx_gring_slice_t v, i;
 		if (renderer) {
 			CHECK(vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, sizes[0], 4}}, &v));
@@ -251,7 +282,10 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		geometry[1] = i.destination;
 	}
 	vrx_gring_slice_t m;
-	if (renderer)
+	if (s->controls.recording) {
+		m = (vrx_gring_slice_t){.cpu_ptr = bind_scene(s, vrx_frame_encoder(&frame, 0), geometry)};
+		CHECK(m.cpu_ptr);
+	} else if (renderer)
 		CHECK(vrx_renderer_alloc(renderer, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->count, model_layout}, &m));
 	else
 		CHECK(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->count, model_layout}, &m));
@@ -266,7 +300,10 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
 		for (unsigned j = 0; j < num_bins; j++) {
 			Draw d = bins[j];
-			encode(encoder, m, (Binding){d.mesh, d.material}, d.first, d.count, true);
+			if (s->controls.recording)
+				graph_draw(encoder, (Binding){d.mesh, d.material}, d.first, d.count, true);
+			else
+				encode(encoder, m, (Binding){d.mesh, d.material}, d.first, d.count, true);
 		}
 	} else {
 		Recording job = {s, m};
@@ -306,6 +343,8 @@ static void render_vrx(const SceneInput *s, Observation *o)
 #endif
 		CHECK(vrx_backend_submit(&backend, &list));
 		stats = list.stats;
+		if (s->controls.recording)
+			CHECK(stats.live_groups == 1 && stats.render_groups == 1 && stats.render_passes == 1 && stats.instances == s->count);
 		o->t2 = list.head;
 	}
 #ifdef VRX_OWNERSHIP
@@ -326,6 +365,7 @@ static void render_vrx(const SceneInput *s, Observation *o)
 
 static void fini_vrx(void)
 {
+	vrx_plan_release(plan);
 	if (renderer) {
 		CHECK(vrx_renderer_destroy(renderer));
 	} else {
@@ -343,6 +383,7 @@ static void fini_vrx(void)
 static void init_native(const SceneInput *s) { setup_vrx(s, false, true); }
 static void fini_native(void)
 {
+	vrx_plan_release(plan);
 	native_close();
 	CHECK(vrx_backend_fini(&backend));
 	vrx_frame_fini(&frame);

@@ -417,7 +417,7 @@ control and 0.997 / 0.997 against 7F.1. On the 22 shared M1 rows they
 were 0.641 / 0.643. M1 omitted part of begin and replicated uploads.
 The initial optimized empty and tiny frames took 0.64 and 0.83 µs, back
 to 0.50 and 0.67 µs on repeat. The 8,192 small writes took 53 / 53 µs
-against 28 at M1. Keep the [allocator follow-up](../../TODO.md#84-upload-placement-and-staging-budgets).
+against 28 at M1. Keep the [allocator follow-up](../../TODO.md#follow-up-from-84).
 
 On repeat, recording 100k unique draws took 1.346 ms and compilation
 2.689 ms. Each input used 80 B T1 and each output about 68 B T2. One

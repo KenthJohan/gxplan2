@@ -4,49 +4,17 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.5 Integrated verification](#85-integrated-verification).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
+**Next → [8B. Persistent render descriptions and incremental ECS updates](#8b-persistent-render-descriptions-and-incremental-ecs-updates).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
 
-The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
+The [Radeon image discrepancy](#follow-up-from-7h4) remains independent. After 8B, 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
 ## Architecture and module boundaries
 
 Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering) and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler, allocation and retirement in resources, validation and execution in backend.
 
-## 8. Optimize physical passes and transient memory
-
-Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Use [7I frame-local recording](docs/benchmarks/recording.md#execution-control-for-81) (`11be242`) as the reference for reuse. Compare both modes against [verified 7H](docs/benchmarks/compact-asteroids.md#graph-control-for-81) and historical [7F.2](TODO-DONE.md#7f2-integrated-execution) (`74f110c`). Preserve standalone analysis, explicit frames, live order and effects. Run [shared checks](#implementation-and-verification-checklist) per subsection.
-
-**Milestone 8 is done when** all five subsections are verified. Compatible frame changes reuse one compiled plan. Overlapping lifetimes never share unsafe storage, incompatible passes stay separate, and merged and unmerged execution agree on outputs and effects on both backends.
-
-### 8.1 Execution plans and lifetime analysis
-
-**Verified** [8.1](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) covers [compilation and lifetimes](TODO-DONE.md#811-compile-a-reusable-plan), [dynamic lists](TODO-DONE.md#812-populate-dynamic-draw-lists) and [reuse verification and cost](TODO-DONE.md#813-verify-reuse-and-measure-frame-cost). Frames that meet the [compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) reuse the schedule. Submission checks geometry, counts, pipeline, material and indexed selections. Keep plan reuse opt-in until the [resident and distinct-producer regressions](#follow-up-from-813) are resolved.
-
-### 8.2 Physical render-pass optimization
-
-**Verified** [8.2](TODO-DONE.md#82-physical-render-pass-optimization) covers [array transforms](TODO-DONE.md#821-validate-array-transforms-before-pass-merging) and [compatible render passes](TODO-DONE.md#822-merge-compatible-render-passes). Physical spans preserve logical boundaries and exact pre-unmap draw checks. [Repeated matrices](#follow-up-from-821) and [scheduling for adjacency](#follow-up-from-822) remain independent follow-ups.
-
-### 8.3 Transient resource ownership and pooling
-
-**Verified** [8.3](TODO-DONE.md#83-transient-resource-ownership-and-pooling) covers [ownership and retirement](docs/architecture.md#current-transient-storage) and [capacity with three frames in flight](docs/benchmarks/transients.md#capacity). Both backends matched independent allocations. The [mixed upload timing](#follow-up-from-83) remains an independent follow-up.
-
-### 8.4 Upload placement and staging budgets
-
-**Verified** [8.4](TODO-DONE.md#84-upload-placement-and-staging-budgets) covers [placement and publication](docs/benchmarks/upload-budgets.md#native-placement), [bounded staging after scheduling](docs/benchmarks/upload-budgets.md#scheduled-quotas) and [ordinary writes](docs/benchmarks/upload-budgets.md#small-writes). Public placement remains unchanged. The [individual reservation costs](#follow-up-from-84) remain a separate follow-up.
-
-### 8.5 Integrated verification
-
-Requires 8.1–8.4.
-
-- [ ] Compare the combined plan with 7I, 7H and the matched 7F.2 control. Disable plan reuse, merging, pooling and any new upload policy individually. Repeat in both orders on both backends at equal useful work. Recheck the 8.1 growth and invalidation cases, compatible attachment chain, independent and shared views, partially culled and fully culled graphs.
-- [ ] Verify images, buffer contents, ordering, effects and retirement. Report logical and physical pass counts, attachment traffic, actual transfers, peak transient bytes, pool reuse and retained capacity alongside planning time, aggregate CPU, device intervals, completed throughput and latency tails.
-- [ ] Run the [permanent external comparisons](#permanent-external-comparisons) and shared checks. Document regressions, decisions and limits before closing 8.
-
-**Done when** both backends match the controls and measurements isolate each retained optimization’s costs and benefits.
-
 ## 8B. Persistent render descriptions and incremental ECS updates
 
-Requires 8. Compare persistent element descriptions with rebuilding draw lists each frame using the same compiled plan. Keep stable renderer handles independent of Flecs IDs.
+Requires [8](TODO-DONE.md#8-optimize-physical-passes-and-transient-memory). Compare persistent element descriptions with rebuilding draw lists each frame using the same compiled plan. Keep stable renderer handles independent of Flecs IDs.
 
 - [ ] Invalidate affected element descriptions on geometry, material, pipeline or layout changes. Apply the [8.1 compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) separately to the plan. Rebuild visibility, depth, transforms, ordering, bindings and commands per view. Test additions, removals, migration, handle reuse, cancellation and replacement while two views read an older version. Retire descriptions and outputs safely across slots.
 - [ ] Repeat [resident materials](docs/benchmarks/placement.md#native-vrx-and-bgfx) at 10k inputs, 256 draws and equal uploads with the final allocator, ordinary and binned producers, persistence and bgfx. Compare IDs, images, grouping, packing, T1, compilation, replay and completed FPS.
@@ -104,6 +72,7 @@ Report explicit VRX, frame-local graphs and reused plans separately against [bgf
 
 Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame) independently. Vary version count separately from draw count. Time [sharing and draw permissions](vendor/vrx/src/compiler/instantiate.c) separately and repeat throughput runs without the extra timers.
 
+- [ ] Include the [8.5 sampled material cases](docs/benchmarks/integration-8.md#same-producers-across-recording-paths) in both investigations. Vary sampled version count at fixed packet count and compare 10k ordinary inputs with 256 producer bins at the same 256 draws. Retain exact image subresource and material checks.
 - [ ] **128 distinct producers.** Compare the 32,896-pair scan with checking each version against its slot and length parameter once. For alias detection within each backing, compare pairwise checks with a [scan in offset order](vendor/vrx/src/graph/dependencies.c) on [shared buffer reservations](benchmarks/vrx/gpu/graph/run.c). Count comparisons and include sorting in binding time. Accept disjoint and touching ranges and legal same-slot reuse. Reject inconsistent translations, conflicting lengths and all overlaps across slots, including partial and nested ranges. Preserve image subresource checks.
 - [ ] **10k resident inputs, one emitted draw.** Test indexing each group's declared reads by version and role at setup. Avoid repeating range checks already proved by the join. Keep exact subrange checks for restricted reads, including culled groups and reads crossing an overwrite. Measure checks per input, binding time, setup cost and retained bytes.
 - [ ] **Verify both changes separately and together.** Repeat the [paired controls](docs/benchmarks/reuse.md#paired-frame-cost) on both backends at equal physical work. Report plan versus fresh and each versus 7I, including the fresh 100k repeated-read slowdown. Keep the explicit baseline and [compact tails](docs/benchmarks/reuse.md#compact-repeat). Require matching outputs, pre-unmap rejection, zero graph rebuilds on compatible frames and no heap allocation during binding. Compare process CPU and completed FPS against fresh recording for both regressions, since GPU time can hide CPU losses.

@@ -35,7 +35,7 @@ validation_build() (
     mkdir "$dir"
     local paths=(benchmarks/{external,flecs/src,support} support/rendering vendor/vrx/{include,src})
     if [[ $2 == current ]]; then
-        cp -R --parents "${paths[@]}" "$dir"
+        cp -R --parents "${paths[@]}" vendor/vrx/tests/support/plan_inputs.h "$dir"
     else
         git archive "$2" "${paths[@]}" | tar -xf - -C "$dir"
     fi

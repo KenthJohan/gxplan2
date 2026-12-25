@@ -171,6 +171,11 @@ int __wrap_posix_memalign(void **ptr, size_t align, size_t bytes)
 static Controls experiment(const char *name, Workload scene, int api, bool resident)
 {
 	Controls c = {.addressing = resident ? PACKED : SLICES};
+	if (!strcmp(name, "fresh") || !strcmp(name, "plan")) {
+		REQUIRE(api == 0 || api == 6);
+		c.recording = !strcmp(name, "fresh") ? FRESH_GRAPH : REUSED_PLAN;
+		return c;
+	}
 	if (api == 6) {
 		static const struct {
 			const char     *name;
@@ -410,6 +415,9 @@ int main(int argc, char **argv)
 #endif
 	if (s.controls.workers)
 		s.pool = pool_create(s.controls.workers);
+	if (s.controls.recording)
+		for (unsigned j = 0; j < MATERIALS; j++)
+			s.samples[j] = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	r->init(&s);
 	drain(&s);
 	uint64_t setup = SDL_GetTicksNS() - start;
@@ -488,6 +496,7 @@ int main(int argc, char **argv)
 	(void)window_start;
 	(void)window_end;
 #endif
+	printf("plan_ns=%" PRIu64 " ", plan_ns);
 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
 	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];

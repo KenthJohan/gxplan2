@@ -25,6 +25,7 @@ VRX_PATHS = (VRX, NATIVE)
 APIS = ("vrx-sdl", "sdl", "bgfx", "", "", "vulkan", "vrx-vulkan")
 SCENES = ("repeated", "unique", "materials", "asteroids", "ui", "mixed")
 MODES = ("matched", "resident", "automatic", "binned")
+GRAPH_PATHS = ("fresh", "plan")
 
 
 class Trial(NamedTuple):
@@ -116,7 +117,20 @@ def placement_matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
 
 
 def workload(group: str) -> Iterator[Trial]:
-    if group == "history":
+    if group == "graph-repeat":
+        for case in workload("graphs"):
+            if (case.scene in (2, ROCKS) and
+                    (case.mode == BINNED or case.api == BGFX and case.mode == RESIDENT)):
+                yield case
+    elif group == "graphs":
+        for case in workload("core"):
+            if case.api == BGFX:
+                yield case
+            elif case.api in VRX_PATHS:
+                yield case
+                for path in GRAPH_PATHS:
+                    yield case._replace(variant=path)
+    elif group == "history":
         for scene in range(5):
             n = 50000 if scene == ROCKS else 10000
             for mode in (MATCHED, RESIDENT):
@@ -474,6 +488,9 @@ class Checks:
                         self.images.setdefault(identity, image) == image, "image mismatch")
         setup = numbers(next(lines))
         require(min(setup[k] for k in ("rss_B", "vk_B", "setup_ns")) > 0, "setup")
+        if c.variant in GRAPH_PATHS:
+            require(0 <= setup["plan_ns"] <= setup["setup_ns"] and
+                    (setup["plan_ns"] > 0) == (c.variant == "plan"), "plan setup")
         frames = pair_frames(lines, c.name(), 4 if phase in ("probe", "validate") else WARM + 2 * n, n)
         observed: set[tuple[tuple[int, int, int, int], ...]] = set()
         statuses = set()
@@ -505,7 +522,8 @@ class Checks:
                 observed.add(tuple(sorted((*k, *v) for k, v in buckets.items())))
                 statuses.add(placement(device, c, buckets))
             if c.api in VRX_PATHS:
-                plan = (c.scene, c.inputs, c.mode, c.variant if c.variant in ("multipass", "reference") else "single", frame["frame"])
+                kind = c.variant if c.variant in ("multipass", "reference") else "single"
+                plan = (c.scene, c.inputs, c.mode, "graph" if c.variant in GRAPH_PATHS else kind, frame["frame"])
                 fused = c.binary == "fused"
                 sizes = frame["t1_B"], frame["t2_B"] + (4 * frame["draws"] if fused else 0)
                 require(self.plans.setdefault(plan, sizes) == sizes, f"plan changed {plan}")
@@ -584,7 +602,7 @@ def report(group: str, data: bytes) -> bytes:
         if row:
             rows.append(row)
     require(not header, "extra case")
-    if group == "history":
+    if group in ("history", "graphs", "graph-repeat"):
         require(all(row["placement"] == "matched" for row in rows), "history placement mismatch")
     if group == "modes":
         rows.extend(dict(case=c.name(), **result) for c, result in checks.bindings.items())
@@ -597,7 +615,7 @@ def report(group: str, data: bytes) -> bytes:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "scale", "threads", "history", *VALIDATION_GROUPS))
+    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "graphs", "graph-repeat", "scale", "threads", "history", *VALIDATION_GROUPS))
     parser.add_argument("out", type=Path)
     parser.add_argument("build", type=Path, nargs="?")
     args = parser.parse_args()

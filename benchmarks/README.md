@@ -59,6 +59,9 @@ for workload definitions, historical boundaries and tail measurements.
 
 ## Integrated graph execution
 
+For milestone 8, run the [combined plan and historical comparisons](vrx/gpu/graph/README.md#integrated-verification)
+and the [five-path and graph controls](external/README.md#integrated-controls).
+
 Run these checks with fresh paths on a GPU host with full Git history.
 The [execution guide](vrx/gpu/graph/README.md) covers shader prerequisites,
 current audits and the frozen 7F.2 matrix. Only the first command builds the

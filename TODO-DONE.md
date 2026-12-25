@@ -4,6 +4,20 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8. Optimize physical passes and transient memory
+
+Verified 2026-12-25 in the working tree following `242a0e6`. [Execution plans and lifetime analysis](#81-execution-plans-and-lifetime-analysis) · [Physical render-pass optimization](#82-physical-render-pass-optimization) · [Transient resource ownership and pooling](#83-transient-resource-ownership-and-pooling) · [Upload placement and staging budgets](#84-upload-placement-and-staging-budgets) · [Integrated verification](#85-integrated-verification)
+
+All five subsections passed. Compatible frames reuse one schedule per root choice. A read growing across an unordered overwrite requires a new revision. Storage sharing respects overlapping lifetimes, export boundaries and in-flight slots. Adjacent compatible passes merge while incompatible groups stay separate. Both policies preserved live order, effects, images and buffer contents on SDL GPU and native Vulkan. Standalone analysis and explicit frames remain available. Keep reuse opt-in and regular staging public. [Binding costs](TODO.md#follow-up-from-813), [repeated transforms](TODO.md#follow-up-from-821), [adjacency](TODO.md#follow-up-from-822), [mixed uploads](TODO.md#follow-up-from-83) and [small writes](TODO.md#follow-up-from-84) remain independent.
+
+## 8.5 Integrated verification
+
+Verified 2026-12-25 in the working tree following `242a0e6`. [Combined plan](docs/benchmarks/integration-8.md#combined-plan) · [Matched history](docs/benchmarks/integration-8.md#matched-history) · [Permanent comparisons](docs/benchmarks/integration-8.md#external-comparisons) · [Shared checks](docs/benchmarks/integration-8.md#shared-checks) · [Raw evidence](docs/data/vrx-85/)
+
+Required equal useful work in both orders and backends against 7F.2, 7H and 7I, individual controls for reuse, merging, pooling and upload policy, and verification of growth, invalidation, attachment chains, independent and shared views, culling, effects and retirement. All 60 debug cases and 472 timed windows passed. Use common scenes for the historical APIs and rebuild the identical current plan to retain transient declarations. Work, transfers, capacity, setup, CPU, GPU, completed FPS and drained tails are recorded separately.
+
+On RTX the combined workload reduced four passes to two and retained 49,224 B instead of 98,448 B across three slots. Merging cut optimized GPU P50 by 24% / 28% on SDL / Vulkan. Adaptive quotas saved three copy regions only in optimized mode. Reuse helped repeated reads but cost CPU with 128 producers, 10k resident inputs and 256 sampled textures. All 344 supported five-path windows, 226 matched external graph windows and 30 binned repeats passed. Three bgfx scale points exceeded capacity. Timing covers one GPU and short tails. Both devices passed placement. Renderer behavior and defaults are unchanged.
+
 ## 8.4 Upload placement and staging budgets
 
 Verified 2026-12-25 in the working tree following `1496235`. [Contract](vendor/vrx/README.md#frame-allocation) · [Publication and slot reuse](docs/benchmarks/upload-budgets.md#demand-and-publication) · [Placement](docs/benchmarks/upload-budgets.md#native-placement) · [Scheduled quotas](docs/benchmarks/upload-budgets.md#scheduled-quotas) · [Small writes](docs/benchmarks/upload-budgets.md#small-writes) · [Shared checks](docs/benchmarks/upload-budgets.md#shared-checks)
@@ -197,7 +211,7 @@ Verified 2026-12-20 on `7152ca3` plus this change. [Contracts](vendor/vrx/README
 
 Acceptance required work identities independent of physical order, exact packet, binding, range and effect checks, joined producer versions before compilation, sealed retries in both modes, stale table rejection and physical phase assignment from the live schedule. [Two views](vendor/vrx/tests/integration.c) shared a publication through the last reader, selected different visibility and order and preserved strict cuts and batching permissions across an intervening pass. Five reference draws became three optimized draws with the same instance order. [Images](vendor/vrx/tests/support/graph_images.h) verified selected attachment loads, a live clear and a fully culled graph. Dead pins retired at submission and live references survived through fence completion.
 
-Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. See [small-write controls](TODO.md#84-upload-placement-and-staging-budgets).
+Shared checks passed on both backends, including the explicit replay oracle and unchanged work and storage counts across all 32 controls. Keep one physical pass per live render group on a single color target. See [small-write controls](TODO.md#follow-up-from-84).
 
 ## 7B. Dependencies and liveness
 
@@ -219,7 +233,7 @@ The [slot tests](vendor/vrx/tests/support/placement.h) verified versioned host a
 
 Verified 2026-12-19 on `edb9e76` plus this change. [Report](docs/benchmarks/placement.md) · [Raw evidence](docs/data/vrx-6l/) · [Reproduction](benchmarks/external/README.md#gpu-intervals-and-upload-placement)
 
-Acceptance required unchanged five-path matched and resident controls on discrete and integrated GPUs, fixed asteroid bins, whole and split timestamps, CPU stages, memory, throughput and tails, independent matrix and record placement, actual memory and copy audits, corruption, range, image, shader ID, cancellation and reuse tests in both modes, paired shader, binding and synchronization controls, two orders, per-workload decisions and [shared checks](TODO.md#implementation-and-verification-checklist). All passed on the RTX 5080 and integrated Radeon offscreen. Keep independent single-index validation and resolve producer mappings once per slot. Direct matrices with cached records helped fixed bins on both devices. Cached coherent staging remains the public preference. The Radeon matched asteroid timing anomaly and small-write overhead remain documented. [7A](#7a-logical-work-and-resources) and [8](TODO.md#8-optimize-physical-passes-and-transient-memory) carry forward coverage and lifetime requirements.
+Acceptance required unchanged five-path matched and resident controls on discrete and integrated GPUs, fixed asteroid bins, whole and split timestamps, CPU stages, memory, throughput and tails, independent matrix and record placement, actual memory and copy audits, corruption, range, image, shader ID, cancellation and reuse tests in both modes, paired shader, binding and synchronization controls, two orders, per-workload decisions and [shared checks](TODO.md#implementation-and-verification-checklist). All passed on the RTX 5080 and integrated Radeon offscreen. Keep independent single-index validation and resolve producer mappings once per slot. Direct matrices with cached records helped fixed bins on both devices. Cached coherent staging remains the public preference. The Radeon matched asteroid timing anomaly and small-write overhead remain documented. [7A](#7a-logical-work-and-resources) and [8](#8-optimize-physical-passes-and-transient-memory) carry forward coverage and lifetime requirements.
 
 ## 6K. Add a permanent native Vulkan backend
 

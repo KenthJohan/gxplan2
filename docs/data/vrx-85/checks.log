@@ -1,0 +1,43 @@
+VRX 8.5, 2026-12-25, working tree after 242a0e6
+Renderer and public contracts unchanged
+bake rebuild, bake rebuild -r, bake rebuild benchmarks/flecs passed
+bake run benchmarks/flecs -- check passed, 75 cases with 150 verified outputs
+verified=524 crc=33caae33
+Format, diff, shell syntax passed
+Doxygen passed
+Installed headers match
+cc library, public headers and graph example passed
+clang-19 library, public headers and graph example passed
+Consumer and module includes checked
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.008s
+
+OK
+..................
+----------------------------------------------------------------------
+Ran 18 tests in 2.642s
+
+OK
+SPIR-V checks passed
+Success: no issues found in 9 source files
+Success: no issues found in 9 source files
+Success: no issues found in 3 source files
+cc integrated harness and external variants passed
+clang-19 integrated harness and external variants passed
+The generated instance producer compiled with the current fixture and -Werror
+bash vendor/vrx/tests/run.sh --gpu passed, including 19 host suites and both pass policies on SDL GPU and native Vulkan
+144 transient rows matched the RTX rows in docs/data/vrx-83/memory.csv
+bash vendor/vrx/tests/run.sh --placement passed in both modes on RTX and RADV
+bash examples/smoke.sh rebuilt triangle, flecs_instancing and flecs_render_graph and ran each for 12 frames on both backends
+All 19 host suites passed -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer with separate objects and wrapped schedule and plan calls
+bash benchmarks/vrx/gpu/graph/current.sh passed and all six archived files matched 8.4
+bash benchmarks/run.sh --gpu passed twice, both 32-row outputs matched the work and storage counters in both 8.4 runs
+Each image pair matched 480000 pixels and each timing series returned 12 paired CPU and GPU samples
+The initial 7F.2 harness build failed -Werror for an unused drain function. The final build uses the archived drain and passed all five builds.
+Software pilots were excluded from performance results. The external timing layer requires a physical GPU.
+No validation errors, VUIDs or synchronization hazards in the completed runs
+Graph matrix on RTX passed 60 nine-frame audits and 472 timed windows, including 7F.2, 7H and 7I
+Five-path RTX groups passed 142 core, 88 threading and 114 scale windows, with 3 unsupported bgfx points
+Matched graph comparison passed 113 probes and 226 timed windows, plus 30 binned repeat windows
+All archived summaries replayed byte for byte from the compressed samples

@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.4 upload placement and staging budgets**, reviewed 2026-12-25 in the working tree following `1496235`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.5 integrated verification and the close of milestone 8**, reviewed 2026-12-25 in the working tree following `242a0e6`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -23,8 +23,10 @@ outputs and two color outputs matched independent allocation on SDL GPU
 and Vulkan. Peak retained capacity across three slots fell from 157,128
 to 107,400 B at the same 34,072 B peak live demand. A fence limits reuse
 between frames. Larger buffers retain their tails as sizes fall. An alias
-on Vulkan still needs a new image and view. Measure driver allocations and
-frame time separately before extrapolating these payload savings.
+on Vulkan still needs a new image and view. In the [four-draw RTX case](benchmarks/integration-8.md#cost-of-each-choice),
+pooling halved retained payload to 49,224 B. Even when culling left
+identical capacity, reusing objects cut Vulkan process CPU from 251 to
+9.6 µs per frame. Measure driver costs separately from payload.
 
 **Merge adjacent stored color loads at fixed order.** A clear and two
 compatible loads [became one pass](benchmarks/passes.md#pass-counts-and-traffic)
@@ -33,7 +35,9 @@ In [two RTX sweeps](benchmarks/passes.md#repeat-and-limits), three draws
 gained 23% / 25% completed FPS on SDL / Vulkan. Only about 0.1 µs of the
 2–4 µs submit saving came from validation. With 768 inputs the optimized
 gain fell to 3–4%, and unbatched reference gains were below 1% with
-variable tails. Attachment counts alone cannot establish memory traffic.
+variable tails. With [copies, transient reuse and one observable group](benchmarks/integration-8.md#work-and-storage),
+four groups became two passes and device P50 fell 24% / 28%. Attachment
+counts alone cannot establish memory traffic.
 Keep copies, dispatches and observable groups separate.
 
 **Publish only what the consumer uses.** Public inspection needs sorted pairs,
@@ -114,8 +118,13 @@ and 16.3% on Radeon over [sequential bgfx](benchmarks/placement.md#native-vrx-an
 Against [direct Vulkan](benchmarks/placement.md#direct-vulkan-control),
 completed FPS was 33.3% and 32.5% lower and process CPU per frame was
 50.1% and 48.0% higher, respectively. Keep both controls. The [bgfx harness](../benchmarks/external/bgfx.c)
-tests one [view mode](research.md#draw-preparation-and-reuse). The comparison
-leaves reusable graph plans unmeasured. Earlier measurements used different placement.
+tests one [view mode](research.md#draw-preparation-and-reuse). Keep those
+6L explicit results separate from [one-group graphs](benchmarks/integration-8.md#same-producers-across-recording-paths).
+At matched placement on RTX, strict fresh graphs reached 71% / 63% of
+explicit SDL / Vulkan FPS. Reused plans reached 97% / 96% of fresh FPS.
+Even with just 256 packets for 10k objects and 256 sampled textures,
+frame compilation took 313–314 µs with a reused plan against 43 µs fresh.
+Vary imported versions separately from packets when measuring binding.
 
 **Retain slice binding and explicit T2 operands.** [First index alone](benchmarks/backends.md#addressing-and-t2)
 reduced 10k index bindings to one and improved unique pairs with either
@@ -146,7 +155,7 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 | Decision | Evidence and limits |
 |---|---|
 | Keep reusable geometry resident when memory allows. | [100k uploads](benchmarks/staging.md#resident-geometry-and-dynamic-updates) fell from 14.6 to 8.0 MB. Identical GPU time dropped from 588 to 340 µs. Unique CPU time barely moved. Include initial setup and resident bytes. |
-| Mirror when all destinations fit. Share staging for unknown demand. | [Another 256 B](benchmarks/staging.md#placement-boundary-and-small-writes) at the 851,968 B threshold cut 8,192 interleaved copies to two. [Known producer bounds](benchmarks/upload-budgets.md#scheduled-quotas) let adaptive quotas lower median and P99 latency on both devices and backends. At 3 MiB fixed thirds rejected 300/500 manifests, then failed 50 live suffix allocations. Keep quotas private. Retain all entry writes if any work survives. Size records after scheduling. [Repacking](benchmarks/staging.md#repacking-crossover) at 8 MiB and 128 writes helped Radeon and hurt RTX. |
+| Mirror when all destinations fit. Share staging for unknown demand. | [Another 256 B](benchmarks/staging.md#placement-boundary-and-small-writes) at the 851,968 B threshold cut 8,192 interleaved copies to two. [Known producer bounds](benchmarks/upload-budgets.md#scheduled-quotas) let adaptive quotas lower median and P99 latency on both devices and backends. At 3 MiB fixed thirds rejected 300/500 manifests, then failed 50 live suffix allocations. [Combined execution](benchmarks/integration-8.md#cost-of-each-choice) saved three regions only with coalescing. Keep quotas private. Retain all entry writes if any work survives. Size records after scheduling. [Repacking](benchmarks/staging.md#repacking-crossover) at 8 MiB and 128 writes helped Radeon and hurt RTX. |
 | Cache CPU-read records. Restrict direct placement to write-only experiments. | [Reading mapped local records](benchmarks/placement.md#fixed-asteroids) cost 125–152 ms on RTX and about 18 ms on Radeon. [Fixed bins with recorded inputs](benchmarks/upload-budgets.md#native-placement) isolate packing and submission from Flecs. Direct matrices kept peak Vulkan allocation flat and cut physical transfers from 4 to 0.8 MB. Recorded throughput rose 19% on RTX and 16% on Radeon. RTX completion P99 increased in both orders. Direct entry stores cannot replace scheduled overwrites. |
 | Reserve in bulk while retaining logical requests. | [Sealed suffix planning](benchmarks/staging.md#planning-the-sealed-suffix) fell from about 142 to under 1 µs for 100k unique draws. Only the last claim certifies a contiguous suffix. For [8,192 ordinary writes](benchmarks/upload-budgets.md#small-writes), dropping descriptor checks saved 2.55–4.38 µs with one worker. Moving entry points did not explain the [historical gap](benchmarks/frame-allocation.md#ordinary-write-descriptors). At eight workers blocks of 128 cut producer time from 955–1,462 to 36–37 µs. Keep validation. |
 
@@ -200,6 +209,9 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   three ranges per input cost more than expansion and scheduling. With 128
   producers, pairwise sharing checks and linear permission scans coincided
   with twice the process CPU on Vulkan even as GPU work masked the loss.
+  The [integrated repeat](benchmarks/integration-8.md#paired-results)
+  reproduced both binding losses. Across twelve scenes the median plan
+  FPS ratio against 7I was 1.020 / 0.993 on SDL / Vulkan. Keep reuse opt-in.
   When the [128 input slots](../benchmarks/vrx/gpu/graph/definition.h) share
   one buffer, grouping by backing alone leaves 128 × 127 / 2 = 8,128 possible
   pairs of [32 B reservations](../benchmarks/vrx/gpu/graph/run.c).

@@ -47,7 +47,7 @@ The first integration increased the returned slice from 24 to 32 bytes on this h
 | Final, identical 100k, one worker | 2139.9 | 2115.4 | 2099.2 | 2114.5 |
 | Final, identical 100k, four workers | 1255.9 | 1284.9 | 1262.5 | 1235.7 |
 
-Keep the empty decision at the copy plan boundary. Inline the allocator and packet reservations and the two typed recorders so ownership, tag and payload size specialize at the call site. The final copy planning times were 11.4–11.5 µs in all four runs. Median CPU ratios for all 32 cases were 0.990 and 1.013 against the adjacent controls. The large regression disappeared. Small writes still varied, including the 65.3 µs standard repeat. Retain the [allocator follow-up](../../TODO.md#84-upload-placement-and-staging-budgets). These development variants combine changes and cannot isolate individual effects or establish speedups or latency tails.
+Keep the empty decision at the copy plan boundary. Inline the allocator and packet reservations and the two typed recorders so ownership, tag and payload size specialize at the call site. The final copy planning times were 11.4–11.5 µs in all four runs. Median CPU ratios for all 32 cases were 0.990 and 1.013 against the adjacent controls. The large regression disappeared. Small writes still varied, including the 65.3 µs standard repeat. Retain the [allocator follow-up](../../TODO.md#follow-up-from-84). These development variants combine changes and cannot isolate individual effects or establish speedups or latency tails.
 
 ## GPU smoke measurements
 

@@ -177,6 +177,10 @@ class Comparison(unittest.TestCase):
     def test_backend_work(self) -> None:
         self.check_plan("vrx-6k4/core", [Trial(1, 10000, api, mode=0) for api in (0, 6)])
 
+    def test_graph_recorders(self) -> None:
+        self.check_plan("vrx-85/graphs", [Trial(2, 10000, api, variant=path)
+                                          for api in (0, NATIVE) for path in ("fresh", "plan")])
+
     def test_graph_free_history(self) -> None:
         self.check_plan("vrx-7f2/history", [Trial(0, 10000, 0, mode=0, binary=b)
                                              for b in ("compare", "6l", "6k")])

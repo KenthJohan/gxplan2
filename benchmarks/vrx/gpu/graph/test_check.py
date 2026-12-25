@@ -1,11 +1,27 @@
 """Both backends can agree on the same incorrect allocation accounting."""
+import gzip
 from pathlib import Path
 import unittest
 
 from check import audit_rows, read
+from integration import cases, window
 
 
 class MemoryChecks(unittest.TestCase):
+    def test_combined_audit(self) -> None:
+        root = Path(__file__).resolve().parents[4] / "docs/data/vrx-85/matrix"
+        case = next(cases())
+        with gzip.open(root / "samples.log.gz", "rt") as source:
+            self.assertTrue(next(source).startswith(f"case={case.name()} "))
+            next(source)  # Device
+            audit = "".join(next(source) for _ in range(19))
+        window(case, iter(audit.splitlines()))
+        for field in ("hits=2", "retained=49224", "native_passes=2", "bytes=432", "gpu_frame=9"):
+            damaged = audit.replace(field, field + "0", 1)
+            self.assertNotEqual(audit, damaged)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                window(case, iter(damaged.splitlines()))
+
     def test_equal_corruption(self) -> None:
         root = Path(__file__).resolve().parents[4] / "docs/data/vrx-7f2/frames"
         audit_rows(read(root, "audit"))

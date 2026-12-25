@@ -25,6 +25,9 @@ typedef struct {
 #ifdef VRX_DIRECT_VULKAN
 	vkx_placement_t placement;
 #endif
+	enum { EXPLICIT_PASSES,
+		FRESH_GRAPH,
+		REUSED_PLAN } recording;
 	Addressing addressing;
 	Staging    staging;
 	bool       multipass, reference, threaded, audit;
@@ -32,14 +35,15 @@ typedef struct {
 	bool       material_order, cache_material, cache_frame, push, shader, slots, broad, host_uniform;
 } Controls;
 typedef struct {
-	Controls  controls;
-	Workload  kind;
-	bool      resident, batch, binned;
-	Pool     *pool;
-	unsigned  count, meshes, vertices_B, indices_B;
-	Instance *items;
-	vertex_t *vertices;
-	uint16_t *indices;
+	Controls           controls;
+	Workload           kind;
+	bool               resident, batch, binned;
+	Pool              *pool;
+	vrx_texture_view_t samples[MATERIALS];
+	unsigned           count, meshes, vertices_B, indices_B;
+	Instance          *items;
+	vertex_t          *vertices;
+	uint16_t          *indices;
 } SceneInput;
 
 typedef struct {
@@ -65,6 +69,7 @@ typedef struct {
 } Renderer;
 
 extern const Renderer native_renderer, managed_renderer, explicit_renderer, vrx_renderer, direct_renderer, bgfx_renderer, vulkan_renderer;
+extern uint64_t       plan_ns;
 unsigned              bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatter_matrices);
 unsigned              plan_draws(const SceneInput *s, Draw *draws, void *storage);
 void                  wait_device(void);
