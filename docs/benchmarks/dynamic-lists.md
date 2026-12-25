@@ -58,6 +58,33 @@ the peak allocation even through later explicit frames. These figures
 exclude setup plan storage, driver allocations and unused capacity in the
 occupied-byte totals.
 
+### Array transform validation
+
+Follow-up on 2026-12-25 at `eb2fe2a`. The [emitter](../../vendor/vrx/src/compiler/emit.c)
+skips a repeated array matrix. The [validator](../../vendor/vrx/src/backend/validate.c)
+tracks whether a matrix was pushed. The [frozen draw](../../vendor/vrx/src/resources/upload.h)
+has no expected matrix to compare with the one in effect.
+
+Two temporary probes changed T2 **after** compilation. Both used fresh
+recording and plan reuse in reference and optimized modes.
+
+- In one strict group, record three array draws with X translations
+  −0.5, +0.5, +0.5. The CPU validator accepted the original two pushes,
+  exchanged pushes and a missing second push that left the first matrix
+  in effect. It rejected a missing first push in all four cases.
+- Using the [offscreen harness](../../vendor/vrx/tests/ids.c) and
+  [array shader](../../vendor/vrx/tests/ids.vert), draw two instances per group
+  with the same vertex binding. A copy or dispatch changes the three
+  vertices from row 0 to row 1 between the clear and load groups. Set
+  `model[5]` to 1 then 2 on otherwise identity matrices. Swap only the two
+  64 B payloads. Native Vulkan on Mesa llvmpipe (LLVM 22.1.8) accepted
+  all eight exchanges. Each changed 624 of 4,096 pixels from its unmodified
+  reference while both readbacks matched the final 24 B of vertex data.
+
+This isolates a gap in corruption detection. The probes did not observe
+incorrect compiler output or measure performance. Permanent regression
+coverage and SDL GPU verification belong to [8.2.1](../../TODO.md#821-validate-array-transforms-before-pass-merging).
+
 ## Window and title checks
 
 The [probe](../../benchmarks/vrx/gpu/asteroids/controls.c) requires one

@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.2.1 Validate array transforms before pass merging](#821-validate-array-transforms-before-pass-merging).** Keep merging disabled until submission detects an incorrect effective model matrix. The [binding regressions](#follow-up-from-813) can be addressed independently.
+**Next → [8.2.1 Validate array transforms before pass merging](#821-validate-array-transforms-before-pass-merging).** Keep merging disabled until submission detects an incorrect effective model matrix. For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -30,7 +30,7 @@ Requires 8.1. Use the [validation measurements](docs/benchmarks/command-validati
 
 #### 8.2.1 Validate array transforms before pass merging
 
-The [compiler](vendor/vrx/src/compiler/instances.c) omits array transforms from frozen draw selections. The [validator](vendor/vrx/src/backend/validate.c) checks only that a matrix was supplied. Exchanging two valid matrices across a copy changed the image while geometry, group IDs, counts and final buffer bytes still matched.
+The [compiler](vendor/vrx/src/compiler/instances.c) omits array transforms from frozen draw selections. The [validator](vendor/vrx/src/backend/validate.c) checks only that a matrix was supplied. [Exchanging two valid matrices](docs/benchmarks/dynamic-lists.md#array-transform-validation) across a copy or dispatch changed the image while geometry, group IDs, counts and final buffer bytes still matched.
 
 - [ ] Extend the [draw contract](vendor/vrx/README.md#draw-contract) to check each graph array draw's effective model matrix against its recorded value independently of T2. Cover both explicit pushes and inherited state when the [emitter](vendor/vrx/src/compiler/emit.c) omits a repeated matrix.
 - [ ] Extend the [overwrite tests](vendor/vrx/tests/support/compute_images.h) with two array groups using the same geometry binding and different transforms. Swap only the matrix payloads across a copy, then repeat across a dispatch. Within one pass, test both a missing update that leaves a stale matrix and a valid repeated transform.
@@ -40,10 +40,10 @@ The [compiler](vendor/vrx/src/compiler/instances.c) omits array transforms from 
 
 #### 8.2.2 Merge compatible render passes
 
-Requires [8.2.1](#821-validate-array-transforms-before-pass-merging).
+Requires [8.2.1](#821-validate-array-transforms-before-pass-merging). Keep the [smallest ready work ID](vendor/vrx/README.md#dependencies-and-liveness) first in every comparison. Vary only physical grouping. Test [alternative schedules](#follow-up-from-822) separately after verification.
 
 - [ ] Compile merge decisions for adjacent groups in each supported live schedule. Check attachments, clears, loads, stores, resolves, sampling, effects and synchronization. Merge only where the declared bindings guarantee compatibility. Vary draw counts, empty groups and roots on the same plan. Preserve intermediate results across intervening copies and dispatches.
-- [ ] Vary only physical grouping in the [three-pass clear and load chain](vendor/vrx/tests/support/graph_images.h). Preserve logical draw order, identities and indexed selection boundaries. In merged and separate passes, reject missing, duplicated or swapped groups, indexed/array exchanges and incorrect inherited transforms before unmap. Keep IDs and draw counts intact in the draw exchanges.
+- [ ] Use the [three-pass clear and load chain](vendor/vrx/tests/support/graph_images.h). Preserve logical draw order, identities and indexed selection boundaries. In merged and separate passes, reject missing, duplicated or swapped groups, indexed/array exchanges and incorrect inherited transforms before unmap. Keep IDs and draw counts intact in the draw exchanges.
 - [ ] Before using [7F.2 view timings](docs/benchmarks/execution.md#live-work-and-entry-uploads), reverse scene, build and backend order. Compare five and 32 warm-ups, isolate submission spikes and confirm steady state before timing 101 frames. Retain evaluation samples and reproduction alongside originals. Keep four clearing views for culling and sharing controls.
 - [ ] Compare merged and unmerged execution on SDL GPU and Vulkan in both modes. Check full images, buffer contents, effects and retirement. Count logical groups, physical passes and attachment loads and stores. Distinguish estimated traffic from measured device bytes.
 
@@ -140,10 +140,20 @@ Report explicit VRX, frame-local graphs and reused plans separately against [bgf
 
 Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame) independently. Vary version count separately from draw count. Time [sharing and draw permissions](vendor/vrx/src/compiler/instantiate.c) separately and repeat throughput runs without the extra timers.
 
-- [ ] **128 distinct producers.** Test replacing the scan of 32,896 version pairs by checking each version against its slot and length parameter, then testing overlap only within each physical backing. Measure comparisons and binding time. Accept disjoint reservations on shared storage. Reject inconsistent translations, conflicting lengths and undeclared aliases.
-- [ ] **10k resident inputs, one emitted draw.** Test indexing declared reads by version and role at setup. Avoid repeating range checks already proved by the join. Keep exact subrange checks for restricted reads, including culled groups and reads crossing an overwrite. Measure checks per input and binding time.
+- [ ] **128 distinct producers.** Compare the 32,896-pair scan with checking each version against its slot and length parameter once. For alias detection within each backing, compare pairwise checks with a [scan in offset order](vendor/vrx/src/graph/dependencies.c) on [shared buffer reservations](benchmarks/vrx/gpu/graph/run.c). Count comparisons and include sorting in binding time. Accept disjoint and touching ranges and legal same-slot reuse. Reject inconsistent translations, conflicting lengths and all overlaps across slots, including partial and nested ranges. Preserve image subresource checks.
+- [ ] **10k resident inputs, one emitted draw.** Test indexing each group's declared reads by version and role at setup. Avoid repeating range checks already proved by the join. Keep exact subrange checks for restricted reads, including culled groups and reads crossing an overwrite. Measure checks per input, binding time, setup cost and retained bytes.
 - [ ] **Verify both changes separately and together.** Repeat the [paired controls](docs/benchmarks/reuse.md#paired-frame-cost) on both backends at equal physical work. Report plan versus fresh and each versus 7I, including the fresh 100k repeated-read slowdown. Keep the explicit baseline and [compact tails](docs/benchmarks/reuse.md#compact-repeat). Require matching outputs, pre-unmap rejection, zero graph rebuilds on compatible frames and no heap allocation during binding. Compare process CPU and completed FPS against fresh recording for both regressions, since GPU time can hide CPU losses.
 - [ ] Investigate [shared-input losses against 7H.1](docs/benchmarks/reuse.md#attribution-and-limits) with identical owner order and exact selections. Isolate packet traversal and validation locality, preserve mixed and split table checks and compare CPU cost, completed rates and capacity on both backends.
+
+### Follow-up from 8.2.2
+
+After [8.2.2](#822-merge-compatible-render-passes), test whether [scheduling for pass adjacency](docs/research.md#scheduling-and-pass-merging) helps enough to justify a different policy. Keep the experiment in benchmarks and the public ordering contract unchanged. This does not block 8.3.
+
+- [ ] With identical work IDs and inputs, compare the current order with a deterministic schedule that runs independent prerequisites of a load before its clear when legal. For example, generate arrows before drawing the scene. Run both schedules with merging off and on. Use both [Flecs roots](examples/flecs_render_graph/src/graph.c), the [already adjacent chain](vendor/vrx/tests/support/graph_images.h) and a [required intervening overwrite](vendor/vrx/tests/support/compute_images.h).
+- [ ] Preserve live work, dependency reasons, strict order, draw identities and indexed boundaries under shuffled recording. Recompute lifetimes, copy boundaries, synchronization and merge decisions for each order. Check full images, buffer contents, effects and retirement on SDL GPU and Vulkan.
+- [ ] Reverse run order and repeat. Report physical passes, emitted barriers where observable, peak live bytes, setup time, process CPU, GPU time, completed FPS and latency tails. Isolate the cost of reordering with merging off.
+
+**Done when** the controls agree on outputs and effects and the report recommends pursuing or deferring a policy change. Pursue it only if frame time or throughput repeatedly improves over the current order with merging enabled and the gain justifies memory and tail costs.
 
 ### Readability after 8.1
 

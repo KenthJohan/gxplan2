@@ -1,16 +1,17 @@
 # VRX engineering findings
 
-Evidence through **8.1.3 reuse and frame cost**, 2026-12-24. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.1.3 reuse and frame cost**, reviewed 2026-12-25 at `eb2fe2a`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
-Workers can record out of order. VRX must preserve declared outputs and side effects regardless of worker completion order. **Establish legal execution order before optimizing state changes.** A global sort cannot express all pass, phase and ordering constraints.
+**Keep recording, scheduling and replay separate.** Workers can record out of order. The compiler must establish legal order before optimizing state changes so that outputs and effects survive any recording order. A global sort cannot express all pass, phase and ordering constraints. The [compiler and validation references](research.md#compiler-contracts-and-validation) explain the model. [Reuse measurements](benchmarks/reuse.md#paired-frame-cost) support keeping plan reuse opt-in because binding can cost more than rebuilding the schedule.
 
 | Decision | Evidence and limits |
 |---|---|
 | Find live producers by version, then constrain storage reuse. | [Seven of ten groups survived](benchmarks/graph.md#graph-checks) 128 shuffled declarations. Two readers had to precede an overwrite. A disjoint reader could follow it. Following every order edge would keep dead producers. Preserve order paths through removed groups. |
 | Keep reservations authoritative. | [Logical coverage](benchmarks/logical.md#declaration-and-placement-checks) survived all eight placements on both devices, even with no native storage copies. Propagate only uncovered bytes to predecessors. [Two adjacent updates](benchmarks/scheduled-copies.md#scheduled-execution-checks) merged unless an intervening draw needed the old value. |
 | Preserve operation order, group identity and input boundaries. | A [compute dispatch](benchmarks/compute.md#scheduled-execution-checks) observed 20 and 3 between writes that left 20 and 30 with zero render passes. [Exchanging draws across an overwrite](benchmarks/instance-addressing.md#group-verification) changed 312 pixels despite valid addresses, IDs, draw counts and final bytes. Compare effective geometry against [frozen draw selections](benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. This caught valid vertex offset exchanges across copies and dispatches at 56 B per emitted graph draw on x86-64. Check fully consumed indexed inputs at group boundaries, including through [future pass merging](../TODO.md#82-physical-render-pass-optimization). |
+| Validate the effective array transform before merging passes. | [Exchanging matrix payloads](benchmarks/dynamic-lists.md#array-transform-validation) across a copy or dispatch changed 624 of 4,096 pixels on software Vulkan despite matching final vertex bytes. The validator also accepted a stale matrix within one pass. Compare each draw against an independent recorded value, including when a repeated push is omitted. |
 | Tie lifetime to completion and publication to successful execution. | [Pins](architecture.md#current-buffer-lifecycle) outlive release and sealed retries. An [acquisition skip](benchmarks/compute.md#submission-outcomes) fenced an empty submission and skipped independent effects. On [Vulkan](benchmarks/native-execution.md#output-and-lifetime-checks) render fences protect slot resources. Presentation semaphore reuse waits for image reacquisition. |
 
 ## Which optimizations earned their place
@@ -87,11 +88,14 @@ explained most of the replay increase from 1k to 100k unique draws. At
 [SDL buffer tracking](benchmarks/scheduled-copies.md#scaling-and-sdl-tracking)
 made 2.24 billion comparisons on both SDL paths. Verify any change with
 unmodified timing builds. Keep direct Vulkan and compare actual memory
-flags. The [6L bgfx comparison](benchmarks/placement.md#native-vrx-and-bgfx)
-favored cached native VRX with explicit frames by median completed FPS on RTX
-and Radeon across ten offscreen workloads. The [bgfx control](../benchmarks/external/bgfx.c)
-uses sequential views. This comparison leaves reusable graph plans unmeasured.
-Earlier measurements used different placement.
+flags. Across ten offscreen workloads in the 6L main sweep, cached native
+VRX with explicit frames had median completed FPS gains of 20.3% on RTX
+and 16.3% on Radeon over [sequential bgfx](benchmarks/placement.md#native-vrx-and-bgfx).
+Against [direct Vulkan](benchmarks/placement.md#direct-vulkan-control),
+completed FPS was 33.3% and 32.5% lower and process CPU per frame was
+50.1% and 48.0% higher, respectively. Keep both controls. The [bgfx harness](../benchmarks/external/bgfx.c)
+tests one [view mode](research.md#draw-preparation-and-reuse). The comparison
+leaves reusable graph plans unmeasured. Earlier measurements used different placement.
 
 **Retain slice binding and explicit T2 operands.** [First index alone](benchmarks/backends.md#addressing-and-t2)
 reduced 10k index bindings to one and improved unique pairs with either
@@ -150,6 +154,14 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 
 ## Open questions and evaluation practice
 
+- **Measure merging at fixed order first.** In the [Flecs plan](../examples/flecs_render_graph/src/graph.c),
+  the [smallest ready ID](../vendor/vrx/README.md#dependencies-and-liveness)
+  puts arrow generation between the scene and overlay. Changing only the
+  scene work ID from 2 to 4 and its phase reference moved generation first.
+  Both overlay schedules had two dependencies and two physical passes.
+  The scene-only root still selected just the scene. This setup check shows
+  that IDs affect adjacency. The [scheduling experiment](../TODO.md#follow-up-from-822)
+  must weigh any savings against [longer lifetimes and synchronization costs](research.md#scheduling-and-pass-merging).
 - [Recorded selections](benchmarks/recording.md#paired-frame-cost) let
   access expansion reuse checked packet ranges and joined name indices.
   Rebuilding logical draws lost 21% resident FPS. Direct expansion brought
@@ -168,8 +180,12 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   three ranges per input cost more than expansion and scheduling. With 128
   producers, pairwise sharing checks and linear permission scans coincided
   with twice the process CPU on Vulkan even as GPU work masked the loss.
-  Vary version count independently of draw count before choosing a lookup
-  strategy. [Compact compilation](benchmarks/reuse.md#compact-repeat) saved
+  When the [128 input slots](../benchmarks/vrx/gpu/graph/definition.h) share
+  one buffer, grouping by backing alone leaves 128 × 127 / 2 = 8,128 possible
+  pairs of [32 B reservations](../benchmarks/vrx/gpu/graph/run.c).
+  Compare [ordered interval checks](research.md#resource-lifetimes-and-binding)
+  at fixed draw count.
+- [Compact compilation](benchmarks/reuse.md#compact-repeat) saved
   0.6–0.8 µs with variable throughput. The default graph arena retains
   512 KiB per worker. Use compile counts for titles and reserve public
   inspection for dependency reasons. [Culling three views](benchmarks/execution.md#live-work-and-entry-uploads) saved 12 KiB of

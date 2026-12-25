@@ -128,6 +128,17 @@ With cached staging in the main sweep, VRX had higher FPS in both orders for six
 
 **Resident materials.** The unchanged [RTX core](../data/vrx-6l/nvidia/core/summary.csv) and [Radeon core](../data/vrx-6l/radeon/core/summary.csv) include ordinary and [producer-binned](external.md#grouping-before-recording) VRX on the same build. Both submitted 10k instances, 256 draws and 800,000 upload bytes. Grouping before recording reduced T1 from 800,000 to 20,480 B. Completed FPS rose from 2,373 to 5,335 on RTX and 2,447 to 4,378 on Radeon. The respective bgfx controls reached 4,307 and 3,548 FPS. These runs precede the validation and allocator changes. The final confirmation covered ordinary resident materials only.
 
+### Direct Vulkan control
+
+Reanalysis on 2026-12-25 of the [same ten workloads](#method-and-coverage). Repeat the cached main-sweep calculation above with `api=vulkan` as the denominator, selecting `ordered-slices` for fixed bins and `slices` elsewhere. Use `window_cpu / n` for process CPU per frame. Inputs, median draw counts, transfer regions and bytes matched across all three paths in each workload and order.
+
+| Cached native VRX relative to direct Vulkan | Completed FPS | CPU/frame | Renderer wall | Drained latency | Whole GPU |
+|---|---:|---:|---:|---:|---:|
+| RTX 5080 | −33.3% | +50.1% | +73.4% | +50.4% | −5.4% |
+| Integrated Radeon | −32.5% | +48.0% | +61.7% | +50.7% | 0.0% |
+
+Direct Vulkan completed more frames per second in all ten workloads on each device by the two-order median. The GPU intervals alone do not explain this gap. The comparison includes differences in host preparation, recording, validation, bindings and shaders. These were explicit VRX frames. Reusable graph plans require a separate comparison.
+
 ## Shader, binding and synchronization controls
 
 Signed whole-GPU change from direct Vulkan local slices, in µs on RTX / Radeon. The first control selects the [affine XY vertex calculation](../../support/rendering/shaders/triangle.vert). The second replaces the dynamic uniform base with a four-byte vertex push constant. It necessarily changes the associated layout, uniform traffic and shader load too. The third widens the two storage barrier stage masks to all commands, retaining the read and transfer-write accesses. Geometry barriers stay unchanged. No control drops a dependency.
