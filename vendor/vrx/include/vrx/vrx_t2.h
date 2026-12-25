@@ -50,6 +50,10 @@ typedef struct {
 	uint32_t declared_groups;   /**< All logical graph operations before culling. */
 	uint32_t live_groups;       /**< Scheduled operations before physical merging. */
 	uint32_t dispatches;        /**< Live compute commands. */
+	uint32_t render_groups;     /**< Live graph render groups, including empty groups. */
+	uint32_t render_passes;     /**< Physical passes, including explicit passes. */
+	uint32_t attachment_loads;  /**< Physical color loads preserving previous contents. */
+	uint32_t attachment_stores; /**< Physical color stores preserving results. */
 } vrx_compile_stats_t;
 
 /** @brief Reusable command list. Treat the owned byte stream as opaque. */

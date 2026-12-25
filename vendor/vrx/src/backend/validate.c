@@ -159,7 +159,7 @@ vrx_validated_frame_t *validated)
 				vrx_t2cmd_graph_pass_t graph;
 				memcpy(&graph, data, sizeof(graph));
 				const vrx_scheduled_render_t *render = &plan->operations[operation++].render;
-				if (graph.work != render->work)
+				if (render->continuation || graph.work != render->work)
 					goto invalid;
 				const vrx_color_attachment_t *expected = &render->color;
 				if (cmd.color.load != expected->load || cmd.color.store != expected->store ||
@@ -175,16 +175,33 @@ vrx_validated_frame_t *validated)
 			payload_table = index_table = instance_index_offset = false;
 			break;
 		}
-		case VRX_T2OP_END_RENDER_PASS:
+		case VRX_T2OP_NEXT_GRAPH_GROUP:
+		case VRX_T2OP_END_RENDER_PASS: {
 			if (!pass || (material && !inherited(device, &samplers, samplers.count)))
 				goto invalid;
+			bool marker = op.op == VRX_T2OP_NEXT_GRAPH_GROUP;
 			if (plan->graph) {
 				const vrx_scheduled_render_t *render = &plan->operations[operation - 1].render;
 				if (draws != render->draws || selection != render->selection_end || local)
 					return "Invalid VRX render group draw or instance boundary";
+				const vrx_operation_t *next      = plan->operations + operation;
+				bool                   continues = operation < plan->operation_count && next->kind == VRX_WORK_RENDER && next->render.continuation;
+				if (marker != continues)
+					goto invalid;
+				if (marker) {
+					vrx_t2cmd_graph_group_t group;
+					memcpy(&group, data, sizeof(group));
+					if (group.work != next->render.work)
+						goto invalid;
+					++operation;
+					draws = 0;
+				}
+			} else if (marker) {
+				goto invalid;
 			}
-			pass = false;
+			pass = marker;
 			break;
+		}
 		case VRX_T2OP_BIND_PIPELINE:
 		case VRX_T2OP_BIND_MATERIAL: {
 			vrx_t2cmd_bind_handle_t cmd;

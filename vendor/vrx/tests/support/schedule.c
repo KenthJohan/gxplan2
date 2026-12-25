@@ -2,6 +2,7 @@
  * clear-only, target-free, fully culled and recompiled frames. Test only. */
 #include "../../src/compiler/schedule.h"
 #include "../../src/recording/graph.h"
+#include "passes.h"
 #include <vrx.h>
 #include <assert.h>
 
@@ -19,13 +20,34 @@ const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 	assert(r->joined->desc.work_count == stats->declared_groups);
 	const vrx_upload_plan_t *plan = r->ring->uploads;
 	assert(plan->operation_count == graph->live_count);
+	uint32_t                phase = 0, pass = 0;
+	const vrx_attachment_t *previous = NULL;
 	for (uint32_t i = 0; i < graph->live_count; ++i) {
-		const vrx_work_t      *work = graph->schedule[i]->work;
-		const vrx_operation_t *op   = plan->operations + i;
+		const vrx_work_group_t *group = graph->schedule[i];
+		const vrx_work_t       *work  = group->work;
+		const vrx_operation_t  *op    = plan->operations + i;
 		assert(op->kind == work->kind);
-		if (work->kind == VRX_WORK_RENDER)
-			assert(op->render.work == work->id);
+		if (!work->render) {
+			previous = NULL;
+			continue;
+		}
+		assert(op->render.work == work->id && s->phases[phase].order == group->order);
+		const vrx_attachment_t *a    = work->render->attachments;
+		bool                    join = MERGE_PASSES && previous && !group->observable && a->load == VRX_LOAD;
+		assert(join == op->render.continuation);
+		if (!join) {
+			assert(pass < s->pass_count && s->passes[pass].first_phase == phase);
+			vrx_color_attachment_t color = s->passes[pass++].color;
+			assert(color.load == a->load && !memcmp(color.clear, a->clear, sizeof(a->clear)));
+		} else
+			assert(previous->store == VRX_STORE && previous->output == a->input);
+		const vrx_pass_t *span = s->passes + pass - 1;
+		assert(++phase <= span->first_phase + span->phase_count);
+		if (phase == span->first_phase + span->phase_count)
+			assert(span->color.store == a->store);
+		previous = group->observable ? NULL : a;
 	}
+	assert(pass == s->pass_count && phase == s->phase_count && phase == stats->render_groups);
 	vrx_graph_free(fresh);
 	vrx_logical_free(logical);
 	return true;

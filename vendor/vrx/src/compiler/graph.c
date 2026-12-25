@@ -76,26 +76,14 @@ static bool reserve(vrx_schedule_t *s, uint32_t count)
 	return true;
 }
 
-bool vrx_physical_color(const vrx_work_t *work, vrx_version_id_t *stored, vrx_color_attachment_t *color)
-{
-	const vrx_attachment_t *a = work->render->attachments;
-	if (a->load == VRX_LOAD && a->input != *stored)
-		return vrx_logical_fail("selected attachment version is not stored", work, a->input, NULL, *stored);
-	*stored = a->store == VRX_STORE ? a->output : 0;
-	*color  = (vrx_color_attachment_t){.load = a->load, .store = a->store};
-	memcpy(color->clear, a->clear, sizeof(color->clear));
-	return true;
-}
-
 /* Preserve every live group at its exact index in the graph schedule. */
 static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r)
 {
 	vrx_upload_plan_t         *plan     = r->ring->uploads;
 	const vrx_plan_schedule_t *compiled = r->plan.schedule;
-	uint32_t                   renders  = compiled ? compiled->pass_count : 0;
-	if (!compiled)
-		for (uint32_t i = 0; i < graph->count; ++i)
-			renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;
+	uint32_t                   renders  = 0;
+	for (uint32_t i = 0; i < graph->count; ++i)
+		renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;
 	if (graph->count > plan->operation_capacity) {
 		vrx_operation_t *p = realloc(plan->operations, graph->count * sizeof(*p));
 		if (!p)
@@ -108,7 +96,7 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 		return vrx_logical_fail("graph schedule allocation failed", NULL, 0, NULL, 0);
 
 	vrx_version_id_t stored = 0;
-	uint32_t         count = 0, passes = 0;
+	uint32_t         count = 0, passes = 0, phases = 0, pass_end = 0;
 	bool             join = false;
 	for (uint32_t i = 0; i < graph->count; ++i) {
 		const vrx_work_group_t *group = logical->groups + graph->steps[i].group;
@@ -126,15 +114,18 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 			op->dispatch = r->joined->devices[graph->steps[i].group].dispatch;
 			continue;
 		}
-		vrx_color_attachment_t color;
-		if (compiled)
-			color = compiled->passes[passes].color;
-		else if (!vrx_physical_color(w, &stored, &color))
-			return false;
-		op->render.work           = w->id;
-		op->render.color          = color;
-		s->graph_passes[passes]   = (vrx_pass_t){color, passes, 1};
-		s->graph_phases[passes++] = (vrx_phase_desc_t){group->order};
+		op->render = (vrx_scheduled_render_t){.work = w->id, .continuation = i < pass_end};
+		if (!op->render.continuation) {
+			vrx_plan_pass_t span;
+			if (compiled)
+				span = compiled->passes[passes];
+			else if (!vrx_physical_pass(logical, graph, i, &stored, &span))
+				return false;
+			pass_end                  = i + span.group_count;
+			op->render.color          = span.color;
+			s->graph_passes[passes++] = (vrx_pass_t){span.color, phases, span.group_count};
+		}
+		s->graph_phases[phases++] = (vrx_phase_desc_t){group->order};
 		uint32_t n                = r->joined->renders[graph->steps[i].group].group.draw_count;
 		if (n) {
 			uint32_t first = s->offsets[group - logical->groups];
@@ -158,10 +149,11 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 	s->scratch       = tmp;
 	s->passes        = s->graph_passes;
 	s->phases        = s->graph_phases;
-	s->pass_count = s->phase_count = passes;
-	s->count                       = count;
-	s->offsets[0]                  = 0;
-	uint32_t phase                 = 0;
+	s->pass_count    = passes;
+	s->phase_count   = phases;
+	s->count         = count;
+	s->offsets[0]    = 0;
+	uint32_t phase   = 0;
 	for (uint32_t i = 0; i < graph->count; ++i) {
 		const vrx_work_t *w = logical->groups[graph->steps[i].group].work;
 		if (w->kind == VRX_WORK_RENDER) {
@@ -191,7 +183,8 @@ bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_s
 	if (ok) {
 		stats->declared_groups = r->group_count;
 		stats->live_groups     = graph->count;
-		stats->peak_bytes += s->pass_count * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t));
+		stats->render_groups   = s->phase_count;
+		stats->peak_bytes += s->pass_count * sizeof(vrx_pass_t) + s->phase_count * sizeof(vrx_phase_desc_t);
 	}
 	free(built);
 	vrx_logical_free(fresh);

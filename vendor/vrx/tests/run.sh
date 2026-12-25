@@ -53,10 +53,14 @@ if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
         echo "Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, compute dispatches, slot readbacks, corruption and wait failures"
         exit 0
     fi
-    cc "${flags[@]}" -DVRX_TEST_WINDOWS -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" \
-        -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,vkAcquireNextImageKHR} -o "$build/ids"
-    run_validated "$build/ids"
-    echo "SDL and Vulkan shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images passed"
+    for policy in merged separate; do
+        opts=()
+        if [[ $policy == separate ]]; then opts=(-DVRX_SEPARATE_PASSES); fi
+        cc "${flags[@]}" "${opts[@]}" -DVRX_TEST_WINDOWS -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" \
+            -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,vkAcquireNextImageKHR} -o "$build/ids"
+        run_validated "$build/ids"
+        echo "$policy passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images"
+    done
     glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
     wrappers=(-Wl,--wrap=vk{AllocateMemory,AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
     cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"

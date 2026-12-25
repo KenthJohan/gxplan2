@@ -1,3 +1,4 @@
+#include "passes.h"
 #include "lifetimes.h"
 #include "copies.h"
 #include "../src/compiler/execution.h"
@@ -190,7 +191,7 @@ static void revisions(void)
 	const vrx_graph_definition_t *d = vrx_plan_definition(b.plan);
 	assert(d->buffers[0].length_parameter == 42 && d->buffers[0].layout.stride == 20);
 	assert(d->passes[0].phases[0].groups[1] == 1 && d->choices[1].roots[0].version == 7);
-	assert(a.schedule->pass_count == 1 && a.schedule->graph->live_count == 1 && a.schedule->passes[0].work == 2);
+	assert(a.schedule->pass_count == 1 && a.schedule->graph->live_count == 1 && a.schedule->graph->schedule[0]->work->id == 2);
 	check_use(a.schedule->graph, 6, 0, 0, VRX_ASPECT_COLOR, 1, 2);
 	check_bytes(a.schedule->graph, 5, 0, 240, 0, 0);
 	vrx_plan_frame_release(&a);
@@ -198,7 +199,7 @@ static void revisions(void)
 	const vrx_graph_t         *g = s->graph;
 	assert(g->live_count == 3 && s->pass_count == 2 && g->dependency_count == 2);
 	assert(s->passes[0].step == 1 && s->passes[0].color.clear[2] == 1);
-	assert(s->passes[1].step == 3 && s->passes[1].color.load == VRX_LOAD && s->passes[1].order == VRX_PHASE_OPAQUE);
+	assert(s->passes[1].step == 3 && s->passes[1].color.load == VRX_LOAD && g->schedule[2]->order == VRX_PHASE_OPAQUE);
 	assert(!strcmp(g->schedule[2]->work->name, "Overlay") && g->schedule[2]->work->render->attachments->input == 6);
 	assert(g->dependencies[0].before == 2 && g->dependencies[0].reasons == (VRX_DEP_ORDER | VRX_DEP_RAW | VRX_DEP_WAW));
 	assert(g->dependencies[1].before == 3 && g->dependencies[1].reasons == VRX_DEP_RAW);
@@ -346,10 +347,34 @@ static void interleaved(void)
 	assert(p);
 	compare(p, &d);
 	check_views(p->graphs[0]);
-	assert(p->schedules->pass_count == 3);
+	assert(p->schedules->pass_count == (MERGE_PASSES ? 1u : 3u));
+	assert(p->schedules->passes[0].group_count == (MERGE_PASSES ? 3u : 1u));
+	assert(p->schedules->passes[0].step == 1 && p->schedules->passes[0].color.load == VRX_CLEAR);
 	for (uint32_t i = 0; i < 3; ++i)
-		assert(p->schedules->passes[i].work == ids[i]);
+		assert(p->graphs[0]->schedule[i]->work->id == ids[i]);
 	vrx_plan_release(p);
+
+	/* An observable middle group cuts both sides, even with no packets.
+	 * The load after it must still see the stored version. */
+	work[1].observable = true;
+	p                  = vrx_plan_compile(&d);
+	assert(p && p->schedules->pass_count == 3);
+	for (uint32_t i = 0; i < 3; ++i)
+		assert(p->schedules->passes[i].step == i + 1 && p->schedules->passes[i].group_count == 1);
+	vrx_plan_release(p);
+	work[1].observable = false;
+	/* Conflicting target slots, feedback and unsupported store actions
+	 * cannot become executable by grouping. */
+	v[4].slot++;
+	assert(!vrx_plan_compile(&d));
+	v[4].slot--;
+	uses[1][0] = (vrx_access_t){.version = 4, .role = VRX_ACCESS_SAMPLED, .stage = VRX_STAGE_FRAGMENT};
+	assert(!vrx_plan_compile(&d));
+	uses[1][0]     = uses[0][0];
+	color[1].store = VRX_STORE_DISCARD + 1;
+	assert(!vrx_plan_compile(&d));
+	color[1].store = VRX_STORE_DISCARD;
+	assert(!vrx_plan_compile(&d));
 }
 
 static void texture_reads(void)

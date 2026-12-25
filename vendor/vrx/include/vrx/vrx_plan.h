@@ -38,10 +38,9 @@ typedef struct {
 
 /** @brief One physical pass in a compiled single-queue schedule. */
 typedef struct {
-	uint32_t               step;  /**< One-based live step. */
-	vrx_work_id_t          work;  /**< Logical render group. */
-	vrx_phase_order_t      order; /**< Draw ordering within this group. */
-	vrx_color_attachment_t color; /**< Load, store and clear values. */
+	uint32_t               step;        /**< First one-based live step in the graph schedule. */
+	uint32_t               group_count; /**< Consecutive render groups, each with its own ID and order. */
+	vrx_color_attachment_t color;       /**< First load and clear values, final store. */
 } vrx_plan_pass_t;
 
 /** @brief Conservative pipeline scopes for one live dependency.
@@ -57,7 +56,7 @@ typedef struct {
 	const vrx_graph_t     *graph;      /**< Live accesses, dependencies and lifetime bounds. */
 	const vrx_plan_sync_t *sync;       /**< One scope pair per graph dependency, in the same order. */
 	const vrx_plan_pass_t *passes;     /**< Physical passes in execution order. */
-	uint32_t               pass_count; /**< One per live render group. */
+	uint32_t               pass_count; /**< Number of physical render passes. */
 } vrx_plan_schedule_t;
 
 /** @brief Owned immutable plan revision. */

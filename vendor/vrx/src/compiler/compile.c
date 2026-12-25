@@ -256,9 +256,14 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	stats->sort_ns = elapsed(clock_ns, &stage);
 	if (!run(&jobs, executor, work, thresholds.batch, s->phase_count, batch))
 		goto fail;
-	stats->batch_ns    = elapsed(clock_ns, &stage);
-	plan->graph        = r->graph;
-	plan->render_count = s->pass_count;
+	stats->batch_ns      = elapsed(clock_ns, &stage);
+	plan->graph          = r->graph;
+	plan->render_count   = s->pass_count;
+	stats->render_passes = s->pass_count;
+	for (uint32_t i = 0; i < s->pass_count; ++i) {
+		stats->attachment_loads += s->passes[i].color.load == VRX_LOAD;
+		stats->attachment_stores += s->passes[i].color.store == VRX_STORE;
+	}
 	if (!vrx_allocate_tables(w, ring, stats))
 		goto fail;
 	stats->allocate_ns = elapsed(clock_ns, &stage);

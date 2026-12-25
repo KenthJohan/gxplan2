@@ -91,9 +91,10 @@ typedef struct {
 } vrx_scheduled_copy_t;
 
 typedef struct {
-	vrx_color_attachment_t color;
+	vrx_color_attachment_t color; /* Physical actions at pass start. */
 	uint32_t               work, draws;
 	uint32_t               selection_end; /* Exclusive end in ordered indexed inputs, independent of draws. */
+	bool                   continuation;  /* Requires a group marker inside the preceding pass. */
 } vrx_scheduled_render_t;
 
 typedef struct {

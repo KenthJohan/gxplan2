@@ -20,8 +20,8 @@ typedef struct {
 _Static_assert(sizeof(vrx_entry_t) == 16, "compact compiler reference");
 
 typedef struct vrx_schedule {
-	/* Explicit frames borrow declarations. Graph execution assigns a
-	 * physical pass and phase to each live group after scheduling. */
+	/* Graph execution assigns one phase per live render group.
+	 * Physical passes span consecutive phases, as in explicit frames. */
 	const vrx_pass_t       *passes;
 	const vrx_phase_desc_t *phases;
 	uint32_t                pass_count, phase_count;

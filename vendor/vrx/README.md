@@ -350,7 +350,10 @@ At setup, call `vrx_plan_compile` with a [graph definition](include/vrx/vrx_plan
 The compiler borrows the arrays and names only for that call. A successful
 plan owns immutable declarations, one schedule per enumerated root set
 (including an explicitly empty set), dependency reasons, access stages and ranges, copy boundaries
-and one physical pass per live render group. A failure in any choice
+and physical pass spans. Each span starts at a one-based live step and
+covers `group_count` consecutive renders. Read work IDs, ordering policies
+and intermediate versions from those groups in `graph->schedule`. The
+pass owns the first load and clear value and the final store. A failure in any choice
 rejects the definition. See `vrx_logical_error()`. The `sync` array pairs
 each live dependency with conservative source and destination stage masks.
 Each hazard includes all reads or writes on its corresponding side.
@@ -521,8 +524,8 @@ derives concrete reads from the recorded selections, pipeline layout and
 material views. The standalone logical API remains available for analysis.
 Generated tables belong to one compiled revision and cannot be graph inputs.
 
-Each live render group opens one physical pass on the single frame color
-target. Name that image with one nonzero texture identity at mip and layer
+All live renders use the single frame color target.
+Name that image with one nonzero texture identity at mip and layer
 zero, one level and layer, color only. Each attachment output is a produced
 version of that view. A load must select the exact version still stored
 on the target. An imported load, another target, sampling the target,
@@ -537,6 +540,26 @@ Recording pins survive retries. Only bindings referenced by validated
 commands transfer to the submission fence. Check recording returns and cancel after rejection. Use `vrx_encoder_error()`
 for draw and allocation errors. Inspect `vrx_logical_error()` for graph
 compilation diagnostics, including work and version IDs.
+
+### Physical render passes
+
+Both compile modes group adjacent live renders after scheduling. A group
+can continue a pass only when it loads the immediately preceding stored
+version and neither group is observable. A clear, discard load, effect,
+copy or dispatch cuts the chain. Discarded results cannot supply a load.
+The single whole color view, independent sample bindings and read-only
+draw inputs leave only ordered attachment accesses within a pass.
+Execution supports no resolves, render storage writes or in-pass barriers.
+Keep the original dependencies and lifetime steps, even for empty groups.
+Plans decide spans once per root choice. Fresh graphs use the same rule.
+Build with `-DVRX_SEPARATE_PASSES` for the one-pass-per-group control.
+
+Each group remains a separate ordering and batching phase. T2 names the
+first work at pass begin and each subsequent work at a group marker.
+Bindings and matrices can survive a marker. Submission checks the frozen
+pass boundaries and attachment actions, every work ID, draw count and
+fully consumed indexed input boundary before unmap. Explicit passes
+keep their declared boundaries.
 
 ### Scheduled copies
 
@@ -1028,7 +1051,11 @@ before culling. `live_groups` counts the final schedule, one per render group
 (including clears), device copy or dispatch regardless of merging, pass or
 draw count. Both are zero for explicit frames and failed compiles. A fully
 culled graph retains its declared count. Skipping acquisition retains both
-counts but executes no work. Batches count runs combining multiple
+counts but executes no work. `render_groups` counts live graph renders.
+`render_passes`, `attachment_loads` and `attachment_stores` count physical
+passes and their preserve actions, including explicit passes. Clears and
+discards do not count as loads. These counts imply no device byte traffic.
+Batches count runs combining multiple
 draws. `dispatches` counts live compute commands. Changes count emitted
 bindings, including rebinds and compute storage slots.
 Each live scheduled transfer and each slice request one logical copy, including each element of a block
@@ -1153,9 +1180,13 @@ Vulkan headers and loader, the Khronos validation layer, a display with a
 resizable surface, SDL GPU with SPIR-V and a linker supporting GNU --wrap.
 The tests compare full images across backends and modes, check shader IDs,
 pass loads, sampler changes, batching and slot reuse.
-The [graph image fixture](tests/support/graph_images.h) rejects same-array
-and cross-array substitutions before unmap and checks an interrupted phase
-against the explicit image, followed by a clear and a culled frame. The
+The runner builds the image tests with merging enabled and with
+`-DVRX_SEPARATE_PASSES`. The [graph image fixture](tests/support/graph_images.h)
+checks the same clear and two loads with empty groups, mixed draws and
+inherited transforms. Removing, duplicating or swapping groups, exchanging
+indexed and array bodies, skipping required pushes and substituting
+instance records must fail before unmap. Restored commands reproduce the
+full image and buffer. The same plan selects a clear and a culled frame. The
 [mixed-layout fixture](tests/support/instance_images.h) checks compute writes
 and indexed reads of 16, 48, 64 and 80-byte records across slot reuse. The
 [scheduled copy fixture](tests/support/copy_images.h) checks intermediate

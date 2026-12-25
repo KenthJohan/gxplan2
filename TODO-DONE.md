@@ -4,13 +4,27 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.2 Physical render-pass optimization
+
+Verified 2026-12-25 through [8.2.2](#822-merge-compatible-render-passes) in the working tree following `a65949f`. [Draw contract](vendor/vrx/README.md#draw-contract) · [Physical passes](vendor/vrx/README.md#physical-render-passes) · [Shared checks](docs/benchmarks/passes.md#shared-checks)
+
+[Effective matrix validation](#821-validate-array-transforms-before-pass-merging) and pass grouping passed together. Merged and separate execution check the same recorded geometry, state, array matrices and complete indexed selections before unmap. The schedule and lifetimes retain every live group.
+
+## 8.2.2 Merge compatible render passes
+
+Verified 2026-12-25 against 8.2.1 (`a65949f`). [Rejection and retry](docs/benchmarks/passes.md#physical-boundaries-and-rejection) · [Four-view warm-ups](docs/benchmarks/passes.md#four-view-warm-ups) · [Counts and traffic](docs/benchmarks/passes.md#pass-counts-and-traffic) · [Frame cost](docs/benchmarks/passes.md#frame-cost) · [External controls](docs/benchmarks/passes.md#external-controls)
+
+At fixed smallest-ready-ID order, both modes on SDL GPU and native Vulkan combined the clear and two compatible loads into one pass, with zero preserve loads and one store. Observable groups, independent clears and intervening copies or dispatches stayed separate. Fresh graphs and reused plans preserved empty groups, varying draw counts, roots, intermediate pixels, full images, buffer data, effects and slot retirement. Missing, duplicate or swapped groups, indexed/array exchanges with IDs and counts intact and stale inherited transforms failed while mapped. Restored commands succeeded.
+
+Reversing the historical workloads moved a native submission spike between scenes. Two isolated pilots preceded the 101-frame comparison. In two RTX sweeps, the three-draw chain gained 23.2% / 25.3% median paired completed FPS on SDL / Vulkan. At 768 inputs the optimized gains were 2.9% / 4.3%. Reference gains were below 1% with variable tails. Attachment savings are estimates. [Alternative scheduling](TODO.md#follow-up-from-822) remains open.
+
 ## 8.2.1 Validate array transforms before pass merging
 
 Verified 2026-12-25 in the working tree following `5c2454f`. [Draw contract](vendor/vrx/README.md#draw-contract) · [Rejection and retry](docs/benchmarks/transforms.md#rejection-and-retry) · [Submission cost](docs/benchmarks/transforms.md#submission-cost) · [Shared checks](docs/benchmarks/transforms.md#shared-checks)
 
 Fresh graphs and reused plans in both modes on SDL GPU and native Vulkan checked each effective array matrix against its independently recorded value. Matrix-only swaps across a copy or dispatch with identical geometry and a missing update within one pass failed before unmap with the same slot and no submission. Restoring the commands permitted retry and matched the full reference image and buffer. Valid inherited matrices passed.
 
-Against 8.1.3, the check retained 64 B more per emitted array draw. With 100k repeats on RTX, paired median submission grew by 1.79–2.23 ns per draw. [Repeated-value storage](TODO.md#follow-up-from-821) remains open. Merging stays disabled pending [8.2.2](TODO.md#822-merge-compatible-render-passes).
+Against 8.1.3, the check retained 64 B more per emitted array draw. With 100k repeats on RTX, paired median submission grew by 1.79–2.23 ns per draw. [Repeated-value storage](TODO.md#follow-up-from-821) remains open. Merging remained disabled until [8.2.2](#822-merge-compatible-render-passes).
 
 ## 8.1 Execution plans and lifetime analysis
 

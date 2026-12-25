@@ -74,6 +74,16 @@ int main(int argc, char **argv)
 	vrx_plan_release(selected);
 #endif
 	for (unsigned i = 0; i < WARM + FRAMES; i++) {
+#ifdef VRX_BENCH_PASSES
+		const vrx_compile_stats_t *a = &samples[i].stats.compile;
+		assert(a->live_groups == s.live + a->dispatches);
+#ifdef VRX_821
+		unsigned groups = s.live, passes = s.live, loads = s.chain ? s.live - 1 : 0, stores = s.live;
+#else
+		unsigned groups = a->render_groups, passes = a->render_passes, loads = a->attachment_loads, stores = a->attachment_stores;
+#endif
+		printf("groups=%u passes=%u loads=%u stores=%u ", groups, passes, loads, stores);
+#endif
 		if (measure_submit)
 			printf("submit_ns=%" PRIu64 " ", submit[i]);
 		report(samples + i, i);

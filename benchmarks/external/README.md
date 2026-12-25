@@ -219,6 +219,8 @@ rendering and the Khronos validation layer. Allow enough memory for three
 slots and a million independent draws. The selected RTX control requires
 an 80 MB instance stream per slot. Run groups serially on an idle machine.
 The [integrated runner](integrated.py) writes each group to a fresh path.
+For just `core`, `threads` and `scale`, use `--vulkan --controls` to build
+the current renderer and simulation without experimental patch variants.
 
 ```sh
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json

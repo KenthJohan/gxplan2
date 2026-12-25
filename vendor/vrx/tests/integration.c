@@ -1,3 +1,4 @@
+#include "passes.h"
 #include "submission.h"
 #include "lifetimes.h"
 #include "../src/recording/graph.h"
@@ -74,14 +75,11 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 		}
 	}
 	assert(seen == 5);
-	unsigned passes = 0;
+	unsigned passes = 0, groups = 0;
 	for (size_t cursor = 0; cursor < list->head;) {
 		uint32_t op;
 		memcpy(&op, list->buffer + cursor, sizeof(op));
 		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
-			vrx_t2cmd_graph_pass_t graph;
-			memcpy(&graph, list->buffer + cursor, sizeof(graph));
-			assert(passes < 3 && graph.work == ((vrx_work_id_t[]){FIRST, SECOND, RESUME})[passes]);
 			vrx_t2cmd_render_pass_t pass;
 			memcpy(&pass, list->buffer + cursor, sizeof(pass));
 			assert(pass.color.load == (passes ? VRX_LOAD : VRX_CLEAR) && pass.color.store == VRX_STORE);
@@ -89,10 +87,16 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 				assert(pass.color.clear[2] == 1);
 			++passes;
 		}
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS || op == VRX_T2OP_NEXT_GRAPH_GROUP) {
+			uint32_t work;
+			memcpy(&work, list->buffer + cursor + group_id_offset(op), sizeof(work));
+			assert(groups < 3 && work == ((vrx_work_id_t[]){FIRST, SECOND, RESUME})[groups]);
+			++groups;
+		}
 		assert(vrx_t2_op_size(op));
 		cursor += vrx_t2_op_size(op);
 	}
-	assert(passes == 3);
+	assert(groups == 3 && passes == (MERGE_PASSES ? 1u : 3u));
 }
 
 /* RESUME owns a valid record that FIRST did not select. */
@@ -201,18 +205,19 @@ static void views(bool adjacent)
 	assert(calls == 6 && parallel.head == opt.head && !memcmp(opt.buffer, parallel.buffer, opt.head));
 	check_order(&parallel, true);
 	substituted_index(&b, &parallel);
-	/* Both later passes load and store one draw. Swapping their identities
+	/* Both later groups load and store one draw. Swapping their identities
 	 * must fail before replay even though their attachments agree. */
 	for (size_t cursor = 0; cursor < parallel.head;) {
 		uint32_t op;
 		uint8_t *bytes = (uint8_t *)parallel.buffer + cursor;
 		memcpy(&op, bytes, sizeof(op));
-		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
-			vrx_t2cmd_graph_pass_t pass;
-			memcpy(&pass, bytes, sizeof(pass));
-			if (pass.work == SECOND || pass.work == RESUME) {
-				pass.work = pass.work == SECOND ? RESUME : SECOND;
-				memcpy(bytes, &pass, sizeof(pass));
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS || op == VRX_T2OP_NEXT_GRAPH_GROUP) {
+			uint32_t work;
+			uint8_t *id = bytes + group_id_offset(op);
+			memcpy(&work, id, sizeof(work));
+			if (work == SECOND || work == RESUME) {
+				work = work == SECOND ? RESUME : SECOND;
+				memcpy(id, &work, sizeof(work));
 			}
 		}
 		cursor += vrx_t2_op_size(op);

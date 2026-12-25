@@ -405,6 +405,9 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES, 2, sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 		uint64_t ns = (uint64_t)(((ticks[1] - ticks[0]) & mask) * ns_per_tick);
 		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64, ++frame, ns, regions[i], transferred[i]);
+#ifdef VRX_BENCH_PASSES
+		printf(" native_passes=%u", rendered[i]);
+#endif
 #ifdef VRX_BENCH_SPLIT
 		uint64_t middle;
 		assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 2, 1, sizeof(middle), &middle, sizeof(middle), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);

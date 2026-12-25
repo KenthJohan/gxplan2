@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.2.1 array transform validation**, reviewed 2026-12-25 in the working tree following `5c2454f`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.2.2 compatible render passes**, reviewed 2026-12-25 in the working tree following `a65949f`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -10,11 +10,21 @@ Evidence through **8.2.1 array transform validation**, reviewed 2026-12-25 in th
 |---|---|
 | Find live producers by version, then constrain storage reuse. | [Seven of ten groups survived](benchmarks/graph.md#graph-checks) 128 shuffled declarations. Two readers had to precede an overwrite. A disjoint reader could follow it. Following every order edge would keep dead producers. Preserve order paths through removed groups. |
 | Keep reservations authoritative. | [Logical coverage](benchmarks/logical.md#declaration-and-placement-checks) survived all eight placements on both devices, even with no native storage copies. Propagate only uncovered bytes to predecessors. [Two adjacent updates](benchmarks/scheduled-copies.md#scheduled-execution-checks) merged unless an intervening draw needed the old value. |
-| Preserve operation order, group identity and input boundaries. | A [compute dispatch](benchmarks/compute.md#scheduled-execution-checks) observed 20 and 3 between writes that left 20 and 30 with zero render passes. [Exchanging draws across an overwrite](benchmarks/instance-addressing.md#group-verification) changed 312 pixels despite valid addresses, IDs, draw counts and final bytes. Compare effective geometry against [frozen draw selections](benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. This caught valid vertex offset exchanges across copies and dispatches at 56 B per emitted graph draw on x86-64. Check fully consumed indexed inputs at group boundaries, including through [future pass merging](../TODO.md#82-physical-render-pass-optimization). |
-| Check the effective matrix at every graph array draw. | [Swapping pushes](benchmarks/dynamic-lists.md#array-transform-validation) changed 624 pixels despite identical final vertex bytes. [Independent snapshots](benchmarks/transforms.md#rejection-and-retry) catch swaps and stale inherited values before unmap on both backends. They cost 64 B per array draw. At 100k draws sharing one matrix on RTX, [submit P50 rose 1.79–2.23 ns per draw](benchmarks/transforms.md#submission-cost) and completed FPS fell in all 32 pairs. One-draw throughput varied. Preserve exact checks when assessing storage for repeated values or merging passes. |
+| Preserve operation order, group identity and input boundaries. | A [compute dispatch](benchmarks/compute.md#scheduled-execution-checks) observed 20 and 3 between writes that left 20 and 30 with zero render passes. [Exchanging draws across an overwrite](benchmarks/instance-addressing.md#group-verification) changed 312 pixels despite valid addresses, IDs, draw counts and final bytes. Compare effective geometry against [frozen draw selections](benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. This caught valid vertex offset exchanges across copies and dispatches at 56 B per emitted graph draw on x86-64. Check fully consumed indexed inputs at every [logical boundary](benchmarks/passes.md#physical-boundaries-and-rejection), including markers inside a physical pass. |
+| Check the effective matrix at every graph array draw. | [Swapping pushes](benchmarks/dynamic-lists.md#array-transform-validation) changed 624 pixels despite identical final vertex bytes. [Independent snapshots](benchmarks/transforms.md#rejection-and-retry) catch swaps and stale inherited values before unmap on both backends. They cost 64 B per array draw. At 100k draws sharing one matrix on RTX, [submit P50 rose 1.79–2.23 ns per draw](benchmarks/transforms.md#submission-cost) and completed FPS fell in all 32 pairs. One-draw throughput varied. Merging can carry a correct matrix across groups. Preserve exact checks when assessing storage for repeated values. |
 | Tie lifetime to completion and publication to successful execution. | [Pins](architecture.md#current-buffer-lifecycle) outlive release and sealed retries. An [acquisition skip](benchmarks/compute.md#submission-outcomes) fenced an empty submission and skipped independent effects. On [Vulkan](benchmarks/native-execution.md#output-and-lifetime-checks) render fences protect slot resources. Presentation semaphore reuse waits for image reacquisition. |
 
 ## Which optimizations earned their place
+
+**Merge adjacent stored color loads at fixed order.** A clear and two
+compatible loads [became one pass](benchmarks/passes.md#pass-counts-and-traffic)
+while each logical group kept its own ordering and validation boundary.
+In [two RTX sweeps](benchmarks/passes.md#repeat-and-limits), three draws
+gained 23% / 25% completed FPS on SDL / Vulkan. Only about 0.1 µs of the
+2–4 µs submit saving came from validation. With 768 inputs the optimized
+gain fell to 3–4%, and unbatched reference gains were below 1% with
+variable tails. Attachment counts alone cannot establish memory traffic.
+Keep copies, dispatches and observable groups separate.
 
 **Publish only what the consumer uses.** Public inspection needs sorted pairs,
 reasons and lifetime intervals. Frame-local compilation needs only live
@@ -154,11 +164,11 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 
 ## Open questions and evaluation practice
 
-- **Measure merging at fixed order first.** In the [Flecs plan](../examples/flecs_render_graph/src/graph.c),
+- **Evaluate scheduling separately from merging.** In the [Flecs plan](../examples/flecs_render_graph/src/graph.c),
   the [smallest ready ID](../vendor/vrx/README.md#dependencies-and-liveness)
   puts arrow generation between the scene and overlay. Changing only the
   scene work ID from 2 to 4 and its phase reference moved generation first.
-  Both overlay schedules had two dependencies and two physical passes.
+  Before merging, both overlay schedules had two dependencies and two physical passes.
   The scene-only root still selected just the scene. This setup check shows
   that IDs affect adjacency. The [scheduling experiment](../TODO.md#follow-up-from-822)
   must weigh any savings against [longer lifetimes and synchronization costs](research.md#scheduling-and-pass-merging).
@@ -190,8 +200,10 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   512 KiB per worker. Use compile counts for titles and reserve public
   inspection for dependency reasons. [Culling three views](benchmarks/execution.md#live-work-and-entry-uploads) saved 12 KiB of
   generated records but left 65,664 entry bytes.
-  Reverse scene order and check warm-up spikes before attributing savings to
-  sharing. [Reusable scratch](benchmarks/graph.md#scratch-ownership) retained
+  [Reversing the 7F.2 sequence](benchmarks/passes.md#four-view-warm-ups)
+  moved a 1.6–2.0 ms native submission spike between unrelated scenes.
+  Check both orders and the native call before attributing a frame spike
+  to planning or sharing. [Reusable scratch](benchmarks/graph.md#scratch-ownership) retained
   2.4 MB after a peak. [Exact sizing](benchmarks/graph.md#exact-access-reservation)
   saved 14.4 MB but was sensitive to heap history.
 - [Submission validation](benchmarks/command-validation.md#independent-repeat)

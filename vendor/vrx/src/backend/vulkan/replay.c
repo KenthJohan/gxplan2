@@ -145,6 +145,9 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		memcpy(&op, data, sizeof(op));
 		cursor += vrx_t2_op_size(op);
 		switch ((vrx_t2op_t)op) {
+		case VRX_T2OP_NEXT_GRAPH_GROUP:
+			/* Ordered attachment access continues with the same bindings. */
+			break;
 		case VRX_T2OP_DISPATCH: {
 			vrx_t2cmd_dispatch_t dispatch;
 			memcpy(&dispatch, data, sizeof(dispatch));

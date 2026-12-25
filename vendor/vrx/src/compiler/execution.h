@@ -18,7 +18,8 @@ struct vrx_execution_plan {
 };
 
 /* The same single-target contract applies to both lowering paths. */
-bool vrx_physical_color(const vrx_work_t *work, vrx_version_id_t *stored, vrx_color_attachment_t *color);
+bool vrx_physical_pass(const vrx_logical_t *logical, const vrx_execution_t *execution, uint32_t first,
+vrx_version_id_t *stored, vrx_plan_pass_t *pass);
 
 bool vrx_instantiate(const vrx_recording_t *r, const vrx_snapshot_t *snapshot);
 bool vrx_check_device_group(const vrx_recording_t *r, const vrx_snapshot_t *snapshot, const vrx_work_group_t *group, uint32_t i);

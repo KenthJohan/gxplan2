@@ -18,7 +18,63 @@ to compare the current library and fixtures with the [frozen control](../../../.
 This checks portable traces, shader hashes, both backends in both modes,
 upload counters, command and output hashes and retirement. The audit
 reports compiler peak separately from equivalence checks. Historical
-builder allocation probes stay in the archived builds.
+builder allocation probes stay in the archived builds. The portable
+byte comparison uses `VRX_SEPARATE_PASSES` to reproduce the original
+pass boundaries. The original 13 GPU scenes use the default compiler.
+The three additional chains run with both policies and check work order,
+group markers, indexed selections, images, buffers and slot retirement.
+Compare `chains.csv` and `chains.sha256` with the
+[8.2.2 archive](../../../../docs/data/vrx-822/graph/).
+
+## Physical render passes
+
+The [8.2.2 comparison](../../../../docs/benchmarks/passes.md) starts with
+the [7F.2](../../../../docs/benchmarks/execution.md#live-work-and-entry-uploads)
+scene sequence. Use a fresh directory, a single device and no competing
+GPU jobs. The pilot records both warm-up lengths and 32 more frames.
+Inspect the warm-up and measured intervals in `pilot.csv.gz` for repeated
+submission spikes and drift. Negative frame numbers denote warm-ups.
+
+```bash
+set -eo pipefail
+out=$(mktemp -d)
+graph=benchmarks/vrx/gpu/graph
+bash "$graph/views.sh" "$out/history"
+python3 -B "$graph/views.py" "$out/history" --pilot --run > "$out/history/pilot-summary.csv"
+bash "$graph/views.sh" "$out/confirm"
+python3 -B "$graph/views.py" "$out/confirm" --pilot --run > "$out/confirm/pilot-summary.csv"
+```
+
+Once the pilot is stable, repeat with 101 frames. Compare the 5 + 101
+cadence separately from the four 32 + 101 rounds. Then build the
+8.2.1 library at `a65949f` and the working tree with and without merging.
+The [paired runner](passes.py) reverses the order on even rounds and
+checks native pass counts, work, transfers and images.
+
+```bash
+python3 -B "$graph/views.py" "$out/history" --run > "$out/history/summary.csv"
+bash "$graph/paired.sh" "$out/paired" passes
+python3 -B "$graph/passes.py" "$out/paired" --run > "$out/paired/summary.csv"
+mkdir "$out/repeat-paired"
+cp "$out/paired"/{resident-*,vrx_timing.json,timing.so} "$out/repeat-paired/"
+python3 -B "$graph/passes.py" "$out/repeat-paired" --run > "$out/repeat-paired/summary.csv"
+```
+
+Recheck saved samples without a GPU. The two collectors compare each
+compressed frame file with its original bytes.
+
+```bash
+set -eo pipefail
+graph=benchmarks/vrx/gpu/graph
+data=docs/data/vrx-822
+for pilot in history confirm overlap; do
+    python3 -B "$graph/views.py" "$data/$pilot" --pilot | cmp - "$data/$pilot/pilot-summary.csv"
+done
+python3 -B "$graph/views.py" "$data/history" | cmp - "$data/history/summary.csv"
+for sweep in paired repeat-paired; do
+    python3 -B "$graph/passes.py" "$data/$sweep" | cmp - "$data/$sweep/summary.csv"
+done
+```
 
 ## Plan reuse
 

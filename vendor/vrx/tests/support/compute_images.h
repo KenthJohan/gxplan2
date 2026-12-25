@@ -2,6 +2,7 @@
 #include "compute.h"
 #include "plan_inputs.h"
 #include "readback.h"
+#include "corruption.h"
 
 static const uint32_t buffer_code[] =
 #include "buffer_spv.h"
@@ -68,32 +69,6 @@ static vrx_execution_plan_t *overwrite_plan(bool copy)
 	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = SDL_arraysize(versions), .buffers = rules, .buffer_count = SDL_arraysize(rules), .work = work, .work_count = SDL_arraysize(work), .passes = &pass, .pass_count = 1, .edges = &edge, .edge_count = 1, .choices = &set, .choice_count = 1});
 }
 
-/* A rejected list must never reach the native queue, even temporarily. */
-static vrx_submission_t unexpected_submit(const vrx_backend_t *backend, const vrx_validated_frame_t *frame)
-{
-	(void)backend;
-	(void)frame;
-	abort();
-}
-
-static void reject_overwrite(vrx_renderer_t *r, const uint8_t *bytes, size_t size)
-{
-	vrx_backend_state_t     *state  = r->backend.state;
-	const vrx_backend_ops_t *native = state->ops;
-	vrx_backend_ops_t        ops    = *native;
-	ops.submit                      = unexpected_submit;
-	state->ops                      = &ops;
-	vrx_t2cmd_list_t saved          = r->commands;
-	r->commands.buffer              = bytes;
-	r->commands.head                = size;
-	uint8_t *mapping                = r->backend.ring.mapped_base;
-	unsigned slot                   = state->slot;
-	assert(mapping && !vrx_renderer_submit(r) && r->backend.outcome == VRX_FRAME_FAILED);
-	assert(r->backend.ring.mapped_base == mapping && state->slot == slot && !state->pending[slot]);
-	r->commands = saved;
-	state->ops  = native;
-}
-
 /* Exchange only the two draw bodies. Copy the intervening pass boundaries
  * and overwrite verbatim, even when the binding sequences differ in size. */
 static void reject_exchange(vrx_renderer_t *r, vrx_t2op_t overwrite)
@@ -130,15 +105,9 @@ static void reject_exchange(vrx_renderer_t *r, vrx_t2op_t overwrite)
 		pos += size;
 	}
 	assert(groups == 2 && writes == 1 && bindings == 2);
+	reject_swapped(r, start, end);
 	uint8_t *swapped = malloc(list->head);
 	assert(swapped);
-	size_t first = end[0] - start[0], second = end[1] - start[1];
-	memcpy(swapped, bytes, start[0]);
-	memcpy(swapped + start[0], bytes + start[1], second);
-	memcpy(swapped + start[0] + second, bytes + end[0], start[1] - end[0]);
-	memcpy(swapped + end[1] - first, bytes + start[0], first);
-	memcpy(swapped + end[1], bytes + end[1], list->head - end[1]);
-	reject_overwrite(r, swapped, list->head);
 	/* Separately exchange the work IDs and just the two valid offsets.
 	 * Both slices still cover three complete vertices in the same upload. */
 	for (unsigned test = 0; test < 2; ++test) {
@@ -147,7 +116,7 @@ static void reject_exchange(vrx_renderer_t *r, vrx_t2op_t overwrite)
 		assert(memcmp(bytes + field[0], bytes + field[1], 4));
 		memcpy(swapped + field[0], bytes + field[1], 4);
 		memcpy(swapped + field[1], bytes + field[0], 4);
-		reject_overwrite(r, swapped, list->head);
+		reject_commands(r, swapped, list->head);
 		if (test)
 			assert(strstr(SDL_GetError(), "graph draw selection"));
 	}
@@ -208,6 +177,8 @@ vrx_compute_handle_t pipeline, bool copy, bool exchange, vrx_execution_plan_t *p
 	assert(vrx_renderer_compile(r) && vrx_renderer_stats(r).compile.dispatches == (copy ? 3u : 4u));
 	assert(vrx_renderer_release_compute(r, pipeline) && vrx_renderer_release_buffer(r, input) && vrx_renderer_release_buffer(r, temp));
 	assert(vrx_renderer_compile(r) && vrx_renderer_stats(r).compile.emitted_draws == 2);
+	assert(r->commands.stats.render_groups == 2 && r->commands.stats.render_passes == 2);
+	assert(r->commands.stats.attachment_loads == 1 && r->commands.stats.attachment_stores == 2);
 	vrx_version_t storage;
 	assert(vrx_renderer_upload_version(r, 2, 7, &storage));
 	if (exchange)
@@ -295,7 +266,7 @@ static void reject_models(vrx_renderer_t *r, bool copy, bool repeated)
 		size_t skip = pushes[1] + sizeof(vrx_t2cmd_model_matrix_t);
 		memcpy(changed, bytes, pushes[1]);
 		memcpy(changed + pushes[1], bytes + skip, list->head - skip);
-		reject_overwrite(r, changed, list->head - sizeof(vrx_t2cmd_model_matrix_t));
+		reject_commands(r, changed, list->head - sizeof(vrx_t2cmd_model_matrix_t));
 	} else {
 		size_t a = pushes[0] + offsetof(vrx_t2cmd_model_matrix_t, matrix);
 		size_t b = pushes[1] + offsetof(vrx_t2cmd_model_matrix_t, matrix);
@@ -304,7 +275,7 @@ static void reject_models(vrx_renderer_t *r, bool copy, bool repeated)
 		memcpy(changed, bytes, list->head);
 		memcpy(changed + a, bytes + b, n);
 		memcpy(changed + b, bytes + a, n);
-		reject_overwrite(r, changed, list->head);
+		reject_commands(r, changed, list->head);
 	}
 	assert(strstr(SDL_GetError(), "graph array model matrix"));
 	free(changed);

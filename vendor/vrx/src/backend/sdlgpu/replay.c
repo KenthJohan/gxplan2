@@ -7,6 +7,9 @@ const uint8_t *data)
 {
 	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
 	switch (op) {
+	case VRX_T2OP_NEXT_GRAPH_GROUP:
+		/* Only the shared validator consumes logical boundaries. */
+		break;
 	case VRX_T2OP_BEGIN_GRAPH_PASS:
 	case VRX_T2OP_BEGIN_RENDER_PASS: {
 		vrx_t2cmd_render_pass_t cmd;

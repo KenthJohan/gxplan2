@@ -1,0 +1,21 @@
+portable backend passed
+logical declarations passed
+graph dependencies and liveness passed
+reusable plans, lifetime intervals and revision ownership passed
+Plan build counts, draw list reuse and dependency replacement passed
+stream passed
+compiler passed
+planning passed
+dynamic passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed
+merged passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images
+separate passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images
+Vulkan lifetime and recovery passed (4 swapchains, 11 present calls)

@@ -18,18 +18,31 @@ glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"
 glslc -mfmt=c -DPLAIN "$tests/ids.frag" -o "$tmp/fragment_spv.h"
 glslc -mfmt=c "$bench/cull.comp" -o "$tmp/buffer_spv.h"
 allocator="$lib/src/resources/frame_allocator.c"
+planner="$lib/src/compiler/execution.c"
 units=()
 for source in "$lib"/src/{*.c,recording/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c}; do
-    if [[ $source != "$allocator" ]]; then units+=("$source"); fi
+    if [[ $source != "$allocator" && $source != "$planner" ]]; then units+=("$source"); fi
 done
-cc "${flags[@]}" -r "${units[@]}" -o "$tmp/library.o"
+cc "${flags[@]}" -r "${units[@]}" -o "$tmp/common.o"
+# Resolve setup's revision allocator inside each library. Only the frame
+# allocator below should consume the reserved generations in audit.h.
+cc "${flags[@]}" -r "$planner" "$tmp/common.o" -o "$tmp/merged.o"
+cc "${flags[@]}" -r -DVRX_SEPARATE_PASSES "$planner" "$tmp/common.o" -o "$tmp/separate.o"
 cc "${flags[@]}" -c "$allocator" -o "$tmp/allocator.o"
 cc "${flags[@]}" -r "$lib"/src/graph/*.c -o "$tmp/analysis.o"
-cc "${flags[@]}" "$bench/run.c" "$tmp/library.o" "$tmp/allocator.o" "$tmp/analysis.o" -Wl,--wrap={vrx_execution_build,vrx_next_generation} "${libs[@]}" \
-    -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer} -o "$tmp/audit"
+build_audit() {
+    local binary=$1 policy=$2
+    shift 2
+    cc "${flags[@]}" "$@" "$bench/run.c" "$tmp/$policy.o" "$tmp/allocator.o" "$tmp/analysis.o" \
+        -Wl,--wrap={vrx_execution_build,vrx_next_generation,vkCmdCopyBuffer,SDL_UploadToGPUBuffer} "${libs[@]}" -o "$tmp/$binary"
+}
+build_audit audit merged
+build_audit merged merged -DVRX_AUDIT_PASSES
+build_audit separate separate -DVRX_AUDIT_PASSES -DVRX_SEPARATE_PASSES
 for suite in integration copies compute; do
-    cc "${flags[@]}" "$tests/$suite.c" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
-        "$tests/support/test_gpu.c" "$tmp/library.o" "$tmp/allocator.o" "$tmp/analysis.o" "${libs[@]}" -o "$tmp/$suite"
+    # Historical command bytes contain a pass for every logical render.
+    cc "${flags[@]}" -DVRX_SEPARATE_PASSES "$tests/$suite.c" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
+        "$tests/support/test_gpu.c" "$tmp/separate.o" "$tmp/allocator.o" "$tmp/analysis.o" "${libs[@]}" -o "$tmp/$suite"
     "$tmp/$suite" > "$tmp/$suite.trace"
 done
 # Prove the unit conversion is the only shader change.
@@ -44,25 +57,47 @@ sha256sum --quiet -c "$base/shaders.sha256"
 # Omit historical workspace instrumentation columns. Keep actual compiler peak.
 head -1 "$base/audit.csv" | cut -d, -f2-19 > "$out/audit.csv"
 head -1 "$out/audit.csv" > "$out/plan.csv"
+sed -n '1s/^/policy,path,/p' "$out/audit.csv" > "$out/chains.csv"
+run_audit() {
+    local dir=$1 binary=$2
+    shift 2
+    mkdir "$dir"
+    if ! (cd "$dir" && VK_LAYER_VALIDATE_SYNC=1 "../$binary" "$@") > rows 2> validation.log; then
+        cat validation.log >&2
+        exit 1
+    fi
+    cat validation.log >&2
+    if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' validation.log rows; then exit 1; fi
+}
 for api in sdl vulkan; do
     for mode in 0 1; do
         for path in audit plan; do
             dir="$api-$mode"
             args=()
             if [[ $path == plan ]]; then dir="plan-$dir"; args=(plan); fi
-            mkdir "$dir"
-            if ! (cd "$dir" && VK_LAYER_VALIDATE_SYNC=1 ../audit "$api" "$mode" "${args[@]}") > rows 2> validation.log; then
-                cat validation.log >&2
-                exit 1
-            fi
-            cat validation.log >&2
-            if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' validation.log rows; then exit 1; fi
+            run_audit "$dir" audit "$api" "$mode" "${args[@]}"
             tail -n +2 rows | sed "s/^/$api,$mode,/" >> "$out/$path.csv"
+            for policy in merged separate; do
+                run_audit "$policy-$dir" "$policy" "$api" "$mode" "${args[@]}"
+                tail -n +2 rows | sed "s/^/$policy,$path,$api,$mode,/" >> "$out/chains.csv"
+            done
         done
-        diff -qr "$api-$mode" "plan-$api-$mode"
+        for prefix in '' merged- separate-; do
+            diff -qr "$prefix$api-$mode" "${prefix}plan-$api-$mode"
+        done
+        # Only pass encoding and inherited bindings may differ between policies.
+        for file in merged-"$api-$mode"/{chain,many,cut}{,.csv,.records} merged-"$api-$mode"/cut.t2; do
+            cmp "$file" "separate-${file#merged-}"
+        done
     done
     sed -n "s/  sdl-/  $api-/p" "$base/outputs.sha256" | sha256sum --quiet -c -
 done
+for policy in merged separate; do
+    for mode in 0 1; do
+        diff -qr "$policy-sdl-$mode" "$policy-vulkan-$mode"
+    done
+done
+sha256sum {merged,separate}-sdl-{0,1}/* > "$out/chains.sha256"
 # Compare the normalized matrix command stream directly to 7F.2.
 sed -n '/  sdl-/p' "$frozen/outputs.sha256" | sha256sum --quiet -c -
 diff -u <(cut -d, -f1-3,5-15,18 "$out/audit.csv") <(cut -d, -f1-3,5-15,18 "$out/plan.csv")

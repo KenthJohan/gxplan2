@@ -53,6 +53,8 @@ vulkan=${2:-}
 build_renderer vendor/vrx/src compare
 if [[ $vulkan == --vulkan ]]; then
     cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -DFLECS_NDEBUG -I"$flecs" benchmarks/support/simulation/vrx_simulation.c "$out/flecs.o" -lm -o "$out/simulation"
+    # Core, threads and scale use the current renderer without historical patches.
+    if [[ ${3:-} == --controls ]]; then exit 0; fi
     flags+=(-DVRX_BENCH_CHECK_GENERATION)
     build_renderer vendor/vrx/src generation
     unset 'flags[-1]'

@@ -7,11 +7,17 @@ enum { PRODUCERS = 128,
 typedef struct {
 	const char       *name;
 	unsigned          draws, writers, views, live;
-	bool              indexed, explicit, shuffled, hidden, effects;
+	bool              indexed, explicit, shuffled, hidden, effects, chain;
 	vrx_phase_order_t order;
 } scene_t;
 
 static const scene_t scenes[] = {
+#if defined(VRX_BENCH_PASSES) || defined(VRX_AUDIT_PASSES)
+{.name = "chain", .draws = 3, .writers = 1, .views = 3, .live = 3, .indexed = true, .chain = true},
+{.name = "many", .draws = 768, .writers = 1, .views = 3, .live = 3, .indexed = true, .chain = true},
+{.name = "cut", .draws = 3, .writers = 1, .views = 3, .live = 3, .indexed = true, .chain = true, .effects = true},
+#endif
+#ifndef VRX_AUDIT_PASSES
 {.name = "reads", .draws = 100000, .writers = 1, .views = 1, .live = 1},
 {.name = "small", .draws = 1, .writers = 1, .views = 1, .live = 1},
 {.name = "hidden", .draws = 1, .writers = 1, .views = 1, .live = 1, .hidden = true},
@@ -24,7 +30,9 @@ static const scene_t scenes[] = {
 {.name = "views", .draws = 1024, .writers = 4, .views = 4, .live = 4, .indexed = true},
 {.name = "half", .draws = 1024, .writers = 4, .views = 4, .live = 2, .indexed = true},
 {.name = "quarter", .draws = 1024, .writers = 4, .views = 4, .live = 1, .indexed = true},
-{.name = "shared", .draws = 1024, .writers = 1, .views = 4, .live = 4, .indexed = true}};
+{.name = "shared", .draws = 1024, .writers = 1, .views = 4, .live = 4, .indexed = true},
+#endif
+};
 
 static const float        points[6] = {-.125f, -.125f, .125f, -.125f, 0, .125f};
 static vrx_texture_view_t target_view;
@@ -63,10 +71,13 @@ static void record(scene_t s, float camera)
 			assert(vrx_graph_vertices(e, VERTICES + i, &(vrx_vertex_range_t){.buffer = generated, .offset = 24 * i, .count = 3, .stride = 8}));
 		if (!selected)
 			for (unsigned i = 0; i < s.views; i++) {
-				assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = i + 1, .color = {.output = COLORS + i, .clear = {0, 0, 1, 1}}, .order = s.order, .observable = i < s.live}));
+				bool load = s.chain && i;
+				assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = i + 1, .color = {.output = COLORS + i, .input = load ? COLORS + i - 1 : 0, .load = load ? VRX_LOAD : VRX_CLEAR, .clear = {0, 0, 1, 1}}, .order = s.order, .observable = observable(s, i)}));
 				if (i)
 					assert(vrx_graph_edge(e, i, i + 1));
 			}
+		if (!selected && s.chain)
+			assert(vrx_graph_root(e, VRX_ROOT_EXPORT, COLORS + s.views - 1));
 	}
 	if (s.indexed) {
 		memset(m, 0, s.draws * 64);
@@ -126,8 +137,9 @@ static void verify_output(scene_t s, float camera)
 		assert(!pixels[i] && pixels[i + 3] == 255 && (pixels[i + 1] == 0 || pixels[i + 1] == 255) && pixels[i + 1] + pixels[i + 2] == 255);
 		green += pixels[i + 1] != 0;
 	}
-	assert(green == (s.hidden ? 0u : s.indexed && !s.effects ? 160u :
-	                                                           32u));
+	assert(green == (s.chain && s.draws == 3 ? 96u : s.hidden                ? 0u :
+	                                                 s.indexed && !s.effects ? 160u :
+	                                                                           32u));
 	if (s.writers) {
 		float    expected[PRODUCERS][6];
 		unsigned n = vrx_renderer_stats(r).compile.dispatches;
@@ -162,7 +174,14 @@ static void frame(scene_t s, unsigned index)
 	assert(stats.outcome == VRX_FRAME_SUBMITTED && stats.compile.input_draws == s.draws);
 	assert(stats.compile.instances == s.draws * s.live / s.views);
 	assert(stats.compile.dispatches == (s.views > 1 && s.writers == s.views ? s.live : s.writers));
-	assert(r->backend.ring.uploads->render_count == s.live);
+	unsigned passes = s.live;
+#ifndef VRX_SEPARATE_PASSES
+	if (s.chain && !s.effects)
+		passes = 1;
+#endif
+	assert(stats.compile.render_groups == (s.explicit ? 0 : s.live));
+	assert(stats.compile.render_passes == passes && r->backend.ring.uploads->render_count == passes);
+	assert(stats.compile.attachment_loads == (s.chain ? passes - 1 : 0) && stats.compile.attachment_stores == passes);
 }
 
 int main(int argc, char **argv)

@@ -89,6 +89,10 @@ static void selections(scene_t s, const vrx_t2cmd_list_t *list)
 			vrx_t2cmd_graph_pass_t pass;
 			memcpy(&pass, cmd, sizeof pass);
 			group = pass.work;
+		} else if (op == VRX_T2OP_NEXT_GRAPH_GROUP) {
+			vrx_t2cmd_graph_group_t marker;
+			memcpy(&marker, cmd, sizeof marker);
+			group = marker.work;
 		} else if (op == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET) {
 			vrx_t2cmd_instance_index_offset_t push;
 			memcpy(&push, cmd, sizeof push);
@@ -128,6 +132,8 @@ static void inspect(scene_t s)
 		schedule(selected->logical, r->frame.recording->plan.schedule->graph);
 	assert(plan->operation_count == live && list->stats.live_groups == live);
 	assert(list->stats.declared_groups == (s.explicit ? 0 : (s.views + s.writers)));
+	if (s.chain)
+		assert(live == 4 && !memcmp(order, (unsigned[]){4, 1, 2, 3}, 4 * sizeof(*order)));
 	selections(s, list);
 	char path[80];
 	snprintf(path, sizeof(path), "%s.records", s.name);

@@ -233,6 +233,14 @@ static bool encode(writer_t *out, const vrx_workspace_t *w, const vrx_snapshot_t
 			cursor.bindings = (bindings_t){0};
 		}
 		for (; cursor.phase < pass->first_phase + pass->phase_count; cursor.phase++) {
+			/* The range after a cut owns the next boundary, including
+			 * empty groups. A resumed phase already consumed its ID. */
+			if (plan->graph && !cursor.batch && cursor.phase != pass->first_phase) {
+				const vrx_scheduled_render_t *render = &plan->operations[cursor.operation++].render;
+				vrx_t2cmd_graph_group_t       marker = {VRX_T2OP_NEXT_GRAPH_GROUP, render->work};
+				if (!emit(out, &marker, sizeof(marker)))
+					return false;
+			}
 			const vrx_phase_plan_t *phase = w->phases + cursor.phase;
 			size_t                  stop  = cursor.phase == end->phase ? end->batch : phase->used;
 			for (size_t j = cursor.batch; j < stop; ++j) {
@@ -290,7 +298,7 @@ static bool split(emission_t *jobs, uint32_t draws, uint32_t count)
 		if (!device->material(device->context, packet->material, &views))
 			return false;
 		state.sampler_count = views.count;
-		while (renders < pass && operation < plan->operation_count)
+		while (renders < phase && operation < plan->operation_count)
 			renders += plan->operations[operation++].kind == VRX_WORK_RENDER;
 		while (operation < plan->operation_count && plan->operations[operation].kind != VRX_WORK_RENDER)
 			++operation;

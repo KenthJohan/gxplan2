@@ -157,6 +157,36 @@ static bool synchronization(const vrx_execution_plan_t *p, vrx_plan_schedule_t *
 	return true;
 }
 
+/* Both front ends have proved one whole color target, no feedback or
+ * resolves and read-only non-attachment inputs. The only internal hazard
+ * is therefore an ordered color load. Never step over a device operation
+ * or fold an effect into either neighbor. */
+bool vrx_physical_pass(const vrx_logical_t *logical, const vrx_execution_t *execution, uint32_t first,
+vrx_version_id_t *stored, vrx_plan_pass_t *pass)
+{
+	const vrx_work_group_t *group = logical->groups + execution->steps[first].group;
+	const vrx_attachment_t *a     = group->work->render->attachments;
+	if (a->load == VRX_LOAD && a->input != *stored)
+		return vrx_logical_fail("selected attachment version is not stored", group->work, a->input, NULL, *stored);
+	*pass = (vrx_plan_pass_t){.step = first + 1, .group_count = 1, .color.load = a->load};
+	memcpy(pass->color.clear, a->clear, sizeof(a->clear));
+#ifndef VRX_SEPARATE_PASSES
+	for (uint32_t i = first + 1; i < execution->count && !group->observable && a->store == VRX_STORE; ++i) {
+		group = logical->groups + execution->steps[i].group;
+		if (group->work->kind != VRX_WORK_RENDER || group->observable)
+			break;
+		const vrx_attachment_t *next = group->work->render->attachments;
+		if (next->load != VRX_LOAD || next->input != a->output)
+			break;
+		a = next;
+		++pass->group_count;
+	}
+#endif
+	pass->color.store = a->store;
+	*stored           = a->store == VRX_STORE ? a->output : 0;
+	return true;
+}
+
 static bool physical(vrx_execution_plan_t *p, uint32_t choice)
 {
 	const vrx_execution_t *execution = p->executions[choice];
@@ -177,9 +207,9 @@ static bool physical(vrx_execution_plan_t *p, uint32_t choice)
 		if (group->work->kind != VRX_WORK_RENDER)
 			continue;
 		vrx_plan_pass_t *pass = passes + s->pass_count++;
-		*pass                 = (vrx_plan_pass_t){.step = i + 1, .work = group->work->id, .order = group->order};
-		if (!vrx_physical_color(group->work, &stored, &pass->color))
+		if (!vrx_physical_pass(p->logical, execution, i, &stored, pass))
 			return false;
+		i += pass->group_count - 1;
 	}
 	vrx_root_set_t set = p->definition.choices[choice];
 	for (uint32_t i = 0; i < set.count; ++i) {

@@ -24,6 +24,7 @@ typedef enum {
 	VRX_T2OP_PUSH_LOGICAL_ID_OFFSET,
 	VRX_T2OP_DRAW_INDEXED,
 	VRX_T2OP_DRAW_ARRAY,
+	VRX_T2OP_NEXT_GRAPH_GROUP,
 } vrx_t2op_t;
 
 /** @brief Command header without operands. */
@@ -42,6 +43,11 @@ typedef struct {
 	vrx_t2cmd_render_pass_t pass;
 	uint32_t                work;
 } vrx_t2cmd_graph_pass_t;
+
+/* A logical boundary inside a physical pass. Bindings remain live. */
+typedef struct {
+	uint32_t op, work;
+} vrx_t2cmd_graph_group_t;
 
 /** @brief Publish an exact range from this frame's logical upload space. */
 typedef struct {

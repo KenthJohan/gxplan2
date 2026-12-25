@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.2.2 Merge compatible render passes](#822-merge-compatible-render-passes).** Keep the live schedule fixed while varying physical grouping. For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
+**Next → [8.3 Transient resource ownership and pooling](#83-transient-resource-ownership-and-pooling).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -24,22 +24,7 @@ Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Use 
 
 ### 8.2 Physical render-pass optimization
 
-Requires 8.1. Use the [validation measurements](docs/benchmarks/command-validation.md#attribution) to separate validation costs from replay.
-
-**8.2 is done when** both subsections pass and merged and separate execution enforce the same draw checks before unmap.
-
-**Verified** [8.2.1 Validate array transforms before pass merging](TODO-DONE.md#821-validate-array-transforms-before-pass-merging). Keep the [effective matrix check](vendor/vrx/README.md#draw-contract) in both paths. The [cost of repeated matrices](#follow-up-from-821) is an independent follow-up.
-
-#### 8.2.2 Merge compatible render passes
-
-Requires [8.2.1](TODO-DONE.md#821-validate-array-transforms-before-pass-merging). Keep the [smallest ready work ID](vendor/vrx/README.md#dependencies-and-liveness) first in every comparison. Vary only physical grouping. Test [alternative schedules](#follow-up-from-822) separately after verification.
-
-- [ ] Compile merge decisions for adjacent groups in each supported live schedule. Check attachments, clears, loads, stores, resolves, sampling, effects and synchronization. Merge only where the declared bindings guarantee compatibility. Vary draw counts, empty groups and roots on the same plan. Preserve intermediate results across intervening copies and dispatches.
-- [ ] Use the [three-pass clear and load chain](vendor/vrx/tests/support/graph_images.h). Preserve logical draw order, identities and indexed selection boundaries. In merged and separate passes, reject missing, duplicated or swapped groups, indexed/array exchanges and incorrect inherited transforms before unmap. Keep IDs and draw counts intact in the draw exchanges.
-- [ ] Before using [7F.2 view timings](docs/benchmarks/execution.md#live-work-and-entry-uploads), reverse scene, build and backend order. Compare five and 32 warm-ups, isolate submission spikes and confirm steady state before timing 101 frames. Retain evaluation samples and reproduction alongside originals. Keep four clearing views for culling and sharing controls.
-- [ ] Compare merged and unmerged execution on SDL GPU and Vulkan in both modes. Check full images, buffer contents, effects and retirement. Count logical groups, physical passes and attachment loads and stores. Distinguish estimated traffic from measured device bytes.
-
-**Done when** a compatible chain uses fewer physical passes, incompatible cases stay separate and both paths preserve outputs and corruption rejection. Report planning, submission, GPU time and completed throughput.
+**Verified** [8.2](TODO-DONE.md#82-physical-render-pass-optimization) covers [array transforms](TODO-DONE.md#821-validate-array-transforms-before-pass-merging) and [compatible render passes](TODO-DONE.md#822-merge-compatible-render-passes). Physical spans preserve logical boundaries and exact pre-unmap draw checks. [Repeated matrices](#follow-up-from-821) and [scheduling for adjacency](#follow-up-from-822) remain independent follow-ups.
 
 ### 8.3 Transient resource ownership and pooling
 
@@ -143,7 +128,7 @@ Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-e
 
 ### Follow-up from 8.2.2
 
-After [8.2.2](#822-merge-compatible-render-passes), test whether [scheduling for pass adjacency](docs/research.md#scheduling-and-pass-merging) helps enough to justify a different policy. Keep the experiment in benchmarks and the public ordering contract unchanged. This does not block 8.3.
+With [8.2.2](TODO-DONE.md#822-merge-compatible-render-passes) verified, test whether [scheduling for pass adjacency](docs/research.md#scheduling-and-pass-merging) helps enough to justify a different policy. Keep the experiment in benchmarks and the public ordering contract unchanged. This does not block 8.3.
 
 - [ ] With identical work IDs and inputs, compare the current order with a deterministic schedule that runs independent prerequisites of a load before its clear when legal. For example, generate arrows before drawing the scene. Run both schedules with merging off and on. Use both [Flecs roots](examples/flecs_render_graph/src/graph.c), the [already adjacent chain](vendor/vrx/tests/support/graph_images.h) and a [required intervening overwrite](vendor/vrx/tests/support/compute_images.h).
 - [ ] Preserve live work, dependency reasons, strict order, draw identities and indexed boundaries under shuffled recording. Recompute lifetimes, copy boundaries, synchronization and merge decisions for each order. Check full images, buffer contents, effects and retirement on SDL GPU and Vulkan.

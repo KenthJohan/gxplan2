@@ -29,7 +29,7 @@ Under `vendor/vrx/`, keep portable contracts separate from native setup.
 The [implemented modules](#current-recording-and-ordering) share one compiler.
 [Reusable plans](../vendor/vrx/README.md#reusable-execution-plans) compile
 schedules and lifetimes at setup. Workers populate fresh draw lists against
-those schedules. Pass merging and transient pooling are [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
+those schedules. The compiler groups compatible renders. Transient pooling is [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
 
 ```text
 include/vrx.h           portable entry point
@@ -180,8 +180,8 @@ plan with two allowed presentation roots. The scene needs one live group.
 The overlay also needs arrow generation and must follow both producers.
 Population determines the instance count, active vertex range and dispatch
 size each frame. The plan holds no frame pointers, handles tied to a slot,
-or recorded commands. Later pass merging and transient pooling must preserve
-the selected schedule's logical boundaries and lifetime guarantees.
+or recorded commands. The intervening dispatch keeps the two renders
+in separate passes. Grouping preserves logical steps and lifetime bounds.
 
 ## Current logical declarations
 
@@ -268,14 +268,14 @@ flowchart TD
     Spans -->|Plan groups| Bounds[Check slot sharing, active lengths and all declared read bounds]
     Bounds --> Check
     Expand --> Check[Validate sequences and pin device operations before culling]
-    Check -->|Frame-local| Build[Build graph and check attachment versions]
-    Check -->|Plan| Select[Use retained steps and attachment actions]
+    Check -->|Frame-local| Build[Build graph and group adjacent compatible renders]
+    Check -->|Plan| Select[Use retained steps and physical pass spans]
     Build --> Schedule[Lower live groups using current draw counts]
     Select --> Schedule
     Schedule --> Counts[Publish declared and live counts with a successful compile]
     Schedule -->|Live copies and dispatches| Device[Record each operation in schedule order]
     Device --> Copies
-    Schedule -->|Live render groups| Physical[Give each group one physical pass and phase]
+    Schedule -->|Live renders| Physical[Assign one phase per group within each physical pass]
     Physical --> Jobs
     Schedule -->|No live work| Empty[Freeze an empty frame and release pins on submit]
     Jobs --> Seq{Sequence per phase}
@@ -311,7 +311,7 @@ flowchart TD
     Cuts --> Size[Count exact bytes per range and join]
     Size --> Prefix[Check prefix sums and reserve once]
     Prefix --> Write[Write bounded disjoint ranges and join]
-    Write --> Publish[Publish ordered bytes and counts]
+    Write --> Publish[Publish passes, group markers, draws and counts]
     Inline --> Publish
     Size -->|Failure| Fail
     Write -->|Failure| Fail
@@ -367,7 +367,10 @@ compiler publishes counts for the frame title.
 The explicit path uses array order. Sequence numbers must be unique within
 the applicable ordering scope. Preserve strict order, phase cuts and isolated
 effects. Compatible adjacent draws can batch up to the device limit. Retain
-bindings across phases only while compatible.
+bindings across phases only while compatible. The [pass rules](../vendor/vrx/README.md#physical-render-passes)
+let consecutive non-observable renders share one pass across a stored
+color load. A marker advances the work ID and checks draw and instance
+boundaries without ending native rendering or resetting bindings.
 
 **Planning.** Each batch references a half-open packet span. Its first packet
 supplies immutable bindings. Assign generated tables in execution order.

@@ -7,9 +7,14 @@ mkdir "$out"
 versions=(before after)
 if [[ ${2:-} == reuse ]]; then versions=(7h 7i current); fi
 if [[ ${2:-} == transforms ]]; then versions=(control current); fi
+layer=()
+if [[ ${2:-} == passes ]]; then
+    versions=(previous separate merged)
+    layer=(-DVRX_BENCH_PASSES)
+fi
 probe=$PWD/benchmarks/vrx/gpu
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
-cc -O2 -Wall -Wextra -Werror -fPIC -shared benchmarks/support/gpu/vrx_gpu_time.c -o "$out/timing.so"
+cc -O2 -Wall -Wextra -Werror -fPIC -shared "${layer[@]}" benchmarks/support/gpu/vrx_gpu_time.c -o "$out/timing.so"
 cp benchmarks/support/gpu/vrx_timing.json "$out"
 
 build_version() (
@@ -21,16 +26,20 @@ build_version() (
         after|7i) revision=11be242; flags+=(-DVRX_7I) ;;
         control) revision=5c2454f; flags+=(-DVRX_REUSE) ;;
         current) flags+=(-DVRX_REUSE) ;;
+        previous) revision=a65949f; flags+=(-DVRX_821) ;;
+        separate) flags+=(-DVRX_SEPARATE_PASSES) ;;
     esac
     if [[ -n $revision ]]; then
         mkdir "$out/$version"
         git archive "$revision" vendor/vrx "$graph" benchmarks/support examples/flecs_render_graph support/rendering | tar -xf - -C "$out/$version"
+        if [[ $version == previous ]]; then cp "$graph"/{run.c,definition.h} "$out/$version/$graph/"; fi
         cd "$out/$version"
     fi
     # Link probes require separate caller and callee objects.
     lib=vendor/vrx/src
     common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,vrx_execution_build,"$expand"})
-    if [[ $version == current || $version == control ]]; then
+    if [[ ${2:-} == passes ]]; then flags+=(-DVRX_REUSE -DVRX_BENCH_PASSES); fi
+    if [[ $version == current || $version == control || ${2:-} == passes ]]; then
         common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,vrx_logical_build,vrx_instantiate})
     fi
     cc "${flags[@]}" -r "${common[@]}" "$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$out/$version.o"
@@ -50,7 +59,7 @@ build_version() (
     sed -n '/^static float camera(/,/^}/p' "$graph/run.c" >> "$build/run.c"
     grep -q '^prepare_ns =' "$build/run.c"
     cp "$probe/graph/timing.c" "$build"
-    if [[ ${2:-} == transforms ]]; then
+    if [[ ${2:-} == transforms || ${2:-} == passes ]]; then
         # Use each revision's retained-capacity calculation with the same clocks.
         cc "${flags[@]}" -I"$build" -I"$graph" "$build/timing.c" "${common[@]}" -o "$out/resident-$version"
         exit 0
