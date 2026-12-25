@@ -16,6 +16,25 @@ uint32_t vrx_frame_capacity(const vrx_frame_limits_t *limits, vrx_frame_arena_t 
 	}
 }
 
+static uint32_t request_capacity(const vrx_frame_limits_t *limits)
+{
+	/* Every reservation consumes at least one aligned transfer word. */
+	return limits->max_uploads < limits->staging_bytes / 4 ? limits->max_uploads : limits->staging_bytes / 4;
+}
+
+static void default_layout(vrx_upload_plan_t *plan)
+{
+	const vrx_frame_limits_t *limits = &plan->limits;
+	plan->partitioned                = (uint64_t)limits->vertex_bytes + limits->index_bytes + limits->storage_bytes <= limits->staging_bytes;
+	uint32_t offset                  = 0;
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
+		plan->source_base[i] = offset;
+		plan->capacity[i]    = vrx_frame_capacity(limits, i);
+		if (plan->partitioned)
+			offset += plan->capacity[i];
+	}
+}
+
 bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limits_t *limits)
 {
 	if (!ring || !limits || !limits->max_uploads || !limits->staging_bytes || limits->staging_bytes % 256)
@@ -30,18 +49,14 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limit
 		return false;
 	atomic_init(&plan->busy, false);
 	plan->limits = *limits;
-	/* Every reservation consumes at least one aligned transfer word. */
-	uint32_t count    = limits->max_uploads < limits->staging_bytes / 4 ? limits->max_uploads : limits->staging_bytes / 4;
+	default_layout(plan);
+	uint32_t count    = request_capacity(limits);
 	plan->requests    = calloc(count, sizeof(*plan->requests));
 	uint32_t capacity = limits->storage_bytes / 4;
 	plan->owners      = calloc(count < capacity ? count : capacity, sizeof(*plan->owners));
 	plan->ranges      = calloc(count, sizeof(*plan->ranges));
-	if ((uint64_t)limits->vertex_bytes + limits->index_bytes + limits->storage_bytes <= limits->staging_bytes) {
-		plan->partitioned                    = true;
-		plan->source_base[VRX_FRAME_INDEX]   = limits->vertex_bytes;
-		plan->source_base[VRX_FRAME_STORAGE] = limits->vertex_bytes + limits->index_bytes;
-		plan->order                          = calloc(count, sizeof(*plan->order));
-	}
+	if (plan->partitioned)
+		plan->order = calloc(count, sizeof(*plan->order));
 	if (!plan->owners || !plan->requests || !plan->ranges || (plan->partitioned && !plan->order)) {
 		free(plan->order);
 		free(plan->owners);
@@ -81,6 +96,7 @@ bool vrx_gring_begin(vrx_gring_allocator_t *ring, uint32_t frame_index, void *ma
 	ring->generation        = generation;
 	ring->mapped_base       = mapped_base;
 	vrx_upload_plan_t *plan = ring->uploads;
+	default_layout(plan);
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
 		plan->buffers[i] = vrx_frame_buffer(generation, i);
 		plan->writers[i] = ring->mapped_base + plan->source_base[i];
@@ -99,15 +115,51 @@ static uint32_t align_offset(uint32_t offset, uint32_t alignment)
 	return (offset + alignment - 1) & ~(alignment - 1);
 }
 
+vrx_quota_result_t vrx_partition_uploads(vrx_gring_allocator_t *ring, const uint32_t bounds[VRX_FRAME_ARENAS], bool adaptive)
+{
+	vrx_upload_plan_t *plan = ring->uploads;
+	if (!ring->mapped_base || plan->state >= VRX_SEALED || plan->used.count || plan->partitioned)
+		return VRX_QUOTA_ERROR;
+	uint32_t remaining = plan->limits.staging_bytes;
+	uint32_t third     = remaining / (3 * 256) * 256;
+	uint32_t quotas[VRX_FRAME_ARENAS];
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
+		if (bounds[i] > plan->capacity[i])
+			return VRX_QUOTA_REJECTED;
+		/* Storage comes last so live tables can use all residual space. */
+		uint32_t quota = i == VRX_FRAME_STORAGE ? remaining : adaptive ? align_offset(bounds[i], 256) :
+		                                                                 third;
+		if (quota > remaining || bounds[i] > quota)
+			return VRX_QUOTA_REJECTED;
+		quotas[i] = quota;
+		remaining -= quota;
+	}
+	if (!plan->order) {
+		plan->order = calloc(request_capacity(&plan->limits), sizeof(*plan->order));
+		if (!plan->order)
+			return VRX_QUOTA_ERROR;
+	}
+	uint32_t offset = 0;
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
+		plan->source_base[i] = offset;
+		plan->writers[i]     = ring->mapped_base + offset;
+		if (quotas[i] < plan->capacity[i])
+			plan->capacity[i] = quotas[i];
+		offset += quotas[i];
+	}
+	plan->partitioned = true;
+	return VRX_QUOTA_ACCEPTED;
+}
+
 /* Called with exclusive ownership, either under the producer lock or
  * after sealing. Capacity includes gaps, useful bytes exclude them. */
-static inline bool claim(vrx_upload_plan_t *plan, vrx_frame_arena_t arena, uint32_t capacity,
+static inline bool claim(vrx_upload_plan_t *plan, vrx_frame_arena_t arena,
 uint32_t alignment, uint32_t count, uint32_t span, uint32_t useful, vrx_reservation_t *base)
 {
 	vrx_frame_usage_t *used = &plan->used;
 	uint32_t           dst  = align_offset(used->destination[arena], alignment);
 	uint32_t           src  = plan->partitioned ? plan->source_base[arena] + dst : align_offset(used->staging, alignment);
-	if (count > plan->limits.max_uploads - used->count || span > plan->limits.staging_bytes - src || span > capacity - dst)
+	if (count > plan->limits.max_uploads - used->count || span > plan->limits.staging_bytes - src || span > plan->capacity[arena] - dst)
 		return false;
 	*base = (vrx_reservation_t){used->count, src, dst};
 	used->count += count;
@@ -175,7 +227,7 @@ const vrx_allocation_t *array, vrx_gring_slice_t *slice, uint32_t *step)
 #endif
 	}
 	vrx_reservation_t base;
-	bool              ok    = claim(plan, arena, capacity, alignment, count, span, count * bytes, &base);
+	bool              ok    = claim(plan, arena, alignment, count, span, count * bytes, &base);
 	uint32_t          owner = plan->used.owners;
 	if (ok && layout.id)
 		plan->used.owners += count;
@@ -216,7 +268,7 @@ bool vrx_reserve_instances(vrx_gring_allocator_t *ring, uint32_t count, uint32_t
 	uint32_t           capacity = plan->limits.storage_bytes;
 	if (plan->state != VRX_SEALED || !count || count > bytes / 16 || bytes % 16 || ((uintptr_t)vrx_record_address(ring, plan->source_base[VRX_FRAME_STORAGE]) & 15))
 		return false;
-	if (!claim(plan, VRX_FRAME_STORAGE, capacity, 16, count, bytes, bytes, base))
+	if (!claim(plan, VRX_FRAME_STORAGE, 16, count, bytes, bytes, base))
 		return false;
 	base->destination += ring->frame_index * capacity;
 	/* Only the last claim is a certified contiguous suffix. Earlier

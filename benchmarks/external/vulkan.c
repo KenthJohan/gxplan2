@@ -522,7 +522,8 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	vrx_vulkan_desc_t desc  = {.context.target.extent = {WIDTH, HEIGHT}, .renderer.limits = limits};
 	vkx_t            *state = vkx_open(&desc, false);
 	REQUIRE(state);
-	state->placement = s->controls.placement;
+	state->placement            = s->controls.placement;
+	state->extra_staging_budget = (uint64_t)limits.staging_bytes * VRX_FRAMES_IN_FLIGHT;
 	REQUIRE(vrx_backend_open(b, &state->base, &limits, 0));
 	const vrx_vulkan_context_t *context = vrx_vulkan_backend_context(b);
 	device                              = context->gpu.device;

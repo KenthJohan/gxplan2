@@ -186,7 +186,9 @@ static Controls experiment(const char *name, Workload scene, int api, bool resid
 		};
 		for (unsigned i = 0; i < SDL_arraysize(policies); ++i)
 			if (!strcmp(name, policies[i].name)) {
-				c.placement = policies[i].placement;
+				vkx_placement_t p = policies[i].placement;
+				/* Historical uncached record controls bypass read-aware selection. */
+				c.placement = p.records == VKX_LOCAL || p.records == VKX_DIRECT ? p : vkx_storage_placement(p.producers, false);
 				return c;
 			}
 	}
@@ -256,13 +258,70 @@ static void drain(const SceneInput *s)
 	wait_device();
 }
 
+#ifdef VRX_DIRECT_VULKAN
+typedef struct {
+	unsigned index;
+	Binding  binding;
+} BindingChange;
+
+static void apply_changes(SceneInput *s, const BindingChange *frame)
+{
+	for (unsigned j = 0; j < s->count / 100; j++)
+		s->items[frame[j].index].binding = frame[j].binding;
+}
+
+/* A hundred steps update every slot once, advancing every mesh by one.
+ * Capture the first projection and the exact changed bindings for the
+ * entire run. Check reconstructed input against each Flecs projection. */
+static BindingChange *capture(SceneInput *s, Frame *f, unsigned total)
+{
+	size_t         bytes    = s->count * sizeof(*s->items);
+	unsigned       changes  = s->count / 100;
+	BindingChange *trace    = malloc((total - 1) * changes * sizeof(*trace));
+	Instance      *first    = malloc(bytes);
+	SceneInput     previous = *s;
+	previous.items          = malloc(bytes);
+	REQUIRE(first && previous.items && trace);
+	prepare(s, f);
+	memcpy(first, s->items, bytes);
+	memcpy(previous.items, first, bytes);
+	for (unsigned k = 1; k < total; k++) {
+		prepare(s, f);
+		BindingChange *frame = trace + (k - 1) * changes;
+		unsigned       n     = 0;
+		for (unsigned j = 0; j < s->count; j++) {
+			Binding b = s->items[j].binding;
+			if (previous.items[j].binding.mesh == b.mesh)
+				continue;
+			REQUIRE(n < changes);
+			frame[n++] = (BindingChange){j, b};
+		}
+		REQUIRE(n == changes);
+		apply_changes(&previous, frame);
+		REQUIRE(!memcmp(previous.items, s->items, bytes));
+	}
+	check_world(f->world);
+	memcpy(s->items, first, bytes);
+	free(previous.items);
+	free(first);
+	return trace;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	bool     timed = false, audit = false;
 	unsigned total = TOTAL;
 #ifdef VRX_DIRECT_VULKAN
-	REQUIRE(argc == 8 || argc == 11);
-	timed      = !strcmp(argv[7], "time");
+	bool extended = argc == 12;
+	bool recorded = extended && !strcmp(argv[11], "recorded");
+	REQUIRE(argc == 8 || argc == 11 || recorded || (extended && !strcmp(argv[11], "live")));
+	timed = !strcmp(argv[7], "time");
+	if (extended) {
+		--argc;
+		if (timed)
+			total = WARM + 2 * 1501;
+	}
 	bool probe = !strcmp(argv[7], "probe");
 	audit      = !strcmp(argv[7], "audit") || probe;
 	if (probe)
@@ -337,7 +396,15 @@ int main(int argc, char **argv)
 		memcpy(s.vertices + 3 * j, triangle, sizeof triangle);
 		memcpy(s.indices + 3 * j, (uint16_t[]){0, 1, 2}, 6);
 	}
-	uint64_t start = SDL_GetTicksNS();
+#ifdef VRX_DIRECT_VULKAN
+	/* Capture projected inputs only. Rebuild bins and scatter into the
+	 * selected slot inside render_vrx on every measured frame. */
+	if (extended)
+		REQUIRE(s.kind == ROCKS && !s.controls.workers);
+	BindingChange *trace = recorded ? capture(&s, &f, total) : NULL;
+#endif
+	unsigned samples_per_window = (total > WARM) ? (total - WARM) / 2 : SAMPLES;
+	uint64_t start              = SDL_GetTicksNS();
 #ifdef VRX_OWNERSHIP
 	allocations = 0;
 #endif
@@ -349,22 +416,29 @@ int main(int argc, char **argv)
 #ifdef VRX_OWNERSHIP
 	unsigned setup_calls = allocations, warm_calls = 0, steady_calls = 0;
 #endif
-	Observation samples[TOTAL] = {0};
-	uint64_t    window_start = 0, window_cpu = 0, window_end = 0;
+	Observation samples[total];
+	memset(samples, 0, sizeof(samples));
+	uint64_t window_start = 0, window_cpu = 0, window_end = 0;
 	for (unsigned k = 0; k < total; k++) {
 		Observation *o = samples + k;
 		if (k == WARM) {
 			window_start = monotonic();
 			window_cpu   = cpu_time();
 		}
-		if (k == WARM + SAMPLES) {
+		if (k == WARM + samples_per_window) {
 			drain(&s);
 			window_cpu = cpu_time() - window_cpu;
 			window_end = monotonic();
 		}
 		uint64_t cpu = cpu_time();
 		start        = SDL_GetTicksNS();
-		prepare(&s, &f);
+#ifdef VRX_DIRECT_VULKAN
+		if (trace) {
+			if (k)
+				apply_changes(&s, trace + (k - 1) * (s.count / 100));
+		} else
+#endif
+			prepare(&s, &f);
 		o->prepare     = SDL_GetTicksNS() - start;
 		o->prepare_cpu = cpu_time() - cpu;
 		cpu            = cpu_time();
@@ -387,12 +461,12 @@ int main(int argc, char **argv)
 		else
 			steady_calls += allocations;
 #endif
-		if (k == 0 || k >= WARM + SAMPLES) {
+		if (k == 0 || k >= WARM + samples_per_window) {
 			drain(&s);
 			o->latency = SDL_GetTicksNS() - start;
 		}
 		bool wrap = audit && s.kind == ROCKS && (k == 48 || k == 49 || k == 98 || k == 99);
-		if (!timed && (wrap || k == 0 || k == WARM + SAMPLES - 1 || k == total - 1)) {
+		if (!timed && (wrap || k == 0 || k == WARM + samples_per_window - 1 || k == total - 1)) {
 			if (f.world)
 				check_world(f.world);
 			char path[4096];
@@ -430,6 +504,9 @@ int main(int argc, char **argv)
 		pool_destroy(s.pool);
 	if (f.world)
 		world_fini(f.world);
+#ifdef VRX_DIRECT_VULKAN
+	free(trace);
+#endif
 	free(s.items);
 	free(s.vertices);
 	free(s.indices);

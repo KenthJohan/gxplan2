@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.4 Upload placement and staging budgets](#84-upload-placement-and-staging-budgets).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
+**Next → [8.5 Integrated verification](#85-integrated-verification).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -32,14 +32,7 @@ Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Use 
 
 ### 8.4 Upload placement and staging budgets
 
-Use the plan's access requirements from 8.1 and the memory budget of 8.3. Resolve actual upload demand from each frame's reservations and live draws. Keep entry reservations for culled branches whenever any graph work survives. Measure them separately from generated records.
-
-- [ ] Plan [upload placement](docs/benchmarks/placement.md#fixed-asteroids) by producer and CPU read requirements. Verify compatible memory flags, mirrored offsets, alignment, host publication and completion before reuse. Budget additional staging, host copies and directly written bytes separately from GPU transfers. Exercise cancellation and partial writes across slots.
-- [ ] Isolate the [6L direct matrix gains](docs/benchmarks/placement.md#placement-decisions) with prerecorded inputs and a separate live preparation control. Compare cached, matrix-local, bulk-local and matrix-direct on both GPU classes in reversed orders. Keep packing and validation timed, capture clocks and extend the run to check latency tails. Require identical images and coverage. Use completed throughput, CPU cost, tails and peak memory to decide placement.
-- [ ] Compare [adaptive quotas](docs/benchmarks/staging.md#changing-source-budgets) with fixed partitions at equal capacity after culling and scheduling. Separate planning cost, unused bytes, partition rejections, actual allocation failures and frame tails. Keep the existing path for unknown demand.
-- [ ] Repeat the [small-write controls](docs/benchmarks/frame-allocation.md#small-writes-and-persistent-workers) alongside allocator comparisons. For 8,192 ordinary five- and eight-byte writes after [descriptor reuse](docs/benchmarks/frame-allocation.md#ordinary-write-descriptors), vary validation and code placement independently on shared and mirrored staging. Check request independence, zero tails and coverage. Compare reservation time, retries and producer time for individual claims and blocks of 128. Identify which demand is known before producers reserve storage and which becomes known only after scheduling.
-
-**Done when** coverage, output and slot reuse agree with the controls and repeated measurements justify retaining or deferring each placement and quota policy.
+**Verified** [8.4](TODO-DONE.md#84-upload-placement-and-staging-budgets) covers [placement and publication](docs/benchmarks/upload-budgets.md#native-placement), [bounded staging after scheduling](docs/benchmarks/upload-budgets.md#scheduled-quotas) and [ordinary writes](docs/benchmarks/upload-budgets.md#small-writes). Public placement remains unchanged. The [individual reservation costs](#follow-up-from-84) remain a separate follow-up.
 
 ### 8.5 Integrated verification
 
@@ -123,6 +116,10 @@ Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-e
 ### Follow-up from 8.3
 
 - [ ] Isolate the [optimized 16 MiB mixed upload recording slowdown](docs/benchmarks/transients.md#mixed-upload-timing) against `062eee9`. Alternate run order, repeat with fixed allocation alignment and separate memory writes from reservation and compilation time. Keep reference mode, explicit commands and transferred bytes equal across builds.
+
+### Follow-up from 8.4
+
+- [ ] Isolate the [remaining cost of individual small writes](docs/benchmarks/upload-budgets.md#small-writes). Compare 7G and the current allocator with matched call sites, CPU affinity and code placement. Separate uncontended checks from failed exchanges, including the eight-worker mirrored five-byte result against 8.3. Preserve independent requests, zero tails and coverage. Keep the 128-write blocks as the known-count control.
 
 ### Follow-up from 8.2.2
 

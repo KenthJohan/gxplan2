@@ -26,6 +26,28 @@ group markers, indexed selections, images, buffers and slot retirement.
 Compare `chains.csv` and `chains.sha256` with the
 [8.2.2 archive](../../../../docs/data/vrx-822/graph/).
 
+## Scheduled uploads
+
+The [quota experiment](../../../../docs/benchmarks/upload-budgets.md#scheduled-quotas)
+compares shared, fixed and adaptive layouts on one plan. Select an ICD
+and a compatible SDL display for each run. Each output directory must be
+new. Run both backends and both orders without other GPU workloads.
+
+```bash
+out=$(mktemp -d)
+for driver in nvidia radeon; do
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json
+    if [[ $driver == nvidia ]]; then export SDL_VIDEO_DRIVER=x11; else unset SDL_VIDEO_DRIVER; fi
+    bash benchmarks/vrx/gpu/graph/quotas.sh "$out/$driver"
+done
+python3 -B benchmarks/tools/upload_budgets.py quotas "$out" > "$out/summary.csv"
+```
+
+Each audit checks all pixels and occupied buffer ranges with validation.
+Timed runs include a failed compile and complete retry when the fixed
+partition cannot hold the scheduled tables. The checker reconstructs
+occupancy, copy counts and slot rotation including fully culled frames.
+
 ## Physical render passes
 
 The [8.2.2 comparison](../../../../docs/benchmarks/passes.md) starts with

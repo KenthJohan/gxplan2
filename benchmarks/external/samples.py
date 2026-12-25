@@ -47,7 +47,7 @@ def ownership_cases(rotated: bool = False) -> Iterator[tuple[int, int, int, int]
                     yield mode, run, scene, api
 
 
-def pair_frames(lines: Iterator[str], name: str, total: int) -> list[dict[str, int]]:
+def pair_frames(lines: Iterator[str], name: str, total: int, n: int = N) -> list[dict[str, int]]:
     frames = [numbers(next(lines, "")) for _ in range(total)]
     for k, row in enumerate(frames, 1):
         gpu = numbers(next(lines, ""))
@@ -58,7 +58,7 @@ def pair_frames(lines: Iterator[str], name: str, total: int) -> list[dict[str, i
         stages = ("begin", "pack", "record", "compile", "submit")
         require(sum(row[key + "_ns"] for key in stages) <= row["wall_ns"], label)
         require(min(row[key + "_ns"] for key in ("cpu", "gpu", "wall", "end_interval")) > 0, label)
-        if k == 1 or k > WARM + N:
+        if k == 1 or k > WARM + n:
             require(row["latency_ns"] >= row["wall_ns"], label)
         else:
             require(row["latency_ns"] == 0, label)

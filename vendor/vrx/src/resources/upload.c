@@ -74,6 +74,16 @@ bool vrx_uploads_freeze(vrx_upload_plan_t *plan, bool group)
 	return true;
 }
 
+uint32_t vrx_uploads_occupied(const vrx_upload_plan_t *plan)
+{
+	if (!plan->partitioned)
+		return plan->used.staging;
+	uint32_t bytes = 0;
+	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
+		bytes += plan->used.destination[i];
+	return bytes;
+}
+
 uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 {
 	uint64_t bytes = (uint64_t)plan->used.count * sizeof(*plan->requests) + (uint64_t)plan->ordered * sizeof(*plan->order);
@@ -83,12 +93,7 @@ uint64_t vrx_uploads_working_bytes(const vrx_upload_plan_t *plan)
 	bytes += (uint64_t)plan->used.owners * sizeof(*plan->owners);
 	if (plan->graph)
 		bytes += (uint64_t)plan->operation_count * sizeof(*plan->operations);
-	if (plan->partitioned) {
-		for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
-			bytes += plan->used.destination[i];
-	} else {
-		bytes += plan->used.staging;
-	}
+	bytes += vrx_uploads_occupied(plan);
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i)
 		bytes += (uint64_t)plan->range_count[i] * sizeof(*plan->ranges);
 	return bytes;

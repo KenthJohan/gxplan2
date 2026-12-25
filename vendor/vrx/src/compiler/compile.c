@@ -284,6 +284,16 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	list->generation    = ring->generation;
 	list->staging_size  = plan->used.staging;
 	list->plan_revision = plan->revision;
+	/* Emission has counted only entry transfers so far. The last table
+	 * claim is dense, even when it merged with a producer in T2. */
+	stats->uploads = (vrx_upload_stats_t){
+	.reservations   = plan->producers.count,
+	.useful_bytes   = plan->producers.useful,
+	.entry_bytes    = stats->transferred_bytes - plan->table_bytes,
+	.tables         = plan->table_count,
+	.table_bytes    = plan->table_bytes,
+	.occupied_bytes = vrx_uploads_occupied(plan),
+	};
 	vrx_gring_get_usage(ring, &stats->requested_copies, &stats->useful_bytes);
 	for (uint32_t i = 0; i < plan->operation_count; ++i) {
 		const vrx_operation_t *op = plan->operations + i;

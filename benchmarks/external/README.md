@@ -288,6 +288,32 @@ for group in modes variants core bins scale threads; do
 done
 ```
 
+## Recorded and live uploads
+
+Use the [integrated dependencies](#integrated-controls) and select the
+display and ICD together. The [fixed-bin controls](../../docs/benchmarks/upload-budgets.md#native-placement)
+use the RTX as device 0 in `nvidia-smi` and one Radeon clock source in
+DRM sysfs. They require readable CPU frequencies. Keep the driver's name
+as the last component of each fresh results directory.
+
+```bash
+out=$(mktemp -d)
+bash benchmarks/external/build.sh "$out/build" --vulkan --controls
+for driver in nvidia radeon; do
+    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json
+    if [[ $driver == nvidia ]]; then export SDL_VIDEO_DRIVER=x11; else unset SDL_VIDEO_DRIVER; fi
+    python3 -B benchmarks/external/uploads.py "$out/$driver" "$out/build"
+    python3 -B benchmarks/external/uploads.py "$out/$driver" > "$out/$driver/summary.csv"
+done
+```
+
+The recorded path captures the first projection and each subsequent
+binding change before setup. Applying those changes, building the bins,
+packing matrices and checking submission all remain timed. The live path
+updates and projects the Flecs world each frame. Keep `clocks.csv` with
+`samples.log.gz`. The second invocation reads both and checks the device,
+images, stream, native work, transfer routes and clock coverage.
+
 ## GPU intervals and upload placement
 
 Use the [integrated dependencies](#integrated-controls), including the exact

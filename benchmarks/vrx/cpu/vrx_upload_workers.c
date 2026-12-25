@@ -48,16 +48,17 @@ static void *produce(void *arg)
 		sync_pool(p);
 		if (p->stop)
 			return NULL;
-		vrx_failed_exchanges = 0;
-		uint64_t start       = SDL_GetTicksNS();
+		const vrx_allocation_t array = {VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}};
+		vrx_failed_exchanges         = 0;
+		uint64_t start               = SDL_GetTicksNS();
 		if (p->policy != BULK) {
 			for (unsigned i = first; i < first + count; i += p->step) {
 				vrx_gring_block_t *block = p->blocks + i / p->step;
 				if (p->policy == SINGLE) {
-					assert(vrx_gring_alloc(p->ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}}, &block->first));
+					assert(vrx_gring_alloc(p->ring, &array, &block->first));
 					block->stride = 8;
 				} else {
-					assert(vrx_gring_alloc_block(p->ring, p->step, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, p->bytes, 8}}, block));
+					assert(vrx_gring_alloc_block(p->ring, p->step, &array, block));
 				}
 			}
 		}
@@ -73,12 +74,12 @@ static void *produce(void *arg)
 	}
 }
 
-static void run(unsigned workers)
+static void run(unsigned workers, unsigned origin)
 {
 	vrx_backend_t      backend;
 	vrx_frame_t        frame;
 	vrx_t2cmd_list_t   list   = {0};
-	vrx_frame_limits_t limits = {CAP + 512, 256, 256, CAP, N};
+	vrx_frame_limits_t limits = {CAP + origin, 256, 256, CAP, N};
 	test_backend_init_limits(&backend, &limits);
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 1, 128}));
 	pool_t    pool = {.ring = &backend.ring, .workers = workers};
@@ -122,7 +123,21 @@ static void run(unsigned workers)
 			assert(t->requested_copies == N && t->emitted_copies == 1 && t->useful_bytes == N * pool.bytes && t->transferred_bytes == CAP);
 			vrx_t2cmd_upload_buffer_t cmd;
 			memcpy(&cmd, list.buffer + sizeof(vrx_t2cmd_op_t), sizeof(cmd));
-			assert(cmd.op == VRX_T2OP_UPLOAD_BUFFER && cmd.source_offset == 512 && !cmd.destination.byte_offset && cmd.destination.byte_size == CAP);
+			assert(cmd.op == VRX_T2OP_UPLOAD_BUFFER && cmd.source_offset == origin && !cmd.destination.byte_offset && cmd.destination.byte_size == CAP);
+			uint32_t next = 0;
+			assert(vrx_uploads_match(pool.ring, &next, cmd.source_generation, origin, cmd.destination) && next == N);
+			/* Verify every independent request, regardless of which worker
+			 * won a claim. A merged command alone cannot prove this. */
+			bool seen[N] = {0};
+			for (unsigned i = 0; i < N; ++i) {
+				const vrx_gring_block_t *block   = pool.blocks + i / pool.step;
+				unsigned                 request = block->first.request + i % pool.step;
+				assert(request < N && !seen[request] && block->stride == 8);
+				seen[request]                     = true;
+				const vrx_upload_request_t *write = pool.ring->uploads->requests + request;
+				assert(write->bytes == pool.bytes && write->destination_offset == request * 8 && write->source_offset == origin + request * 8);
+				assert((uint8_t *)block->first.cpu_ptr + i % pool.step * 8 == pool.ring->mapped_base + write->source_offset);
+			}
 			for (unsigned i = 0; i < CAP; ++i)
 				assert(pool.ring->mapped_base[cmd.source_offset + i] == (i % 8 < pool.bytes ? (uint8_t)(i / 8) : 0));
 			if (trial >= 0)
@@ -143,10 +158,11 @@ static void run(unsigned workers)
 	assert(vrx_backend_fini(&backend));
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	assert(argc == 1 || (argc == 2 && !strcmp(argv[1], "shared")));
 	puts("policy,workers,bytes,sample,locks,retries,padding_B,request_B,results_B,unused_staging_B,unused_storage_B,peak_B,reserve_ns,producer_ns,serial_ns,cpu_ns");
 	for (unsigned w = 1; w <= MAX_THREADS; w *= 2)
-		run(w);
+		run(w, argc == 2 ? 0 : 512);
 	return 0;
 }

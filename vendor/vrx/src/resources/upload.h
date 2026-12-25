@@ -115,9 +115,10 @@ struct vrx_upload_plan {
 	vrx_storage_maps_t  storage[VRX_FRAMES_IN_FLIGHT];
 	vrx_frame_limits_t  limits;
 	vrx_buffer_handle_t buffers[VRX_FRAME_ARENAS];
-	/* Full budgets mirror destination offsets in disjoint source partitions. */
+	/* Quotas bound slot-relative offsets. GPU slot strides stay immutable. */
 	bool                  partitioned;
 	uint32_t              source_base[VRX_FRAME_ARENAS];
+	uint32_t              capacity[VRX_FRAME_ARENAS];
 	atomic_bool           busy;
 	vrx_frame_usage_t     used, producers;
 	vrx_upload_request_t *requests;
@@ -201,6 +202,16 @@ static inline uint32_t vrx_transfer_bytes(uint32_t bytes)
 
 uint32_t            vrx_frame_capacity(const vrx_frame_limits_t *limits, vrx_frame_arena_t arena);
 vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t arena);
+
+typedef enum {
+	VRX_QUOTA_ACCEPTED,
+	VRX_QUOTA_REJECTED,
+	VRX_QUOTA_ERROR
+} vrx_quota_result_t;
+
+/* Coordinator only, before handing out any producer slices on a shared mapping. */
+vrx_quota_result_t vrx_partition_uploads(vrx_gring_allocator_t *ring, const uint32_t bounds[VRX_FRAME_ARENAS], bool adaptive);
+uint32_t           vrx_uploads_occupied(const vrx_upload_plan_t *plan);
 
 /* Joined producer snapshot, followed by a replaceable compiler suffix. */
 typedef struct {

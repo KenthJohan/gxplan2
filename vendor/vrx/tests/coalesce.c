@@ -111,7 +111,7 @@ int main(void)
 		memset(opt, 0xab, sizeof opt);
 		vrx_upload_request_t requests[2];
 		ring.mapped_base = src;
-		plan             = (vrx_upload_plan_t){.buffers = {{0}, {0}, {5}}, .requests = requests, .state = VRX_SEALED, .limits = {.storage_bytes = 64, .staging_bytes = 64, .max_uploads = 2}};
+		plan             = (vrx_upload_plan_t){.buffers = {{0}, {0}, {5}}, .requests = requests, .state = VRX_SEALED, .capacity = {0, 0, 64}, .limits = {.storage_bytes = 64, .staging_bytes = 64, .max_uploads = 2}};
 		for (unsigned i = 0; i < 2; ++i) {
 			/* Simulate independently advanced heads between claims. */
 			if (i) {

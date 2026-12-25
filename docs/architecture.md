@@ -405,9 +405,12 @@ Explicit frames keep one upload interval before rendering. Graph frames use the 
 
 ```mermaid
 flowchart TD
-    Slot[Wait for slot fence and grant writer mappings] --> Layout{Staging covers all GPU partitions?}
+    Budget[Choose coherent mappings by writer and CPU reads within three-slot budget] --> Slot[Wait for slot fence and grant writer mappings]
+    Slot --> Layout{Staging covers all GPU partitions?}
     Layout -->|Yes| Mirror[Mirror destination offsets per usage]
-    Layout -->|No| Shared[Use one shared source cursor]
+    Layout -->|No| Bounds{Private quota experiment with known producer bounds?}
+    Bounds -->|Fits| Mirror
+    Bounds -->|Unknown or rejected| Shared[Use one shared source cursor]
     Mirror --> Reserve[Claim both heads and log space for one array or a block]
     Shared --> Reserve
     Reserve --> Log[Log each request and return the owner of each instance array]
@@ -421,8 +424,9 @@ flowchart TD
     Transfers --> Freeze
     Schedule -->|No live renders| Mode
     Schedule -->|Render work| Batch[Order phases and form batches]
-    Batch --> Tables[Check counts and bytes then reserve the aligned suffix once]
-    Tables --> Inputs[Retain draw geometry, array matrices, indexed inputs and group counts]
+    Batch --> Tables[Check live table counts and bytes against remaining storage and staging]
+    Tables -->|Insufficient| Sealed[Roll back compiler suffix and keep producer claims sealed]
+    Tables -->|Reserve once| Inputs[Retain draw geometry, array matrices, indexed inputs and group counts]
     Inputs --> LogTables[Log each indexed table in scheduled order]
     LogTables --> Fill[Write records using assigned source spans]
     Fill --> Writers[Join all instance writers]

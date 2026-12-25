@@ -1,0 +1,103 @@
+--- a/main.c
++++ b/main.c
+@@ -261,50 +260,0 @@
+-#ifdef VRX_DIRECT_VULKAN
+-typedef struct {
+-	unsigned index;
+-	Binding  binding;
+-} BindingChange;
+-
+-static void apply_changes(SceneInput *s, const BindingChange *frame)
+-{
+-	for (unsigned j = 0; j < s->count / 100; j++)
+-		s->items[frame[j].index].binding = frame[j].binding;
+-}
+-
+-/* A hundred steps update every slot once, advancing every mesh by one.
+- * Capture the first projection and the exact changed bindings for the
+- * entire run. Check reconstructed input against each Flecs projection. */
+-static BindingChange *capture(SceneInput *s, Frame *f, unsigned total)
+-{
+-	size_t         bytes    = s->count * sizeof(*s->items);
+-	unsigned       changes  = s->count / 100;
+-	BindingChange *trace    = malloc((total - 1) * changes * sizeof(*trace));
+-	Instance      *first    = malloc(bytes);
+-	SceneInput     previous = *s;
+-	previous.items          = malloc(bytes);
+-	REQUIRE(first && previous.items && trace);
+-	prepare(s, f);
+-	memcpy(first, s->items, bytes);
+-	memcpy(previous.items, first, bytes);
+-	for (unsigned k = 1; k < total; k++) {
+-		prepare(s, f);
+-		BindingChange *frame = trace + (k - 1) * changes;
+-		unsigned       n     = 0;
+-		for (unsigned j = 0; j < s->count; j++) {
+-			Binding b = s->items[j].binding;
+-			if (previous.items[j].binding.mesh == b.mesh)
+-				continue;
+-			REQUIRE(n < changes);
+-			frame[n++] = (BindingChange){j, b};
+-		}
+-		REQUIRE(n == changes);
+-		apply_changes(&previous, frame);
+-		REQUIRE(!memcmp(previous.items, s->items, bytes));
+-	}
+-	check_world(f->world);
+-	memcpy(s->items, first, bytes);
+-	free(previous.items);
+-	free(first);
+-	return trace;
+-}
+-#endif
+-
+@@ -319 +268,0 @@
+-	timed = !strcmp(argv[7], "time");
+@@ -322,2 +271 @@
+-		if (timed)
+-			total = WARM + 2 * 1501;
++		total = WARM + 2 * 1501;
+@@ -324,0 +273 @@
++	timed      = !strcmp(argv[7], "time");
+@@ -401,0 +351,2 @@
++	enum { PERIOD = 100 };
++	Instance *trace = NULL;
+@@ -403,2 +354,11 @@
+-		REQUIRE(s.kind == ROCKS && !s.controls.workers);
+-	BindingChange *trace = recorded ? capture(&s, &f, total) : NULL;
++		REQUIRE(s.kind == ROCKS && !s.pool);
++	if (recorded) {
++		size_t bytes = s.count * sizeof(*s.items);
++		trace        = malloc(PERIOD * bytes);
++		REQUIRE(trace);
++		for (unsigned j = 0; j < PERIOD; j++) {
++			prepare(&s, &f);
++			memcpy(trace + j * s.count, s.items, bytes);
++		}
++		check_world(f.world);
++	}
+@@ -436,4 +396,3 @@
+-		if (trace) {
+-			if (k)
+-				apply_changes(&s, trace + (k - 1) * (s.count / 100));
+-		} else
++		if (trace)
++			s.items = trace + k % PERIOD * s.count;
++		else
+@@ -510 +469 @@
+-	free(s.items);
++	free(f.instances);
+--- a/uploads.py
++++ b/uploads.py
+@@ -25 +25 @@
+-        yield inputs, "audit", 0, Trial(ROCKS, 50000, VRX, MATCHED)
++        yield inputs, "probe", 0, Trial(ROCKS, 50000, VRX, MATCHED)
+@@ -27 +27 @@
+-            yield inputs, "audit", 0, native._replace(variant=route)
++            yield inputs, "probe", 0, native._replace(variant=route)
+@@ -62 +62 @@
+-            checks.check(phase, run, trial, data, N if run else 101)
++            checks.check(phase, run, trial, data, N)
+@@ -81 +81 @@
+-            row = checks.check(phase, run, trial, b"".join(lines), N if run else 101)
++            row = checks.check(phase, run, trial, b"".join(lines), N)

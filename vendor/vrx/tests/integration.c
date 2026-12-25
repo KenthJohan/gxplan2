@@ -62,6 +62,10 @@ static void check_order(const vrx_t2cmd_list_t *list, bool optimized)
 	unsigned       tables = optimized ? 3 : 5, seen = 0;
 	assert(list->stats.declared_groups == 4 && list->stats.live_groups == 3);
 	assert(list->stats.input_draws == 6 && list->stats.emitted_draws == tables && list->stats.instances == 5);
+	vrx_upload_stats_t uploads = list->stats.uploads;
+	assert(uploads.reservations == list->ring->uploads->producers.count);
+	assert(uploads.entry_bytes == 256 + 64 * (uploads.reservations - 1));
+	assert(uploads.tables == tables && uploads.table_bytes == 5 * 16);
 	assert(list->stats.batches == (optimized ? 2u : 0u));
 	for (unsigned i = 0; i < tables; ++i) {
 		vrx_version_t v;
@@ -334,6 +338,9 @@ static void declarations(void)
 			assert(vrx_frame_compile(&f, &empty, VRX_COMPILE_REFERENCE));
 			assert(empty.stats.declared_groups == 1 && !empty.stats.live_groups);
 			assert(!empty.head && !empty.buffer && !empty.stats.emitted_copies && empty.stats.requested_copies == 3);
+			vrx_upload_stats_t uploads = empty.stats.uploads;
+			assert(uploads.reservations == 3 && uploads.useful_bytes == 198 && uploads.occupied_bytes == 256);
+			assert(!uploads.entry_bytes && !uploads.tables && !uploads.table_bytes);
 			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
 			assert(!vrx_backend_submit(&b, &empty) && gpu.mapped);
 			assert(!list.head && !list.stats.transferred_bytes && vrx_backend_submit(&b, &list));

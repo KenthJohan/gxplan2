@@ -815,8 +815,57 @@ static void test_validation(void)
 	assert(vrx_backend_fini(&backend));
 }
 
+static void test_quotas(void)
+{
+	vrx_gring_allocator_t ring;
+	vrx_frame_limits_t    limits = {1024, 1024, 512, 1024, 8};
+	alignas(256) uint8_t  bytes[1024];
+	assert(vrx_gring_allocator_init(&ring, &limits));
+	const uint32_t    demand[] = {257, 5, 256};
+	vrx_gring_slice_t slice;
+	for (unsigned slot = 0; slot < VRX_FRAMES_IN_FLIGHT; ++slot) {
+		assert(vrx_gring_begin(&ring, slot, bytes));
+		vrx_upload_plan_t *plan = ring.uploads;
+		assert(!plan->partitioned && plan->writers[VRX_FRAME_STORAGE] == bytes);
+		assert(vrx_partition_uploads(&ring, demand, false) == VRX_QUOTA_REJECTED);
+		assert(vrx_partition_uploads(&ring, (uint32_t[]){257, 5, 257}, true) == VRX_QUOTA_REJECTED);
+		assert(vrx_partition_uploads(&ring, (uint32_t[]){0, UINT32_MAX, 0}, true) == VRX_QUOTA_REJECTED);
+		assert(!plan->partitioned && !plan->used.count);
+		assert(vrx_partition_uploads(&ring, demand, true) == VRX_QUOTA_ACCEPTED);
+		memset(bytes, 0xab, sizeof(bytes));
+		assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 5, 256}}, &slice));
+		assert(slice.cpu_ptr == bytes + 512 && slice.destination.byte_offset == slot * 512);
+		memset(slice.cpu_ptr, 42, 5);
+		assert(vrx_partition_uploads(&ring, demand, false) == VRX_QUOTA_ERROR);
+		/* The next word would fit the GPU and mapping but alias the index. */
+		vrx_gring_block_t block;
+		assert(!vrx_gring_alloc_block(&ring, 3, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 1, 256}}, &block));
+		assert(plan->used.count == 1 && !plan->used.destination[VRX_FRAME_VERTEX]);
+		assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 257, 4}}, &slice));
+		assert(slice.cpu_ptr == bytes && slice.destination.byte_offset == slot * 1024);
+		memset(slice.cpu_ptr, 17, 257);
+		assert(bytes[257] == 0 && bytes[260] == 0xab && bytes[512] == 42 && bytes[517] == 0);
+		assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 240, 16}}, &slice));
+		assert(slice.cpu_ptr == bytes + 768 && slice.destination.byte_offset == slot * 1024);
+		memset(slice.cpu_ptr, 19, 240);
+		plan->state = VRX_RECORDING;
+		vrx_uploads_prepare(plan, true);
+		vrx_reservation_t suffix;
+		assert(!vrx_reserve_instances(&ring, 1, 32, &suffix));
+		assert(plan->used.count == 3 && !plan->table_count);
+		assert(vrx_reserve_instances(&ring, 1, 16, &suffix));
+		assert(suffix.source == 1008 && suffix.destination == slot * 1024 + 240);
+		assert(vrx_uploads_occupied(plan) == 260 + 8 + 256);
+	}
+	assert(vrx_gring_begin(&ring, 0, bytes));
+	assert(vrx_gring_alloc(&ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 1024, 16}}, &slice));
+	assert(slice.cpu_ptr == bytes && !ring.uploads->partitioned);
+	vrx_gring_allocator_fini(&ring);
+}
+
 int main(void)
 {
+	test_quotas();
 	test_recording();
 	test_ring();
 	test_ring_threads();

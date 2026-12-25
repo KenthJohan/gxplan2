@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.4 Upload placement and staging budgets
+
+Verified 2026-12-25 in the working tree following `1496235`. [Contract](vendor/vrx/README.md#frame-allocation) · [Publication and slot reuse](docs/benchmarks/upload-budgets.md#demand-and-publication) · [Placement](docs/benchmarks/upload-budgets.md#native-placement) · [Scheduled quotas](docs/benchmarks/upload-budgets.md#scheduled-quotas) · [Small writes](docs/benchmarks/upload-budgets.md#small-writes) · [Shared checks](docs/benchmarks/upload-budgets.md#shared-checks)
+
+Checked source partitions preserve GPU slot strides and the shared cursor for unknown demand. Joined producer reservations survive partial culling. Only live indexed batches add generated records. All eight native routes in both modes passed on RTX and Radeon, including memory and budget rejection, alignment, cancellation after partial writes, corruption, failed waits and readback. At equal capacity, adaptive quotas lowered median and P99 latency on both backends in both orders. Fixed thirds rejected 300 manifests and failed 50 suffix allocations per 500 frames. Adaptive required no retries.
+
+With packing and validation timed, direct write-only matrices raised fixed-bin recorded throughput 19% on RTX and 16% on Radeon at unchanged peak Vulkan allocation. Live gains varied with preparation and RTX recorded completion P99 increased. Keep regular staging public, direct matrices and bounded adaptive quotas private, and extra local staging and fixed thirds as controls. For 8,192 ordinary five- and eight-byte writes, reversed builds with varied validation and entry positions favored blocks of 128. Keep validation. [Individual costs remain open](TODO.md#follow-up-from-84).
+
 ## 8.3 Transient resource ownership and pooling
 
 Verified 2026-12-25 in the working tree following `062eee9`. [Contract](vendor/vrx/README.md#transient-ownership-and-pooling) · [Lifetime and output checks](docs/benchmarks/transients.md#lifetime-and-output-checks) · [Capacity](docs/benchmarks/transients.md#capacity) · [External controls](docs/benchmarks/transients.md#external-controls) · [Shared checks](docs/benchmarks/transients.md#shared-checks)
@@ -103,7 +111,7 @@ Both modes on SDL and Vulkan matched seven paused cases, 1,344 window attempts a
 
 Verified 2026-12-22 at `33e85b4` against the checklist in `79c87b0`. [Frame allocation](vendor/vrx/README.md#frame-allocation) · [Draw contract](vendor/vrx/README.md#draw-contract) · [Controls for 8.1](docs/benchmarks/compact-asteroids.md#graph-control-for-81)
 
-All four subsections and shared checks passed. [7H.1](#7h1-isolate-the-command-validation-regression) established validation controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified vertex, index, storage and instance allocation. [7H.3](#7h3-instance-addressing-and-independent-validation) verified application layouts, selected versions and independent rejection. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) matched outputs on both RTX backends and retained inline array matrices. [Small writes](TODO.md#84-upload-placement-and-staging-budgets) and [selection cost](TODO.md#follow-up-from-813) remain open.
+All four subsections and shared checks passed. [7H.1](#7h1-isolate-the-command-validation-regression) established validation controls. [7H.2](#7h2-unified-frame-allocation-and-layout-ownership) unified vertex, index, storage and instance allocation. [7H.3](#7h3-instance-addressing-and-independent-validation) verified application layouts, selected versions and independent rejection. [7H.4](#7h4-compact-asteroid-data-and-integrated-verification) matched outputs on both RTX backends and retained inline array matrices. [8.4](#84-upload-placement-and-staging-budgets) revisited small writes. [Selection cost](TODO.md#follow-up-from-813) remains open.
 
 ## 7H.4 Compact asteroid data and integrated verification
 
@@ -125,7 +133,7 @@ Graph reads verified 2026-12-22 on `80247d1` plus this change. [Independent eval
 
 Verified 2026-12-22 on `441c529` plus this change. [Contracts](vendor/vrx/README.md#frame-allocation) · [Results and reproduction](docs/benchmarks/frame-allocation.md) · [Paired validation](docs/data/vrx-7h2/gpu/pairs.csv) · [Graph audit](docs/data/vrx-7h2/graph/audit.csv) · [CPU controls](docs/data/vrx-7h2/cpu/summary.csv)
 
-One allocator preserved atomic failure, independent bulk writes, typed reservations through merging and culling, selected copy and compute reads, matrix output and lifetime. Both backends rejected ordinary storage and incompatible layouts. Matched 7G, graph, placement, Flecs and shared checks passed. On Ryzen and RTX, compiler validation cost increased and submission deltas reversed with placement. [Small writes](TODO.md#84-upload-placement-and-staging-budgets) still regressed. [7H.3](#7h3-instance-addressing-and-independent-validation) addressed absolute matrix indexing and same-layout substitution.
+One allocator preserved atomic failure, independent bulk writes, typed reservations through merging and culling, selected copy and compute reads, matrix output and lifetime. Both backends rejected ordinary storage and incompatible layouts. Matched 7G, graph, placement, Flecs and shared checks passed. On Ryzen and RTX, compiler validation cost increased and submission deltas reversed with placement. [Small writes](docs/benchmarks/upload-budgets.md#small-writes) still regressed. [7H.3](#7h3-instance-addressing-and-independent-validation) addressed absolute matrix indexing and same-layout substitution.
 
 ## 7H.1 Isolate the command validation regression
 

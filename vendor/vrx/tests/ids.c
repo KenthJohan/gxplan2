@@ -140,6 +140,16 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 			assert(!vrx_renderer_begin(r, &desc) && !r->backend.ring.mapped_base);
 			fail_wait = false;
 		}
+		if (native) {
+			/* Abandon a partial write in each retired slot. Direct stores
+			 * can change physical bytes, never the next generation's log. */
+			assert(vrx_renderer_begin(r, &desc));
+			vrx_gring_slice_t abandoned;
+			assert(vrx_renderer_alloc(r, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 4, 4}}, &abandoned));
+			assert(abandoned.destination.byte_offset == frame % VRX_FRAMES_IN_FLIGHT * PARTITION);
+			memset(abandoned.cpu_ptr, 0xcd, 2);
+			assert(vrx_renderer_cancel(r));
+		}
 #endif
 		assert(vrx_renderer_begin(r, &desc));
 		vrx_encoder_t     e = vrx_renderer_encoder(r, 0);
@@ -311,6 +321,18 @@ int main(void)
 	state->placement.producers = VKX_LOCAL;
 	assert(!vrx_renderer_open(&state->base, &shared.renderer));
 	assert(strstr(SDL_GetError(), "mirrored"));
+	shared.renderer.limits.staging_bytes = 1024;
+	state                                = vkx_open(&shared, true);
+	assert(state);
+	VkDeviceMemory memory;
+	assert(!vkx_memory(state, (VkMemoryRequirements){.memoryTypeBits = 0}, VKX_MAPPED_LOCAL, 0, &memory));
+	assert(vkx_storage_placement(VKX_DIRECT, true).producers == VKX_STAGING);
+	assert(vkx_storage_placement(VKX_LOCAL, true).producers == VKX_STAGING);
+	assert(vkx_storage_placement(VKX_DIRECT, false).records == VKX_STAGING);
+	state->placement            = vkx_storage_placement(VKX_LOCAL, false);
+	state->extra_staging_budget = 1024 * VRX_FRAMES_IN_FLIGHT - 1;
+	assert(!vrx_renderer_open(&state->base, &shared.renderer));
+	assert(strstr(SDL_GetError(), "additional staging budget"));
 	const vkx_placement_t policies[] = {{0}, {VKX_LOCAL, VKX_STAGING}, {VKX_STAGING, VKX_LOCAL}, {VKX_LOCAL, VKX_LOCAL},
 	{VKX_COPY_LOCAL, VKX_COPY_LOCAL}, {VKX_DIRECT, VKX_STAGING}, {VKX_DIRECT, VKX_DIRECT}, {VKX_COPY_DIRECT, VKX_COPY_DIRECT}};
 	for (unsigned i = 0; i < SDL_arraysize(policies); ++i) {

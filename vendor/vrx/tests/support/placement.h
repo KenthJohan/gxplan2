@@ -38,8 +38,9 @@ static vrx_renderer_t *placement_renderer(vrx_compile_mode_t mode)
 	vrx_vulkan_desc_t desc = {.context = images.context, .renderer = {.mode = mode, .limits = {1024, 256, 256, PARTITION, 16}}};
 	vkx_t            *s    = vkx_open(&desc, true);
 	assert(s);
-	s->placement      = placement;
-	vrx_renderer_t *r = vrx_renderer_open(&s->base, &desc.renderer);
+	s->placement            = placement;
+	s->extra_staging_budget = (uint64_t)desc.renderer.limits.staging_bytes * VRX_FRAMES_IN_FLIGHT;
+	vrx_renderer_t *r       = vrx_renderer_open(&s->base, &desc.renderer);
 	assert(r);
 	test_begin(&images);
 	vkCmdFillBuffer(images.cmd, frame_storage(r)->handle, 0, VK_WHOLE_SIZE, 0xabababab);
@@ -65,6 +66,9 @@ static void check_writes(vrx_renderer_t *r, unsigned frame, vrx_compile_mode_t m
 	vrx_version_t versions[6];
 	vrx_access_t  reads[4] = {{.version = 101, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE}};
 	assert(vrx_renderer_stats(r).compile.requested_copies == 5 + tables);
+	vrx_upload_stats_t uploads = vrx_renderer_stats(r).compile.uploads;
+	assert(uploads.reservations == 5 && uploads.useful_bytes == 262 && uploads.entry_bytes == 264);
+	assert(uploads.tables == tables && uploads.table_bytes == 64 && uploads.occupied_bytes == 400);
 	for (uint32_t j = 0; j < 3 + tables; ++j) {
 		vrx_version_t *v = versions + j;
 		assert(vrx_renderer_upload_version(r, 2 + j, 100 + j, v));
@@ -164,13 +168,15 @@ static void reject_corruption(vrx_renderer_t *r)
 
 static void check_publication(vrx_renderer_t *r, unsigned frame, vrx_compile_mode_t mode)
 {
-	const vkx_t              *s         = (const vkx_t *)r->backend.state;
-	const vkx_upload_stats_t *stats     = &s->slots[frame % VRX_FRAMES_IN_FLIGHT].uploads;
-	bool                      ref       = mode == VRX_COMPILE_REFERENCE;
-	unsigned                  producers = ref ? 3 : 2;
-	unsigned                  tables    = ref ? 2 + frame % 2 : 1;
-	unsigned                  direct    = vkx_direct(placement.producers) ? 136 : 0;
-	unsigned                  regions   = direct ? producers : 0;
+	const vkx_t              *s     = (const vkx_t *)r->backend.state;
+	const vkx_upload_stats_t *stats = &s->slots[frame % VRX_FRAMES_IN_FLIGHT].uploads;
+	bool                      local = placement.producers == VKX_LOCAL || placement.records == VKX_LOCAL || placement.producers == VKX_COPY_LOCAL;
+	assert(s->extra_staging_bytes == (local ? 1024 * VRX_FRAMES_IN_FLIGHT : 0));
+	bool     ref       = mode == VRX_COMPILE_REFERENCE;
+	unsigned producers = ref ? 3 : 2;
+	unsigned tables    = ref ? 2 + frame % 2 : 1;
+	unsigned direct    = vkx_direct(placement.producers) ? 136 : 0;
+	unsigned regions   = direct ? producers : 0;
 	if (vkx_direct(placement.records)) {
 		direct += 64;
 		regions += tables;

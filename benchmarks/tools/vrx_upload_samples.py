@@ -11,7 +11,7 @@ POLICIES = {"single": 8192, "local": 64, "bulk": 1}
 METRICS = ("retries", "reserve_ns", "producer_ns", "serial_ns", "cpu_ns")
 
 
-def summarize(path: Path) -> list[list[str | int]]:
+def summarize(path: Path, origin: int = 512) -> list[list[str | int]]:
     groups: dict[tuple[str, int, int], list[dict[str, int]]] = defaultdict(list)
     with open_samples(path) as source:
         for record in csv.DictReader(source):
@@ -19,7 +19,7 @@ def summarize(path: Path) -> list[list[str | int]]:
             row = {key: int(value) for key, value in record.items()}
             key = policy, row["workers"], row["bytes"]
             if (row["locks"] != POLICIES[policy] or row["padding_B"] != (8 - row["bytes"]) * 8192
-                    or row["unused_staging_B"] != 512 or row["unused_storage_B"] != 0
+                    or row["unused_staging_B"] != origin or row["unused_storage_B"] != 0
                     or row["results_B"] % row["locks"] or row["request_B"] != 16
                     or not 0 < row["reserve_ns"] <= row["producer_ns"]
                     or row["producer_ns"] + row["serial_ns"] != row["cpu_ns"]

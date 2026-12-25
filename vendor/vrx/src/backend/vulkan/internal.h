@@ -18,6 +18,7 @@ typedef enum {
 typedef struct {
 	vkx_route_t producers, records;
 } vkx_placement_t;
+vkx_placement_t vkx_storage_placement(vkx_route_t route, bool cpu_reads);
 typedef struct {
 	uint32_t host_regions, host_bytes, direct_regions, direct_bytes;
 } vkx_upload_stats_t;
@@ -101,6 +102,7 @@ typedef struct {
 	VkPipelineLayout                 layouts[VKX_SAMPLERS + 1];
 	uint32_t                         alignment;
 	vkx_placement_t                  placement;
+	uint64_t                         extra_staging_budget, extra_staging_bytes;
 	vkx_slot_t                       slots[VRX_FRAMES_IN_FLIGHT], setup;
 	vkx_tables_t                     tables[];
 } vkx_t;

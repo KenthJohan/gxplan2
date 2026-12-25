@@ -16,6 +16,15 @@ static bool commands(vkx_t *s, vkx_slot_t *slot)
 	return VKX(vkAllocateCommandBuffers(s->device, &alloc, &slot->cmd)) && VKX(vkCreateFence(s->device, &fence, NULL, &slot->fence));
 }
 
+vkx_placement_t vkx_storage_placement(vkx_route_t route, bool cpu_reads)
+{
+	/* Bulk repacking reads cached staging after validation. The record
+	 * stream always has a submission-time reader. */
+	if (route == VKX_COPY_LOCAL || route == VKX_COPY_DIRECT)
+		return (vkx_placement_t){route, route};
+	return (vkx_placement_t){cpu_reads ? VKX_STAGING : route, VKX_STAGING};
+}
+
 static bool local_staging(vkx_route_t route)
 {
 	return route == VKX_LOCAL || route == VKX_COPY_LOCAL;
@@ -42,13 +51,18 @@ static bool create_slots(vrx_backend_t *b)
 	vkx_buffer_t *dst      = vrx_registry_frame(b->resources, VRX_FRAME_STORAGE);
 	uint32_t      bytes    = plan->limits.staging_bytes;
 	uint32_t      capacity = plan->limits.storage_bytes;
+	if (local_staging(p.producers) || local_staging(p.records)) {
+		s->extra_staging_bytes = (uint64_t)bytes * VRX_FRAMES_IN_FLIGHT;
+		if (s->extra_staging_bytes > s->extra_staging_budget)
+			return SDL_SetError("Vulkan local staging exceeds additional staging budget");
+	}
 	if (!commands(s, &s->setup))
 		return false;
 	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		vkx_slot_t *slot = &s->slots[i];
 		if (!commands(s, slot) || !vkx_buffer(s, &slot->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST))
 			return false;
-		if ((local_staging(p.producers) || local_staging(p.records)) &&
+		if (s->extra_staging_bytes &&
 		    !vkx_buffer(s, &slot->local, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_MAPPED_LOCAL))
 			return false;
 		plan->storage[i] = (vrx_storage_maps_t){

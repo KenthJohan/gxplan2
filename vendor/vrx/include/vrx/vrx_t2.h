@@ -31,6 +31,16 @@ typedef struct {
 	uint32_t aliases;   /**< Additional native objects sharing device memory. */
 } vrx_transient_stats_t;
 
+/** @brief Frame upload demand in logical bytes, independent of physical routing. */
+typedef struct {
+	uint32_t reservations;   /**< All joined producer requests, including dead branches. */
+	uint32_t useful_bytes;   /**< Producer payload, excluding tails and gaps. */
+	uint32_t entry_bytes;    /**< Producer bytes in the upload prefix, including tails. */
+	uint32_t tables;         /**< Generated requests for live indexed draws. */
+	uint32_t table_bytes;    /**< Complete generated records, excluding alignment gaps. */
+	uint32_t occupied_bytes; /**< Staging high water summed over active partitions. */
+} vrx_upload_stats_t;
+
 /** @brief Statistics for one successful compile, including its sorted input. */
 typedef struct {
 	uint32_t              input_draws;       /**< T1 draws. */
@@ -66,6 +76,7 @@ typedef struct {
 	uint32_t              attachment_loads;  /**< Physical color loads preserving previous contents. */
 	uint32_t              attachment_stores; /**< Physical color stores preserving results. */
 	vrx_transient_stats_t transient;         /**< Graph storage at successful binding. */
+	vrx_upload_stats_t    uploads;           /**< Joined and scheduled upload demand. */
 } vrx_compile_stats_t;
 
 /** @brief Reusable command list. Treat the owned byte stream as opaque. */

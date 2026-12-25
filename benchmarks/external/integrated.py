@@ -13,7 +13,7 @@ from typing import Iterator, NamedTuple
 
 from native import (AUTOMATIC, BGFX, BINNED, MATCHED, RESIDENT, ROCKS, RTX, SDL, UNIQUE,
                     VRX, VULKAN, Breakdown, breakdown, placement_status, readbacks, rtx_source)
-from samples import N, TOTAL, WARM, numbers, pair_frames, require
+from samples import N, WARM, numbers, pair_frames, require
 
 VALIDATION_GROUPS = ("validation", "layout", "allocation")
 VALIDATION_BUILDS = ("6l", "7c", "7d", "7e", "7g")
@@ -239,7 +239,7 @@ def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
                 yield phase, run, c
 
 
-def collect(build: Path, tmp: Path, phase: str, c: Trial) -> bytes:
+def collect(build: Path, tmp: Path, phase: str, c: Trial, inputs: str = "") -> bytes:
     stages = phase in STAGES
     if stages:
         phase = "light" if phase == "stages-light" else "time"
@@ -265,6 +265,8 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial) -> bytes:
     args = [str(build / c.binary), str(c.api), str(c.scene), str(c.mode),
             str(tmp / f"ref-{c.scene}-{c.inputs}"), str(int(ref)), c.variant,
             "time" if phase in ("light", "split") else phase, str(c.inputs), str(c.workers), str(c.threaded)]
+    if inputs:
+        args.append(inputs)
     ticks = tmp / "ticks.csv"
     sim = None
     if c.busy:
@@ -446,7 +448,7 @@ class Checks:
         self.bindings: dict[Trial, Result] = {}
         self.unsupported: dict[Trial, str] = {}
 
-    def check(self, phase: str, repeat: int, c: Trial, data: bytes) -> Result | None:
+    def check(self, phase: str, repeat: int, c: Trial, data: bytes, n: int = N) -> Result | None:
         lines = iter(data.decode().splitlines())
         device = next(lines)
         self.device = self.device or device
@@ -472,7 +474,7 @@ class Checks:
                         self.images.setdefault(identity, image) == image, "image mismatch")
         setup = numbers(next(lines))
         require(min(setup[k] for k in ("rss_B", "vk_B", "setup_ns")) > 0, "setup")
-        frames = pair_frames(lines, c.name(), 4 if phase in ("probe", "validate") else TOTAL)
+        frames = pair_frames(lines, c.name(), 4 if phase in ("probe", "validate") else WARM + 2 * n, n)
         observed: set[tuple[tuple[int, int, int, int], ...]] = set()
         statuses = set()
         if self.routes:
@@ -536,21 +538,21 @@ class Checks:
             return None
         require(0 < setup["window_start"] < setup["window_end"] and setup["window_cpu"] > 0,
                 "missing CPU interval")
-        continuous = frames[WARM:WARM + N]
+        continuous = frames[WARM:WARM + n]
         result: Result = dict(scene=SCENES[c.scene], inputs=c.inputs, api=APIS[c.api],
                               mode=MODES[c.mode], binary=c.binary, variant=c.variant,
                               workers=c.workers, render_thread=c.threaded,
                               budget=1 + c.workers + c.threaded, busy=c.busy, phase=phase, run=repeat,
-                              n=N, cold_latency_ns=frames[0]["latency_ns"], **setup,
+                              n=n, cold_latency_ns=frames[0]["latency_ns"], **setup,
                               regions=frames[0]["regions"], bytes=frames[0]["bytes"],
                               resident_geometry_B=c.geometry() if c.mode in (RESIDENT, BINNED) else 0,
-                              fps=f"{N * 1e9 / sum(f['end_interval_ns'] for f in continuous):.3f}",
+                              fps=f"{n * 1e9 / sum(f['end_interval_ns'] for f in continuous):.3f}",
                               ticks=len(durations), **self.bindings[key])
         percentiles(result, "tick_ns", durations)
         for field in ("draws", "prepare_ns", "prepare_cpu_ns", "begin_ns", "pack_ns", "record_ns",
                       "compile_ns", "emit_ns", "submit_ns", "validation_ns", "replay_ns", "wait_ns",
                       "wall_ns", "cpu_ns", "gpu_ns", "end_interval_ns", "latency_ns", "t1_B", "t2_B", "peak_B"):
-            series = frames[WARM + N:] if field == "latency_ns" else continuous
+            series = frames[WARM + n:] if field == "latency_ns" else continuous
             percentiles(result, field, [r[field] for r in series])
         if self.allocation:
             percentiles(result, "compiler_validation_ns", [r["compiler_validation_ns"] for r in continuous])

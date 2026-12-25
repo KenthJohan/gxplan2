@@ -45,6 +45,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 8.2.1 | [Array transform validation](benchmarks/transforms.md) | Matrix exchanges, inherited state, retry, retained bytes and [submission cost](benchmarks/transforms.md#submission-cost) for one and 100k draws |
 | 8.2.2 | [Merge compatible render passes](benchmarks/passes.md) | Group boundaries, native pass counts, [four-view warm-ups](benchmarks/passes.md#four-view-warm-ups) and [frame cost](benchmarks/passes.md#frame-cost) at fixed order |
 | 8.3 | [Transient resource ownership and pooling](benchmarks/transients.md) | [Lifetime and output checks](benchmarks/transients.md#lifetime-and-output-checks), buffer and image reuse, [live bytes and retained capacity](benchmarks/transients.md#capacity) with three frames in flight |
+| 8.4 | [Upload placement and staging budgets](benchmarks/upload-budgets.md) | [Recorded and live matrices](benchmarks/upload-budgets.md#native-placement), [scheduled quotas](benchmarks/upload-budgets.md#scheduled-quotas), [small writes](benchmarks/upload-budgets.md#small-writes) and slot reuse |
 
 ## Using saved samples
 

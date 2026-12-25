@@ -244,6 +244,23 @@ with shared staging.
 The runner writes `samples.csv.gz`, `percentiles.csv` and `setup.csv`.
 See [upload measurements and limits](../docs/benchmarks/staging.md#milestone-6g2-upload-strategies-and-staging-budgets).
 
+For [8.4](../docs/benchmarks/upload-budgets.md) run the
+[scheduled quota comparison](vrx/gpu/graph/README.md#scheduled-uploads)
+and [native placement controls](external/README.md#recorded-and-live-uploads)
+separately. For small writes use GNU ld on x86-64, a checkout containing
+`1496235` and an available CPU set. Run from the repository root.
+
+```bash
+out=$(mktemp -d)
+CPUS=0-7 bash benchmarks/vrx/cpu/writes.sh "$out/workers"
+python3 -B benchmarks/tools/upload_budgets.py workers "$out/workers" > "$out/summary.csv"
+```
+
+The worker runner reuses one ordinary descriptor per worker. It varies
+the entry addresses of both allocation functions and verifies them with
+`nm`. The `known` build removes only descriptor predicates in a temporary
+copy for this fixed valid input. Keep all checks enabled in VRX.
+
 ### Instance allocation
 
 The [7H.2 comparison](vrx/cpu/allocation.sh) uses the probe archived at

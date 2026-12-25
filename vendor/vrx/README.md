@@ -65,8 +65,14 @@ a coherent mapped device-local source, or the coherent mapped frame
 destination. Bulk variants populate the local source or destination from
 cached staging only after validation. Whole-frame bulk staging also repacks
 geometry. Other variants keep geometry on its regular source.
-Unsupported memory requirements fail setup. The public factories retain
-the regular source for all writes.
+The private planner keeps CPU-read inputs and generated records on the
+regular source through validation. Only write-only producer storage can
+select local or direct stores. Bulk routes move validated bytes afterwards.
+Explicit record-local and record-direct controls exercise the cost of
+reading uncached records. Local staging requires an additional full
+mapping per slot, charged to a separate three-slot budget at setup.
+Unsupported memory requirements or an insufficient budget fail setup.
+The public factories retain the regular source for all writes.
 
 Opening a frame resolves the writer base of each producer arena once
 for that slot. Reservations address the arena relative to its logical
@@ -751,6 +757,21 @@ This removes source fragmentation from alternating usages without any
 second payload copy. Smaller staging budgets use a shared linear source.
 Both layouts have independent destination heads and the same fence owner.
 
+The private quota comparison can partition a smaller shared mapping before
+the first claim. Supply aligned producer high-water bounds including gaps
+and transfer tails. Fixed quotas split the source into thirds. Adaptive
+quotas round vertex and index bounds up to 256 and leave the remainder
+for storage. Check both the source quota and the original destination
+limit on every claim. Slot strides never change. An infeasible manifest
+leaves the shared cursor intact. A failed allocation is a separate error.
+At the next begin, unknown demand uses the original layout again.
+
+The selected plan describes permitted reads, including dead declarations.
+It cannot predict actual reservations or record counts. After scheduling,
+only live indexed batches claim the aligned storage suffix. Failure leaves
+the joined producer prefix sealed for retry or cancellation. Never relocate
+an issued pointer or use the remaining capacity of another partition.
+
 Pass a pointer to a read-only `vrx_allocation_t` to `vrx_renderer_alloc` or `vrx_gring_alloc`.
 One array has a positive element count and one `vrx_layout_t` with
 application ID, positive byte stride and power-of-two base alignment through
@@ -1133,6 +1154,12 @@ discards do not count as loads. These counts imply no device byte traffic.
 Batches count runs combining multiple
 draws. `dispatches` counts live compute commands. Changes count emitted
 bindings, including rebinds and compute storage slots.
+The `uploads` counters separate joined producer requests and useful bytes
+from published entry bytes (including tails) and generated tables.
+Fully culled graphs still report the joined reservations and their occupied
+capacity, with zero entry bytes and zero records. Occupied staging counts
+alignment holes within active partitions, excluding unused partition space.
+Scheduled device copies are separate from all these counters.
 Each live scheduled transfer and each slice request one logical copy, including each element of a block
 and each generated instance table. Useful bytes exclude padding and gaps. Transferred
 bytes sum T2 uploads including initialized tails and scheduled device copies. Peak bytes
@@ -1242,6 +1269,8 @@ upload, coalescing, managed renderer and replay tests with warnings as errors. S
 `tests/support/` track allocation and fence ownership. The replay oracle checks
 geometry, order, expanded instances and uploaded bytes against independently
 constructed expectations for both compilation modes.
+The [stream tests](tests/stream.c) reject overlapping source claims and
+over-budget suffixes, check slot strides and reset quota choices on begin.
 The [compiler integration suite](tests/integration.c) checks two joined views, reordered groups, exact
 binding contracts, generated table replacement, empty submissions and fence
 ownership. The managed suite exercises released pipeline and material handles.
@@ -1295,8 +1324,11 @@ tests. These compile the generation checks and exercise every private
 placement in both modes. The fixture checks versioned host and generated
 ranges against the same expected layout, injects invalid instance ownership
 during generation, mutates records and T2 ranges before submission, and
-checks retry, cancellation, a failed fence wait, shader IDs, complete images
-and byte-for-byte storage readback across three slots. VRX-owned GPU buffers support both transfer directions.
+checks retry, cancellation after a partial write, a failed fence wait,
+shader IDs, complete images and byte-for-byte storage readback across
+three slots. The fixture rejects unsupported memory types, shared sources
+for direct placement and insufficient additional staging. VRX-owned GPU
+buffers support both transfer directions.
 
 The [integrated comparison](../../benchmarks/external/README.md#integrated-controls)
 uses the public frame contract with a borrowed SDL offscreen target and a

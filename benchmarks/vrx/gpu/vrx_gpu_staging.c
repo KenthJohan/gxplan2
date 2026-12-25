@@ -128,27 +128,14 @@ static void draw(const series_t *s, vrx_backend_t *b, observation_t *r)
  * the ordinary shared-cursor retry, with no change to GPU slot strides. */
 static void budgets(vrx_gring_allocator_t *ring, observation_t *r, policy_t policy, unsigned phase, unsigned bytes[3])
 {
-	vrx_upload_plan_t *plan  = ring->uploads;
-	unsigned           total = 0;
-	for (unsigned a = 0; a < VRX_FRAME_ARENAS; a++) {
-		bytes[a]     = phase == 0 ? MIB : phase == a + 1 ? 2 * MIB :
-		                                                   MIB / 4;
-		r->budget[a] = policy == FIXED ? MIB : bytes[a];
-		total += r->budget[a];
-		if (bytes[a] > r->budget[a])
-			r->failures++;
-	}
-	CHECK(total <= plan->limits.staging_bytes && !plan->used.count);
-	plan->partitioned = !r->failures;
-	/* Slot begin selected writers for the previous layout. Install the
-	 * complete new layout before handing any slice to a producer. */
-	unsigned offset = 0;
-	for (unsigned a = 0; a < VRX_FRAME_ARENAS; ++a) {
-		plan->source_base[a] = offset;
-		plan->writers[a]     = ring->mapped_base + offset;
-		if (plan->partitioned)
-			offset += r->budget[a];
-	}
+	for (unsigned a = 0; a < VRX_FRAME_ARENAS; ++a)
+		bytes[a] = phase == 0 ? MIB : phase == a + 1 ? 2 * MIB :
+		                                               MIB / 4;
+	vrx_quota_result_t result = vrx_partition_uploads(ring, bytes, policy == ADAPTIVE);
+	CHECK(result != VRX_QUOTA_ERROR);
+	r->failures = result == VRX_QUOTA_REJECTED;
+	for (unsigned a = 0; a < VRX_FRAME_ARENAS; ++a)
+		r->budget[a] = policy == FIXED ? MIB : ring->uploads->capacity[a];
 }
 
 static void produce(const series_t *s, vrx_backend_t *b, observation_t *r, unsigned seed, unsigned phase)
@@ -385,12 +372,6 @@ static void run(series_t s)
 {
 	vrx_backend_t backend;
 	initialize(&backend, &s.limits);
-	if (s.work == BUDGET) {
-		vrx_upload_plan_t *p = backend.ring.uploads;
-		CHECK(!p->order);
-		p->order = calloc(s.limits.max_uploads, sizeof(*p->order));
-		CHECK(p->order);
-	}
 	measure(&s, &backend);
 	CHECK(vrx_backend_fini(&backend));
 }

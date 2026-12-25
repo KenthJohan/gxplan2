@@ -254,6 +254,10 @@ vrx_pipeline_handle_t array, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_
 		assert(vrx_renderer_stats(r).outcome == (step == 1 ? VRX_FRAME_SUBMITTED : VRX_FRAME_EMPTY));
 		assert(vrx_renderer_stats(r).compile.declared_groups == (plan ? 4u : 1u) && vrx_renderer_stats(r).compile.live_groups == (step == 1));
 		assert((vrx_renderer_stats(r).command_bytes != 0) == (step == 1));
+		vrx_upload_stats_t uploads = vrx_renderer_stats(r).compile.uploads;
+		assert(uploads.reservations == (plan ? 4u : 0u) && uploads.useful_bytes == (plan ? 398u : 0u));
+		assert(uploads.entry_bytes == (plan && step == 1 ? 400u : 0u));
+		assert(!uploads.tables && !uploads.table_bytes);
 		uint8_t pixels[BYTES];
 		if (device)
 			download_sdl(device, target, download, pixels);

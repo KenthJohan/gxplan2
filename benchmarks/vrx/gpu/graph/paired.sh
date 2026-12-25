@@ -52,7 +52,8 @@ build_version() (
     glslc -mfmt=c "$graph/cull.comp" -o "$build/buffer_spv.h"
     # Disable validation on timing devices. Time the identical matrix fill
     # separately from reservations, graph declarations and packet recording.
-    sed -e 's/\.debug = true/.debug = false/' -e 's/SPIRV, true/SPIRV, false/' "$graph/device.h" > "$build/device.h"
+    sed -e 's/\.debug = true/.debug = false/' -e 's/SPIRV, true/SPIRV, false/' \
+        -e 's/points, desc, true/points, desc, false/' "$graph/device.h" > "$build/device.h"
     sed -e '/^#include "audit.h"/,$d' -e '/memset(m, 0, s.draws \* 64);/i uint64_t start = SDL_GetTicksNS();' \
         -e '/m\[i \* 16 + 12\]/,+1 { /^\s*}/a prepare_ns = SDL_GetTicksNS() - start;
         }' "$graph/run.c" > "$build/run.c"

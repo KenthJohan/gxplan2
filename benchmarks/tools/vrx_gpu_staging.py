@@ -64,7 +64,10 @@ def check(row: Row, mode: str) -> None:
         useful = transfer = 5 * MIB // 2 if phase else 3 * MIB
         for i, a in enumerate(ARENAS, 1):
             demand = MIB if not phase else 2 * MIB if phase == i else MIB // 4
-            if val(a + "_used") != demand or val(a + "_budget") != (MIB if policy == "fixed" else demand):
+            quota = MIB if policy == "fixed" else demand
+            if policy == "adaptive" and i == 3:
+                quota = min(2 * MIB, cap - val("vertex_used") - val("index_used"))
+            if val(a + "_used") != demand or val(a + "_budget") != quota:
                 raise ValueError(f"Wrong demand or quota {row}")
     else:
         requests = groups
