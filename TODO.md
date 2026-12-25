@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.2 Physical render-pass optimization](#82-physical-render-pass-optimization).** Check merge decisions against every live schedule and preserve logical group and selection boundaries.
+**Next → [8.2.1 Validate array transforms before pass merging](#821-validate-array-transforms-before-pass-merging).** Keep merging disabled until submission detects an incorrect effective model matrix. The [binding regressions](#follow-up-from-813) can be addressed independently.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -20,14 +20,30 @@ Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Use 
 
 ### 8.1 Execution plans and lifetime analysis
 
-**Verified** [8.1](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) covers [compilation and lifetimes](TODO-DONE.md#811-compile-a-reusable-plan), [dynamic lists](TODO-DONE.md#812-populate-dynamic-draw-lists) and [reuse verification and cost](TODO-DONE.md#813-verify-reuse-and-measure-frame-cost). Compatible changes reuse the schedule and each frame validates current bindings and commands. Keep the [compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) and track [binding and selection costs](#follow-up-from-813) separately.
+**Verified** [8.1](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) covers [compilation and lifetimes](TODO-DONE.md#811-compile-a-reusable-plan), [dynamic lists](TODO-DONE.md#812-populate-dynamic-draw-lists) and [reuse verification and cost](TODO-DONE.md#813-verify-reuse-and-measure-frame-cost). Frames that meet the [compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) reuse the schedule. Submission checks geometry, counts, pipeline, material and indexed selections. Keep plan reuse opt-in until the [resident and distinct-producer regressions](#follow-up-from-813) are resolved.
 
 ### 8.2 Physical render-pass optimization
 
 Requires 8.1. Use the [validation measurements](docs/benchmarks/command-validation.md#attribution) to separate validation costs from replay.
 
+**8.2 is done when** both subsections pass and merged and separate execution enforce the same draw checks before unmap.
+
+#### 8.2.1 Validate array transforms before pass merging
+
+The [compiler](vendor/vrx/src/compiler/instances.c) omits array transforms from frozen draw selections. The [validator](vendor/vrx/src/backend/validate.c) checks only that a matrix was supplied. Exchanging two valid matrices across a copy changed the image while geometry, group IDs, counts and final buffer bytes still matched.
+
+- [ ] Extend the [draw contract](vendor/vrx/README.md#draw-contract) to check each graph array draw's effective model matrix against its recorded value independently of T2. Cover both explicit pushes and inherited state when the [emitter](vendor/vrx/src/compiler/emit.c) omits a repeated matrix.
+- [ ] Extend the [overwrite tests](vendor/vrx/tests/support/compute_images.h) with two array groups using the same geometry binding and different transforms. Swap only the matrix payloads across a copy, then repeat across a dispatch. Within one pass, test both a missing update that leaves a stale matrix and a valid repeated transform.
+- [ ] Run fresh recording and plan reuse in both modes on SDL GPU and Vulkan. Measure submission cost and retained bytes per emitted draw against the [8.1 controls](docs/benchmarks/dynamic-lists.md#selection-and-memory-cost).
+
+**Done when** each invalid stream fails with the same slot still mapped and no work submitted. Restoring the commands permits retry and reproduces the full reference image and buffer contents. Valid inherited transforms pass.
+
+#### 8.2.2 Merge compatible render passes
+
+Requires [8.2.1](#821-validate-array-transforms-before-pass-merging).
+
 - [ ] Compile merge decisions for adjacent groups in each supported live schedule. Check attachments, clears, loads, stores, resolves, sampling, effects and synchronization. Merge only where the declared bindings guarantee compatibility. Vary draw counts, empty groups and roots on the same plan. Preserve intermediate results across intervening copies and dispatches.
-- [ ] Vary only physical grouping in the [three-pass clear and load chain](vendor/vrx/tests/support/graph_images.h). Preserve logical draw order, identities and indexed selection boundaries. In merged and separate passes, reject missing, duplicated or swapped groups and indexed/array exchanges with IDs and draw counts intact before replay.
+- [ ] Vary only physical grouping in the [three-pass clear and load chain](vendor/vrx/tests/support/graph_images.h). Preserve logical draw order, identities and indexed selection boundaries. In merged and separate passes, reject missing, duplicated or swapped groups, indexed/array exchanges and incorrect inherited transforms before unmap. Keep IDs and draw counts intact in the draw exchanges.
 - [ ] Before using [7F.2 view timings](docs/benchmarks/execution.md#live-work-and-entry-uploads), reverse scene, build and backend order. Compare five and 32 warm-ups, isolate submission spikes and confirm steady state before timing 101 frames. Retain evaluation samples and reproduction alongside originals. Keep four clearing views for culling and sharing controls.
 - [ ] Compare merged and unmerged execution on SDL GPU and Vulkan in both modes. Check full images, buffer contents, effects and retirement. Count logical groups, physical passes and attachment loads and stores. Distinguish estimated traffic from measured device bytes.
 
@@ -122,8 +138,17 @@ Report explicit VRX, frame-local graphs and reused plans separately against [bgf
 
 ### Follow-up from 8.1.3
 
-- [ ] Isolate the [10k resident and 128-producer binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame). Separate range lookup from sharing checks. Test indexing declared reads and reducing pair scans with the same coverage, overlap and pre-unmap rejection. Retain the fresh, explicit and 100k repeated-read controls and [compact tails](docs/benchmarks/reuse.md#compact-repeat).
+Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame) independently. Vary version count separately from draw count. Time [sharing and draw permissions](vendor/vrx/src/compiler/instantiate.c) separately and repeat throughput runs without the extra timers.
+
+- [ ] **128 distinct producers.** Test replacing the scan of 32,896 version pairs by checking each version against its slot and length parameter, then testing overlap only within each physical backing. Measure comparisons and binding time. Accept disjoint reservations on shared storage. Reject inconsistent translations, conflicting lengths and undeclared aliases.
+- [ ] **10k resident inputs, one emitted draw.** Test indexing declared reads by version and role at setup. Avoid repeating range checks already proved by the join. Keep exact subrange checks for restricted reads, including culled groups and reads crossing an overwrite. Measure checks per input and binding time.
+- [ ] **Verify both changes separately and together.** Repeat the [paired controls](docs/benchmarks/reuse.md#paired-frame-cost) on both backends at equal physical work. Report plan versus fresh and each versus 7I, including the fresh 100k repeated-read slowdown. Keep the explicit baseline and [compact tails](docs/benchmarks/reuse.md#compact-repeat). Require matching outputs, pre-unmap rejection, zero graph rebuilds on compatible frames and no heap allocation during binding. Compare process CPU and completed FPS against fresh recording for both regressions, since GPU time can hide CPU losses.
 - [ ] Investigate [shared-input losses against 7H.1](docs/benchmarks/reuse.md#attribution-and-limits) with identical owner order and exact selections. Isolate packet traversal and validation locality, preserve mixed and split table checks and compare CPU cost, completed rates and capacity on both backends.
+
+### Readability after 8.1
+
+- [ ] Name the scene and overlay root choices in the [Flecs example](examples/flecs_render_graph/src/graph.c) so the meaning of `show_arrows` is explicit at setup and selection. Repeat the [window and title checks](docs/benchmarks/dynamic-lists.md#window-and-title-checks) with both roots on one plan.
+- [ ] Remove duplicate layout calculations in the [recording joins](vendor/vrx/src/recording/graph.c) and give [fresh expansion](vendor/vrx/src/recording/logical.c) and [plan validation](vendor/vrx/src/compiler/instantiate.c) one definition of each packet's reads. Preserve the separate scheduling paths, [command and table equivalence](docs/benchmarks/reuse.md#counting-builds-and-checking-execution) and [scratch bounds](docs/benchmarks/reuse.md#scratch-and-retained-capacity).
 
 ### Follow-up from 7H.4
 
