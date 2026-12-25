@@ -125,6 +125,9 @@ struct vrx_upload_plan {
 	uint32_t              selection_count, selection_capacity;
 	vrx_frozen_draw_t    *draws;
 	uint32_t              draw_count, draw_capacity;
+	/* One recorded matrix per emitted graph array draw, including repeats. */
+	float (*models)[16];
+	uint32_t model_count, model_capacity;
 	/* Only the producer prefix may need a stable permutation. Compiler
 	 * tables are already the final storage suffix in both orders. */
 	uint32_t           *order;
@@ -141,6 +144,11 @@ struct vrx_upload_plan {
 	/* Active producer mappings at the corresponding source_base. */
 	uint8_t *writers[VRX_FRAME_ARENAS];
 };
+
+static inline size_t vrx_frozen_draw_capacity_bytes(const vrx_upload_plan_t *plan)
+{
+	return plan->draw_capacity * sizeof(*plan->draws) + plan->model_capacity * sizeof(*plan->models);
+}
 
 static inline bool vrx_uploads_empty(const vrx_upload_plan_t *plan)
 {

@@ -1,0 +1,8 @@
+portable backend passed
+logical declarations passed
+graph dependencies and liveness passed
+reusable plans, lifetime intervals and revision ownership passed
+ERROR: vkCreateSwapchainKHR VK_ERROR_INITIALIZATION_FAILED
+placement: tests/ids.c:278: main: Assertion `window && d && SDL_ClaimWindowForGPUDevice(d, window)' failed.
+vendor/vrx/tests/run.sh: line 43: 68777 Aborted                    (core dumped) VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1
+     68778 Done                       | tee "$build/validation.log"

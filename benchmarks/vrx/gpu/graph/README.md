@@ -53,6 +53,31 @@ and converts only the first word of each generated record into a matrix
 index. It verifies the old shader hashes after undoing that conversion
 in the indexed vertex shader. The actual shaders have separate hashes.
 
+## Array transform validation
+
+The [8.2.1 comparison](../../../../docs/benchmarks/transforms.md) measures
+the whole submit call and the validation inside it. Use the same device
+for both backends. The builder extracts the 8.1.3 control at `5c2454f`
+and compiles the working tree with the same timing code.
+
+```bash
+set -eo pipefail
+out=$(mktemp -d)
+graph=benchmarks/vrx/gpu/graph
+bash "$graph/paired.sh" "$out/paired" transforms
+python3 -B "$graph/transforms.py" "$out/paired" --run > "$out/paired/summary.csv"
+```
+
+The runner reverses the full order on even rounds and verifies the last
+image and generated vertices outside timing. To recheck the archived
+windows, work counts, memory deltas and image hashes without a GPU, run
+
+```bash
+set -eo pipefail
+data=docs/data/vrx-821/paired
+python3 -B benchmarks/vrx/gpu/graph/transforms.py "$data" | cmp - "$data/summary.csv"
+```
+
 ## Recording comparison
 
 [7I](../../../../docs/benchmarks/recording.md#reproduction) compares the

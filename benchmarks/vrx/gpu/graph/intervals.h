@@ -100,7 +100,7 @@ static size_t retained(const vrx_renderer_t *renderer)
 #elif defined(VRX_7I)
 	return bytes + vrx_graph_capacity(f);
 #else
-	return bytes + vrx_graph_capacity(f) + p->draw_capacity * sizeof(vrx_frozen_draw_t);
+	return bytes + vrx_graph_capacity(f) + vrx_frozen_draw_capacity_bytes(p);
 #endif
 }
 

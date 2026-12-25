@@ -859,8 +859,14 @@ draws inherit stride and owner from their named array and read exactly
 the selected elements. A selected copy or compute result may replace those
 bytes without changing the allocation layout or generation.
 For both kinds of graph recording the compiler freezes each emitted draw's
-geometry, counts, pipeline and material independently of T2. Submission
-checks the effective bindings, including inherited ranges, before unmapping.
+geometry, counts, pipeline and material independently of T2. For each
+emitted array draw it also copies the recorded model matrix in draw order.
+Submission checks the effective bindings, including inherited ranges and
+all 64 matrix bytes, before unmapping. A push sets the matrix for subsequent
+array draws until another push, pipeline bind or pass boundary. An omitted
+push is valid only when the inherited matrix matches the current draw
+byte for byte. Explicit frames still require a matrix but keep no graph
+draw snapshots.
 A valid slice selected for another draw cannot replace the expected slice.
 For each live graph render group the compiler freezes the cumulative number
 of indexed inputs through that group from the ordered packets. Empty and
@@ -1034,7 +1040,7 @@ order indices, useful ranges, instance ownership entries, frozen selections, pha
 plans, batch records, physical copy plans and T2 bytes. Graph frames count
 the occupied graph arena, joined arrays and name indices, live physical declarations,
 and the frozen sequence including original copy ranges, dispatch bindings and
-per-draw geometry. Setup plan storage is separate.
+per-draw geometry and array matrices. Setup plan storage is separate.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
 allocator overhead and driver memory. The [graph experiment](../../docs/benchmarks/graph.md#measurement-boundary)
 tracks concurrent analysis storage separately, including unused capacity.
@@ -1064,7 +1070,7 @@ medians taken independently need not sum to the median trial.
 |---|---|
 | `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Graph partition time includes frame-local analysis or plan binding checks, then live scheduling. Sorting includes uniqueness checks |
 | `resolve_ns`, `validate_ns` | Snapshot pinned descriptors and device capabilities. For graphs join worker names and resolve version selections. Then check packet ranges, layouts and counts in worker order before phase partitioning |
-| `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign storage and freeze ordered selections, graph geometry and group counts, then fill records |
+| `batch_ns`, `allocate_ns`, `instance_ns` | Form phase plans, assign storage and freeze ordered selections, graph geometry, array matrices and group counts, then fill records |
 | `copy_ns`, `emit_ns` | Freeze and plan physical copies, then encode all commands including material slot changes, any sizing, prefix sums, reservation, dispatch and joins |
 
 The CSV divides total packet and command bytes by input draws, emitted draws
@@ -1157,8 +1163,10 @@ pixels, final bytes, preserved gaps, copy-only submissions and same-buffer
 dependencies. The [compute fixture](tests/support/compute_images.h) reads
 between adjacent updates with no render pass, copies the shader result and
 checks a dispatch chain around a draw. It exchanges indexed and array draw
-bodies across both a dispatch and a scheduled copy, requires rejection while
-mapped and compares restored submissions with unmodified controls. The
+bodies across both a dispatch and a scheduled copy. It also swaps only
+array matrices across each overwrite and removes an update within a pass.
+It requires rejection while mapped and compares restored submissions,
+including inherited transforms, with unmodified controls. The
 [planning tests](tests/planning.c) cover empty groups, splits, combinations
 and partial inputs at group boundaries. The [window tests](tests/support/compute_window.h)
 force image loss and compare exports, increments and slot ownership with

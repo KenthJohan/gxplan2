@@ -302,7 +302,7 @@ flowchart TD
     Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     Full --> JoinPlans
     JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
-    Allocate --> Snapshot[Save indexed selections, emitted geometry and group counts]
+    Allocate --> Snapshot[Save indexed selections, emitted geometry, array matrices and group counts]
     Snapshot --> Instances[Gather into disjoint table ranges]
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
@@ -316,7 +316,7 @@ flowchart TD
     Size -->|Failure| Fail
     Write -->|Failure| Fail
     Prefix -->|Overflow or exhaustion| Fail
-    Publish --> Submit[Validate T2, geometry, coverage and group boundaries while mapped]
+    Publish --> Submit[Validate T2, geometry, effective matrices, coverage and group boundaries while mapped]
 ```
 
 | Current module under `vendor/vrx/src/` | Responsibility |
@@ -351,6 +351,7 @@ Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
   56 B per emitted graph draw   geometry | instance count | pipeline | material
+  64 B per graph array draw     model matrix in emitted array order
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
 ```
@@ -414,7 +415,7 @@ flowchart TD
     Schedule -->|No live renders| Mode
     Schedule -->|Render work| Batch[Order phases and form batches]
     Batch --> Tables[Check counts and bytes then reserve the aligned suffix once]
-    Tables --> Inputs[Retain ordered indexed inputs and cumulative counts per graph group]
+    Tables --> Inputs[Retain draw geometry, array matrices, indexed inputs and group counts]
     Inputs --> LogTables[Log each indexed table in scheduled order]
     LogTables --> Fill[Write records using assigned source spans]
     Fill --> Writers[Join all instance writers]
@@ -494,8 +495,11 @@ Before unmapping, submission checks the frozen operations independently
 against T2 and pinned resources. Render groups must match work ID, draw
 count and cumulative completed indexed inputs with no partial input.
 Compare each emitted draw's effective vertex and index slices, strides,
-counts, pipeline and material with its frozen selection. A valid address
-can select the wrong geometry across an overwrite.
+counts, pipeline and material with its frozen selection. Compare the last
+model push in the current pipeline and pass with each array draw's recorded
+matrix, including draws that inherit it. A valid address can select the
+wrong geometry across an overwrite, and the same address can be drawn with
+the wrong transform.
 [Compute checks](../vendor/vrx/README.md#compute-and-synchronization)
 cover pipeline generation, group counts and storage slices.
 

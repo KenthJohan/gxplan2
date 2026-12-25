@@ -21,13 +21,14 @@ static uint64_t process_ns(void)
 
 int main(int argc, char **argv)
 {
-	assert(argc == 3);
-	scene_t s = {0};
+	assert(argc == 3 || argc == 4);
+	bool    measure_submit = argc == 4;
+	scene_t s              = {0};
 	for (unsigned j = 0; j < SDL_arraysize(scenes); ++j)
 		if (!strcmp(argv[2], scenes[j].name))
 			s = scenes[j];
 	assert(s.name);
-	open_device(!strcmp(argv[1], "vulkan"), VRX_COMPILE_OPTIMIZED, points);
+	open_device(!strcmp(argv[1], "vulkan"), measure_submit ? atoi(argv[3]) : VRX_COMPILE_OPTIMIZED, points);
 	target_view = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 #ifdef VRX_CONTROL
 	dispatch = (vrx_dispatch_t){compute, {6, 1, 1}};
@@ -46,6 +47,7 @@ int main(int argc, char **argv)
 		FRAMES  = 101 };
 #endif
 	static timed_frame_t samples[WARM + FRAMES];
+	static uint64_t      submit[WARM + FRAMES];
 	uint64_t             start = 0, cpu = 0;
 	for (unsigned i = 0; i < WARM + FRAMES; i++) {
 		if (i == WARM) {
@@ -54,7 +56,13 @@ int main(int argc, char **argv)
 			start = SDL_GetTicksNS();
 		}
 		record(s, camera(s, i));
-		assert(vrx_renderer_end(r));
+		if (measure_submit) {
+			assert(vrx_renderer_compile(r));
+			uint64_t begin = SDL_GetTicksNS();
+			assert(vrx_renderer_submit(r));
+			submit[i] = SDL_GetTicksNS() - begin;
+		} else
+			assert(vrx_renderer_end(r));
 		samples[i] = (timed_frame_t){vrx_renderer_stats(r), intervals, prepare_ns};
 	}
 	drain();
@@ -65,8 +73,11 @@ int main(int argc, char **argv)
 #ifdef VRX_REUSE
 	vrx_plan_release(selected);
 #endif
-	for (unsigned i = 0; i < WARM + FRAMES; i++)
+	for (unsigned i = 0; i < WARM + FRAMES; i++) {
+		if (measure_submit)
+			printf("submit_ns=%" PRIu64 " ", submit[i]);
 		report(samples + i, i);
+	}
 	close_device();
 	return 0;
 }

@@ -78,8 +78,9 @@ vrx_validated_frame_t *validated)
 	const vrx_device_t   *device   = &snapshot.device;
 	const vrx_bindings_t *bindings = backend->state->bindings;
 	sampler_state_t       samplers = {0};
-	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0;
-	bool                  pass = false, pipeline = false, material = false, vertex = false, matrix = false, index = false;
+	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0, next_model = 0;
+	const uint8_t        *matrix = NULL;
+	bool                  pass = false, pipeline = false, material = false, vertex = false, index = false;
 	bool                  stored   = false;
 	size_t                draws    = 0;
 	enum { OUTSIDE,
@@ -169,7 +170,8 @@ vrx_validated_frame_t *validated)
 			stored = cmd.color.store == VRX_STORE;
 			pass   = true;
 			++passes;
-			pipeline = material = vertex = matrix = index = false;
+			matrix   = NULL;
+			pipeline = material = vertex = index = false;
 			payload_table = index_table = instance_index_offset = false;
 			break;
 		}
@@ -200,7 +202,8 @@ vrx_validated_frame_t *validated)
 				owner       = (vrx_owner_cache_t){0};
 				samplers    = (sampler_state_t){0};
 				layout      = 0;
-				material = vertex = matrix = index = false;
+				matrix      = NULL;
+				material = vertex = index = false;
 				payload_table = index_table = instance_index_offset = false;
 			} else {
 				vrx_material_views_t views;
@@ -274,7 +277,7 @@ vrx_validated_frame_t *validated)
 				goto invalid;
 			layout = op.op;
 			++result.uniform_count;
-			matrix = true;
+			matrix = data + offsetof(vrx_t2cmd_model_matrix_t, matrix);
 			break;
 		case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
 		case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET: {
@@ -316,6 +319,12 @@ vrx_validated_frame_t *validated)
 				if (pipeline_id != expected->pipeline || samplers.current != expected->material ||
 				    cmd.instance_count != expected->instances || !vrx_same_geometry(&actual, &expected->geometry))
 					return "Invalid VRX graph draw selection";
+				if (op.op == VRX_T2OP_DRAW_ARRAY) {
+					/* Consume a recorded model per draw, even when T2 reuses a push. */
+					if (next_model == plan->model_count || memcmp(matrix, plan->models[next_model], sizeof(*plan->models)))
+						return "Invalid VRX graph array model matrix";
+					++next_model;
+				}
 			}
 			if (op.op == VRX_T2OP_DRAW_INDEXED) {
 				/* Each indexed draw consumes its own compiler reservation.
@@ -357,7 +366,7 @@ vrx_validated_frame_t *validated)
 		}
 	}
 	if (pass || copy || passes != plan->render_count || selection != plan->selection_count ||
-	    next_draw != plan->draw_count || operation != plan->operation_count ||
+	    next_draw != plan->draw_count || next_model != plan->model_count || operation != plan->operation_count ||
 	    next_upload != plan->used.count || next_table != plan->used.count)
 		goto invalid;
 	result.renders = passes != 0;

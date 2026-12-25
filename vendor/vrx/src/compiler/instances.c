@@ -1,5 +1,6 @@
 #include "plan.h"
 #include <stdlib.h>
+#include <string.h>
 
 /* Walk the ordered inputs independently of batch cuts and generated records. */
 static void freeze_selections(const vrx_phase_plan_t *phase, vrx_upload_plan_t *plan)
@@ -41,6 +42,18 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 		plan->draws         = p;
 		plan->draw_capacity = draws;
 	}
+	/* Every emitted indexed draw owns one table, even after splitting or
+	 * combining inputs. Only the remaining draws need inline models. */
+	size_t arrays = draws - plan->table_count;
+	if (arrays > plan->model_capacity) {
+		if (arrays > SIZE_MAX / sizeof(*plan->models))
+			return false;
+		void *p = realloc(plan->models, arrays * sizeof(*plan->models));
+		if (!p)
+			return false;
+		plan->models         = p;
+		plan->model_capacity = arrays;
+	}
 	/* Graph lowering assigns one ordered phase per live render group.
 	 * Publish both counts even when the group has no indexed inputs. */
 	uint32_t phase = 0;
@@ -55,6 +68,10 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 			const vrx_batch_t  *batch       = p->batches + j;
 			const vrx_packet_t *packet      = p->entries[batch->first].packet;
 			plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};
+			if (packet->tag == VRX_ARRAY) {
+				const vrx_gcmd_array_t *array = vrx_payload(packet);
+				memcpy(plan->models[plan->model_count++], array->model_matrix, sizeof(array->model_matrix));
+			}
 		}
 		op->render.draws         = p->used;
 		op->render.selection_end = plan->selection_count;

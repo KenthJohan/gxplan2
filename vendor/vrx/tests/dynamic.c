@@ -3,7 +3,43 @@
 #include "test_gpu.h"
 #include "../src/backend/internal.h"
 #include "../src/recording/packet.h"
+#include <stdlib.h>
 #include <string.h>
+
+/* Flip the sign bit of each element in turn, including +0 -> -0.
+ * The original list must remain valid for the same mapped generation. */
+static void check_matrix_bytes(vrx_backend_t *b, const vrx_t2cmd_list_t *list)
+{
+	vrx_t2cmd_list_t changed = *list;
+	uint8_t         *bytes   = malloc(list->head);
+	assert(bytes);
+	memcpy(bytes, list->buffer, list->head);
+	changed.buffer = bytes;
+	size_t pos     = 0;
+	for (;;) {
+		uint32_t op;
+		assert(pos + sizeof(op) <= list->head);
+		memcpy(&op, bytes + pos, sizeof(op));
+		size_t size = vrx_t2_op_size(op);
+		assert(size && size <= list->head - pos);
+		if (op == VRX_T2OP_PUSH_MODEL_MATRIX)
+			break;
+		pos += size;
+	}
+	unsigned slot = b->state->slot, fences = gpu.fences;
+	void    *mapping = b->ring.mapped_base;
+	for (unsigned i = 0; i < 16; ++i) {
+		size_t   at = pos + offsetof(vrx_t2cmd_model_matrix_t, matrix) + i * sizeof(float);
+		uint32_t bits;
+		memcpy(&bits, bytes + at, sizeof(bits));
+		bits ^= UINT32_C(0x80000000);
+		memcpy(bytes + at, &bits, sizeof(bits));
+		assert(!vrx_backend_submit(b, &changed) && strstr(SDL_GetError(), "graph array model matrix"));
+		assert(mapping && b->ring.mapped_base == mapping && b->state->slot == slot && gpu.fences == fences);
+		memcpy(bytes + at, list->buffer + at, sizeof(bits));
+	}
+	free(bytes);
+}
 
 /* Compare T2 for the same resident bindings. No upload or generated ID
  * changes between the two recordings. Workers append to the same group. */
@@ -77,7 +113,9 @@ static void lists(void)
 				unsigned          calls = pool.calls;
 				assert(reusable ? vrx_frame_compile_parallel(&l.frame, list, mode, &pool.executor) : vrx_frame_compile(&l.frame, list, mode));
 				assert(list->stats.input_draws == l.count && list->stats.emitted_draws == l.count && list->stats.live_groups == 1);
-				assert(b.ring.uploads->draw_count == l.count);
+				assert(b.ring.uploads->draw_count == l.count && b.ring.uploads->model_count == l.count);
+				if (l.count == 1)
+					check_matrix_bytes(&b, list);
 				if (reusable) {
 					if (l.count == PEAK)
 						assert(pool.calls >= calls + 3); /* Validation and both emission stages. */

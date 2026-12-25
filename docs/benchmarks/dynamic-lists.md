@@ -82,8 +82,8 @@ recording and plan reuse in reference and optimized modes.
   reference while both readbacks matched the final 24 B of vertex data.
 
 This isolates a gap in corruption detection. The probes did not observe
-incorrect compiler output or measure performance. Permanent regression
-coverage and SDL GPU verification belong to [8.2.1](../../TODO.md#821-validate-array-transforms-before-pass-merging).
+incorrect compiler output or measure performance. [8.2.1](transforms.md#rejection-and-retry)
+adds permanent regression coverage on SDL GPU and native Vulkan.
 
 ## Window and title checks
 

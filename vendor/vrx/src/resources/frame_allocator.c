@@ -57,6 +57,7 @@ bool vrx_gring_allocator_init(vrx_gring_allocator_t *ring, const vrx_frame_limit
 void vrx_gring_allocator_fini(vrx_gring_allocator_t *ring)
 {
 	if (ring->uploads) {
+		free(ring->uploads->models);
 		free(ring->uploads->draws);
 		free(ring->uploads->selections);
 		free(ring->uploads->operations);

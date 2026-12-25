@@ -6,6 +6,7 @@ out=$(realpath "${1:?Supply a fresh build directory}")
 mkdir "$out"
 versions=(before after)
 if [[ ${2:-} == reuse ]]; then versions=(7h 7i current); fi
+if [[ ${2:-} == transforms ]]; then versions=(control current); fi
 probe=$PWD/benchmarks/vrx/gpu
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 cc -O2 -Wall -Wextra -Werror -fPIC -shared benchmarks/support/gpu/vrx_gpu_time.c -o "$out/timing.so"
@@ -18,6 +19,7 @@ build_version() (
     case $version in
         before|7h) revision=92c15e2; flags+=(-DVRX_CONTROL); expand=vrx_logical_build ;;
         after|7i) revision=11be242; flags+=(-DVRX_7I) ;;
+        control) revision=5c2454f; flags+=(-DVRX_REUSE) ;;
         current) flags+=(-DVRX_REUSE) ;;
     esac
     if [[ -n $revision ]]; then
@@ -28,7 +30,7 @@ build_version() (
     # Link probes require separate caller and callee objects.
     lib=vendor/vrx/src
     common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,vrx_execution_build,"$expand"})
-    if [[ -z $revision ]]; then
+    if [[ $version == current || $version == control ]]; then
         common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,vrx_logical_build,vrx_instantiate})
     fi
     cc "${flags[@]}" -r "${common[@]}" "$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$out/$version.o"
@@ -48,6 +50,11 @@ build_version() (
     sed -n '/^static float camera(/,/^}/p' "$graph/run.c" >> "$build/run.c"
     grep -q '^prepare_ns =' "$build/run.c"
     cp "$probe/graph/timing.c" "$build"
+    if [[ ${2:-} == transforms ]]; then
+        # Use each revision's retained-capacity calculation with the same clocks.
+        cc "${flags[@]}" -I"$build" -I"$graph" "$build/timing.c" "${common[@]}" -o "$out/resident-$version"
+        exit 0
+    fi
     build_compact() {
         local source=$1 name=$2
         cc "${flags[@]}" -DVRX_PAIRED -DSTRIDE=16 -I"$source" -I"$HOME/bake3/include/flecs" "$probe/asteroids/timing.c" "$source"/*.c \

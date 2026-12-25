@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.2.1 Validate array transforms before pass merging
+
+Verified 2026-12-25 in the working tree following `5c2454f`. [Draw contract](vendor/vrx/README.md#draw-contract) · [Rejection and retry](docs/benchmarks/transforms.md#rejection-and-retry) · [Submission cost](docs/benchmarks/transforms.md#submission-cost) · [Shared checks](docs/benchmarks/transforms.md#shared-checks)
+
+Fresh graphs and reused plans in both modes on SDL GPU and native Vulkan checked each effective array matrix against its independently recorded value. Matrix-only swaps across a copy or dispatch with identical geometry and a missing update within one pass failed before unmap with the same slot and no submission. Restoring the commands permitted retry and matched the full reference image and buffer. Valid inherited matrices passed.
+
+Against 8.1.3, the check retained 64 B more per emitted array draw. With 100k repeats on RTX, paired median submission grew by 1.79–2.23 ns per draw. [Repeated-value storage](TODO.md#follow-up-from-821) remains open. Merging stays disabled pending [8.2.2](TODO.md#822-merge-compatible-render-passes).
+
 ## 8.1 Execution plans and lifetime analysis
 
 Verified 2026-12-24 through [8.1.3](#813-verify-reuse-and-measure-frame-cost) on `3d1ddb0` with the verification probes in this change. [Contracts](vendor/vrx/README.md#reusable-execution-plans) · [Shared checks](docs/benchmarks/reuse.md#shared-checks)

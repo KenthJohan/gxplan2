@@ -68,6 +68,32 @@ static vrx_execution_plan_t *overwrite_plan(bool copy)
 	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = SDL_arraysize(versions), .buffers = rules, .buffer_count = SDL_arraysize(rules), .work = work, .work_count = SDL_arraysize(work), .passes = &pass, .pass_count = 1, .edges = &edge, .edge_count = 1, .choices = &set, .choice_count = 1});
 }
 
+/* A rejected list must never reach the native queue, even temporarily. */
+static vrx_submission_t unexpected_submit(const vrx_backend_t *backend, const vrx_validated_frame_t *frame)
+{
+	(void)backend;
+	(void)frame;
+	abort();
+}
+
+static void reject_overwrite(vrx_renderer_t *r, const uint8_t *bytes, size_t size)
+{
+	vrx_backend_state_t     *state  = r->backend.state;
+	const vrx_backend_ops_t *native = state->ops;
+	vrx_backend_ops_t        ops    = *native;
+	ops.submit                      = unexpected_submit;
+	state->ops                      = &ops;
+	vrx_t2cmd_list_t saved          = r->commands;
+	r->commands.buffer              = bytes;
+	r->commands.head                = size;
+	uint8_t *mapping                = r->backend.ring.mapped_base;
+	unsigned slot                   = state->slot;
+	assert(mapping && !vrx_renderer_submit(r) && r->backend.outcome == VRX_FRAME_FAILED);
+	assert(r->backend.ring.mapped_base == mapping && state->slot == slot && !state->pending[slot]);
+	r->commands = saved;
+	state->ops  = native;
+}
+
 /* Exchange only the two draw bodies. Copy the intervening pass boundaries
  * and overwrite verbatim, even when the binding sequences differ in size. */
 static void reject_exchange(vrx_renderer_t *r, vrx_t2op_t overwrite)
@@ -112,12 +138,7 @@ static void reject_exchange(vrx_renderer_t *r, vrx_t2op_t overwrite)
 	memcpy(swapped + start[0] + second, bytes + end[0], start[1] - end[0]);
 	memcpy(swapped + end[1] - first, bytes + start[0], first);
 	memcpy(swapped + end[1], bytes + end[1], list->head - end[1]);
-	uint8_t *mapping = r->backend.ring.mapped_base;
-	unsigned slot    = r->backend.state->slot;
-	list->buffer     = swapped;
-	assert(!vrx_renderer_submit(r));
-	assert(mapping && r->backend.ring.mapped_base == mapping && r->backend.state->slot == slot);
-	assert(!r->backend.state->pending[slot]);
+	reject_overwrite(r, swapped, list->head);
 	/* Separately exchange the work IDs and just the two valid offsets.
 	 * Both slices still cover three complete vertices in the same upload. */
 	for (unsigned test = 0; test < 2; ++test) {
@@ -126,12 +147,10 @@ static void reject_exchange(vrx_renderer_t *r, vrx_t2op_t overwrite)
 		assert(memcmp(bytes + field[0], bytes + field[1], 4));
 		memcpy(swapped + field[0], bytes + field[1], 4);
 		memcpy(swapped + field[1], bytes + field[0], 4);
-		assert(!vrx_renderer_submit(r));
+		reject_overwrite(r, swapped, list->head);
 		if (test)
 			assert(strstr(SDL_GetError(), "graph draw selection"));
-		assert(r->backend.ring.mapped_base == mapping && r->backend.state->slot == slot && !r->backend.state->pending[slot]);
 	}
-	list->buffer = bytes;
 	free(swapped);
 }
 
@@ -205,6 +224,165 @@ vrx_compute_handle_t pipeline, bool copy, bool exchange, vrx_execution_plan_t *p
 	}
 }
 
+/* Both groups bind the same three vertices. The overwrite changes only
+ * their row, so neither the address nor the final bytes identify a draw. */
+static vrx_execution_plan_t *array_overwrite_plan(bool copy)
+{
+	vrx_version_t versions[]           = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_buffer(2, 1, 24, VRX_PRODUCED),
+	          plan_buffer(3, 3, 24, VRX_IMPORTED_INITIALIZED), plan_image(4, 4, VRX_IMPORTED_INITIALIZED),
+	          plan_image(5, 5, VRX_PRODUCED), plan_image(6, 5, VRX_PRODUCED)};
+	versions[1].previous               = 1;
+	const vrx_plan_buffer_t   rules[]  = {{1, {0, 8, 4}, 0}, {2, {0, 8, 4}, 0}};
+	const vrx_attachment_t    colors[] = {plan_color(0, 5), plan_color(5, 6)};
+	const vrx_render_group_t  render[] = {{.attachments = colors, .attachment_count = 1}, {.attachments = colors + 1, .attachment_count = 1}};
+	const vrx_access_t        before[] = {plan_read(1, VRX_ACCESS_VERTEX), plan_read(4, VRX_ACCESS_SAMPLED)};
+	const vrx_access_t        after[]  = {plan_read(2, VRX_ACCESS_VERTEX), plan_read(4, VRX_ACCESS_SAMPLED)};
+	const vrx_access_t        write[]  = {plan_device(3, copy, VRX_READ), plan_device(2, copy, VRX_WRITE)};
+	const vrx_work_t          work[]   = {{.id = 8, .render = render, .accesses = before, .access_count = 2},
+	           {.id = 12, .render = render + 1, .accesses = after, .access_count = 2},
+	           {.id = 1, .kind = copy ? VRX_WORK_COPY : VRX_WORK_COMPUTE, .accesses = write, .access_count = 2}};
+	const vrx_logical_phase_t phase    = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){8, 12}, 2};
+	const vrx_logical_pass_t  pass     = {1, &phase, 1};
+	const vrx_root_t          roots[]  = {{VRX_ROOT_EXPORT, 6}, {VRX_ROOT_READBACK, 2}};
+	const vrx_root_set_t      set      = {roots, 2};
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = SDL_arraysize(versions), .buffers = rules, .buffer_count = SDL_arraysize(rules), .work = work, .work_count = SDL_arraysize(work), .passes = &pass, .pass_count = 1, .choices = &set, .choice_count = 1});
+}
+
+static void reject_models(vrx_renderer_t *r, bool copy, bool repeated)
+{
+	const vrx_t2cmd_list_t *list  = &r->commands;
+	const uint8_t          *bytes = list->buffer;
+	size_t                  pushes[3];
+	unsigned                models = 0, draws = 0, groups = 0, writes = 0, bindings = 0;
+	vrx_t2cmd_bind_buffer_t vertex = {0};
+	for (size_t pos = 0; pos < list->head;) {
+		uint32_t op;
+		memcpy(&op, bytes + pos, sizeof op);
+		size_t size = vrx_t2_op_size(op);
+		assert(size && size <= list->head - pos);
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
+			vrx_t2cmd_graph_pass_t pass;
+			memcpy(&pass, bytes + pos, sizeof pass);
+			assert(groups < 2 && pass.work == (groups ? 12u : 8u) && writes == groups);
+		} else if (op == VRX_T2OP_BIND_VERTEX_BUFFER) {
+			vrx_t2cmd_bind_buffer_t cmd;
+			memcpy(&cmd, bytes + pos, sizeof cmd);
+			assert(bindings++ == groups && cmd.element_size == 8);
+			if (groups)
+				assert(cmd.slice.buffer.id == vertex.slice.buffer.id && cmd.slice.byte_offset == vertex.slice.byte_offset && cmd.slice.byte_size == vertex.slice.byte_size);
+			vertex = cmd;
+		} else if (op == VRX_T2OP_PUSH_MODEL_MATRIX) {
+			assert(models < SDL_arraysize(pushes));
+			pushes[models++] = pos;
+		} else if (op == VRX_T2OP_DRAW_ARRAY) {
+			++draws;
+			/* The third draw of the long group must inherit the second push. */
+			assert(models == draws - (repeated && draws >= 3));
+		} else if (op == VRX_T2OP_END_RENDER_PASS) {
+			assert(draws == groups + (repeated ? 3u : 1u));
+			++groups;
+		} else if (op == VRX_T2OP_DISPATCH || op == VRX_T2OP_COPY_BUFFER) {
+			assert(groups == 1 && op == (copy ? VRX_T2OP_COPY_BUFFER : VRX_T2OP_DISPATCH));
+			++writes;
+		}
+		pos += size;
+	}
+	assert(groups == 2 && writes == 1 && bindings == 2 && models == 2u + repeated);
+	uint8_t *changed = malloc(list->head);
+	assert(changed);
+	if (repeated) {
+		/* Delete the update, leaving a valid but stale matrix in effect. */
+		size_t skip = pushes[1] + sizeof(vrx_t2cmd_model_matrix_t);
+		memcpy(changed, bytes, pushes[1]);
+		memcpy(changed + pushes[1], bytes + skip, list->head - skip);
+		reject_overwrite(r, changed, list->head - sizeof(vrx_t2cmd_model_matrix_t));
+	} else {
+		size_t a = pushes[0] + offsetof(vrx_t2cmd_model_matrix_t, matrix);
+		size_t b = pushes[1] + offsetof(vrx_t2cmd_model_matrix_t, matrix);
+		size_t n = sizeof(float[16]);
+		assert(memcmp(bytes + a, bytes + b, n));
+		memcpy(changed, bytes, list->head);
+		memcpy(changed + a, bytes + b, n);
+		memcpy(changed + b, bytes + a, n);
+		reject_overwrite(r, changed, list->head);
+	}
+	assert(strstr(SDL_GetError(), "graph array model matrix"));
+	free(changed);
+}
+
+static void array_overwrite(vrx_renderer_t *r, vrx_graph_bindings_t bindings, vrx_compute_handle_t pipeline,
+SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, bool copy)
+{
+	const float           rows[][6] = {{0, 0, 1, 0, 2, 0}, {0, 1, 1, 1, 2, 1}};
+	vrx_execution_plan_t *plan      = array_overwrite_plan(copy);
+	assert(plan);
+	vrx_material_views_t red_pair;
+	assert(vrx_renderer_material_views(r, bindings.material, &red_pair));
+	uint8_t reference[BYTES];
+	for (unsigned i = 0; i < 8; ++i) {
+		bool                corrupt = i & 1, repeated = i & 2, reuse = i & 4;
+		vrx_buffer_handle_t vertices, source;
+		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){24, VRX_BUFFER_VERTEX | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, rows[0], &vertices));
+		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){24, VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, rows[1], &source));
+		vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+		vrx_encoder_t      e     = reuse ? vrx_plan_begin(r, plan, 0, color) : vrx_graph_begin(r, color);
+		assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = vertices, .count = 3, .stride = 8, .origin = VRX_IMPORTED_INITIALIZED}));
+		assert(vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){source, 0, 24}, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_texture(e, 4, red_pair.views[0]));
+		if (reuse) {
+			if (!copy)
+				assert(vrx_plan_dispatch(e, 1, (vrx_dispatch_t){pipeline, {6, 1, 1}}));
+		} else {
+			assert(vrx_graph_replace(e, 2, 1));
+			if (copy)
+				assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 3, .destination = 2}));
+			else
+				assert(vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = 1, .pipeline = pipeline, .groups = {6, 1, 1}, .reads = {3}, .writes = {2}}));
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 8, .color = {.output = 5, .clear = {0, 0, 1, 1}}}));
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 12, .color = {.load = VRX_LOAD, .input = 5, .output = 6}}));
+			const vrx_logical_phase_t phase = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){8, 12}, 2};
+			assert(vrx_graph_pass(e, (vrx_logical_pass_t){1, &phase, 1}));
+			assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 6) && vrx_graph_root(e, VRX_ROOT_READBACK, 2));
+		}
+		vrx_graph_array_t draw = {.id = 8, .bindings = bindings, .vertices = 1, .model = VRX_IDENTITY_MATRIX, .instance_count = 2};
+		if (repeated) {
+			draw.model[5] = 2;
+			assert(vrx_graph_draw_array(e, &draw));
+			draw.model[5] = 1;
+			++draw.bindings.sequence;
+			assert(vrx_graph_draw_array(e, &draw));
+			++draw.bindings.sequence;
+		}
+		assert(vrx_graph_draw_array(e, &draw));
+		draw.id       = 12;
+		draw.vertices = 2;
+		draw.model[5] = 2;
+		++draw.bindings.sequence;
+		assert(vrx_graph_draw_array(e, &draw));
+		assert(vrx_renderer_compile(r));
+		if (corrupt)
+			reject_models(r, copy, repeated);
+		assert(vrx_renderer_submit(r));
+		check_bytes(r, device, download, (vrx_buffer_slice_t){vertices, 0, 24}, rows[1]);
+		uint8_t pixels[BYTES];
+		if (device)
+			download_sdl(device, target, download, pixels);
+		else
+			test_download(&images, pixels);
+		if (!i) {
+			/* The ID shader makes row zero yellow and row one red. */
+			memcpy(reference, expected, BYTES);
+			for (unsigned p = 0; p < SIDE * 22; ++p)
+				memcpy(reference + 4 * p, (uint8_t[]){0, 0, 255, 255}, 4);
+			for (unsigned p = SIDE * 22; p < SIDE * 42; ++p)
+				reference[4 * p + 1] = 0;
+		}
+		assert(!memcmp(reference, pixels, BYTES));
+		assert(vrx_renderer_release_buffer(r, vertices) && vrx_renderer_release_buffer(r, source));
+	}
+	vrx_plan_release(plan);
+}
+
 static void compute_images(vrx_renderer_t *r, vrx_render_draw_t draw, vrx_pipeline_handle_t array,
 SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 {
@@ -215,8 +393,11 @@ SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 		for (unsigned i = 0; i < 4; ++i) {
 			vrx_compute_handle_t pipeline;
 			assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){buffer_code, sizeof(buffer_code), 1, 1}, &pipeline));
-			if (!copy && !i)
-				compute_updates(r, device, download, pipeline);
+			if (!i) {
+				if (!copy)
+					compute_updates(r, device, download, pipeline);
+				array_overwrite(r, (vrx_graph_bindings_t){.pipeline = array, .material = draw.material, .samples = (vrx_version_id_t[]){4, 4}, .sample_count = 2}, pipeline, device, target, download, copy);
+			}
 			overwrite_frame(r, draw, array, device, target, download, pipeline, copy, i % 2, i >= 2 ? plan : NULL, i ? restored : control);
 			if (i)
 				assert(!memcmp(control, restored, BYTES));
