@@ -4,6 +4,7 @@ import gzip
 import os
 import subprocess
 import sys
+import tempfile
 from hashlib import sha256
 from itertools import product
 from math import ceil
@@ -27,6 +28,8 @@ if REUSE:
     TIMES += ("bind_ns", *STAGES)
 SPACE = ("allocations", "peak_requested_B", "temporary_B", "plan_B")
 REPEAT = "--vulkan-repeat" in sys.argv[2:]
+ISOLATE = "--binding" in sys.argv[2:]
+PLANS = ("old", "pairs", "slots", "reads", "plan") if ISOLATE else ("plan",)
 COMPACT = "--compact-repeat" in sys.argv[2:]
 
 
@@ -40,6 +43,15 @@ def cases() -> Iterator[Case]:
                                "resident", "explicit", "reads", "unique")
                  for version in ("7h", "7i", "fresh", "plan")
                  if (scene, version) != ("explicit", "plan")]
+    if ISOLATE:
+        require(REUSE, "binding requires --reuse")
+        order = [(api, scene, version)
+                 for api in ("sdl", "vulkan")
+                 for scene in ("96-scene", "96-overlay", "512-scene", "512-overlay",
+                               "resident", "explicit", "reads", "unique")
+                 for version in ("7i", "fresh", *PLANS)
+                 if version not in PLANS or scene != "explicit" and
+                 (version != "pairs" or scene == "unique")]
     if REPEAT:
         order = [item for item in order if item[0] == "vulkan" and item[1] in ("96-overlay", "512-scene")]
     if COMPACT:
@@ -85,24 +97,27 @@ def execute(root: Path, key: Case, space: bool) -> tuple[str, list[str]]:
     env = dict(os.environ, VK_ADD_LAYER_PATH=str(root), VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing",
                SDL_VIDEO_DRIVER="x11")
     env.pop("VRX_USE_PLAN", None)
-    if version == "plan":
+    if version in PLANS:
         env["VRX_USE_PLAN"] = "1"
     suffix = "-space" if space else ""
     if "-" not in scene:
         binary = "current" if version in ("fresh", "plan") else version
         cmd = [str(root / f"resident-{binary}{suffix}"), api, scene]
-        pixels = root / scene
+        pixels = scene
     else:
         binary = "current" if version == "plan" else version
         cmd = [str(root / f"asteroids-{binary}{suffix}"), "--frames", "1"]
         if api == "vulkan":
             cmd.append("--vulkan")
-        pixels = root / "last.bgra"
+        pixels = "last.bgra"
         keys = " " + "+" * ((int(scene.split("-")[0]) - 96) // 16)
-        env.update(KEYS=keys + ("v" if scene.endswith("scene") else ""), CAPTURE=str(pixels),
+        env.update(KEYS=keys + ("v" if scene.endswith("scene") else ""), CAPTURE=pixels,
                    FRAMES=str(1 if space else n))
-    lines = subprocess.check_output(cmd, cwd=root, env=env, text=True).splitlines()
-    require(sha256(pixels.read_bytes()).hexdigest() == digest, key)
+    # A scene and a build variant can have the same name. Require a new
+    # capture for each process, separate from the compiler source trees.
+    with tempfile.TemporaryDirectory() as work:
+        lines = subprocess.check_output(cmd, cwd=work, env=env, text=True).splitlines()
+        require(sha256((Path(work) / pixels).read_bytes()).hexdigest() == digest, key)
     require(lines[0].startswith("timestamp_device="), key)
     return lines[0].split("=", 1)[1], lines[1:]
 
@@ -116,7 +131,7 @@ def memory(root: Path) -> None:
             if repeat != 1:
                 break
             _, lines = execute(root, key, True)
-            for stage in (("setup", "frame") if version == "plan" else ("frame",)):
+            for stage in (("setup", "frame") if version in PLANS else ("frame",)):
                 sizes = fields(lines.pop(0))
                 writer.writerow([api, scene, version, stage, *(sizes[k] for k in SPACE)])
             require(len(lines) == 3, key)
@@ -156,7 +171,7 @@ def check_memory(root: Path) -> None:
             repeat, api, scene, version = key
             if repeat != 1:
                 break
-            for stage in (("setup", "frame") if version == "plan" else ("frame",)):
+            for stage in (("setup", "frame") if version in PLANS else ("frame",)):
                 r = next(rows)
                 require([r[k] for k in ("api", "scene", "version", "stage")] == [api, scene, version, stage], key)
                 sizes = [int(r[k]) for k in SPACE]
@@ -164,7 +179,7 @@ def check_memory(root: Path) -> None:
                 count, peak, temp, plan = sizes
                 if stage == "setup":
                     require(count > 0 and min(temp, plan) > 0 and max(temp, plan) <= peak <= temp + plan, key)
-                elif scene == "explicit" or version == "plan":
+                elif scene == "explicit" or version in PLANS:
                     require(sizes == [0]*4, key)
                 else:
                     require(count > 0 and peak == temp > 0 and plan == 0, key)
@@ -191,7 +206,7 @@ def check(root: Path) -> None:
             retained = int(window["retained_B"])
             if REUSE:
                 build, expand, project, lifetime, count, schedules = (int(window[k]) for k in BUILD)
-                if version == "plan":
+                if version in PLANS:
                     require(build >= expand + project and expand > 0 and project >= lifetime > 0 and
                             count == 1 and schedules == (2 if "-" in scene else 1), key)
                 else:
@@ -205,9 +220,9 @@ def check(root: Path) -> None:
                 require(a["peak_B"] > 0 and retained > 0 and a["gpu_ns"] > 0 and a["record_ns"] > 0, key)
                 require(all(a[k] >= 0 for k in TIMES), key)
                 require(a["compile_ns"] >= sum(a[k] for k in PLANNING), key)
-                require((a["expand_ns"] > 0) == (a["schedule_ns"] > 0) == (scene != "explicit" and version != "plan"), key)
+                require((a["expand_ns"] > 0) == (a["schedule_ns"] > 0) == (scene != "explicit" and version not in PLANS), key)
                 if REUSE:
-                    require((a["bind_ns"] > 0) == (version == "plan"), key)
+                    require((a["bind_ns"] > 0) == (version in PLANS), key)
                     require(a["partition_ns"] >= a["bind_ns"] + a["schedule_ns"] + a["expand_ns"], key)
                     require(a["compile_ns"] >= a["resolve_ns"] + a["validate_ns"] + sum(a[k] for k in STAGES), key)
                 require(a["frame_ns"] >= sum(a[k] for k in ("extract_ns", "record_ns", "compile_ns", "validation_ns")), key)

@@ -1,4 +1,6 @@
 /* Compile against each revision's own workload. Keep inspection outside timing. */
+#define _GNU_SOURCE
+#include <sys/resource.h>
 #include <stdint.h>
 static uint64_t prepare_ns;
 #include "run.c"
@@ -49,9 +51,11 @@ int main(int argc, char **argv)
 	static timed_frame_t samples[WARM + FRAMES];
 	static uint64_t      submit[WARM + FRAMES];
 	uint64_t             start = 0, cpu = 0;
+	struct rusage        before, after;
 	for (unsigned i = 0; i < WARM + FRAMES; i++) {
 		if (i == WARM) {
 			drain();
+			assert(!getrusage(RUSAGE_THREAD, &before));
 			cpu   = process_ns();
 			start = SDL_GetTicksNS();
 		}
@@ -68,6 +72,8 @@ int main(int argc, char **argv)
 	drain();
 	uint64_t elapsed = SDL_GetTicksNS() - start;
 	cpu              = process_ns() - cpu;
+	assert(!getrusage(RUSAGE_THREAD, &after));
+	printf("minor_faults=%ld ", after.ru_minflt - before.ru_minflt);
 	verify_output(s, camera(s, WARM + FRAMES - 1));
 	window_stats(r, elapsed, cpu);
 #ifdef VRX_REUSE

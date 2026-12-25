@@ -6,6 +6,7 @@ out=$(realpath "${1:?Supply a fresh build directory}")
 mkdir "$out"
 versions=(before after)
 if [[ ${2:-} == reuse ]]; then versions=(7h 7i current); fi
+if [[ ${2:-} == binding ]]; then versions=(7i old pairs slots reads current); fi
 if [[ ${2:-} == transforms ]]; then versions=(control current); fi
 layer=()
 if [[ ${2:-} == passes ]]; then
@@ -25,7 +26,7 @@ build_version() (
         before|7h) revision=92c15e2; flags+=(-DVRX_CONTROL); expand=vrx_logical_build ;;
         after|7i) revision=11be242; flags+=(-DVRX_7I) ;;
         control) revision=5c2454f; flags+=(-DVRX_REUSE) ;;
-        current) flags+=(-DVRX_REUSE) ;;
+        current|old|pairs|slots|reads) flags+=(-DVRX_REUSE) ;;
         previous) revision=a65949f; flags+=(-DVRX_821) ;;
         separate) flags+=(-DVRX_SEPARATE_PASSES) ;;
     esac
@@ -39,10 +40,27 @@ build_version() (
     lib=vendor/vrx/src
     common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,vrx_execution_build,"$expand"})
     if [[ ${2:-} == passes ]]; then flags+=(-DVRX_REUSE -DVRX_BENCH_PASSES); fi
-    if [[ $version == current || $version == control || ${2:-} == passes ]]; then
+    if [[ $version != 7i && ${2:-} == binding || $version == current || $version == control || ${2:-} == passes ]]; then
         common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,vrx_logical_build,vrx_instantiate})
     fi
-    cc "${flags[@]}" -r "${common[@]}" "$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$out/$version.o"
+    sources=("$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c})
+    if [[ ${2:-} == binding && $version != 7i ]]; then
+        dir="$out/$version"
+        mkdir "$dir"
+        python3 -B "$graph/variants.py" "$dir" "$version"
+        flags+=(-I"$lib/compiler")
+        # Replace just these two translation units, leaving the renderer intact.
+        units=()
+        for file in "${sources[@]}"; do
+            if [[ $file != "$lib/compiler/execution.c" && $file != "$lib/compiler/instantiate.c" ]]; then units+=("$file"); fi
+        done
+        cc "${flags[@]}" -r "${common[@]}" "${units[@]}" "$dir/execution.c" -o "$dir/common.o"
+        cc "${flags[@]}" -r "${common[@]}" "$dir/common.o" "$dir/instantiate.c" -o "$out/$version.o"
+        cc "${flags[@]}" -r "${common[@]}" "$dir/common.o" "$dir/diagnostic.c" -o "$dir/diagnostic.o"
+        diagnostic=("${common[@]}" "$dir/diagnostic.o" "${libs[@]}" -lm)
+    else
+        cc "${flags[@]}" -r "${common[@]}" "${sources[@]}" -o "$out/$version.o"
+    fi
     common+=("$out/$version.o" "${libs[@]}" -lm)
     build="$out/graph-$version"
     mkdir "$build"
@@ -65,6 +83,9 @@ build_version() (
         cc "${flags[@]}" -I"$build" -I"$graph" "$build/timing.c" "${common[@]}" -o "$out/resident-$version"
         exit 0
     fi
+    if [[ ${2:-} == binding && $version != 7i ]]; then
+        cc "${flags[@]}" -I"$build" -I"$probe/graph" "$build/timing.c" "${diagnostic[@]}" -o "$out/probe-$version"
+    fi
     build_compact() {
         local source=$1 name=$2
         cc "${flags[@]}" -DVRX_PAIRED -DSTRIDE=16 -I"$source" -I"$HOME/bake3/include/flecs" "$probe/asteroids/timing.c" "$source"/*.c \
@@ -79,7 +100,7 @@ build_version() (
         cc "${flags[@]}" -I"$build" -I"$probe/graph" "$build/timing.c" "${common[@]}" -o "$out/resident-$version$suffix"
         build_compact "$app" "$version$suffix"
         if [[ $version == current ]]; then build_compact "$out/7i/$app" "fresh$suffix"; fi
-        if [[ ${2:-} != reuse ]]; then break; fi
+        if [[ ${2:-} != reuse && ${2:-} != binding ]]; then break; fi
     done
 )
 for version in "${versions[@]}"; do build_version "$version" "${2:-}"; done

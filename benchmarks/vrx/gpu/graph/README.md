@@ -252,3 +252,41 @@ effects or roots. An empty compile has no GPU sample or submitted FPS.
 Check collected evidence again by omitting `--run`. Run the
 [external controls](../../../external/README.md#integrated-controls)
 and [working tree verification](#working-tree-verification) separately.
+
+## Binding controls
+
+The [8B comparison](../../../../docs/benchmarks/elements.md#binding)
+keeps the pass policy and allocator fixed. Use the same environment as
+[integrated verification](#integrated-verification), a full checkout
+including `5a119db`, a Bake Flecs build and fresh directories.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+graph=benchmarks/vrx/gpu/graph
+bash "$graph/paired.sh" "$out/binding" binding
+python3 -B "$graph/paired.py" "$out/binding" --reuse --binding --memory
+python3 -B "$graph/paired.py" "$out/binding" --reuse --binding --run > "$out/binding/summary.csv"
+python3 -B "$graph/binding.py" "$out/binding" --run > "$out/binding/profiles.csv"
+bash "$graph/paired.sh" "$out/compact" reuse
+python3 -B "$graph/paired.py" "$out/compact" --reuse --compact-repeat --memory
+python3 -B "$graph/paired.py" "$out/compact" --reuse --compact-repeat --run > "$out/compact/summary.csv"
+bash "$graph/integrated.sh" "$out/effect"
+python3 -B "$graph/integration.py" "$out/effect" --effects --run > "$out/effect/effects.csv"
+```
+
+[Variants](variants.py) use copies of the compiler sources in the build
+directory. `old` restores both original scans. `pairs` uses representatives
+and tests all pairs per backing. `slots` uses representatives and an
+offset scan. `reads` changes only permission checks. `plan` (also named
+`current` in the probes) combines the offset scan with indexed reads.
+Run [material cases](../../../external/README.md#persistent-elements)
+with these same changes. Use `binding.py` for separate diagnostic counters
+and the 100k allocator windows. The latter run with the process defaults
+or with glibc mmap and trim thresholds scoped to the child process.
+
+The `--effects` audit uses the dedicated query layer. Every live first
+pass must draw exactly one indexed triangle and produce samples. A paired
+negative control suppresses just that draw. Fully culled frames must emit
+no passes or draws. Omit `--run` to replay the recorded checks. Omit both
+`--run` and the separate `--memory` command to recheck paired samples.

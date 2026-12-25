@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.5 integrated verification and the close of milestone 8**, reviewed 2026-12-25 at `cc18a27`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8B persistent descriptions and incremental updates**, reviewed 2026-12-26 in the working tree after `5a119db`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -39,8 +39,9 @@ variable tails. With [copies, transient reuse and one observable group](benchmar
 four groups became two passes and device P50 fell 24% / 28%. Attachment
 counts alone cannot establish memory traffic. Keep copies, dispatches
 and observable groups separate. When an effect's target retires before
-readback, verify the draw directly. A pass start and a matching final
-image can both survive its omission.
+readback, [query the draw directly](benchmarks/elements.md#observable-draw).
+All 720 deliberate omissions on two GPUs preserved passes, copies and
+images but lost every sample.
 
 **Publish only what the consumer uses.** Public inspection needs sorted pairs,
 reasons and lifetime intervals. Frame-local compilation needs only live
@@ -124,11 +125,12 @@ tests one [view mode](research.md#draw-preparation-and-reuse). Keep those
 6L explicit results separate from [one-group graphs](benchmarks/integration-8.md#same-producers-across-recording-paths).
 At matched placement on RTX, strict fresh graphs reached 71% / 63% of
 explicit SDL / Vulkan FPS. Reused plans reached 97% / 96% of fresh FPS.
-Even with just 256 packets for 10k objects and 256 sampled textures,
-frame compilation took 313–314 µs with a reused plan against 43 µs fresh.
-Vary imported versions separately from packets when measuring binding.
-Hold both the plan and binding implementation fixed when measuring
-the additional benefit of persistent descriptions.
+With 256 packets for 10k objects and 256 sampled textures, plan compilation
+took 313–314 µs against 43 µs fresh. [Isolating the imports](benchmarks/elements.md#isolating-declarations-from-packet-count)
+identified the all-pairs scan. With ordered intervals and indexed reads,
+[plan compilation fell to 37 µs](benchmarks/elements.md#matched-recording-paths).
+Explicit still took 12–13 µs. Hold producer grouping and shader work fixed
+before attributing any remaining differences to recording or reuse.
 
 **Retain slice binding and explicit T2 operands.** [First index alone](benchmarks/backends.md#addressing-and-t2)
 reduced 10k index bindings to one and improved unique pairs with either
@@ -173,11 +175,18 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   At 10k inputs and 256 draws, producer grouping cut VRX wall time from
   336–346 to 151–153 µs. For already clustered asteroids, scattering matrices
   cost more packing time. Compare [draw order](benchmarks/vulkan.md#draw-order-and-wraparound)
-  independently of matrix placement.
+  independently of matrix placement. [Retaining simple keys](benchmarks/elements.md#holding-the-plan-fixed)
+  cost 646 kB and 5.4% completed FPS in binned 10k materials on both
+  RTX backends. Regenerate cheap keys. Keep descriptions optional.
 - Keep visibility and order per view. [Column culling](benchmarks/flecs.md#visibility-and-reuse)
   reduced two-view uploads from 16 to 9.6 MB. At 100k slots [dirty CPU extraction](benchmarks/flecs.md#incremental-extraction-and-replay)
   helped through 10% changed, varied at 25% and lost to rebuilding at 50–100%.
-  Every matrix still uploads. Recheck with persistent storage.
+  [Including revision publication and projection](benchmarks/elements.md#flecs-updates)
+  changed the tradeoff. Exact extraction still saved CPU at 10%, but
+  completed FPS fell by 10–11% clustered and 21–23% scattered. At 1%
+  scattered, pages of 64 fetched about 62 times the requested records.
+  Expose exact destinations. Keep a full rebuild control. Every matrix
+  still uploads, so GPU table granularity remains open.
 - [Compact 2D bodies](benchmarks/compact-asteroids.md#paired-frame-cost)
   cut 96-body uploads from 8,456 to 3,848 B. Paused offscreen FPS varied at
   96 and gained 5–8% at 512 on RTX. Projection updates add a synchronous
@@ -215,18 +224,24 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   with twice the process CPU on Vulkan even as GPU work masked the loss.
   The [integrated repeat](benchmarks/integration-8.md#paired-results)
   reproduced both binding losses. At 100k reads, reuse beat fresh recording
-  in both orders. Fresh recording beat 7I only in the forward run. Check
-  [allocator sensitivity](benchmarks/graph.md#exact-access-reservation)
-  before attributing that difference to the compiler. Across twelve scenes
-  the median plan FPS ratio against 7I was 1.020 / 0.993 on SDL / Vulkan.
+  in both orders. Fresh beat 7I only in the forward run there.
+  In [isolated allocator trials](benchmarks/elements.md#repeated-reads-and-allocation)
+  it lost in both orders. Forcing a 128 KiB mmap threshold added about
+  315,700 faults to both fresh builds over 101 frames. The gap persisted
+  with single-digit counts at 32 MiB and defaults. Leave glibc unchanged.
   Keep reuse opt-in.
-  When the [128 input slots](../benchmarks/vrx/gpu/graph/definition.h) share
-  one buffer, grouping by backing alone leaves 128 × 127 / 2 = 8,128 possible
-  pairs of [32 B reservations](../benchmarks/vrx/gpu/graph/run.c).
-  Compare [ordered interval checks](research.md#resource-lifetimes-and-binding)
-  at fixed draw count.
+  [Check representatives and sort by offset](benchmarks/elements.md#binding).
+  Grouping two sets of 128 ranges by backing still left 16,256 pairs.
+  An ordered scan needed 504 sort comparisons and 254 interval checks.
+  Keep exact subresource and restricted range validation. Skip whole-buffer
+  rechecks only when the join proved the same selection. In [paired runs](benchmarks/elements.md#paired-results)
+  128 producers used 12.6% / 6.4% less process CPU than fresh on RTX.
+  With 10k resident inputs the plan still lost 3–4% FPS despite reducing
+  binding from about 300 to 196 µs.
 - [Compact compilation](benchmarks/reuse.md#compact-repeat) saved
-  0.6–0.8 µs with variable throughput. The default graph arena retains
+  0.6–0.8 µs with variable throughput. In [eight more pairs](benchmarks/elements.md#compact-tails)
+  the 96-body scene lost FPS on both backends every time, despite lower
+  process CPU. Measure waits separately. The default graph arena retains
   512 KiB per worker. Use compile counts for titles and reserve public
   inspection for dependency reasons. [Culling three views](benchmarks/execution.md#live-work-and-entry-uploads) saved 12 KiB of
   generated records but left 65,664 entry bytes.

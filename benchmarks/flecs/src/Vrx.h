@@ -75,7 +75,7 @@ typedef struct {
 	unsigned first, count;
 } Range;
 typedef struct {
-	uint64_t maintenance, propagation, query, extraction, visibility, packing, recording, compile, submit, wall, cpu, busy, tick, tick_end, tick_interval, latency;
+	uint64_t tracking, maintenance, propagation, query, extraction, visibility, packing, recording, compile, submit, wall, cpu, busy, tick, tick_end, tick_interval, latency;
 	unsigned migrations, replacements, changed, ranges, longest, tables, allocations, visible;
 } Sample;
 
@@ -130,6 +130,7 @@ void     update(World *w, Sample *s);
 Batch   *begin_tick(World *w, Sample *s);
 void     finish_tick(World *w, Sample *s, Batch *batch);
 void     check_world(const World *w);
+void     extract_range(World *w, Range range);
 void     extract(World *w, Sample *s);
 void     project(Frame *f, Sample *s);
 Instance expected_instance(const World *w, unsigned slot, unsigned view);

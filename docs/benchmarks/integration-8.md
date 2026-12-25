@@ -71,7 +71,7 @@ after timing. The shorter schedules publish neither output. The
 [checker](../../benchmarks/vrx/gpu/graph/integration.py) counts native
 pass starts and copies. Neither those counters nor the exported image
 can establish that the first draw produced fragments on its private
-target. The [untimed follow-up](../../TODO.md#follow-up-from-85) keeps
+target. The [untimed follow-up](elements.md#observable-draw) keeps
 that target's lifetime unchanged.
 
 | Selection | Live copies + draws | Passes | Color loads / stores | Transferred B | Optimized regions, shared / adaptive | Reference regions |
@@ -354,10 +354,10 @@ The plan still spent 313 / 314 µs compiling each binned frame against
 1,472 / 1,474 µs for ordinary inputs. On SDL the cold binned plan
 took 1.10–1.13 ms after setup. Warmed process CPU averaged 527 µs
 against 254 µs fresh, with GPU P50 near 42 µs for both. Drained P99
-averaged 565 versus 306 µs. The [binding loops](../../vendor/vrx/src/compiler/instantiate.c)
-check earlier versions and scan declared reads. This comparison varies
+averaged 565 versus 306 µs. The 8.5 binding loops checked earlier versions and scanned declared
+reads. This comparison varies
 packet count at a fixed 256 imports. It cannot attribute time to either
-loop individually. Include these cases in the [binding follow-up](../../TODO.md#follow-up-from-813).
+loop individually. The [8B follow-up](elements.md#isolating-declarations-from-packet-count) separates the two costs.
 
 Automatic asteroid grouping still recorded 50k inputs and moved 4,066,000 B.
 The plan reached 142 / 145 FPS with compile P50 above 4 ms. Fixed bins

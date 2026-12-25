@@ -3,7 +3,23 @@
 #include <stdatomic.h>
 #include "../recording/packet.h"
 
+typedef struct {
+	uint32_t slot, length; /* Representative version indices. */
+} vrx_binding_class_t;
+
+typedef struct {
+	uint32_t *heads, *next; /* One-based chains of declared read indices. */
+	size_t    mask;
+} vrx_read_index_t;
+
+static inline size_t vrx_read_bucket(const vrx_read_index_t *index, vrx_version_id_t id, vrx_access_role_t role)
+{
+	return (id ^ (id >> 32) ^ (uint64_t)role * 2654435761u) & index->mask;
+}
+
 struct vrx_execution_plan {
+	vrx_binding_class_t     *classes;
+	vrx_read_index_t        *reads;
 	_Atomic uint32_t         references;
 	uint64_t                 revision;
 	struct vrx_declarations *storage;

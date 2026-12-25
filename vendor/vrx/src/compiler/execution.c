@@ -271,6 +271,74 @@ static bool physical(vrx_execution_plan_t *p, uint32_t choice, const vrx_transie
 	return true;
 }
 
+static int by_key(const void *a, const void *b)
+{
+	const vrx_name_t *x = a, *y = b;
+	return (x->id > y->id) - (x->id < y->id);
+}
+
+/* Resolve sparse slot and parameter names once. Each frame only compares
+ * a class member with its representative, never with every earlier member. */
+static bool binding_classes(vrx_execution_plan_t *p)
+{
+	size_t n = p->desc.version_count;
+	if (!n)
+		return true;
+	p->classes       = calloc(n, sizeof(*p->classes));
+	vrx_name_t *keys = calloc(n, sizeof(*keys));
+	if (!p->classes || !keys) {
+		free(keys);
+		return exhausted();
+	}
+	for (unsigned field = 0; field < 2; ++field) {
+		for (uint32_t i = 0; i < n; ++i)
+			keys[i] = (vrx_name_t){field ? p->rules[i].length_parameter : p->desc.versions[i].slot, i};
+		qsort(keys, n, sizeof(*keys), by_key);
+		uint32_t first = 0;
+		for (uint32_t i = 0; i < n; ++i) {
+			if (!keys[i].id || keys[i].id != keys[first].id)
+				first = i;
+			vrx_binding_class_t *c = p->classes + keys[i].index;
+			if (field)
+				c->length = keys[first].index;
+			else
+				c->slot = keys[first].index;
+		}
+	}
+	free(keys);
+	return true;
+}
+
+static bool index_reads(vrx_execution_plan_t *p)
+{
+	if (!p->desc.work_count)
+		return true;
+	p->reads = calloc(p->desc.work_count, sizeof(*p->reads));
+	if (!p->reads)
+		return exhausted();
+	for (uint32_t i = 0; i < p->desc.work_count; ++i) {
+		const vrx_work_t *w = p->desc.work + i;
+		if (!w->render || !w->access_count)
+			continue;
+		size_t n = 1;
+		while (n < w->access_count * 2ull)
+			n *= 2;
+		vrx_read_index_t *index = p->reads + i;
+		index->mask             = n - 1;
+		index->heads            = calloc(n + w->access_count, sizeof(uint32_t));
+		if (!index->heads)
+			return exhausted();
+		index->next = index->heads + n;
+		for (uint32_t j = w->access_count; j; --j) {
+			const vrx_access_t *a = w->accesses + j - 1;
+			size_t              k = vrx_read_bucket(index, a->version, a->role);
+			index->next[j - 1]    = index->heads[k];
+			index->heads[k]       = j;
+		}
+	}
+	return true;
+}
+
 static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vrx_transient_use_t *contracts)
 {
 	if (!capture(p, d))
@@ -280,6 +348,8 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vr
 	if (d->version_count && !p->rules)
 		return exhausted();
 	if (!p->logical || !vrx_graph_check_definition(&p->definition, p->logical, p->rules, contracts))
+		return false;
+	if (!binding_classes(p) || !index_reads(p))
 		return false;
 	uint32_t n    = d->choice_count;
 	p->graphs     = calloc(n, sizeof(*p->graphs));
@@ -357,6 +427,11 @@ void vrx_plan_release(vrx_execution_plan_t *p)
 		free((void *)p->schedules[i].passes);
 		free((void *)p->schedules[i].sync);
 	}
+	if (p->reads)
+		for (uint32_t i = 0; i < p->desc.work_count; ++i)
+			free(p->reads[i].heads);
+	free(p->reads);
+	free(p->classes);
 	free(p->rules);
 	free(p->schedules);
 	free(p->graphs);

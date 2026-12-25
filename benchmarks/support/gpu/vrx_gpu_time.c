@@ -8,9 +8,9 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #ifdef VRX_BENCH_EXTERNAL
 #include <pthread.h>
-#include <stdlib.h>
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 
@@ -41,6 +41,34 @@ static unsigned                  rendered[MAX_RECORDINGS];
 
 #define DEVICE_FN(name)   ((PFN_vk##name)next_device(device, "vk" #name))
 #define INSTANCE_FN(name) ((PFN_vk##name)next_instance(instance, "vk" #name))
+
+#ifdef VRX_BENCH_EFFECT
+/* Untimed combined audit. The first target must remain unexported. */
+static VkQueryPool occlusion;
+static uint32_t    first_draws[MAX_RECORDINGS];
+static bool        omit_effect;
+
+static void VKAPI_CALL effect_draw(VkCommandBuffer cmd, uint32_t indices, uint32_t instances,
+uint32_t first, int32_t base, uint32_t instance_base)
+{
+	assert(cmd == active && rendered[recordings]);
+	bool effect = rendered[recordings] == 1;
+	if (effect) {
+		assert(indices == 3 && instances == 1 && !first && !base && !instance_base);
+		assert(!first_draws[recordings]);
+		DEVICE_FN(CmdBeginQuery)
+		(cmd, occlusion, recordings, 0);
+	}
+	if (!effect || !omit_effect) {
+		DEVICE_FN(CmdDrawIndexed)
+		(cmd, indices, instances, first, base, instance_base);
+		first_draws[recordings] += effect;
+	}
+	if (effect)
+		DEVICE_FN(CmdEndQuery)
+	(cmd, occlusion, recordings);
+}
+#endif
 
 #if defined(VRX_BENCH_EXTERNAL) && defined(VRX_BENCH_AUDIT)
 #define EXTERNAL_AUDIT
@@ -183,6 +211,12 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	.queryCount = MAX_RECORDINGS * QUERIES,
 	};
 	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &pool) == VK_SUCCESS);
+#ifdef VRX_BENCH_EFFECT
+	desc.queryType  = VK_QUERY_TYPE_OCCLUSION;
+	desc.queryCount = MAX_RECORDINGS;
+	assert(DEVICE_FN(CreateQueryPool)(device, &desc, NULL, &occlusion) == VK_SUCCESS);
+	omit_effect = getenv("VRX_OMIT_EFFECT") != NULL;
+#endif
 	printf("timestamp_device=%s\n", props.deviceName);
 	return VK_SUCCESS;
 }
@@ -330,6 +364,11 @@ static void mark_render(VkCommandBuffer cmd)
 		(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 2);
 	}
 #endif
+#ifdef VRX_BENCH_EFFECT
+	if (!rendered[recordings])
+		DEVICE_FN(CmdResetQueryPool)
+	(cmd, occlusion, recordings, 1);
+#endif
 	++rendered[recordings];
 }
 
@@ -407,6 +446,12 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		printf("gpu_frame=%u gpu_ns=%" PRIu64 " regions=%u bytes=%" PRIu64, ++frame, ns, regions[i], transferred[i]);
 #ifdef VRX_BENCH_PASSES
 		printf(" native_passes=%u", rendered[i]);
+#ifdef VRX_BENCH_EFFECT
+		uint64_t samples = 0;
+		if (first_draws[i] || omit_effect)
+			assert(DEVICE_FN(GetQueryPoolResults)(device, occlusion, i, 1, sizeof(samples), &samples, sizeof(samples), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+		printf(" effect_draws=%u samples=%" PRIu64, first_draws[i], samples);
+#endif
 #endif
 #ifdef VRX_BENCH_SPLIT
 		uint64_t middle;
@@ -450,6 +495,10 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 	for (unsigned i = 0; i < recordings; ++i)
 		free(audit.uploads[i].pairs);
 #endif
+#ifdef VRX_BENCH_EFFECT
+	DEVICE_FN(DestroyQueryPool)
+	(device, occlusion, NULL);
+#endif
 	DEVICE_FN(DestroyQueryPool)
 	(device, pool, NULL);
 	DEVICE_FN(DestroyDevice)
@@ -473,6 +522,9 @@ static PFN_vkVoidFunction intercept(const char *name)
 	HOOK(CmdCopyBuffer, copy_buffer);
 	HOOK(CmdBeginRenderPass, render);
 	HOOK(CmdBeginRendering, dynamic_render);
+#ifdef VRX_BENCH_EFFECT
+	HOOK(CmdDrawIndexed, effect_draw);
+#endif
 #ifdef VRX_BENCH_SCALING
 #ifndef VRX_BENCH_NO_DRAW_COUNTER
 	HOOK(CmdDrawIndexed, draw_indexed);

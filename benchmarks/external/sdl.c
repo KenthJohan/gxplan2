@@ -234,7 +234,7 @@ static bool record_range(void *arg, unsigned worker)
 	for (unsigned j = s->count * worker / workers; j < stop;) {
 		Binding  b   = s->items[j].binding;
 		unsigned end = j + 1;
-		if (s->resident)
+		if (s->resident && s->batch)
 			while (end < stop && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
 				end++;
 		if (s->controls.recording)
@@ -340,6 +340,11 @@ static void render_vrx(const SceneInput *s, Observation *o)
 
 		if (s->controls.audit)
 			o->digest = SDL_crc32(0, list.buffer, list.head);
+#endif
+#ifdef VRX_BENCH_ELEMENTS
+		o->packets = list.stats.input_draws;
+		if (s->controls.audit)
+			o->ids = element_audit(s, &list);
 #endif
 		CHECK(vrx_backend_submit(&backend, &list));
 		stats = list.stats;

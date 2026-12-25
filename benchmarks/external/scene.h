@@ -35,6 +35,9 @@ typedef struct {
 	bool       material_order, cache_material, cache_frame, push, shader, slots, broad, host_uniform;
 } Controls;
 typedef struct {
+#ifdef VRX_BENCH_ELEMENTS
+	unsigned imports;
+#endif
 	Controls           controls;
 	Workload           kind;
 	bool               resident, batch, binned;
@@ -54,6 +57,10 @@ typedef struct {
 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;
+#ifdef VRX_BENCH_ELEMENTS
+	uint64_t group;
+	unsigned packets, ids;
+#endif
 #ifdef VRX_DIRECT_VULKAN
 	uint64_t           instance;
 	vkx_upload_stats_t uploads;
@@ -83,4 +90,8 @@ void                native_setup(const SceneInput *, vrx_backend_t *, vrx_frame_
 void                native_read(uint32_t *);
 void                native_close(void);
 extern Observation *measuring;
+#endif
+
+#ifdef VRX_BENCH_ELEMENTS
+unsigned element_audit(const SceneInput *s, const vrx_t2cmd_list_t *list);
 #endif

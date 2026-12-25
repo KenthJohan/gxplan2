@@ -135,6 +135,61 @@ def expected_pool(c: Trial, frame: int) -> tuple[int, ...]:
             (4 if full else 2) - misses, misses, aliases)
 
 
+def effect_cases() -> Iterator[tuple[Trial, bool]]:
+    for c in cases():
+        if not c.run:
+            yield c, False
+            if c.scene != "culled":
+                yield c, True
+
+
+def effects(root: Path, run: bool) -> None:
+    """Replay the positive and negative controls with the same work checks."""
+    archive = root / "effects.log.gz"
+    if run:
+        log = bytearray()
+        with tempfile.TemporaryDirectory() as work:
+            for c, omit in effect_cases():
+                env = dict(os.environ, VK_ADD_LAYER_PATH=str(root / "effect"),
+                           VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing", VK_LAYER_VALIDATE_SYNC="1")
+                env.pop("VRX_OMIT_EFFECT", None)
+                if omit:
+                    env["VRX_OMIT_EFFECT"] = "1"
+                separate = c.path == "separate"
+                cmd = [str(root / ("separate" if separate else "current")), c.api, str(c.mode),
+                       c.scene, "plan" if separate else c.path, "audit"]
+                result = subprocess.run(cmd, cwd=work, env=env, capture_output=True, check=True)
+                require(not any(word in result.stderr + result.stdout for word in
+                                (b"VUID-", b"Validation Error", b"SYNC-HAZARD", b"ERROR / SPEC")), c)
+                image = Path(work) / c.scene
+                stamp = sha256(image.read_bytes()).hexdigest()
+                image.unlink()
+                log.extend(f"case={c.name()} omit={int(omit)} image={stamp}\n".encode() + result.stdout)
+        with archive.open("xb") as out:
+            out.write(gzip.compress(log, mtime=0))
+        require(gzip.decompress(archive.read_bytes()) == log, archive)
+    print("api,mode,scene,policy,omit,frames,accepted,min_samples,max_samples")
+    with gzip.open(archive, "rt") as lines:
+        device = ""
+        for c, omit in effect_cases():
+            require(next(lines).strip() == f"case={c.name()} omit={int(omit)} image={expected_image(c)}", c)
+            name = next(lines).strip()
+            device = device or name
+            require(name == device and name.startswith("timestamp_device="), c)
+            count = 0 if c.scene == "culled" else 9
+            data = [next(lines) for _ in range(10 + count)]
+            window(c, iter(data))
+            results = [fields(line) for line in data[10:]]
+            passed = [a["effect_draws"] == 1 and a["samples"] > 0 for a in results]
+            if omit:
+                require(all(a["effect_draws"] == a["samples"] == 0 for a in results), c)
+            require(passed == [not omit] * count, c)
+            samples = [a["samples"] for a in results] or [0]
+            print(c.api, c.mode, c.scene, c.path, int(omit), 9, sum(passed) if count else 9,
+                  min(samples), max(samples), sep=",")
+        require(next(lines, "") == "", "extra probe records")
+
+
 def collect(root: Path) -> None:
     log = root / "samples.log"
     env = dict(os.environ, VK_ADD_LAYER_PATH=str(root), VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing",
@@ -229,8 +284,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--run", action="store_true")
+    parser.add_argument("--effects", action="store_true")
     args = parser.parse_args()
     directory = args.directory.resolve()
+    if args.effects:
+        effects(directory, args.run)
+        sys.exit(0)
     if args.run:
         collect(directory)
     report(directory)

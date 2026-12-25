@@ -49,6 +49,12 @@ glslc -mfmt=c benchmarks/support/shaders/vrx_gpu_scaling.frag -o - | clang-forma
 
 ## Experiment code
 
+The [persistent element comparison](../external/README.md#persistent-elements)
+uses the same CHURN workload, stable destinations and Flecs queries. It
+times selecting dirty runs separately from applying changes, including
+migrations and replacements. It compares exact and page-rounded fetches
+with a complete gather on SDL GPU and Vulkan.
+
 | File | Responsibility |
 |---|---|
 | [Vrx.h](src/Vrx.h) and [Vrx.c](src/Vrx.c) | Flecs layouts, slot updates, query spans, transform publication, extraction, camera projection and direct scene generation |

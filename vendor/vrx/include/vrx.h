@@ -32,3 +32,4 @@
 #include "vrx/vrx_t2.h"
 #include "vrx/vrx_renderer.h"
 #include "vrx/vrx_record.h"
+#include "vrx/vrx_elements.h"

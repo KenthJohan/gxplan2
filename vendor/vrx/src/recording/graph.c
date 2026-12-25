@@ -662,8 +662,12 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 {
 	const vrx_logical_desc_t *d     = definition->desc;
 	size_t                    count = d->work_count, values = d->version_count;
-	size_t                    bytes = sizeof(vrx_joined_t) + count * (sizeof(vrx_device_input_t) + sizeof(vrx_render_input_t)) +
-	               values * (sizeof(vrx_version_t) + sizeof(vrx_input_t *)) + max_operands * sizeof(vrx_access_t) + (r->plan.schedule->transient_count ? values * sizeof(vrx_input_t) : 0);
+	/* The alias scan uses two index arrays before operand resolution. */
+	size_t scratch = max_operands * sizeof(vrx_access_t);
+	if (scratch < 2 * values * sizeof(uint32_t))
+		scratch = 2 * values * sizeof(uint32_t);
+	size_t bytes = sizeof(vrx_joined_t) + count * (sizeof(vrx_device_input_t) + sizeof(vrx_render_input_t)) +
+	               values * (sizeof(vrx_version_t) + sizeof(vrx_input_t *)) + scratch + (r->plan.schedule->transient_count ? values * sizeof(vrx_input_t) : 0);
 	vrx_joined_t *s = reserve_join(r, bytes, stats);
 	if (!s)
 		return false;
@@ -676,7 +680,7 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 	s->desc              = *d;
 	s->desc.versions     = j.versions;
 	r->group_count       = count;
-	if (r->plan.schedule->transient_count && !transient_inputs(&j, rules, (void *)(s->operands + max_operands), stats))
+	if (r->plan.schedule->transient_count && !transient_inputs(&j, rules, (void *)((char *)s->operands + scratch), stats))
 		return false;
 	for (uint32_t i = 0; i < count; ++i) {
 		const vrx_work_t *w = d->work + i;

@@ -284,6 +284,7 @@ void world_fini(World *w)
  * permutation scatters exactly the requested number of updates. */
 static void churn(World *w, Sample *s)
 {
+	uint64_t start = SDL_GetTicksNS();
 	unsigned count = w->count * w->config.rate / 100;
 	for (unsigned id = 0; id < w->count; id++) {
 		unsigned rank = (id * (w->config.scattered ? 7919u : 1u) + w->step * 137u) % w->count;
@@ -294,24 +295,30 @@ static void churn(World *w, Sample *s)
 		unsigned length = ++w->dirty[s->ranges - 1].count;
 		if (length > s->longest)
 			s->longest = length;
-		w->versions[id]++;
-		ecs_entity_t e = w->entities[id];
-		if (s->changed % 100 == 0) {
-			ecs_delete(w->world, e);
-			create(w, id);
-			REQUIRE(w->entities[id] != e);
-			s->replacements++;
-		} else {
-			if (s->changed % 100 == 1) {
-				if (ecs_has_id(w->world, e, w->moved))
-					ecs_remove_id(w->world, e, w->moved);
-				else
-					ecs_add_id(w->world, e, w->moved);
-				s->migrations++;
+	}
+	s->tracking = SDL_GetTicksNS() - start;
+	for (unsigned j = 0; j < s->ranges; ++j) {
+		Range r = w->dirty[j];
+		for (unsigned id = r.first; id < r.first + r.count; ++id) {
+			w->versions[id]++;
+			ecs_entity_t e = w->entities[id];
+			if (s->changed % 100 == 0) {
+				ecs_delete(w->world, e);
+				create(w, id);
+				REQUIRE(w->entities[id] != e);
+				s->replacements++;
+			} else {
+				if (s->changed % 100 == 1) {
+					if (ecs_has_id(w->world, e, w->moved))
+						ecs_remove_id(w->world, e, w->moved);
+					else
+						ecs_add_id(w->world, e, w->moved);
+					s->migrations++;
+				}
+				bind_object(w, id);
 			}
-			bind_object(w, id);
+			s->changed++;
 		}
-		s->changed++;
 	}
 	REQUIRE(s->changed == count);
 }
@@ -397,17 +404,20 @@ static bool gather(void *arg, unsigned lane)
 	return true;
 }
 
+void extract_range(World *w, Range r)
+{
+	for (unsigned j = r.first; j < r.first + r.count; j++) {
+		ecs_entity_t e = w->entities[j];
+		w->cache[j]    = (Record){*ecs_get(w->world, e, Matrix), *ecs_get(w->world, e, Binding)};
+	}
+}
+
 void extract(World *w, Sample *s)
 {
 	uint64_t start = SDL_GetTicksNS();
 	if (w->config.incremental && w->step) {
-		for (unsigned i = 0; i < s->ranges; i++) {
-			Range r = w->dirty[i];
-			for (unsigned j = r.first; j < r.first + r.count; j++) {
-				ecs_entity_t e = w->entities[j];
-				w->cache[j]    = (Record){*ecs_get(w->world, e, Matrix), *ecs_get(w->world, e, Binding)};
-			}
-		}
+		for (unsigned i = 0; i < s->ranges; i++)
+			extract_range(w, w->dirty[i]);
 	} else
 		parallel(w, gather);
 	s->extraction += SDL_GetTicksNS() - start;

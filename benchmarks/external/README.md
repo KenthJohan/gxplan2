@@ -303,6 +303,34 @@ for group in modes variants core bins scale threads; do
 done
 ```
 
+## Persistent elements
+
+Use the [integrated controls](#integrated-controls) build with the same
+Flecs checkout and device. Run the [binding controls](../vrx/gpu/graph/README.md#binding-controls)
+before interpreting the material results. Use a fresh directory for each run.
+
+```bash
+set -euo pipefail
+src=benchmarks/external
+out=$(mktemp -d)
+bash "$src/build.sh" "$out/build" --vulkan --controls
+bash "$src/elements.sh" "$out/trials" "$out/build"
+for group in materials churn; do
+    python3 -B "$src/elements.py" "$group" "$out/$group" "$out/trials" > "$out/$group.csv"
+    python3 -B "$src/elements.py" "$group" "$out/$group" | cmp - "$out/$group.csv"
+done
+```
+
+`materials` varies the number of declarations at fixed selection, then
+holds all 256 imports fixed for ordinary and binned production. Compare
+`current` page 0 (rebuild) with 1 (published descriptions) separately
+for each producer. `churn` replays [Flecs destination runs](../flecs/tools/patterns.py).
+Page 0 gathers every row. Pages 1, 8 and 64 fetch exact runs or their
+union rounded to page boundaries. All three publish exact changed runs.
+The runner checks every destination, instance address and image on
+untimed frames. The last argument enables collection. Omit it to validate
+the saved [8B runs](../../docs/benchmarks/elements.md) and regenerate CSV.
+
 ## Recorded and live uploads
 
 Use the [integrated dependencies](#integrated-controls) and select the

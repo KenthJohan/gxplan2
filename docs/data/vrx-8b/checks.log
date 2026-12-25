@@ -1,0 +1,25 @@
+VRX 8B, 2026-12-25 to 2026-12-26, working tree after 5a119db
+Passed bake rebuild, bake rebuild -r, bake rebuild benchmarks/flecs
+Passed bash examples/smoke.sh with all three applications, 12 frames on both backends
+Passed bake run benchmarks/flecs -- check across 75 configurations
+verified=524 crc=33caae33
+Passed bash vendor/vrx/tests/run.sh --gpu and --placement on RTX, --placement and offscreen IDs in both pass modes on Radeon
+All 52 fresh, 52 plan and 48 chain rows and all shader, output and chain hashes equal 8.5
+GCC 15.3 and Clang 19 ASan, UBSan, leak detection passed 20 host suites
+Existing tests/portable.c:114 missing initializer warning in extra Clang run. GCC suite uses -Werror.
+Passed shell syntax, format, Doxygen, installed headers, module and consumer include checks
+Passed -Wall -Wextra -Werror -fsyntax-only with GCC and Clang for library, public headers, graph example, dynamic and element tests
+Passed glslc and spirv-val for graph vertex and compute shaders and ID vertex and fragment shaders
+Rendered 11 diagrams in docs/architecture.md with Mermaid and Chromium
+Passed graph and external Python tests, C placement test and strict mypy
+Ran 2 tests in 0.008s
+Ran 18 tests in 2.621s
+Success: no issues found in 11 source files
+Success: no issues found in 10 source files
+Success: no issues found in 3 source files
+Passed CPU, image and GPU timestamps on clean 5a119db and twice on working tree
+Passed core, threads, scale, graphs and graph-repeat. Three capacity exclusions, two changed placement windows.
+Passed combined query and deliberate omission audits on both devices
+Passed isolated allocation, material, Flecs update and compact controls
+Paired run encountered an output filename collision before timing. Rerun with isolated captures passed.
+Passed offline checks of the historical 8.5 samples. See elements.md for offline 8B checks.

@@ -53,6 +53,8 @@ Arrows show data and control flow. Solid arrows show the implemented paths on on
 ```mermaid
 flowchart TD
     App[Application or ECS] --> Workers[Worker encoders]
+    App -->|Asset revisions and changed slots| Elements[Immutable element descriptions]
+    Elements -->|Retain for each view| Workers
     App --> Sequence[Explicit pass sequence]
     App -->|Optional synchronous executor| Compiler
     Workers -->|Joined graph recording| Logical[Versioned operations and accesses]
@@ -164,6 +166,7 @@ declared reads, even in a culled group. Only the live schedule enters
 
 | Lifetime | Owner and contents |
 |---|---|
+| [Element revision](../vendor/vrx/README.md#persistent-render-descriptions) | The application publishes asset keys and layouts in stable slots. Readers hold the selected revision while resolving it into view-local packets. This lifetime is independent of the graph definition and its compiled plan. |
 | Graph definition | The application declares stable render groups, copies, dispatches, ordering, effects, possible roots and versioned resource slots. A render group accepts a variable-length draw list. |
 | Compiled plan | Graph analysis proves dependency order and lifetimes for the declared access patterns. The compiler owns immutable scheduling, pass and synchronization decisions, including how to select live work for supported roots. |
 | Frame instance | Workers supply current draw lists, bindings, active ranges and dispatch sizes. After the join, the compiler validates them against the plan, selects live work, orders and batches draws, and creates fresh tables and T2. Resources and the backend retain each submission's bindings through completion. |
@@ -219,13 +222,14 @@ flowchart TD
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
+| [recording/elements.c](../vendor/vrx/src/recording/elements.c) | Publish immutable descriptions, generation-checked occupants and changed destination runs |
 | [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
 | [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Trace inherited byte ranges, prove coverage per version, identify roots and order overlapping uses of a backing allocation |
 | [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Validate cycles, retain required producers, preserve group order and compute one deterministic live schedule |
 | [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
 | [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
 | [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Publish compact group indices and copy boundaries independently of inspection data |
-| [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, pass decisions, slot lifetimes and stage masks for each choice |
+| [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, binding indices, pass decisions, slot lifetimes and stage masks for each choice |
 | [resources/transient.c](../vendor/vrx/src/resources/transient.c) | Assign compatible whole allocations, keep frame slots independent and retire aliases |
 | [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
 | [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
@@ -328,7 +332,7 @@ flowchart TD
 | `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
 | [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references after the join |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
-| [compiler/instantiate.c](../vendor/vrx/src/compiler/instantiate.c) | Check all bindings, sharing, translated device operands and selected reads against immutable access bounds |
+| [compiler/instantiate.c](../vendor/vrx/src/compiler/instantiate.c) | Check bindings, common slot translations and lengths, physical aliases, device operands and exact per-group read permissions before lowering |
 | [compiler/graph.c](../vendor/vrx/src/compiler/graph.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |
 | `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |

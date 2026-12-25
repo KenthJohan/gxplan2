@@ -8,6 +8,9 @@ flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread)
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 cc "${flags[@]}" -fPIC -shared -DVRX_BENCH_PASSES benchmarks/support/gpu/vrx_gpu_time.c -o "$out/timing.so"
 cp benchmarks/support/gpu/vrx_timing.json "$out"
+mkdir "$out/effect"
+cp "$out/vrx_timing.json" "$out/effect"
+cc "${flags[@]}" -fPIC -shared -DVRX_BENCH_PASSES -DVRX_BENCH_EFFECT benchmarks/support/gpu/vrx_gpu_time.c -o "$out/effect/timing.so"
 
 build() {
     local name=$1 dir="$out/src-$1" tree=. opts=()

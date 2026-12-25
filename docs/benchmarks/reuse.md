@@ -173,7 +173,7 @@ The [standard harness](../benchmarks.md#sources-and-measurement-boundaries) pres
 | [After](../data/vrx-813/after.csv) · [demo](../data/vrx-813/after.log) | 1.002 | 0.975 | 0.771 | 9.056 µs | 13.11 ms |
 | [Repeat](../data/vrx-813/repeat.csv) · [demo](../data/vrx-813/repeat.log) | 0.997 | 0.986 | 0.765 | 8.912 µs | 16.43 ms |
 
-The 12-frame demos matched all 480,000 pixels and transferred 148 B in three regions. CPU includes presentation waits. Prior GPU medians were [8.720 µs](dynamic-lists.md#standard-controls) and [10.048 µs at M1](early.md#1-establish-correctness-and-performance-baselines). On repeat, optimized 100k unique draws on one worker took 15.40 ns to record and 29.04 ns to compile per input. Each used 80 B T1 and 68.00124 B T2. All 8 MB were useful and 100,001 requests became one copy. Four workers sped up identical-input recording 3.05×. The remaining regressions concern [reuse](../../TODO.md#follow-up-from-813) and [shared inputs](../../TODO.md#shared-inputs-after-813). No production optimization was selected.
+The 12-frame demos matched all 480,000 pixels and transferred 148 B in three regions. CPU includes presentation waits. Prior GPU medians were [8.720 µs](dynamic-lists.md#standard-controls) and [10.048 µs at M1](early.md#1-establish-correctness-and-performance-baselines). On repeat, optimized 100k unique draws on one worker took 15.40 ns to record and 29.04 ns to compile per input. Each used 80 B T1 and 68.00124 B T2. All 8 MB were useful and 100,001 requests became one copy. Four workers sped up identical-input recording 3.05×. The remaining regressions concern [reuse](elements.md#binding) and [shared inputs](../../TODO.md#shared-inputs-after-813). No production optimization was selected.
 
 ## Reproduction
 

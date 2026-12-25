@@ -10,7 +10,7 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 | `vrx/cpu/` | Compiler, resource and recording workloads with SDL doubles |
 | `vrx/gpu/` | GPU workloads, graph audits and the bounded image comparison |
 | [flecs](flecs/README.md) | ECS extraction, updates, simulation and replay audits |
-| [external](external/README.md#integrated-controls) | Five-path comparisons, placement and instance controls |
+| [external](external/README.md#integrated-controls) | Five-path comparisons, placement, instance controls and [persistent elements](external/README.md#persistent-elements) |
 | `support/` | Vulkan measurement layer, shared grid, simulation and shaders |
 | `tools/` | Sample checks and summaries |
 

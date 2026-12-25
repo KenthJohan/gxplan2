@@ -10,8 +10,12 @@ enum { VERTEX_DATA = 1,
 
 static unsigned sample_count(const SceneInput *s)
 {
+#ifdef VRX_BENCH_ELEMENTS
+	return s->imports;
+#else
 	return s->kind == VARIED ? MATERIALS : s->kind == ROCKS || s->kind == PAINTER ? TEXTURES :
 	                                                                                1;
+#endif
 }
 
 static vrx_phase_order_t scene_order(const SceneInput *s)

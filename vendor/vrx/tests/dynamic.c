@@ -262,9 +262,117 @@ static void parameters(void)
 	assert(vrx_backend_fini(&b));
 }
 
+/* A short same-slot range at +4 must not hide an overlap with the
+ * outer range at +16. Declaration and binding order disagree. */
+static void reservations(void)
+{
+	vrx_backend_t b;
+	test_backend_init(&b, 1024);
+	vrx_frame_t f;
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 1, 2048}));
+	vrx_t2cmd_list_t    list        = {0};
+	vrx_buffer_handle_t src         = test_buffer(&b, VRX_BUFFER_VERTEX, 128);
+	vrx_version_t       v[]         = {plan_buffer(3, 90, 8, VRX_IMPORTED_INITIALIZED), plan_buffer(1, 70, 32, VRX_IMPORTED_INITIALIZED),
+	              plan_buffer(2, 70, 4, VRX_IMPORTED_INITIALIZED), plan_image(4, 4, VRX_IMPORTED_INITIALIZED), plan_image(5, 5, VRX_IMPORTED_INITIALIZED),
+	              plan_image(6, 6, VRX_IMPORTED_INITIALIZED)};
+	v[2].extent.buffer.byte_offset  = 4;
+	v[4].extent.texture.first_layer = 1;
+	vrx_root_set_t        none      = {0};
+	vrx_execution_plan_t *plan      = vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 6, .choices = &none, .choice_count = 1});
+	assert(plan);
+	vrx_texture_handle_t texture = vrx_texture_identity(), other = vrx_texture_identity();
+	for (unsigned i = 0; i <= 52; i += 4) {
+		assert(vrx_backend_begin(&b) && vrx_frame_begin_plan(&f, b.resources, &b.ring, plan, 0, (vrx_texture_view_t){0}));
+		vrx_encoder_t e = vrx_frame_encoder(&f, 0);
+		assert(vrx_graph_buffer(e, 2, (vrx_buffer_slice_t){src, 12, 4}, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){src, i, 8}, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){src, 8, 32}, VRX_IMPORTED_INITIALIZED));
+		assert(vrx_graph_texture(e, 4, (vrx_texture_view_t){texture, 0, 1, 0, 1, VRX_ASPECT_COLOR}));
+		assert(vrx_graph_texture(e, 5, (vrx_texture_view_t){texture, 0, 1, i == 52 ? 0u : 1u, 1, VRX_ASPECT_COLOR}));
+		/* Layer 1 is disjoint. The third view must still be compared
+		 * with layer 0 when both resolve to the same physical image. */
+		assert(vrx_graph_texture(e, 6, (vrx_texture_view_t){i == 48 ? texture : other, 0, 1, 0, 1, VRX_ASPECT_COLOR}));
+		bool ok = i == 0 || i == 40 || i == 44;
+		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) == ok);
+		if (!ok)
+			assert(gpu.mapped && strstr(vrx_logical_error(), i == 52 ? "subresources" : "alias"));
+		assert(vrx_backend_cancel(&b));
+	}
+	vrx_plan_release(plan);
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&f);
+	assert(vrx_backend_fini(&b));
+}
+
+/* A sampled version can be larger than any one authorized read. Adjacent
+ * declarations must not be unioned. A material supplied by the backend
+ * still has to select the declared image and a single permitted view. */
+static void sampled(void)
+{
+	vrx_backend_t b;
+	test_backend_init(&b, 1024);
+	vrx_frame_t f;
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 2, 2048}));
+	vrx_t2cmd_list_t             list     = {0};
+	vrx_buffer_handle_t          mesh     = test_buffer(&b, VRX_BUFFER_VERTEX, 24);
+	vrx_texture_view_t           target   = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_texture_view_t           texture  = {vrx_texture_identity(), 0, 4, 0, 2, VRX_ASPECT_COLOR}, view;
+	SDL_GPUTextureSamplerBinding pair     = {(SDL_GPUTexture *)&gpu, (SDL_GPUSampler *)&gpu};
+	vrx_sdlgpu_material_t        material = {&pair, 1, &view};
+	vrx_sdlgpu_views(&b)->materials       = &material;
+	vrx_sdlgpu_views(&b)->material_count  = 1;
+
+	vrx_version_t v[]               = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_image(2, 2, VRX_PRODUCED), plan_image(3, 3, VRX_IMPORTED_INITIALIZED)};
+	v[2].extent.texture.mip_count   = 4;
+	v[2].extent.texture.layer_count = 2;
+	vrx_plan_buffer_t rule          = {1, {0, 4, 4}, 0};
+	vrx_access_t      uses[]        = {plan_read(1, VRX_ACCESS_VERTEX), plan_read(3, VRX_ACCESS_SAMPLED), plan_read(3, VRX_ACCESS_SAMPLED)};
+	for (unsigned j = 1; j <= 2; j++)
+		uses[j].range = (vrx_region_t){.kind = VRX_TEXTURE_RANGE, .texture = {.first_mip = j, .mip_count = 1, .layer_count = 1, .aspects = VRX_ASPECT_COLOR}};
+	vrx_attachment_t      color     = plan_color(0, 2);
+	vrx_render_group_t    render    = {.attachments = &color, .attachment_count = 1};
+	vrx_work_t            work      = {.id = 9, .render = &render, .accesses = uses, .access_count = 3};
+	vrx_logical_phase_t   phase     = {1, VRX_PHASE_STRICT, &work.id, 1};
+	vrx_logical_pass_t    pass      = {1, &phase, 1};
+	vrx_root_t            root      = {VRX_ROOT_EXPORT, 2};
+	vrx_root_set_t        choices[] = {{&root, 1}, {0}};
+	vrx_execution_plan_t *plan      = vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 3, .buffers = &rule, .buffer_count = 1, .work = &work, .work_count = 1, .passes = &pass, .pass_count = 1, .choices = choices, .choice_count = 2});
+	assert(plan);
+	enum { FIRST,
+		SECOND,
+		SPANNING,
+		LAYER,
+		MIP,
+		IMAGE,
+		ASPECT,
+		ROLE };
+	for (unsigned dead = 0; dead < 2; dead++)
+		for (unsigned test = FIRST; test <= ROLE; test++) {
+			view = (vrx_texture_view_t){test == IMAGE ? vrx_texture_identity() : texture.texture, test == SECOND ? 2u : test == MIP ? 3u :
+			                                                                                                                          1u,
+			test == SPANNING ? 2u : 1u, test == LAYER, 1, test == ASPECT ? VRX_ASPECT_DEPTH : VRX_ASPECT_COLOR};
+			assert(vrx_backend_begin(&b) && vrx_frame_begin_plan(&f, b.resources, &b.ring, plan, dead, target));
+			vrx_encoder_t e = vrx_frame_encoder(&f, 0);
+			assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = mesh, .count = 6, .stride = 4, .origin = VRX_IMPORTED_INITIALIZED}));
+			assert(vrx_graph_texture(e, 3, texture));
+			vrx_version_id_t id = test == ROLE ? 1 : 3;
+			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 9, .vertices = 1, .bindings = {.slots.pipeline = TEST_ARRAY_PIPELINE, .samples = &id, .sample_count = 1}}));
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) == (test <= SECOND));
+			if (test > SECOND)
+				assert(gpu.mapped && strstr(vrx_logical_error(), "undeclared plan draw read"));
+			assert(vrx_backend_cancel(&b));
+		}
+	vrx_plan_release(plan);
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&f);
+	assert(vrx_backend_fini(&b));
+}
+
 int main(void)
 {
 	lists();
 	hazards();
 	parameters();
+	reservations();
+	sampled();
 }

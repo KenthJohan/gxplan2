@@ -207,6 +207,35 @@ cancellation. Each submitted frame retains its own allocation references until
 its fence completes, independently of slot reuse. Release an import through
 the same API to unregister it. External GPU work is outside this accounting.
 
+## Persistent render descriptions
+
+An optional [element table](include/vrx/vrx_elements.h) stores source asset
+keys and instance layouts in stable application-selected destination slots.
+Use revisioned, nonzero geometry, material and pipeline keys. Resolve them
+to the view's mesh, sample versions and current managed handles or borrowed
+bindings at recording time. A Flecs entity owns a handle independently of
+its ID, table and row. Keep that handle on migration. On removal erase the
+occupant, then insert with a new generation even at the same slot.
+
+Create an edit, insert descriptions and publish. Retain the immutable
+revision for each reader before replacing the owner. Edit a published
+revision by copying its page directory. The first write to a shared page
+copies its records. Replace every affected description when an asset key
+or layout changes. The sorted changed runs include removals and describe
+writes since the immediate parent. A scheduler skipping revisions must
+accumulate runs or rebuild. Drop an unpublished edit to cancel it. Serialize
+publication and handle mapping changes. Release each view after its workers
+finish copying selections into T1. Release acquired revisions independently
+of submission, cancellation and slot rotation.
+
+Keep asset definitions available to readers of older revisions. A table
+does not register or pin GPU resources. Existing recording pins, submitted
+fences and generation-scoped output keys govern physical lifetime. Rebuild
+visibility, transforms, depth, ordering, bindings and commands for every
+view. Apply the reusable plan compatibility rules independently.
+Changing layout, access bounds beyond the declared envelope or scheduling
+requires a new plan. Replacing compatible descriptions does not.
+
 ## Frame representations
 
 - **T0** supplies either an explicit pass sequence or a graph of versioned work.
@@ -446,6 +475,14 @@ coverage because every replacement has the same length parameter and every
 fixed write must still fit. A common translation preserves relative offsets
 across overwrites. No new overlap or dependency is allowed. A failed check
 leaves the plan unchanged. No draw list or root change runs graph analysis.
+
+Setup indexes slot and length representatives and each render group's
+reads by version and role. At binding, sort actual buffer ranges by backing
+and offset in joined scratch. Within an overlapping run the furthest end
+must belong to the same slot. Compare image subresources within each
+backing. The join proves whole-buffer selections. Explicit subranges
+and all material views still require containment in one declared read,
+even in culled groups. Binding allocates no heap storage.
 
 ### Single-queue lifetimes
 
@@ -1258,8 +1295,13 @@ from the repository root. The suite needs no display, GPU or Flecs installation.
 
 The [dynamic suite](tests/dynamic.c) compares four workers filling a plan
 with fresh recording through growth, shrinkage, empty lists and replacement.
-It exercises active copy lengths, translated slots and reads across an
-overwrite. [Renderer tests](tests/renderer.c) cover revision replacement,
+It exercises active copy lengths, translated slots, nested buffer ranges,
+sampled subresources, dead groups and reads across an overwrite.
+The [element suite](tests/elements.c) checks independent revisions, stale
+handles, changed runs, cancellation and commands for two older views.
+With `--gpu`, [image comparisons](tests/support/element_images.h) cover
+the replacement and both readers across three slots on each backend.
+[Renderer tests](tests/renderer.c) cover revision replacement,
 stale generations, rejected frames and delayed completion across all slots.
 The [reuse test](tests/reuse.c) counts builds through 10k draws, changes
 instance counts independently and adds a read across a scheduled overwrite.
