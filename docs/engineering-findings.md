@@ -182,7 +182,7 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   reduced two-view uploads from 16 to 9.6 MB. At 100k slots [dirty CPU extraction](benchmarks/flecs.md#incremental-extraction-and-replay)
   helped through 10% changed, varied at 25% and lost to rebuilding at 50–100%.
 - Separate extraction from immutable publication. In the [8B single-view runs](benchmarks/elements.md#flecs-updates),
-  exact extraction saved CPU at 10% changed, but completed FPS fell by
+  gathering only the changed 10% reduced extraction time, but completed FPS fell by
   10–11% clustered and 21–23% scattered. The [timed path](../benchmarks/external/elements.c)
   also published revisions, checked changed runs and resolved handles per view.
   An [incrementally updated cache](../benchmarks/flecs/src/Vrx.c) isolates
