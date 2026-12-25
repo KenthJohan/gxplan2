@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8B. Persistent render descriptions and incremental ECS updates](#8b-persistent-render-descriptions-and-incremental-ecs-updates).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
+**Next → [8B. Persistent render descriptions and incremental ECS updates](#8b-persistent-render-descriptions-and-incremental-ecs-updates).** Work on description lifetimes and correctness can proceed alongside the two [binding investigations](#follow-up-from-813). Complete both investigations before drawing conclusions about material performance.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) remains independent. After 8B, 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -17,10 +17,10 @@ Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ord
 Requires [8](TODO-DONE.md#8-optimize-physical-passes-and-transient-memory). Compare persistent element descriptions with rebuilding draw lists each frame using the same compiled plan. Keep stable renderer handles independent of Flecs IDs.
 
 - [ ] Invalidate affected element descriptions on geometry, material, pipeline or layout changes. Apply the [8.1 compatibility rules](TODO-DONE.md#81-execution-plans-and-lifetime-analysis) separately to the plan. Rebuild visibility, depth, transforms, ordering, bindings and commands per view. Test additions, removals, migration, handle reuse, cancellation and replacement while two views read an older version. Retire descriptions and outputs safely across slots.
-- [ ] Repeat [resident materials](docs/benchmarks/placement.md#native-vrx-and-bgfx) at 10k inputs, 256 draws and equal uploads with the final allocator, ordinary and binned producers, persistence and bgfx. Compare IDs, images, grouping, packing, T1, compilation, replay and completed FPS.
+- [ ] After the [binding investigations](#follow-up-from-813), compare persistence with rebuilding draw lists on both backends. Hold the plan, binding implementation and final allocator fixed. Repeat [resident materials](docs/benchmarks/placement.md#native-vrx-and-bgfx) with ordinary and binned producers at 10k objects, 256 draws and 800,000 uploaded bytes. Keep fresh graphs, explicit VRX and bgfx as [external controls](#permanent-external-comparisons). Compare IDs, images, grouping, packing, T1, compilation, replay, process CPU and completed FPS.
 - [ ] Replay [clustered and scattered updates](benchmarks/flecs/tools/patterns.py) including the [10–25% crossover](docs/benchmarks/flecs.md#incremental-extraction-and-replay) on both backends. Compare full rebuilds, dirty ranges and multiple page sizes at equal work. Verify unchanged records. Expose changed ranges to scheduling.
 
-**Done when** updates and views match full rebuilds and tracking, migration, packing, rebuild cost, memory, uploads and total frame time justify retention and the table choices for 9.
+**Done when** updates and views match full rebuilds, the [verification for 8B](#verification-for-8b) is complete, and tracking, migration, packing, rebuild cost, memory, uploads and total frame time justify retention and the table choices for 9.
 
 ## 8C. Evaluate temporal scheduling and frame budgets
 
@@ -66,16 +66,26 @@ Run the [five-path core, threading and scaling controls](benchmarks/external/REA
 
 Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
 
-## Independent follow-ups
+## Verification for 8B
 
 ### Follow-up from 8.1.3
 
-Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame) independently. Vary version count separately from draw count. Time [sharing and draw permissions](vendor/vrx/src/compiler/instantiate.c) separately and repeat throughput runs without the extra timers.
+Investigate the two [binding regressions](docs/benchmarks/reuse.md#what-changes-each-frame) independently of pass merging. Time [version binding and sharing separately from draw permissions](vendor/vrx/src/compiler/instantiate.c). Repeat throughput runs without the extra timers. Document which changes to retain or defer, including the cost of keeping the current implementation.
 
-- [ ] Include the [8.5 sampled material cases](docs/benchmarks/integration-8.md#same-producers-across-recording-paths) in both investigations. Vary sampled version count at fixed packet count and compare 10k ordinary inputs with 256 producer bins at the same 256 draws. Retain exact image subresource and material checks.
+- [ ] Include the [8.5 sampled material cases](docs/benchmarks/integration-8.md#same-producers-across-recording-paths) in both investigations. Vary declared sampled versions from 1 to 256 with one selected texture and 256 nonbatchable packets. Then hold all 256 imports fixed and compare 10k ordinary inputs with 256 producer bins. Keep 256 emitted draws, 10k instances and one 800,000 B transfer. Retain exact image subresource and material checks.
 - [ ] **128 distinct producers.** Compare the 32,896-pair scan with checking each version against its slot and length parameter once. For alias detection within each backing, compare pairwise checks with a [scan in offset order](vendor/vrx/src/graph/dependencies.c) on [shared buffer reservations](benchmarks/vrx/gpu/graph/run.c). Count comparisons and include sorting in binding time. Accept disjoint and touching ranges and legal same-slot reuse. Reject inconsistent translations, conflicting lengths and all overlaps across slots, including partial and nested ranges. Preserve image subresource checks.
 - [ ] **10k resident inputs, one emitted draw.** Test indexing each group's declared reads by version and role at setup. Avoid repeating range checks already proved by the join. Keep exact subrange checks for restricted reads, including culled groups and reads crossing an overwrite. Measure checks per input, binding time, setup cost and retained bytes.
-- [ ] **Verify both changes separately and together.** Repeat the [paired controls](docs/benchmarks/reuse.md#paired-frame-cost) on both backends at equal physical work. Report plan versus fresh and each versus 7I, including the fresh 100k repeated-read slowdown. Keep the explicit baseline and [compact tails](docs/benchmarks/reuse.md#compact-repeat). Require matching outputs, pre-unmap rejection, zero graph rebuilds on compatible frames and no heap allocation during binding. Compare process CPU and completed FPS against fresh recording for both regressions, since GPU time can hide CPU losses.
+- [ ] **Verify both changes separately and together.** Repeat the [paired controls](docs/benchmarks/reuse.md#paired-frame-cost) on both backends at equal physical work. Report plan versus fresh and each versus 7I in both orders. Keep the explicit baseline and [compact tails](docs/benchmarks/reuse.md#compact-repeat). Require matching outputs, pre-unmap rejection, zero graph rebuilds on compatible frames and no heap allocation during binding. Compare process CPU and completed FPS against fresh recording for both regressions, since GPU time can hide CPU losses.
+
+### Follow-up from 8.5
+
+- [ ] **Observable draw.** Extend the [untimed combined audit](benchmarks/vrx/gpu/graph/integration.py) on SDL GPU and native Vulkan in both modes across all five [controls](docs/benchmarks/integration-8.md#combined-plan). Require exactly one native indexed draw with three indices and one instance in the first pass and nonzero occlusion query results for each full and effect-only frame. Require no draws or passes when fully culled. Deliberately omit just that draw while preserving the pass and copies. The audit must fail on each omission. Keep the first target unexported to preserve pooling and lifetimes. Disable the probe during timing.
+- [ ] **100k repeated reads.** Recheck the [reversal against 7I](docs/benchmarks/integration-8.md#paired-results) on both backends. Repeat 7I, fresh and plan in both orders at equal work. Count minor page faults on the compiling thread in each window. Report partition P50, process CPU and completed FPS by order. Compare defaults with [isolated glibc controls](docs/benchmarks/graph.md#exact-access-reservation) varying the mmap threshold at a fixed trim threshold. State whether the reversal persists and whether faults track it. Leave production allocator settings unchanged.
+
+## Independent follow-ups
+
+### Shared inputs after 8.1.3
+
 - [ ] Investigate [shared-input losses against 7H.1](docs/benchmarks/reuse.md#attribution-and-limits) with identical owner order and exact selections. Isolate packet traversal and validation locality, preserve mixed and split table checks and compare CPU cost, completed rates and capacity on both backends.
 
 ### Follow-up from 8.2.1

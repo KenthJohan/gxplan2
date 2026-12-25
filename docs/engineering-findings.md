@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.5 integrated verification and the close of milestone 8**, reviewed 2026-12-25 in the working tree following `242a0e6`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.5 integrated verification and the close of milestone 8**, reviewed 2026-12-25 at `cc18a27`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -37,8 +37,10 @@ gained 23% / 25% completed FPS on SDL / Vulkan. Only about 0.1 µs of the
 gain fell to 3–4%, and unbatched reference gains were below 1% with
 variable tails. With [copies, transient reuse and one observable group](benchmarks/integration-8.md#work-and-storage),
 four groups became two passes and device P50 fell 24% / 28%. Attachment
-counts alone cannot establish memory traffic.
-Keep copies, dispatches and observable groups separate.
+counts alone cannot establish memory traffic. Keep copies, dispatches
+and observable groups separate. When an effect's target retires before
+readback, verify the draw directly. A pass start and a matching final
+image can both survive its omission.
 
 **Publish only what the consumer uses.** Public inspection needs sorted pairs,
 reasons and lifetime intervals. Frame-local compilation needs only live
@@ -125,6 +127,8 @@ explicit SDL / Vulkan FPS. Reused plans reached 97% / 96% of fresh FPS.
 Even with just 256 packets for 10k objects and 256 sampled textures,
 frame compilation took 313–314 µs with a reused plan against 43 µs fresh.
 Vary imported versions separately from packets when measuring binding.
+Hold both the plan and binding implementation fixed when measuring
+the additional benefit of persistent descriptions.
 
 **Retain slice binding and explicit T2 operands.** [First index alone](benchmarks/backends.md#addressing-and-t2)
 reduced 10k index bindings to one and improved unique pairs with either
@@ -210,8 +214,12 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   producers, pairwise sharing checks and linear permission scans coincided
   with twice the process CPU on Vulkan even as GPU work masked the loss.
   The [integrated repeat](benchmarks/integration-8.md#paired-results)
-  reproduced both binding losses. Across twelve scenes the median plan
-  FPS ratio against 7I was 1.020 / 0.993 on SDL / Vulkan. Keep reuse opt-in.
+  reproduced both binding losses. At 100k reads, reuse beat fresh recording
+  in both orders. Fresh recording beat 7I only in the forward run. Check
+  [allocator sensitivity](benchmarks/graph.md#exact-access-reservation)
+  before attributing that difference to the compiler. Across twelve scenes
+  the median plan FPS ratio against 7I was 1.020 / 0.993 on SDL / Vulkan.
+  Keep reuse opt-in.
   When the [128 input slots](../benchmarks/vrx/gpu/graph/definition.h) share
   one buffer, grouping by backing alone leaves 128 × 127 / 2 = 8,128 possible
   pairs of [32 B reservations](../benchmarks/vrx/gpu/graph/run.c).

@@ -67,8 +67,12 @@ Check the compiled copy and draw order and the three slot generations,
 then compare all 24 B of exported vertices and every RGBA pixel. The
 checker independently rasterizes the alternating triangle positions
 and checks the concatenated images, including the last three slots
-after timing. The shorter schedules publish neither output. Their
-evidence is the schedule, submission outcome and native work.
+after timing. The shorter schedules publish neither output. The
+[checker](../../benchmarks/vrx/gpu/graph/integration.py) counts native
+pass starts and copies. Neither those counters nor the exported image
+can establish that the first draw produced fragments on its private
+target. The [untimed follow-up](../../TODO.md#follow-up-from-85) keeps
+that target's lifetime unchanged.
 
 | Selection | Live copies + draws | Passes | Color loads / stores | Transferred B | Optimized regions, shared / adaptive | Reference regions |
 |---|---:|---:|---:|---:|---:|---:|
@@ -184,10 +188,16 @@ and 1.020 / 0.993 respectively. Against 7I, process CPU ratios were
 1.022 / 1.011 fresh and 0.962 / 0.962 planned. Median GPU ratios
 were within 0.2% of one. These medians weight each case equally.
 
-For 100k reads of one producer, plan partition P50 fell from 3.60 / 3.50
-to 1.24 / 1.25 ms. Setup was under 10 µs on average. With 128 distinct
-producers, CPU rose from 232 / 224 to 459 / 422 µs per frame. Native
-device time near 530 µs hid most of the Vulkan loss. The one-draw
+For 100k reads of one producer, the [per-order results](../data/vrx-85/matrix/summary.csv)
+show fresh recording ahead of 7I by 25% / 27% in the forward run and
+behind by 11% / 8% in reverse. The 7I partition P50 shifted from
+7.80 / 7.80 ms to 3.46 / 3.49 ms. The archive has no fault counts to
+test [allocator sensitivity](graph.md#exact-access-reservation).
+Plan reuse beat fresh recording in both orders. Partition P50 fell from
+3.60 / 3.50 to 1.24 / 1.25 ms. Setup was under 10 µs on average.
+
+With 128 distinct producers, CPU rose from 232 / 224 to 459 / 422 µs
+per frame. Native device time near 530 µs hid most of the Vulkan loss. The one-draw
 resident plan increased partition time from 178 / 175 to 318 / 319 µs
 and CPU from 801 / 795 to 939 / 943 µs. Both regressions justify
 keeping reuse opt-in. Preserve [exact transform checks](transforms.md#submission-cost)
@@ -248,7 +258,7 @@ Core FPS ratios against [6L](../data/vrx-6l/nvidia/core/) were 0.975 /
 0.975. Against 7F.2, aggregate CPU rose 4.8% / 5.5% for explicit VRX.
 Direct SDL, direct Vulkan and bgfx had FPS ratios of 0.998, 0.996 and
 0.991. These explicit paths bypass plan binding, merging and pooling.
-Keep the [selection and validation investigation](../../TODO.md#follow-up-from-813)
+Keep the [selection and validation investigation](../../TODO.md#shared-inputs-after-813)
 separate. No backend or T2 change follows from these historical ratios.
 
 At 50k strict unique draws without simulation, moving from the coordinator
