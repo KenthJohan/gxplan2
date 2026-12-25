@@ -1,5 +1,11 @@
 # AGENTS.md — First-Principles Engineering & Ground-Up Design
 
+## Project context
+
+[VRX](README.md) is a C graphics renderer. Workers record draw packets (T1). The compiler orders them and emits a command stream (T2) for SDL GPU or native Vulkan. Renderer tests deliberately change recorded commands to check that submission rejects incorrect draws and that valid frames reproduce reference images and buffers.
+
+For VRX implementation work, start by naming the requested subsection and the rendering behavior it must preserve. Keep the work within that scope, including the required verification.
+
 ## Core Directive
 Do NOT default to minimal, surface-level patches or wrappers around flawed abstractions. When an API, schema, spec, or architecture is broken, inconsistent, or fighting the actual problem, fix the root cause from the ground up.
 
@@ -100,7 +106,7 @@ Use the template matching the requested session. Resolve progress from the roadm
 When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
 
 1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished milestone whose dependencies are satisfied. Preserve existing milestone numbers and give new milestones unused numbers.
-2. Keep unfinished work, dependencies, parent completion criteria and shared checks in TODO.md. Check a task only after implementation and verification. Record partial or blocked work beside its unchecked item.
+2. Keep unfinished work, dependencies, parent completion criteria and shared checks in TODO.md. Check a task only after implementation and verification. For partial or blocked work, keep one current note beside the unchecked item so work can [resume from disk](docs/sessions/implementation.md#checkpoints-and-recovery) if a session ends early.
 3. Before closing a milestone or independently verifiable subsection, confirm each acceptance criterion, run applicable shared checks and update vendor/vrx/README.md for changed contracts. Record failed or unavailable checks and leave the work open if required verification is missing.
 4. In the same change, replace the completed checklist with a concise entry in TODO-DONE.md. Preserve the number, title, verification date, acceptance criteria, outcome, limitations and evidence links. Include a revision when available. Keep unfinished parents active with a link to verified subsections. Close the parent only after its own criteria and shared checks pass.
 5. Keep each detailed task in one place. Update links and progress summaries, report blockers and add follow-ups beside their dependencies without rewriting historical results. Keep design references in [docs/research.md](docs/research.md).
