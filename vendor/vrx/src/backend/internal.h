@@ -11,7 +11,7 @@ typedef struct {
 	uint32_t                material_span, dispatches;
 	uint64_t                compute[VRX_PIN_WORDS];
 	uint32_t                buffers;
-	bool                    renders;
+	bool                    renders, frame_color;
 	uint64_t                pipelines[VRX_PIN_WORDS], materials[VRX_PIN_WORDS];
 } vrx_validated_frame_t;
 

@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "../resources/transient.h"
 #include "../resources/geometry.h"
 #include "../resources/versions.h"
 #include <stdlib.h>
@@ -11,12 +12,15 @@ typedef enum { INPUT,
 	PASS,
 	EDGE,
 	ROOT,
-	KINDS } kind_t;
+	DECLARATION_KINDS,
+	/* Plan-only events never contribute to frame-local declaration sizes. */
+	RESIZE = DECLARATION_KINDS } kind_t;
 typedef struct event {
 	struct event *next;
 	kind_t        kind;
 	union {
 		vrx_input_t          input;
+		vrx_transient_t      size;
 		vrx_graph_render_t   render;
 		vrx_graph_copy_t     copy;
 		vrx_graph_dispatch_t dispatch;
@@ -32,7 +36,7 @@ typedef struct event {
 
 typedef struct vrx_graph_log {
 	event_t         *first, *last;
-	size_t           counts[KINDS];
+	size_t           counts[DECLARATION_KINDS];
 	size_t           top, capacity;
 	vrx_draw_input_t draws[];
 } log_t;
@@ -101,7 +105,8 @@ static event_t *append(vrx_worker_t *w, kind_t kind)
 	else
 		l->first = a;
 	l->last = a;
-	l->counts[kind]++;
+	if (kind < DECLARATION_KINDS)
+		l->counts[kind]++;
 	return a;
 }
 
@@ -265,6 +270,23 @@ bool vrx_graph_pass(vrx_encoder_t e, vrx_logical_pass_t pass)
 	pass.phases           = phases;
 	append(w, PASS)->pass = pass;
 	return true;
+}
+
+bool vrx_plan_resize(vrx_encoder_t e, uint32_t slot, uint32_t width, uint32_t height)
+{
+	vrx_worker_t *w = active(e);
+	if (!space(w, sizeof(event_t)) || !w->owner->plan.plan || !slot || !width)
+		return reject_input("invalid transient resize", 0);
+	append(w, RESIZE)->size = (vrx_transient_t){.slot = slot, .width = width, .height = height};
+	return true;
+}
+
+vrx_output_t vrx_plan_output(vrx_encoder_t e, uint32_t slot)
+{
+	vrx_worker_t *w = active(e);
+	if (!w || !w->owner->plan.plan || !slot)
+		return (vrx_output_t){0};
+	return (vrx_output_t){w->owner->resources, e.generation, slot};
 }
 
 bool vrx_plan_dispatch(vrx_encoder_t e, vrx_work_id_t id, vrx_dispatch_t dispatch)
@@ -593,14 +615,55 @@ static bool publish(join_t *j, uint32_t k, vrx_input_t *in)
 	return true;
 }
 
+static bool transient_inputs(join_t *j, const vrx_plan_buffer_t *rules, vrx_input_t *inputs, vrx_compile_stats_t *stats)
+{
+	vrx_recording_t           *r                          = j->r;
+	const vrx_plan_schedule_t *s                          = r->plan.schedule;
+	vrx_transient_t            sizes[VRX_TRANSIENT_LIMIT] = {0};
+	for (size_t i = 0; i < r->limits.workers; i++)
+		for (event_t *a = r->workers[i].log->first; a; a = a->next) {
+			if (a->kind != RESIZE)
+				continue;
+			uint32_t n = vrx_transient_index(s, a->size.slot);
+			if (!n || sizes[n - 1].slot)
+				return vrx_logical_fail("unknown or duplicate transient resize", NULL, 0, NULL, 0);
+			sizes[n - 1] = a->size;
+		}
+	uint32_t slot = r->ring->frame_index;
+	if (!vrx_transient_bind(r->resources, slot, r->generation, s, sizes, &stats->transient))
+		return vrx_logical_fail("invalid transient size or allocation failure", NULL, 0, NULL, 0);
+	const vrx_transient_frame_t *frame = vrx_registry_transients(r->resources, slot);
+	const vrx_logical_desc_t    *d     = j->definition->desc;
+	for (uint32_t i = 0; i < d->version_count; i++) {
+		const vrx_version_t *v = d->versions + i;
+		uint32_t             n = vrx_transient_index(s, v->slot);
+		if (!n || v->previous)
+			continue;
+		const vrx_resolved_buffer_t *b  = &frame->bindings[n - 1].buffer;
+		vrx_input_t                 *in = inputs + i;
+		*in                             = (vrx_input_t){.id = v->id, .extent = v->extent, .origin = VRX_PRODUCED};
+		if (b->bytes) {
+			vrx_layout_t layout = rules[i].layout;
+			if (!layout.stride)
+				layout = (vrx_layout_t){0, 1, 1};
+			in->extent.buffer = (vrx_buffer_slice_t){b->handle, 0, b->bytes};
+			in->array         = (vrx_allocation_t){b->usage & VRX_BUFFER_INDEX ? VRX_ALLOC_INDEX : VRX_ALLOC_VERTEX, b->bytes / layout.stride, layout};
+		} else
+			in->extent.texture.texture.id = b->handle.id;
+		if (!publish(j, i, in))
+			return false;
+	}
+	return true;
+}
+
 /* Index only the changing values. The plan already owns the work and
  * version indices, group membership, predecessors and color actions. */
-static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, uint32_t max_operands, const vrx_device_t *device, vrx_compile_stats_t *stats)
+static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_device_t *device, vrx_compile_stats_t *stats)
 {
 	const vrx_logical_desc_t *d     = definition->desc;
 	size_t                    count = d->work_count, values = d->version_count;
 	size_t                    bytes = sizeof(vrx_joined_t) + count * (sizeof(vrx_device_input_t) + sizeof(vrx_render_input_t)) +
-	               values * (sizeof(vrx_version_t) + sizeof(vrx_input_t *)) + max_operands * sizeof(vrx_access_t);
+	               values * (sizeof(vrx_version_t) + sizeof(vrx_input_t *)) + max_operands * sizeof(vrx_access_t) + (r->plan.schedule->transient_count ? values * sizeof(vrx_input_t) : 0);
 	vrx_joined_t *s = reserve_join(r, bytes, stats);
 	if (!s)
 		return false;
@@ -613,17 +676,26 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, uint3
 	s->desc              = *d;
 	s->desc.versions     = j.versions;
 	r->group_count       = count;
+	if (r->plan.schedule->transient_count && !transient_inputs(&j, rules, (void *)(s->operands + max_operands), stats))
+		return false;
 	for (uint32_t i = 0; i < count; ++i) {
 		const vrx_work_t *w = d->work + i;
 		if (!w->render)
 			continue;
 		vrx_version_id_t id = w->render->attachments->output;
+		if (j.versions[lookup(&j, id)].id)
+			continue;
 		if (!r->target.texture.id)
 			return vrx_logical_fail("missing frame color", w, id, NULL, 0);
 		j.versions[lookup(&j, id)] = (vrx_version_t){.id = id, .extent = {.kind = VRX_TEXTURE_RANGE, .texture = r->target}};
 	}
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		for (event_t *a = r->workers[i].log->first; a; a = a->next) {
+			if (a->kind == RESIZE) {
+				if (!r->plan.schedule->transient_count)
+					return vrx_logical_fail("unknown transient resize", NULL, 0, NULL, 0);
+				continue;
+			}
 			if (a->kind == INPUT) {
 				vrx_version_id_t id = a->input.id;
 				uint32_t         k  = lookup(&j, id);
@@ -656,17 +728,17 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, uint3
 	return true;
 }
 
-bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
+bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
-	size_t n[KINDS] = {0};
+	size_t n[DECLARATION_KINDS] = {0};
 	for (size_t i = 0; i < r->limits.workers; i++) {
 		log_t *l = r->workers[i].log;
-		for (unsigned k = 0; k < KINDS; k++)
+		for (unsigned k = 0; k < DECLARATION_KINDS; k++)
 			n[k] += l->counts[k];
 		stats->peak_bytes += sizeof(log_t) + l->capacity - l->top + r->workers[i].count * sizeof(vrx_draw_input_t);
 	}
 	if (definition)
-		return join_plan(r, definition, max_operands, &snapshot->device, stats);
+		return join_plan(r, definition, rules, max_operands, &snapshot->device, stats);
 	size_t count = n[RENDER] + n[COPY] + n[DISPATCH], values = n[INPUT] + n[RENDER];
 	if (count > 65536 || n[PASS] > n[RENDER] || values > UINT32_MAX || n[EDGE] > UINT32_MAX || n[ROOT] > UINT32_MAX)
 		return vrx_logical_fail("graph declaration limit exceeded", NULL, 0, NULL, 0);
@@ -726,7 +798,7 @@ bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, uint32_
 			case ROOT:
 				roots[d->root_count++] = a->root;
 				break;
-			case KINDS:
+			case RESIZE:
 				abort();
 			}
 		}

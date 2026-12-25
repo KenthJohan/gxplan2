@@ -175,7 +175,7 @@ vkx_t *vkx_open(const vrx_vulkan_desc_t *d, bool managed)
 	s->base.caps.offscreen              = true;
 	s->base.caps.max_instances_per_draw = UINT32_MAX;
 	s->base.device                      = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
-	s->base.buffers                     = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer};
+	s->base.buffers                     = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer, vkx_create_color, vkx_alias_color, vkx_destroy_color};
 	return s;
 fail:
 	vkx_close(&s->base);

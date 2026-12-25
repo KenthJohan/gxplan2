@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "../../resources/transient.h"
 #include <string.h>
 
 void vkx_transfer_barrier(VkCommandBuffer cmd)
@@ -129,16 +130,16 @@ static bool upload_range(const vrx_backend_t *b, vkx_slot_t *slot, vrx_t2cmd_upl
 
 bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_image_t target)
 {
-	vkx_t                  *s        = (vkx_t *)b->state;
-	vkx_slot_t             *slot     = &s->slots[frame->slot];
-	VkCommandBuffer         cmd      = slot->cmd;
-	VkPipelineLayout        layout   = VK_NULL_HANDLE;
-	VkExtent2D              extent   = s->window ? s->chain.extent : s->context.target.extent;
-	VkImageLayout           previous = VK_IMAGE_LAYOUT_UNDEFINED;
-	uint32_t                offset   = 0;
-	const vrx_t2cmd_list_t *list     = frame->list;
-	bool                    copied   = false;
-	slot->uploads                    = (vkx_upload_stats_t){0};
+	vkx_t                       *s          = (vkx_t *)b->state;
+	vkx_slot_t                  *slot       = &s->slots[frame->slot];
+	VkCommandBuffer              cmd        = slot->cmd;
+	VkPipelineLayout             layout     = VK_NULL_HANDLE;
+	VkExtent2D                   extent     = s->window ? s->chain.extent : s->context.target.extent;
+	const vrx_transient_frame_t *transients = vrx_registry_transients(b->resources, frame->slot);
+	uint32_t                     offset     = 0;
+	const vrx_t2cmd_list_t      *list       = frame->list;
+	bool                         copied     = false;
+	slot->uploads                           = (vkx_upload_stats_t){0};
 	for (size_t cursor = 0; cursor < list->head;) {
 		const uint8_t *data = list->buffer + cursor;
 		uint32_t       op;
@@ -182,9 +183,24 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		case VRX_T2OP_BEGIN_RENDER_PASS: {
 			vrx_t2cmd_render_pass_t pass;
 			memcpy(&pass, data, sizeof(pass));
-			transition(cmd, target.image, previous, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-			previous = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-			begin_render(cmd, target, extent, pass.color);
+			vkx_image_t   image    = target;
+			VkExtent2D    size     = extent;
+			VkImageLayout previous = pass.color.load == VRX_LOAD ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+			if (pass.color.target) {
+				const vkx_color_t *c = transients->bindings[pass.color.target - 1].native;
+				image                = c->target;
+				size                 = c->extent;
+				if (c->alias && previous == VK_IMAGE_LAYOUT_UNDEFINED) {
+					/* Availability must precede even a discarding layout transition on
+					 * a different image bound to these same bytes. */
+					VkMemoryBarrier memory = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+					.srcAccessMask                   = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+					.dstAccessMask                   = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+					vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+				}
+			}
+			transition(cmd, image.image, previous, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+			begin_render(cmd, image, size, pass.color);
 			break;
 		}
 		case VRX_T2OP_END_RENDER_PASS:
@@ -258,7 +274,14 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		}
 		}
 	}
-	if (frame->renders)
-		transition(cmd, target.image, previous, s->window ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	for (uint32_t i = 0; i < transients->count; i++) {
+		const vrx_transient_binding_t *binding = transients->bindings + i;
+		if (binding->exported && binding->storage.height) {
+			const vkx_color_t *c = binding->native;
+			transition(cmd, c->target.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+		}
+	}
+	if (frame->frame_color)
+		transition(cmd, target.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, s->window ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 	return true;
 }

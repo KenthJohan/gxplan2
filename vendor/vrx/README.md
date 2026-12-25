@@ -41,7 +41,8 @@ discards prior contents and ends in transfer source layout. Serialize outside
 access on the same queue and finish external work before destruction.
 `vrx_vulkan_context` exposes borrowed device handles and the offscreen target.
 Window targets use FIFO, one graphics/present queue and a stable format.
-Frames without live render groups skip target acquisition and presentation. For rendered frames,
+Frames without a live use of the frame color skip acquisition and presentation,
+including graphs rendering only transient images. When frame color is required,
 a minimized window, zero drawable size and out-of-date acquisition skip with a fenced empty
 submission. Resize or suboptimal presentation schedules recreation. A failed
 present after submission retains all submitted bindings. Present semaphores belong to images,
@@ -179,7 +180,7 @@ size and usage and retain it until every referencing submission completes.
 VRX never frees imports. Use imports for prefilled static geometry. Frame uploads target
 three registry-owned GPU buffers, each partitioned by frame slot and
 created for one arena. Their private identities occupy three of the
-32 slots. Transient lifetime is reserved for graph planning.
+32 slots. Graph transients have their own slot namespace and fence lifetime.
 
 ```c
 vrx_buffer_handle_t vertices;
@@ -363,11 +364,12 @@ shared execution path for both recording modes.
 Use the logical work, phase, pass and edge contracts. Each version names
 a nonzero abstract storage slot. Clear all handles and frame-write fields.
 Equal slots share coordinates and storage. Distinct slots must remain
-independent. Entry values use `VRX_IMPORTED_INITIALIZED`, including inputs
+logically independent. Only the transient allocator may share physical
+capacity between disjoint slots. Entry values use `VRX_IMPORTED_INITIALIZED`, including inputs
 to be supplied by a joined upload. Produced values can inherit uncovered
-bytes from a previous version of the same slot. Use a single color slot,
-one whole frame color attachment per render group and no imported color
-loads, even in dead work. An image root must select the final stored color.
+bytes from a previous version of the same slot. Use at most one external color slot,
+one whole color attachment per render group and no imported color
+loads, even in dead work. An image root must select the final stored color of its slot.
 
 Declare the union of permitted draw reads for each group. Leave its draw
 array empty. A live group keeps every declared input producer, even with
@@ -411,7 +413,7 @@ It pairs that revision with the new mapped generation, including on a reused
 slot. The application can release its reference after begin. Sealed retries
 keep the selection. Only the submitted physical bindings need fence lifetime.
 
-Supply the frame target for the color slot. Name each other version without
+Supply the frame target for the external color slot. Name each non-transient input without
 a predecessor exactly once using the graph array, mesh, vertex, index,
 buffer or texture functions. Include inputs to dead groups. Replacements
 inherit their backing automatically. A frame upload satisfies an initialized
@@ -449,6 +451,79 @@ aspect intersections. Attribute inherited bytes to the version supplying
 them, including at exit. Unused entry bytes and culled accesses contribute
 nothing. These are bounds at the declared extents. They confer no storage
 capacity, alias permission or fence completion.
+
+### Transient ownership and pooling
+
+List up to 224 graph-owned slots in `vrx_graph_definition_t.transients`.
+They use the remaining eight-bit handle indices after the 32 registry entries.
+All versions of one such slot are produced. Buffer versions of the same slot
+share a zero-based, word-aligned extent and length parameter. Buffers
+support copies, compute and at most one geometry role.
+Instance tables still require frame uploads. Textures are single-sample
+whole color attachments, one mip and layer, RGBA8 or BGRA8 UNORM matching
+the pipeline (native Vulkan uses the backend format). Sampling continues
+to use borrowed material views. Present only the external color slot.
+
+The plan owns a use interval per slot and choice. It covers every source
+region, replacement and reader, rounds out to physical pass boundaries
+and includes exit for exports and readbacks. Zero first step means culled.
+Omit frame bindings for these slots. Optionally call `vrx_plan_resize` once
+per slot to select a positive active byte length (parameterized buffers)
+or pixel extent up to the declared bounds. Otherwise use the maximum.
+Fixed operands must fit, including in dead branches. No resize rebuilds
+the schedule. Each slot gets a distinct generation-scoped identity even
+when two logical resources reuse one allocation.
+
+Pooling uses compatible whole allocations only when the previous last
+step strictly precedes the next first step. Buffer usage must match and
+capacity must suffice. Image format and dimensions must match. SDL uses
+ordered passes without cycling. Vulkan uses queue memory dependencies for
+buffer reuse and an alias dependency before transitioning a new image from
+undefined. Native images requiring dedicated allocation are unsupported.
+In compiled passes, target zero selects frame color. Positive targets
+are one-based transient indices. Set `disable_pooling` to allocate
+independent storage each frame.
+No other frame can borrow a submitted slot until its wait succeeds.
+Cancellation and abandoned recordings publish nothing. Partially executed
+or unfenced work retains ownership through completion or device idle.
+
+Capture `vrx_plan_output` during recording. Query it through the native
+output function only after successful submission. Only exported or readback
+slots publish objects. Finish all external use before the next begin on
+that frame slot or teardown. Serialize on the same queue. Vulkan image
+outputs end in transfer source layout. External readback remains caller work.
+
+Compiling a transient plan reports peak simultaneous logical bytes, distinct
+bound capacity, newly allocated bytes, retained capacity across slots, hits
+and misses. Peak live bytes count each simultaneous slot once using active
+lengths and four bytes per pixel. Bound capacity includes unused buffer tails.
+These figures exclude opaque driver overhead and allocation granularity.
+Each binding either creates capacity (miss), or uses existing capacity
+from this frame or the retired slot (hit). Count extra native image aliases
+separately. A hit can still require creating an image and view.
+
+For example, to replace caller-owned storage for produced buffer slot 2
+and color slot 4, include the following in the definition before setup.
+The buffer has a declared maximum of 65536 bytes and a nonzero length
+parameter. An export root selects the last stored version in slot 4.
+
+```c
+const vrx_transient_t owned[] = {
+    {.slot = 2},
+    {.slot = 4, .width = 1280, .height = 720}
+};
+definition.transients = owned;
+definition.transient_count = 2;
+vrx_execution_plan_t *plan = vrx_plan_compile(&definition);
+```
+
+For a 640 × 360 frame, after a successful plan begin on encoder `e`,
+record `vrx_plan_resize(e, 2, 32768, 0)` and
+`vrx_plan_resize(e, 4, 640, 360)`. Check both returns. Capture
+`vrx_output_t result = vrx_plan_output(e, 4)`. After successful submission,
+`vrx_vulkan_output(result).image` or `vrx_sdlgpu_output(result).image`
+borrows that frame's native image. Empty, skipped and failed submissions
+return no object.
 
 ## Graph compilation
 
@@ -524,7 +599,7 @@ derives concrete reads from the recorded selections, pipeline layout and
 material views. The standalone logical API remains available for analysis.
 Generated tables belong to one compiled revision and cannot be graph inputs.
 
-All live renders use the single frame color target.
+Frame-local renders use the single frame color target.
 Name that image with one nonzero texture identity at mip and layer
 zero, one level and layer, color only. Each attachment output is a produced
 version of that view. A load must select the exact version still stored
@@ -547,7 +622,7 @@ Both compile modes group adjacent live renders after scheduling. A group
 can continue a pass only when it loads the immediately preceding stored
 version and neither group is observable. A clear, discard load, effect,
 copy or dispatch cuts the chain. Discarded results cannot supply a load.
-The single whole color view, independent sample bindings and read-only
+One whole color view per pass, independent sample bindings and read-only
 draw inputs leave only ordered attachment accesses within a pass.
 Execution supports no resolves, render storage writes or in-pass barriers.
 Keep the original dependencies and lifetime steps, even for empty groups.
@@ -1174,6 +1249,14 @@ The [copy tests](tests/copies.c) compare inline and parallel output, corrupt
 ranges and pass order, and check retention of both endpoints on failed waits.
 The [compute suite](tests/compute.c) checks limits, binding order, exact
 ranges, corrupted and missing commands, retries and pipeline retirement.
+
+[Transient lifetime tests](tests/transients.c) exercise cancelled and failed
+bindings, skipped work, unfenced submission and delayed slot retirement.
+The [GPU comparison](tests/support/transient_images.h) submits three frames
+before checking all five buffer outputs and both exported images. It reports
+capacity and pool counts for independent and pooled storage. The test
+also inserts a bind of a culled buffer and substitutes an attachment
+before restoring and submitting the original commands.
 
 Add `--gpu` to the full runner for both native paths. This requires glslc,
 Vulkan headers and loader, the Khronos validation layer, a display with a

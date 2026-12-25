@@ -1,6 +1,6 @@
 #include "internal.h"
 #include "../resources/geometry.h"
-#include "../resources/upload.h"
+#include "../resources/registry.h"
 #include <stdlib.h>
 
 /* Declared bounds have already been resolved. Keep the distinction between
@@ -32,21 +32,92 @@ static bool buffers(const vrx_graph_definition_t *d, const vrx_logical_t *l, vrx
 	return true;
 }
 
-static bool color_slot(const vrx_logical_t *l, uint32_t *target)
+static vrx_transient_use_t *owned(vrx_transient_use_t *uses, uint32_t count, uint32_t slot)
+{
+	for (uint32_t i = 0; i < count; i++)
+		if (uses[i].storage.slot == slot)
+			return uses + i;
+	return NULL;
+}
+
+static bool storage_rules(const vrx_graph_definition_t *d, const vrx_logical_t *l, const vrx_plan_buffer_t *rules, vrx_transient_use_t *uses)
+{
+	for (uint32_t i = 0; i < d->transient_count; i++) {
+		vrx_transient_t t = d->transients[i];
+		if (!t.slot || owned(uses, i, t.slot) || !!t.width != !!t.height || (!t.width && t.bgra) ||
+		    (uint64_t)t.width * t.height > UINT64_MAX / (4u * VRX_TRANSIENT_LIMIT * VRX_FRAMES_IN_FLIGHT))
+			return vrx_logical_fail("invalid transient descriptor", NULL, 0, NULL, 0);
+		uses[i].storage = t;
+		bool found      = false;
+		for (uint32_t j = 0; j < d->version_count; j++) {
+			const vrx_version_t *v = d->versions + j;
+			if (v->slot != t.slot)
+				continue;
+			if (v->origin != VRX_PRODUCED || (v->extent.kind == VRX_TEXTURE_RANGE) != !!t.width)
+				return vrx_logical_fail("transient must be produced with matching kind", NULL, v->id, NULL, 0);
+			if (!t.width) {
+				vrx_buffer_slice_t b = v->extent.buffer;
+				if (b.byte_offset || b.byte_size % 4 || (found && (uses[i].bytes != b.byte_size || uses[i].length_parameter != rules[j].length_parameter)))
+					return vrx_logical_fail("incompatible transient extent", NULL, v->id, NULL, 0);
+				uses[i].bytes            = b.byte_size;
+				uses[i].length_parameter = rules[j].length_parameter;
+			} else {
+				vrx_texture_view_t view = v->extent.texture;
+				if (view.first_mip || view.first_layer || view.mip_count != 1 || view.layer_count != 1 || view.aspects != VRX_ASPECT_COLOR)
+					return vrx_logical_fail("invalid transient color view", NULL, v->id, NULL, 0);
+			}
+			found = true;
+		}
+		if (!found)
+			return vrx_logical_fail("unknown transient slot", NULL, 0, NULL, 0);
+	}
+	for (uint32_t i = 0; i < d->work_count; i++) {
+		const vrx_work_group_t *g = l->groups + i;
+		for (size_t j = 0; j < g->access_count; j++) {
+			const vrx_access_t  *a = g->accesses + j;
+			const vrx_version_t *v = d->versions + vrx_version_index(l, a->version);
+			vrx_transient_use_t *u = owned(uses, d->transient_count, v->slot);
+			if (!u)
+				continue;
+			if (a->role == VRX_ACCESS_VERTEX)
+				u->usage |= VRX_BUFFER_VERTEX;
+			else if (a->role == VRX_ACCESS_INDEX)
+				u->usage |= VRX_BUFFER_INDEX;
+			else if (a->role == VRX_ACCESS_STORAGE && a->stage == VRX_STAGE_COMPUTE)
+				u->usage |= VRX_BUFFER_COMPUTE;
+			else if (a->role != VRX_ACCESS_TRANSFER && a->role != VRX_ACCESS_ATTACHMENT)
+				return vrx_logical_fail("unsupported transient role", g->work, v->id, NULL, 0);
+			if ((u->usage & VRX_BUFFER_VERTEX) && (u->usage & VRX_BUFFER_INDEX))
+				return vrx_logical_fail("incompatible transient graphics usages", g->work, v->id, NULL, 0);
+		}
+	}
+	/* SDL requires a native usage even for a transfer-only buffer. */
+	for (uint32_t i = 0; i < d->transient_count; i++)
+		if (uses[i].bytes && !uses[i].usage)
+			uses[i].usage = VRX_BUFFER_STORAGE;
+	return true;
+}
+
+static bool color_slot(const vrx_logical_t *l, uint32_t *target, vrx_transient_use_t *uses, uint32_t count)
 {
 	for (uint32_t i = 0; i < l->desc->work_count; ++i) {
 		const vrx_work_t *w = l->desc->work + i;
 		if (!w->render)
 			continue;
-		const vrx_attachment_t *a     = w->render->attachments;
-		vrx_version_id_t        ids[] = {a->output, a->input};
+		const vrx_attachment_t *a      = w->render->attachments;
+		vrx_version_id_t        ids[]  = {a->output, a->input};
+		uint32_t                output = l->desc->versions[vrx_version_index(l, a->output)].slot;
 		for (unsigned j = 0; j < 2 && ids[j]; ++j) {
 			const vrx_version_t *v = l->desc->versions + vrx_version_index(l, ids[j]);
 			vrx_texture_view_t   t = v->extent.texture;
 			if (t.first_mip || t.first_layer || t.mip_count != 1 || t.layer_count != 1 ||
-			    t.aspects != VRX_ASPECT_COLOR || (*target && *target != v->slot))
+			    t.aspects != VRX_ASPECT_COLOR || v->slot != output)
 				return vrx_logical_fail("invalid frame color slot", w, v->id, NULL, 0);
-			*target = v->slot;
+			if (!owned(uses, count, v->slot)) {
+				if (*target && *target != v->slot)
+					return vrx_logical_fail("invalid frame color slot", w, v->id, NULL, 0);
+				*target = v->slot;
+			}
 		}
 	}
 	return true;
@@ -115,10 +186,10 @@ static bool device_operation(const vrx_logical_t *l, const vrx_work_group_t *gro
 	return reads < bound || vrx_logical_fail("missing writable binding", w, 0, NULL, 0);
 }
 
-static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules)
+static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules, vrx_transient_use_t *uses, uint32_t count)
 {
 	uint32_t target = 0;
-	if (!color_slot(l, &target))
+	if (!color_slot(l, &target, uses, count))
 		return false;
 	for (uint32_t i = 0; i < l->desc->work_count; ++i) {
 		const vrx_work_group_t *group = l->groups + i;
@@ -140,10 +211,10 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules)
 	return true;
 }
 
-bool vrx_graph_check_definition(const vrx_graph_definition_t *d, const vrx_logical_t *l, vrx_plan_buffer_t *rules)
+bool vrx_graph_check_definition(const vrx_graph_definition_t *d, const vrx_logical_t *l, vrx_plan_buffer_t *rules, vrx_transient_use_t *uses)
 {
 	for (uint32_t i = 0; i < d->choice_count; ++i)
 		if (!vrx_check_roots(l, d->choices[i].roots, d->choices[i].count))
 			return false;
-	return buffers(d, l, rules) && operations(l, rules);
+	return buffers(d, l, rules) && (!d->transient_count || storage_rules(d, l, rules, uses)) && operations(l, rules, uses, d->transient_count);
 }

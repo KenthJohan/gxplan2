@@ -31,4 +31,8 @@ typedef struct {
 	void *context;
 	void *(*create)(void *context, const vrx_buffer_desc_t *desc, vrx_resource_lifetime_t lifetime);
 	void (*destroy)(void *context, vrx_memory_class_t memory, void *native);
+	/* The optional alias operation creates a distinct image on the same memory. */
+	void *(*create_color)(void *context, uint32_t width, uint32_t height, bool bgra);
+	void *(*alias_color)(void *context, void *owner);
+	void (*destroy_color)(void *context, void *native);
 } vrx_buffer_ops_t;

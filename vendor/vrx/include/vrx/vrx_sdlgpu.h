@@ -115,3 +115,15 @@ const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
  * @return Mutable views or NULL with SDL error for a different backend.
  */
 vrx_sdlgpu_views_t *vrx_sdlgpu_views(vrx_backend_t *backend);
+
+/** @brief Native graph output borrowed through the next reuse of its frame slot. */
+typedef struct {
+	SDL_GPUBuffer  *buffer; /**< Exported buffer or zero. */
+	SDL_GPUTexture *image;  /**< Exported color image or zero. */
+} vrx_sdlgpu_output_t;
+
+/** @brief Inspect a submitted output. Complete outside access before slot reuse.
+ * @param key Output captured during plan recording.
+ * @return Borrowed object or zero if unavailable.
+ */
+vrx_sdlgpu_output_t vrx_sdlgpu_output(vrx_output_t key);

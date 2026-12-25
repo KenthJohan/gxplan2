@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <string.h>
 #include "../attachment.h"
+#include "../resources/transient.h"
 #include "../resources/geometry.h"
 
 /* Inheritance is legal only across equal texture AND sampler identities.
@@ -81,12 +82,12 @@ vrx_validated_frame_t *validated)
 	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0, next_model = 0;
 	const uint8_t        *matrix = NULL;
 	bool                  pass = false, pipeline = false, material = false, vertex = false, index = false;
-	bool                  stored   = false;
-	size_t                draws    = 0;
+	bool                  stored[VRX_TRANSIENT_LIMIT + 1] = {0};
+	size_t                draws                           = 0;
 	enum { OUTSIDE,
 		UPLOADING,
 		COPYING,
-		COPIED } copy              = OUTSIDE;
+		COPIED } copy                                     = OUTSIDE;
 	uint32_t                passes = 0, operation = 0;
 	uint32_t                next_upload = 0, next_table = plan->producers.count;
 	bool                    payload_table = false, index_table = false, instance_index_offset = false;
@@ -122,7 +123,7 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if (copy != COPYING || !device_copy(&snapshot, cmd, &operation))
 				goto invalid;
-			result.buffers |= (1u << vrx_binding_slot(cmd.source.id)) | (1u << vrx_binding_slot(cmd.destination.buffer.id));
+			result.buffers |= vrx_buffer_pin(cmd.source) | vrx_buffer_pin(cmd.destination.buffer);
 			copy = COPIED;
 			break;
 		}
@@ -151,7 +152,9 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if (pass || copy || next_upload != plan->used.count || passes == plan->render_count ||
 			    (op.op == VRX_T2OP_BEGIN_GRAPH_PASS) != plan->graph ||
-			    !vrx_color_valid(cmd.color, stored))
+			    (unsigned)cmd.color.target > snapshot.transients->count ||
+			    (!plan->graph && cmd.color.target != VRX_FRAME_COLOR) ||
+			    !vrx_color_actions(cmd.color, stored[cmd.color.target]))
 				goto invalid;
 			if (plan->graph) {
 				if (operation == plan->operation_count || plan->operations[operation].kind != VRX_WORK_RENDER)
@@ -162,13 +165,20 @@ vrx_validated_frame_t *validated)
 				if (render->continuation || graph.work != render->work)
 					goto invalid;
 				const vrx_color_attachment_t *expected = &render->color;
-				if (cmd.color.load != expected->load || cmd.color.store != expected->store ||
+				if (cmd.color.target != expected->target || cmd.color.load != expected->load || cmd.color.store != expected->store ||
 				    (cmd.color.load == VRX_CLEAR && memcmp(cmd.color.clear, expected->clear, sizeof(cmd.color.clear))))
 					goto invalid;
 			}
-			draws  = 0;
-			stored = cmd.color.store == VRX_STORE;
-			pass   = true;
+			draws                    = 0;
+			stored[cmd.color.target] = cmd.color.store == VRX_STORE;
+			if (cmd.color.target == VRX_FRAME_COLOR)
+				result.frame_color = true;
+			else {
+				const vrx_transient_binding_t *b = snapshot.transients->bindings + cmd.color.target - 1;
+				if (!b->native || !b->storage.height)
+					goto invalid;
+			}
+			pass = true;
 			++passes;
 			matrix   = NULL;
 			pipeline = material = vertex = index = false;
@@ -272,7 +282,7 @@ vrx_validated_frame_t *validated)
 				index_binding = cmd;
 				index         = true;
 			}
-			result.buffers |= 1u << vrx_binding_slot(cmd.slice.buffer.id);
+			result.buffers |= vrx_buffer_pin(cmd.slice.buffer);
 			break;
 		}
 		case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:

@@ -25,7 +25,7 @@ typedef enum {
 
 /** @brief Logical color attachment operations. */
 typedef struct {
-	vrx_target_t   target;   /**< Frame color attachment. */
+	vrx_target_t   target;   /**< Frame color for explicit passes. Plans also encode one-based transient indices. */
 	vrx_load_op_t  load;     /**< Initialization. */
 	vrx_store_op_t store;    /**< Preservation. */
 	float          clear[4]; /**< RGBA for VRX_CLEAR. */

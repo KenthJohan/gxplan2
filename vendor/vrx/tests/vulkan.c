@@ -1,5 +1,7 @@
 /* Exercise real Vulkan objects, replacing only individual driver outcomes. */
 #include "../src/backend/vulkan/internal.h"
+#include "../src/resources/transient.h"
+#include "plan_inputs.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <string.h>
@@ -212,6 +214,69 @@ static void presentation(void)
 	SDL_DestroyWindow(window);
 }
 
+/* Actual images share memory only inside one frame. A failed present
+ * keeps those images in flight but must never publish an export. */
+static void transient_recovery(void)
+{
+	SDL_Window *window = SDL_CreateWindow("VRX transient lifetime", 128, 96, SDL_WINDOW_VULKAN);
+	assert(window);
+	vrx_renderer_t *r = vrx_vulkan_create(&(vrx_vulkan_desc_t){.window = window, .debug = true});
+	assert(r);
+	vkx_t                 *s        = (vkx_t *)r->backend.state;
+	bool                   bgra     = s->format.format == VK_FORMAT_B8G8R8A8_UNORM;
+	const vrx_transient_t  owned[]  = {{1, 64, 64, bgra}, {2, 64, 64, bgra}};
+	const vrx_version_t    v[]      = {plan_image(1, 1, VRX_PRODUCED), plan_image(2, 2, VRX_PRODUCED), plan_image(3, 3, VRX_PRODUCED)};
+	const vrx_attachment_t colors[] = {plan_color(0, 1), plan_color(0, 2), plan_color(0, 3)};
+	vrx_render_group_t     render[3];
+	vrx_work_t             work[3];
+	for (unsigned i = 0; i < 3; i++) {
+		render[i] = (vrx_render_group_t){.attachments = colors + i, .attachment_count = 1};
+		work[i]   = (vrx_work_t){.id = i + 1, .render = render + i, .observable = i == 0};
+	}
+	const vrx_logical_phase_t groups    = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){1, 2, 3}, 3};
+	const vrx_logical_pass_t  pass_desc = {1, &groups, 1};
+	const vrx_root_t          roots[]   = {{VRX_ROOT_EXPORT, 2}, {VRX_ROOT_PRESENT, 3}};
+	const vrx_root_set_t      choices[] = {{roots, 1}, {roots, 2}};
+	vrx_execution_plan_t     *plan      = vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 3, .passes = &pass_desc, .pass_count = 1, .work = work, .work_count = 3, .choices = choices, .choice_count = 2, .transients = owned, .transient_count = 2});
+	assert(plan);
+	vrx_texture_view_t view       = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	unsigned           prior      = presents;
+	const int          outcomes[] = {PRESENT_FAIL, NORMAL, NORMAL, SUBMIT_FAIL};
+	vrx_output_t       keys[4];
+	for (unsigned i = 0; i < 4; i++) {
+		unsigned               slot = s->base.slot;
+		vrx_transient_frame_t *held = vrx_registry_transients(r->backend.resources, slot);
+		if (i == 3) {
+			fault = WAIT_FAIL;
+			assert(!vrx_plan_begin(r, plan, 0, view).worker && held->count == 2 && s->base.pending[slot]);
+		}
+		fault           = NORMAL;
+		vrx_encoder_t e = vrx_plan_begin(r, plan, i == 0, view);
+		assert(e.worker && !held->count);
+		keys[i] = vrx_plan_output(e, 2);
+		assert(vrx_plan_resize(e, 1, 32, 32) && vrx_plan_resize(e, 2, 32, 32));
+		assert(vrx_renderer_compile(r) && r->commands.stats.transient.aliases == 1);
+		if (!i) {
+			assert(vrx_renderer_cancel(r) && !held->count);
+			e = vrx_plan_begin(r, plan, 1, view);
+			assert(e.worker && !vrx_vulkan_output(keys[i]).image);
+			keys[i] = vrx_plan_output(e, 2);
+			assert(vrx_renderer_compile(r));
+		}
+		fault   = outcomes[i];
+		bool ok = fault == NORMAL;
+		assert(vrx_renderer_submit(r) == ok && held->count == 2 && presents == prior + 1);
+		assert(!!vrx_vulkan_output(keys[i]).image == ok);
+	}
+	assert(vrx_vulkan_output(keys[1]).image != vrx_vulkan_output(keys[2]).image);
+	vrx_plan_release(plan);
+	fault = IDLE_FAIL;
+	assert(!vrx_renderer_destroy(r) && vrx_registry_transients(r->backend.resources, 0)->count == 2);
+	fault = NORMAL;
+	assert(vrx_renderer_destroy(r));
+	SDL_DestroyWindow(window);
+}
+
 static void explicit_frames(vrx_renderer_t *owner)
 {
 	vrx_backend_t     b;
@@ -303,6 +368,7 @@ int main(void)
 	memory_selection();
 	presentation();
 	recovery();
+	transient_recovery();
 	printf("Vulkan lifetime and recovery passed (%u swapchains, %u present calls)\n", chains, presents);
 	SDL_Quit();
 }

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "../../resources/transient.h"
 
 static bool color_view(vkx_t *s, VkImage image, VkImageView *view)
 {
@@ -9,6 +10,84 @@ static bool color_view(vkx_t *s, VkImage image, VkImageView *view)
 	.format           = s->format.format,
 	.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
 	return VKX(vkCreateImageView(s->device, &info, NULL, view));
+}
+
+void vkx_destroy_color(void *context, void *native)
+{
+	vkx_t       *s = context;
+	vkx_color_t *c = native;
+	vkDestroyImageView(s->device, c->target.view, NULL);
+	vkDestroyImage(s->device, c->target.image, NULL);
+	if (!c->alias)
+		vkFreeMemory(s->device, c->memory, NULL);
+	free(c);
+}
+
+static VkImageCreateInfo color_info(vkx_t *s, VkExtent2D extent)
+{
+	return (VkImageCreateInfo){
+	.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = s->format.format, .extent = {extent.width, extent.height, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+}
+
+/* The owner and every alias use identical create info on the same
+ * device. Offset zero satisfies their identical memory requirements. */
+static vkx_color_t *color(vkx_t *s, VkExtent2D extent, const vkx_color_t *owner)
+{
+	vkx_color_t *c = calloc(1, sizeof(*c));
+	if (!c)
+		return NULL;
+	c->extent              = extent;
+	c->alias               = owner != NULL;
+	VkImageCreateInfo info = color_info(s, extent);
+	info.flags             = VK_IMAGE_CREATE_ALIAS_BIT;
+	if (!VKX(vkCreateImage(s->device, &info, NULL, &c->target.image)))
+		goto fail;
+	VkMemoryDedicatedRequirements  dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+	VkMemoryRequirements2          req       = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, .pNext = &dedicated};
+	VkImageMemoryRequirementsInfo2 input     = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2, .image = c->target.image};
+	vkGetImageMemoryRequirements2(s->device, &input, &req);
+	if (dedicated.requiresDedicatedAllocation) {
+		SDL_SetError("VRX transient image requires dedicated allocation");
+		goto fail;
+	}
+	if (owner)
+		c->memory = owner->memory;
+	else if (!vkx_memory(s, req.memoryRequirements, VKX_DEVICE, 0, &c->memory))
+		goto fail;
+	if (!VKX(vkBindImageMemory(s->device, c->target.image, c->memory, 0)) || !color_view(s, c->target.image, &c->target.view))
+		goto fail;
+	return c;
+fail:
+	vkx_destroy_color(s, c);
+	return NULL;
+}
+
+void *vkx_create_color(void *context, uint32_t width, uint32_t height, bool bgra)
+{
+	vkx_t *s = context;
+	if (s->format.format != (bgra ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R8G8B8A8_UNORM) ||
+	    width > s->limits.maxFramebufferWidth || height > s->limits.maxFramebufferHeight ||
+	    width > s->limits.maxImageDimension2D || height > s->limits.maxImageDimension2D) {
+		SDL_SetError("Unsupported VRX transient color format or extent");
+		return NULL;
+	}
+	return color(s, (VkExtent2D){width, height}, NULL);
+}
+
+void *vkx_alias_color(void *context, void *native)
+{
+	const vkx_color_t *owner = native;
+	return color(context, owner->extent, owner);
+}
+
+vrx_vulkan_output_t vrx_vulkan_output(vrx_output_t key)
+{
+	const vrx_transient_binding_t *b = vrx_transient_output(key);
+	if (!b || vrx_registry_ops(key.resources)->create_color != vkx_create_color)
+		return (vrx_vulkan_output_t){0};
+	if (b->storage.height)
+		return (vrx_vulkan_output_t){.image = ((vkx_color_t *)b->native)->target.image};
+	return (vrx_vulkan_output_t){.buffer = ((vkx_buffer_t *)b->native)->handle};
 }
 
 static bool surface_format(vkx_t *s)
@@ -49,15 +128,7 @@ bool vkx_target(vkx_t *s)
 	if (t->image)
 		return true;
 	s->owns_target          = true;
-	VkImageCreateInfo image = {
-	.sType       = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-	.imageType   = VK_IMAGE_TYPE_2D,
-	.format      = s->format.format,
-	.extent      = {t->extent.width, t->extent.height, 1},
-	.mipLevels   = 1,
-	.arrayLayers = 1,
-	.samples     = VK_SAMPLE_COUNT_1_BIT,
-	.usage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+	VkImageCreateInfo image = color_info(s, t->extent);
 	if (!VKX(vkCreateImage(s->device, &image, NULL, &t->image)))
 		return false;
 	VkMemoryRequirements req;

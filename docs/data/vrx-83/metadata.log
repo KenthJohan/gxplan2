@@ -1,0 +1,8 @@
+vrx_transient_t 16 bytes
+vrx_transient_use_t 40 bytes
+vrx_transient_binding_t 48 bytes
+capacity_t 56 bytes
+vrx_transient_frame_t 48 bytes
+lane_t 24 bytes
+vkx_color_t 48 bytes
+vrx_transient_stats_t 48 bytes

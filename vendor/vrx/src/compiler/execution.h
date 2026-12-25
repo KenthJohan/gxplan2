@@ -17,7 +17,7 @@ struct vrx_execution_plan {
 	uint32_t                 published, max_operands;
 };
 
-/* The same single-target contract applies to both lowering paths. */
+/* Track one stored version per attachment across physical passes. */
 bool vrx_physical_pass(const vrx_logical_t *logical, const vrx_execution_t *execution, uint32_t first,
 vrx_version_id_t *stored, vrx_plan_pass_t *pass);
 

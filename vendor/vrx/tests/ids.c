@@ -91,6 +91,7 @@ static vrx_material_handle_t material(vrx_renderer_t *r, bool native, bool alter
 #include "compute_images.h"
 #ifndef VRX_TEST_PLACEMENT
 #include "instance_images.h"
+#include "transient_images.h"
 #endif
 #ifdef VRX_TEST_WINDOWS
 #include "compute_window.h"
@@ -265,6 +266,7 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	copy_images(r, draw, device, target, download, mode);
 	compute_images(r, draw, array, device, target, download);
 #ifndef VRX_TEST_PLACEMENT
+	transient_images(r, device, download, draw.material, array, mode);
 	instance_images(r, draw, device, target, download);
 #endif
 	assert(vrx_renderer_destroy(r));

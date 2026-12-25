@@ -139,3 +139,15 @@ bool vrx_vulkan_build_pipeline(vrx_backend_t *backend, const vrx_vulkan_pipeline
  * @return True on success.
  */
 bool vrx_vulkan_backend_import_buffer(vrx_backend_t *backend, VkBuffer buffer, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out);
+
+/** @brief Native graph output borrowed through the next reuse of its frame slot. */
+typedef struct {
+	VkBuffer buffer; /**< Exported buffer or zero. */
+	VkImage  image;  /**< Exported color image or zero. */
+} vrx_vulkan_output_t;
+
+/** @brief Inspect a submitted output. Complete outside access before slot reuse.
+ * @param key Output captured during plan recording.
+ * @return Borrowed object or zero if unavailable.
+ */
+vrx_vulkan_output_t vrx_vulkan_output(vrx_output_t key);

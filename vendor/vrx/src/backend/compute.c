@@ -112,7 +112,7 @@ bool vrx_check_dispatch(const vrx_snapshot_t *s, const vrx_t2cmd_dispatch_t *cmd
 		vrx_buffer_slice_t slice = cmd->buffers[i];
 		if (!vrx_registry_compute(s, slice, c->limits.storage_bytes))
 			return false;
-		*buffers |= 1u << vrx_binding_slot(slice.buffer.id);
+		*buffers |= vrx_buffer_pin(slice.buffer);
 	}
 	return true;
 }

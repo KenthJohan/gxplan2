@@ -58,6 +58,17 @@ typedef struct {
 } vkx_image_t;
 
 typedef struct {
+	vkx_image_t    target;
+	VkDeviceMemory memory;
+	VkExtent2D     extent;
+	bool           alias;
+} vkx_color_t;
+
+void *vkx_create_color(void *, uint32_t, uint32_t, bool);
+void *vkx_alias_color(void *, void *);
+void  vkx_destroy_color(void *, void *);
+
+typedef struct {
 	VkSwapchainKHR handle;
 	VkExtent2D     extent;
 	uint32_t       count;

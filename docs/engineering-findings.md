@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8.2.2 compatible render passes**, reviewed 2026-12-25 in the working tree following `a65949f`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8.3 transient resource ownership and pooling**, reviewed 2026-12-25 in the working tree following `062eee9`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -9,12 +9,22 @@ Evidence through **8.2.2 compatible render passes**, reviewed 2026-12-25 in the 
 | Decision | Evidence and limits |
 |---|---|
 | Find live producers by version, then constrain storage reuse. | [Seven of ten groups survived](benchmarks/graph.md#graph-checks) 128 shuffled declarations. Two readers had to precede an overwrite. A disjoint reader could follow it. Following every order edge would keep dead producers. Preserve order paths through removed groups. |
+| Keep logical identities distinct when sharing physical storage. | A [culled vertex bind](benchmarks/transients.md#lifetime-and-output-checks) followed by the correct one passed the draw comparison. Validate backing at every frozen binding. Round live intervals to physical pass boundaries and keep exports live through exit, even after their last internal consumer. |
 | Keep reservations authoritative. | [Logical coverage](benchmarks/logical.md#declaration-and-placement-checks) survived all eight placements on both devices, even with no native storage copies. Propagate only uncovered bytes to predecessors. [Two adjacent updates](benchmarks/scheduled-copies.md#scheduled-execution-checks) merged unless an intervening draw needed the old value. |
 | Preserve operation order, group identity and input boundaries. | A [compute dispatch](benchmarks/compute.md#scheduled-execution-checks) observed 20 and 3 between writes that left 20 and 30 with zero render passes. [Exchanging draws across an overwrite](benchmarks/instance-addressing.md#group-verification) changed 312 pixels despite valid addresses, IDs, draw counts and final bytes. Compare effective geometry against [frozen draw selections](benchmarks/dynamic-lists.md#selection-and-memory-cost) before unmap. This caught valid vertex offset exchanges across copies and dispatches at 56 B per emitted graph draw on x86-64. Check fully consumed indexed inputs at every [logical boundary](benchmarks/passes.md#physical-boundaries-and-rejection), including markers inside a physical pass. |
 | Check the effective matrix at every graph array draw. | [Swapping pushes](benchmarks/dynamic-lists.md#array-transform-validation) changed 624 pixels despite identical final vertex bytes. [Independent snapshots](benchmarks/transforms.md#rejection-and-retry) catch swaps and stale inherited values before unmap on both backends. They cost 64 B per array draw. At 100k draws sharing one matrix on RTX, [submit P50 rose 1.79–2.23 ns per draw](benchmarks/transforms.md#submission-cost) and completed FPS fell in all 32 pairs. One-draw throughput varied. Merging can carry a correct matrix across groups. Preserve exact checks when assessing storage for repeated values. |
 | Tie lifetime to completion and publication to successful execution. | [Pins](architecture.md#current-buffer-lifecycle) outlive release and sealed retries. An [acquisition skip](benchmarks/compute.md#submission-outcomes) fenced an empty submission and skipped independent effects. On [Vulkan](benchmarks/native-execution.md#output-and-lifetime-checks) render fences protect slot resources. Presentation semaphore reuse waits for image reacquisition. |
 
 ## Which optimizations earned their place
+
+**Pool compatible transient resources within a frame slot.** Across nine
+[variable-size frames](benchmarks/transients.md#capacity), five buffer
+outputs and two color outputs matched independent allocation on SDL GPU
+and Vulkan. Peak retained capacity across three slots fell from 157,128
+to 107,400 B at the same 34,072 B peak live demand. A fence limits reuse
+between frames. Larger buffers retain their tails as sizes fall. An alias
+on Vulkan still needs a new image and view. Measure driver allocations and
+frame time separately before extrapolating these payload savings.
 
 **Merge adjacent stored color loads at fixed order.** A clear and two
 compatible loads [became one pass](benchmarks/passes.md#pass-counts-and-traffic)

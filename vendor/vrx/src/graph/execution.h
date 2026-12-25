@@ -21,4 +21,4 @@ vrx_execution_t *vrx_execution_build(const vrx_logical_t *logical);
 bool vrx_graph_project(const vrx_logical_t *logical, const vrx_root_set_t *choices, uint32_t count,
 vrx_graph_t **graphs, vrx_execution_t **executions);
 
-bool vrx_graph_check_definition(const vrx_graph_definition_t *definition, const vrx_logical_t *logical, vrx_plan_buffer_t *rules);
+bool vrx_graph_check_definition(const vrx_graph_definition_t *definition, const vrx_logical_t *logical, vrx_plan_buffer_t *rules, vrx_transient_use_t *storage);

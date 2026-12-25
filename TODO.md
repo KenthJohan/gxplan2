@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8.3 Transient resource ownership and pooling](#83-transient-resource-ownership-and-pooling).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
+**Next → [8.4 Upload placement and staging budgets](#84-upload-placement-and-staging-budgets).** For performance work, prioritize the two [binding regressions](#follow-up-from-813) independently of pass merging.
 
 The [Radeon image discrepancy](#follow-up-from-7h4) is independent of 8.1. After 8, complete 8B. Then 8C and 9 can proceed independently. Both 10 and 11 depend on 9.
 
@@ -28,13 +28,7 @@ Requires [7I](TODO-DONE.md#7i-readable-render-graph-api-and-flecs-example). Use 
 
 ### 8.3 Transient resource ownership and pooling
 
-Requires the lifetime intervals from 8.1 and physical pass boundaries from 8.2.
-
-- [ ] Compile transient lifetime and compatibility constraints for graph-created buffers and textures. Keep borrowed images, persistent registrations and frame uploads distinct. In `resources/`, bind actual storage per frame using active sizes, physical attachment use, synchronization and outstanding submissions. Grow or replace compatible storage without recompiling. Test smaller and larger allocations with earlier frames in flight.
-- [ ] Pool compatible transient buffers and textures on SDL GPU and Vulkan. Compare output and peak memory with reuse enabled and disabled on each backend. Add physical memory aliasing only on backends that expose it and only when execution guarantees nonoverlapping lifetimes. Emit required reuse barriers.
-- [ ] Test simultaneous readers, overlapping and disjoint lifetimes, incompatible allocations, cancellation, failed submission and delayed slot retirement. Verify that an exported result survives its last consumer.
-
-**Done when** compatible disjoint resources demonstrate reuse, unsafe reuse is rejected and both backends match the unpooled reference. Report peak live bytes, allocated and retained capacity, pool hits and misses separately.
+**Verified** [8.3](TODO-DONE.md#83-transient-resource-ownership-and-pooling) covers [ownership and retirement](docs/architecture.md#current-transient-storage) and [capacity with three frames in flight](docs/benchmarks/transients.md#capacity). Both backends matched independent allocations. The [mixed upload timing](#follow-up-from-83) remains an independent follow-up.
 
 ### 8.4 Upload placement and staging budgets
 
@@ -126,9 +120,13 @@ Prioritize the two [binding regressions](docs/benchmarks/reuse.md#what-changes-e
 
 - [ ] Investigate the [100k repeated-matrix cost](docs/benchmarks/transforms.md#submission-cost) separately from pass merging. Compare storing one matrix per draw with storing runs of byte-identical matrices derived from ordered packets. Vary repetition through all-distinct transforms. Keep exact pre-unmap checks per draw, including inherited state and group boundaries. Measure allocation, validation, submission, retained bytes, process CPU and completed FPS on both backends against 8.2.1.
 
+### Follow-up from 8.3
+
+- [ ] Isolate the [optimized 16 MiB mixed upload recording slowdown](docs/benchmarks/transients.md#mixed-upload-timing) against `062eee9`. Alternate run order, repeat with fixed allocation alignment and separate memory writes from reservation and compilation time. Keep reference mode, explicit commands and transferred bytes equal across builds.
+
 ### Follow-up from 8.2.2
 
-With [8.2.2](TODO-DONE.md#822-merge-compatible-render-passes) verified, test whether [scheduling for pass adjacency](docs/research.md#scheduling-and-pass-merging) helps enough to justify a different policy. Keep the experiment in benchmarks and the public ordering contract unchanged. This does not block 8.3.
+With [8.2.2](TODO-DONE.md#822-merge-compatible-render-passes) verified, test whether [scheduling for pass adjacency](docs/research.md#scheduling-and-pass-merging) helps enough to justify a different policy. Keep the experiment in benchmarks and the public ordering contract unchanged.
 
 - [ ] With identical work IDs and inputs, compare the current order with a deterministic schedule that runs independent prerequisites of a load before its clear when legal. For example, generate arrows before drawing the scene. Run both schedules with merging off and on. Use both [Flecs roots](examples/flecs_render_graph/src/graph.c), the [already adjacent chain](vendor/vrx/tests/support/graph_images.h) and a [required intervening overwrite](vendor/vrx/tests/support/compute_images.h).
 - [ ] Preserve live work, dependency reasons, strict order, draw identities and indexed boundaries under shuffled recording. Recompute lifetimes, copy boundaries, synchronization and merge decisions for each order. Check full images, buffer contents, effects and retirement on SDL GPU and Vulkan.

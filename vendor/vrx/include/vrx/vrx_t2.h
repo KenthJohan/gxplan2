@@ -20,40 +20,52 @@ typedef enum {
 	VRX_COMPILE_REFERENCE, /**< Emit individual draws and separate copies. */
 } vrx_compile_mode_t;
 
+/** @brief GPU storage in logical bytes, excluding driver alignment and metadata. */
+typedef struct {
+	uint64_t peak_live; /**< Maximum simultaneously live bytes. */
+	uint64_t bound;     /**< Capacity used by this frame, counting each allocation once. */
+	uint64_t allocated; /**< Capacity newly allocated during this compile. */
+	uint64_t retained;  /**< Total capacity held across all frame slots. */
+	uint32_t hits;      /**< Reused slot bindings. */
+	uint32_t misses;    /**< Newly allocated slot bindings. */
+	uint32_t aliases;   /**< Additional native objects sharing device memory. */
+} vrx_transient_stats_t;
+
 /** @brief Statistics for one successful compile, including its sorted input. */
 typedef struct {
-	uint32_t input_draws;       /**< T1 draws. */
-	uint32_t emitted_draws;     /**< T2 draws. */
-	uint32_t batches;           /**< Runs combining two or more draws. */
-	uint64_t instances;         /**< Total instances including array draws. */
-	uint32_t pipeline_changes;  /**< Pipeline binds. */
-	uint32_t material_changes;  /**< Material binds. */
-	uint64_t sampler_changes;   /**< Bound fragment texture/sampler pairs. */
-	uint64_t buffer_changes;    /**< Vertex, index and storage binds. */
-	uint32_t requested_copies;  /**< Staging allocations and live scheduled copies. */
-	uint32_t emitted_copies;    /**< T2 uploads and device copies. */
-	uint64_t useful_bytes;      /**< Useful upload and scheduled copy bytes. */
-	uint64_t transferred_bytes; /**< T2 upload and device copy bytes. */
-	uint64_t peak_bytes;        /**< Frame working set as defined in the README. */
-	uint64_t t1_bytes;          /**< Occupied worker packet bytes. */
-	uint64_t gather_ns;         /**< Gather joined worker packets. */
-	uint64_t partition_ns;      /**< Schedule and partition by phase. */
-	uint64_t sort_ns;           /**< Phase-local key generation and ordering. */
-	uint64_t batch_ns;          /**< Batch formation within compilation. */
-	uint64_t resolve_ns;        /**< Resolve pinned resources and join graph selections. */
-	uint64_t validate_ns;       /**< Check draw contracts. */
-	uint64_t instance_ns;       /**< Gather instance data. */
-	uint64_t allocate_ns;       /**< Reserve the instance suffix and assign ordered table ranges. */
-	uint64_t copy_ns;           /**< Plan transfers. */
-	uint64_t emit_ns;           /**< Encode commands including sizing, reservation and any dispatch and joins. */
-	uint64_t compile_ns;        /**< Full compilation including ordering. */
-	uint32_t declared_groups;   /**< All logical graph operations before culling. */
-	uint32_t live_groups;       /**< Scheduled operations before physical merging. */
-	uint32_t dispatches;        /**< Live compute commands. */
-	uint32_t render_groups;     /**< Live graph render groups, including empty groups. */
-	uint32_t render_passes;     /**< Physical passes, including explicit passes. */
-	uint32_t attachment_loads;  /**< Physical color loads preserving previous contents. */
-	uint32_t attachment_stores; /**< Physical color stores preserving results. */
+	uint32_t              input_draws;       /**< T1 draws. */
+	uint32_t              emitted_draws;     /**< T2 draws. */
+	uint32_t              batches;           /**< Runs combining two or more draws. */
+	uint64_t              instances;         /**< Total instances including array draws. */
+	uint32_t              pipeline_changes;  /**< Pipeline binds. */
+	uint32_t              material_changes;  /**< Material binds. */
+	uint64_t              sampler_changes;   /**< Bound fragment texture/sampler pairs. */
+	uint64_t              buffer_changes;    /**< Vertex, index and storage binds. */
+	uint32_t              requested_copies;  /**< Staging allocations and live scheduled copies. */
+	uint32_t              emitted_copies;    /**< T2 uploads and device copies. */
+	uint64_t              useful_bytes;      /**< Useful upload and scheduled copy bytes. */
+	uint64_t              transferred_bytes; /**< T2 upload and device copy bytes. */
+	uint64_t              peak_bytes;        /**< Frame working set as defined in the README. */
+	uint64_t              t1_bytes;          /**< Occupied worker packet bytes. */
+	uint64_t              gather_ns;         /**< Gather joined worker packets. */
+	uint64_t              partition_ns;      /**< Schedule and partition by phase. */
+	uint64_t              sort_ns;           /**< Phase-local key generation and ordering. */
+	uint64_t              batch_ns;          /**< Batch formation within compilation. */
+	uint64_t              resolve_ns;        /**< Resolve pinned resources and join graph selections. */
+	uint64_t              validate_ns;       /**< Check draw contracts. */
+	uint64_t              instance_ns;       /**< Gather instance data. */
+	uint64_t              allocate_ns;       /**< Reserve the instance suffix and assign ordered table ranges. */
+	uint64_t              copy_ns;           /**< Plan transfers. */
+	uint64_t              emit_ns;           /**< Encode commands including sizing, reservation and any dispatch and joins. */
+	uint64_t              compile_ns;        /**< Full compilation including ordering. */
+	uint32_t              declared_groups;   /**< All logical graph operations before culling. */
+	uint32_t              live_groups;       /**< Scheduled operations before physical merging. */
+	uint32_t              dispatches;        /**< Live compute commands. */
+	uint32_t              render_groups;     /**< Live graph render groups, including empty groups. */
+	uint32_t              render_passes;     /**< Physical passes, including explicit passes. */
+	uint32_t              attachment_loads;  /**< Physical color loads preserving previous contents. */
+	uint32_t              attachment_stores; /**< Physical color stores preserving results. */
+	vrx_transient_stats_t transient;         /**< Graph storage at successful binding. */
 } vrx_compile_stats_t;
 
 /** @brief Reusable command list. Treat the owned byte stream as opaque. */

@@ -44,6 +44,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 8.1.3 | [Plan reuse and frame cost](benchmarks/reuse.md) | Build counts, command equivalence, setup recovery, concurrent scratch, retained capacity and [shared-input costs](benchmarks/reuse.md#shared-inputs-and-independent-validation) |
 | 8.2.1 | [Array transform validation](benchmarks/transforms.md) | Matrix exchanges, inherited state, retry, retained bytes and [submission cost](benchmarks/transforms.md#submission-cost) for one and 100k draws |
 | 8.2.2 | [Merge compatible render passes](benchmarks/passes.md) | Group boundaries, native pass counts, [four-view warm-ups](benchmarks/passes.md#four-view-warm-ups) and [frame cost](benchmarks/passes.md#frame-cost) at fixed order |
+| 8.3 | [Transient resource ownership and pooling](benchmarks/transients.md) | [Lifetime and output checks](benchmarks/transients.md#lifetime-and-output-checks), buffer and image reuse, [live bytes and retained capacity](benchmarks/transients.md#capacity) with three frames in flight |
 
 ## Using saved samples
 

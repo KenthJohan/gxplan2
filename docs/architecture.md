@@ -29,7 +29,7 @@ Under `vendor/vrx/`, keep portable contracts separate from native setup.
 The [implemented modules](#current-recording-and-ordering) share one compiler.
 [Reusable plans](../vendor/vrx/README.md#reusable-execution-plans) compile
 schedules and lifetimes at setup. Workers populate fresh draw lists against
-those schedules. The compiler groups compatible renders. Transient pooling is [planned](../TODO.md#8-optimize-physical-passes-and-transient-memory).
+those schedules. The compiler groups compatible renders. Plans can also request [transient storage](#current-transient-storage).
 
 ```text
 include/vrx.h           portable entry point
@@ -38,7 +38,7 @@ src/
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
   compiler/             ordering, batching, physical planning and T2 emission
-  resources/            identity, allocation, uploads and future transient pools
+  resources/            identity, allocation, uploads and transient pools
   backend/              common validation, submission and retirement
     sdlgpu/             SDL GPU execution
     vulkan/             Vulkan execution
@@ -63,7 +63,7 @@ flowchart TD
     Plan --> Instance[Retain revision and select a schedule]
     Instance --> Frame[Check current bindings and live work]
     Workers -->|Dynamic draw lists and ranges| Frame
-    Resources -->|Current generation| Frame
+    Resources -->|Current generation and active transient storage| Frame
     Frame -->|Instantiated schedule| Compiler
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
@@ -213,6 +213,7 @@ flowchart TD
     Schedule -->|Compilation| Steps[Live group indices and copy merge boundaries]
     Steps -->|Frame-local| Execute[Lower live renders, copies and dispatches in order]
     Steps -->|Plan| Retain[Retain schedule, physical passes and synchronization scopes]
+    Retain --> Bounds[Round transient slot lifetimes to physical boundaries]
     UsesBySource -->|Plan| Retain
 ```
 
@@ -224,7 +225,8 @@ flowchart TD
 | [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
 | [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
 | [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Publish compact group indices and copy boundaries independently of inspection data |
-| [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, pass decisions and stage masks for each choice |
+| [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, pass decisions, slot lifetimes and stage masks for each choice |
+| [resources/transient.c](../vendor/vrx/src/resources/transient.c) | Assign compatible whole allocations, keep frame slots independent and retire aliases |
 | [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
 | [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
 | [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a joined host request or a frozen upload in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
@@ -257,7 +259,9 @@ flowchart TD
     Inputs --> Join
     Workers -->|Explicit| Join
     Join --> Seal[Seal reservations and snapshot resources and device limits]
-    Seal -->|Both graph paths| Resolve[Resolve unique names, layouts and slices with fresh or retained indices]
+    Seal -->|Owned plan slots| Bind[Match active sizes to disjoint storage in this frame slot]
+    Bind --> Resolve
+    Seal -->|Graphs without owned slots| Resolve[Resolve unique names, layouts and slices with fresh or retained indices]
     Resolve --> Gather[Gather packet references in worker order]
     Seal -->|Explicit| Gather
     Gather --> Validate[Validate contiguous arena slices concurrently or inline]
@@ -438,7 +442,7 @@ flowchart TD
     T2 --> Check[Validate commands, stored references and complete inputs at group ends]
     Inputs -->|Independent selections and group boundaries| Check
     Freeze -->|Exact required coverage| Check
-    Check -->|Valid| Unmap[End writer access and acquire a target only for rendering]
+    Check -->|Valid| Unmap[End writer access and acquire a target only for frame color]
     Unmap -->|Prefix| Resolve[Resolve each upload by physical source]
     Unmap -->|No prefix| Execute
     Resolve -->|Staging| Copy[Record device copy]
@@ -526,7 +530,7 @@ flowchart TD
     Ready --> Copy[Copy persistent data with padded final word]
     Copy -->|Setup fence completes| Ready
     Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
-    Ready --> Begin[Acquire slot and open a frame with optional plan choice]
+    Ready --> Begin[Retire previous slot bindings and open a frame with optional plan choice]
     Begin --> Record[Record and join workers]
     Record -->|Frame-local present| Root[Select a stored color version]
     Root --> Compile[Compile into owned list]
@@ -545,15 +549,58 @@ flowchart TD
 
 The [SDL factory](../vendor/vrx/src/backend/sdlgpu/renderer.c) or [Vulkan factory](../vendor/vrx/src/backend/vulkan/renderer.c) passes the owned or borrowed device to the [shared renderer](../vendor/vrx/src/renderer.c). The [slot owner](../vendor/vrx/src/backend/submit.c) releases acquired resources in dependency order, closing an owned device last even on partial setup. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
 
+### Current transient storage
+
+[Plan definitions](../vendor/vrx/include/vrx/vrx_plan.h) mark produced
+slots that VRX owns. The [plan compiler](../vendor/vrx/src/compiler/execution.c)
+unions all live source intervals of each slot, including preserved regions,
+and expands each interval to cover its physical passes. Each pass names
+one attachment. Zero selects the frame target and positive indices select
+transient declarations. Loads and terminal versions are checked per target.
+
+[Resources](../vendor/vrx/src/resources/transient.c) bind whole objects
+after the join, once per compilation. A buffer can grow without moving
+an earlier submission. Images require matching dimensions and format.
+Logical handles stay distinct across reuse, so the existing frozen checks
+still distinguish the two uses. A culled slot participates in declaration
+validation but cannot be bound in T2.
+
+```mermaid
+flowchart TD
+    Start[Frame slot available after successful wait] --> Sizes[Resolve declared sizes and active prefixes]
+    Sizes --> Active{Any live use?}
+    Active -->|No| Skip[Validate declarations without native storage]
+    Active -->|Yes| Plan[Group compatible intervals with strict separation]
+    Plan --> Match[Match available capacity and replace obsolete allocations]
+    Match --> Logical[Bind distinct generation and slot identities]
+    Logical --> Replay[Validate frozen commands and replay ordered passes]
+    Logical -->|Cancel| Available[Keep pooled capacity or free independent storage]
+    Replay -->|Skipped or abandoned| Available
+    Replay -->|Successful submit| Publish[Expose only terminal results]
+    Replay -->|Partial or unfenced| Hold[Retain without publication]
+    Publish --> Done[Complete outside readers and wait for slot fence]
+    Hold -->|Fenced| Done
+    Hold -->|Unfenced| Drain[Block use until teardown and device idle]
+    Done -->|Successful wait| Available
+    Available --> Start
+```
+
+SDL orders uses of one native object through separate passes without
+cycling. Vulkan reuses buffers with transfer and dispatch dependencies.
+For disjoint identical images the [native allocator](../vendor/vrx/src/backend/vulkan/target.c)
+binds alias-capable images to one allocation. [Replay](../vendor/vrx/src/backend/vulkan/replay.c)
+orders attachment writes before the next image's initial layout transition.
+Exported images finish in transfer source layout. See the [output lifetime
+contract](../vendor/vrx/README.md#transient-ownership-and-pooling).
+
 ### Native Vulkan target lifecycle
 
 The [Vulkan backend](../vendor/vrx/README.md#native-vulkan) keeps command pools, staging, dynamic uniforms and descriptor sets per slot. The [validator](../vendor/vrx/src/backend/validate.c) counts uniform writes and bounds material indices from the actual commands. The [descriptor pool](../vendor/vrx/src/backend/vulkan/descriptors.c) is reset only after slot completion. Each immutable material selects the layout for its sampler count. A pass transition orders earlier attachment writes before the next load.
 
 ```mermaid
 flowchart TD
-    Ready[Validated slot] --> Draw{Render passes?}
-    Draw -->|No| Transfers[Replay copies and dispatches without a target]
-    Transfers --> Submit
+    Ready[Validated slot] --> Draw{Uses frame color?}
+    Draw -->|No| Render
     Draw -->|Yes| Surface{Window?}
     Surface -->|No| Target[Owned or borrowed RGBA8 image]
     Surface -->|Yes| Size{Drawable extent?}
@@ -564,10 +611,10 @@ flowchart TD
     Rebuild --> Acquire
     Acquire -->|Out of date| Skip
     Acquire -->|Acquired| TargetImage[Use acquired image and its present semaphore]
-    Target --> Render[Publish uploads, replay ordered work and transition]
+    Target --> Render[Publish uploads, replay ordered work and transition image outputs]
     TargetImage --> Render
     Render --> Submit[Submit with slot fence]
-    Submit -->|No rendering| Done[Retain buffers and pipelines until completion]
+    Submit -->|No frame color| Done[Retain slot storage]
     Submit -->|Rendered offscreen| Read[Transfer source layout]
     Submit -->|Window| Present[Present waits for image semaphore]
     Present -->|Stale or failed| Dirty[Recreate on next drawable frame]
@@ -605,7 +652,7 @@ stateDiagram-v2
 
 Sealing survives compilation failure. A retry preserves producer reservations
 and pins, then rebuilds the schedule and tables under a new revision.
-A missing presentation image skips all effects and exports and fences an
+A missing required presentation image skips all effects and exports and fences an
 empty submission. Both paths report `VRX_FRAME_SKIPPED`. Graph submission
 returns false. Target-free work bypasses acquisition. Partial replay and
 post-submit failures keep references until the fence. See the [native target

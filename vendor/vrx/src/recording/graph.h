@@ -51,5 +51,5 @@ typedef struct vrx_joined {
 void          *vrx_reject(const char *reason);
 size_t         vrx_graph_capacity(const vrx_recording_t *r);
 bool           vrx_graph_reset(vrx_recording_t *r, vrx_texture_view_t target);
-bool           vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
+bool           vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
 vrx_logical_t *vrx_expand_recording(const vrx_joined_t *joined);

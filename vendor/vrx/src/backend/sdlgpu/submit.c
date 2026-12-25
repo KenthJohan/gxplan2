@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "../../resources/transient.h"
 #include <SDL3/SDL_timer.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,26 @@ static void destroy_buffer(void *device, vrx_memory_class_t memory, void *native
 		SDL_ReleaseGPUBuffer(device, native);
 	else
 		SDL_ReleaseGPUTransferBuffer(device, native);
+}
+
+static void *create_color(void *device, uint32_t width, uint32_t height, bool bgra)
+{
+	SDL_GPUTextureCreateInfo info = {
+	.type = SDL_GPU_TEXTURETYPE_2D, .format = bgra ? SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = width, .height = height, .layer_count_or_depth = 1, .num_levels = 1, .sample_count = SDL_GPU_SAMPLECOUNT_1};
+	return SDL_CreateGPUTexture(device, &info);
+}
+
+static void destroy_color(void *device, void *native)
+{
+	SDL_ReleaseGPUTexture(device, native);
+}
+
+vrx_sdlgpu_output_t vrx_sdlgpu_output(vrx_output_t key)
+{
+	const vrx_transient_binding_t *b = vrx_transient_output(key);
+	if (!b || vrx_registry_ops(key.resources)->create_color != create_color)
+		return (vrx_sdlgpu_output_t){0};
+	return b->storage.height ? (vrx_sdlgpu_output_t){.image = b->native} : (vrx_sdlgpu_output_t){.buffer = b->native};
 }
 
 static void *create_compute(vrx_backend_state_t *base, const vrx_compute_desc_t *d, const uint32_t local[3])
@@ -205,11 +226,11 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 	if (!commands)
 		return VRX_NOT_SUBMITTED;
 	SDL_GPUTexture *target = s->views.offscreen_target;
-	if (frame->renders && !target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
+	if (frame->frame_color && !target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
 		SDL_CancelGPUCommandBuffer(commands);
 		return VRX_NOT_SUBMITTED;
 	}
-	bool execute           = !frame->renders || target;
+	bool execute           = !frame->frame_color || target;
 	bool ok                = !execute || vrx_t2_sdlgpu_replay(b, commands, target, frame);
 	s->fences[frame->slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 	if (!s->fences[frame->slot])
@@ -264,7 +285,7 @@ vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
 	if (SDL_GetGPUShaderFormats(s->device) & SDL_GPU_SHADERFORMAT_SPIRV)
 		s->base.caps.compute = (vrx_compute_limits_t){{65535, 65535, 65535}, {128, 128, 64}, 128, 128u << 20};
 	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
-	s->base.buffers = (vrx_buffer_ops_t){s->device, create_buffer, destroy_buffer};
+	s->base.buffers = (vrx_buffer_ops_t){s->device, create_buffer, destroy_buffer, create_color, NULL, destroy_color};
 	return s;
 }
 

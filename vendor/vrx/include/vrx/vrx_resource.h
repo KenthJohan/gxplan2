@@ -8,6 +8,13 @@
 /** @brief Registry of resources belonging to one backend. */
 typedef struct vrx_resources vrx_resources_t;
 
+/** @brief Borrowed output key. Valid only for its submitting registry and generation. */
+typedef struct {
+	const vrx_resources_t *resources;  /**< Owner, valid until teardown. */
+	uint64_t               generation; /**< Recording that produced the output. */
+	uint32_t               slot;       /**< Graph storage slot. */
+} vrx_output_t;
+
 /** @brief Generational buffer handle. */
 typedef struct {
 	uint64_t id; /**< Opaque slot and generation. */
@@ -42,6 +49,6 @@ typedef struct {
 typedef enum {
 	VRX_LIFETIME_PERSISTENT, /**< Owned until release and completion. */
 	VRX_LIFETIME_FRAME,      /**< Current recording generation only. */
-	VRX_LIFETIME_TRANSIENT,  /**< Reserved for graph-scheduled use. */
+	VRX_LIFETIME_TRANSIENT,  /**< Graph-owned through slot completion. */
 	VRX_LIFETIME_IMPORTED,   /**< Borrowed from an external owner. */
 } vrx_resource_lifetime_t;

@@ -117,10 +117,10 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 		return VRX_NOT_SUBMITTED;
 	vkx_image_t target = {0};
 	uint32_t    index  = 0;
-	if (frame->renders && !vkx_acquire(s, slot, &index, &target))
+	if (frame->frame_color && !vkx_acquire(s, slot, &index, &target))
 		return VRX_NOT_SUBMITTED;
 	bool present = target.rendered != VK_NULL_HANDLE;
-	bool execute = !frame->renders || target.image;
+	bool execute = !frame->frame_color || target.image;
 	if ((execute && !vkx_replay(b, frame, target)) || !VKX(vkEndCommandBuffer(slot->cmd))) {
 		/* Never reuse a signaled acquire semaphore after an abandoned recording. */
 		return present ? VRX_EMPTY_UNFENCED : VRX_NOT_SUBMITTED;

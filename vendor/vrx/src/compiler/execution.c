@@ -1,6 +1,6 @@
 #include "execution.h"
 #include "../logical.h"
-#include "../resources/registry.h"
+#include "../resources/transient.h"
 #include "../resources/versions.h"
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +51,9 @@ static bool capture(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 	out->versions               = COPY(d->versions, d->version_count);
 	out->edges                  = COPY(d->edges, d->edge_count);
 	out->buffers                = COPY(d->buffers, d->buffer_count);
+	out->transients             = COPY(d->transients, d->transient_count);
+	if (d->transient_count && !out->transients)
+		return false;
 	if ((d->version_count && !out->versions) || (d->edge_count && !out->edges) || (d->buffer_count && !out->buffers) ||
 	    (d->work_count && !work) || (d->pass_count && !passes) || !choices)
 		return false;
@@ -157,7 +160,7 @@ static bool synchronization(const vrx_execution_plan_t *p, vrx_plan_schedule_t *
 	return true;
 }
 
-/* Both front ends have proved one whole color target, no feedback or
+/* Both front ends have proved one whole color target per pass, no feedback or
  * resolves and read-only non-attachment inputs. The only internal hazard
  * is therefore an ordered color load. Never step over a device operation
  * or fold an effect into either neighbor. */
@@ -187,11 +190,51 @@ vrx_version_id_t *stored, vrx_plan_pass_t *pass)
 	return true;
 }
 
-static bool physical(vrx_execution_plan_t *p, uint32_t choice)
+static uint32_t attachment_index(const vrx_execution_plan_t *p, const vrx_plan_schedule_t *s, vrx_version_id_t id)
+{
+	return vrx_transient_index(s, p->desc.versions[vrx_version_index(p->logical, id)].slot);
+}
+
+/* Treat a slot as indivisible across partial updates, even when individual
+ * regions die earlier. No native attachment or input can change mid-pass. */
+static void lifetimes(const vrx_execution_plan_t *p, const vrx_plan_schedule_t *s, vrx_transient_use_t *uses)
+{
+	const vrx_graph_t *g = s->graph;
+	for (size_t i = 0; i < g->lifetime_count; i++) {
+		const vrx_lifetime_t *l = g->lifetimes + i;
+		uint32_t              n = attachment_index(p, s, l->version);
+		if (!n)
+			continue;
+		vrx_transient_use_t *u = uses + n - 1;
+		if (!u->first || l->first < u->first)
+			u->first = l->first;
+		if (l->last > u->last)
+			u->last = l->last;
+	}
+	for (uint32_t i = 0; i < s->pass_count; i++) {
+		const vrx_plan_pass_t *span = s->passes + i;
+		uint32_t               end  = span->step + span->group_count - 1;
+		for (uint32_t j = 0; j < s->transient_count; j++) {
+			vrx_transient_use_t *u = uses + j;
+			if (u->first >= span->step && u->first <= end)
+				u->first = span->step;
+			if (u->last >= span->step && u->last <= end)
+				u->last = end;
+		}
+	}
+}
+
+static bool physical(vrx_execution_plan_t *p, uint32_t choice, const vrx_transient_use_t *contracts)
 {
 	const vrx_execution_t *execution = p->executions[choice];
 	vrx_plan_schedule_t   *s         = p->schedules + choice;
 	s->graph                         = p->graphs[choice];
+	s->transient_count               = p->definition.transient_count;
+	s->disable_pooling               = p->definition.disable_pooling;
+	vrx_transient_use_t *uses        = copy(p, contracts, s->transient_count, sizeof(*uses));
+	if (s->transient_count && !uses)
+		return false;
+	s->transients = uses;
 	if (!synchronization(p, s))
 		return false;
 	uint32_t count = 0;
@@ -200,28 +243,35 @@ static bool physical(vrx_execution_plan_t *p, uint32_t choice)
 	vrx_plan_pass_t *passes = calloc(count, sizeof(*passes));
 	if (count && !passes)
 		return exhausted();
-	s->passes               = passes;
-	vrx_version_id_t stored = 0;
+	s->passes                                        = passes;
+	vrx_version_id_t stored[VRX_TRANSIENT_LIMIT + 1] = {0};
 	for (uint32_t i = 0; i < execution->count; ++i) {
 		const vrx_work_group_t *group = p->logical->groups + execution->steps[i].group;
 		if (group->work->kind != VRX_WORK_RENDER)
 			continue;
-		vrx_plan_pass_t *pass = passes + s->pass_count++;
-		if (!vrx_physical_pass(p->logical, execution, i, &stored, pass))
+		vrx_plan_pass_t *pass   = passes + s->pass_count++;
+		uint32_t         target = attachment_index(p, s, group->work->render->attachments->output);
+		if (!vrx_physical_pass(p->logical, execution, i, stored + target, pass))
 			return false;
+		pass->color.target = (vrx_target_t)target;
 		i += pass->group_count - 1;
 	}
 	vrx_root_set_t set = p->definition.choices[choice];
 	for (uint32_t i = 0; i < set.count; ++i) {
 		vrx_version_id_t     id = set.roots[i].version;
 		const vrx_version_t *v  = p->desc.versions + vrx_version_index(p->logical, id);
-		if (v->origin != VRX_PRODUCED || (v->extent.kind == VRX_TEXTURE_RANGE && id != stored))
-			return vrx_logical_fail("unavailable frame output", NULL, id, NULL, stored);
+		uint32_t             n  = vrx_transient_index(s, v->slot);
+		if (v->origin != VRX_PRODUCED || (v->extent.kind == VRX_TEXTURE_RANGE && id != stored[n]) || (n && set.roots[i].kind == VRX_ROOT_PRESENT))
+			return vrx_logical_fail("unavailable frame output", NULL, id, NULL, stored[n]);
+		if (n)
+			uses[n - 1].exported = true;
 	}
+	if (uses)
+		lifetimes(p, s, uses);
 	return true;
 }
 
-static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
+static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vrx_transient_use_t *contracts)
 {
 	if (!capture(p, d))
 		return false;
@@ -229,7 +279,7 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 	p->rules   = calloc(d->version_count, sizeof(*p->rules));
 	if (d->version_count && !p->rules)
 		return exhausted();
-	if (!p->logical || !vrx_graph_check_definition(&p->definition, p->logical, p->rules))
+	if (!p->logical || !vrx_graph_check_definition(&p->definition, p->logical, p->rules, contracts))
 		return false;
 	uint32_t n    = d->choice_count;
 	p->graphs     = calloc(n, sizeof(*p->graphs));
@@ -241,7 +291,7 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 		return false;
 	p->published = n;
 	for (uint32_t i = 0; i < n; ++i)
-		if (!physical(p, i))
+		if (!physical(p, i, contracts))
 			return false;
 	p->revision = vrx_next_generation();
 	return p->revision || vrx_logical_fail("plan revision exhausted", NULL, 0, NULL, 0);
@@ -250,7 +300,7 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 vrx_execution_plan_t *vrx_plan_compile(const vrx_graph_definition_t *definition)
 {
 	vrx_logical_clear();
-	if (!definition || !definition->choice_count || definition->work_count > UINT16_MAX + 1u) {
+	if (!definition || !definition->choice_count || definition->transient_count > VRX_TRANSIENT_LIMIT || definition->work_count > UINT16_MAX + 1u) {
 		vrx_logical_fail("invalid graph definition", NULL, 0, NULL, 0);
 		return NULL;
 	}
@@ -260,7 +310,10 @@ vrx_execution_plan_t *vrx_plan_compile(const vrx_graph_definition_t *definition)
 		return NULL;
 	}
 	atomic_init(&p->references, 1);
-	if (!compile(p, definition)) {
+	vrx_transient_use_t *contracts = calloc(definition->transient_count, sizeof(*contracts));
+	bool                 valid     = (!definition->transient_count || contracts || exhausted()) && compile(p, definition, contracts);
+	free(contracts);
+	if (!valid) {
 		vrx_plan_release(p);
 		return NULL;
 	}

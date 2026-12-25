@@ -4,6 +4,16 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8.3 Transient resource ownership and pooling
+
+Verified 2026-12-25 in the working tree following `062eee9`. [Contract](vendor/vrx/README.md#transient-ownership-and-pooling) · [Lifetime and output checks](docs/benchmarks/transients.md#lifetime-and-output-checks) · [Capacity](docs/benchmarks/transients.md#capacity) · [External controls](docs/benchmarks/transients.md#external-controls) · [Shared checks](docs/benchmarks/transients.md#shared-checks)
+
+Plans compile whole-slot lifetimes per root choice through physical pass boundaries and exit for exports. Active sizes grow or shrink without rebuilding the plan. Each in-flight slot retains its own compatible allocations. SDL reuses whole objects. Vulkan also aliases matching color images with a memory dependency before the new layout transition. Borrowed views, registrations and frame uploads stay separate.
+
+Two readers, inherited bytes, overlapping and incompatible uses, cancelled and failed submissions, delayed waits and exported results passed. A changed target and an unbacked vertex bind failed before unmap and allowed retry. Both modes and pass policies matched independent allocations on SDL GPU and native Vulkan on RTX and Radeon. Across nine frames, peak live demand was 34,072 B. Pooling reduced peak retained capacity from 157,128 to 107,400 B and total newly allocated capacity from 462,936 to 110,728 B with 60 hits and 39 misses against 0 and 99. These figures measure payload capacity. Vulkan aliases still require separate image objects and views. Textures are whole single-sample color attachments. External readers finish before slot reuse.
+
+The [explicit mixed upload control](docs/benchmarks/transients.md#mixed-upload-timing) was 8.4% slower at the median over 12 paired runs. Recording time varied with run order. [Attribution remains open](TODO.md#follow-up-from-83).
+
 ## 8.2 Physical render-pass optimization
 
 Verified 2026-12-25 through [8.2.2](#822-merge-compatible-render-passes) in the working tree following `a65949f`. [Draw contract](vendor/vrx/README.md#draw-contract) · [Physical passes](vendor/vrx/README.md#physical-render-passes) · [Shared checks](docs/benchmarks/passes.md#shared-checks)

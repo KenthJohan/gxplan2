@@ -4,6 +4,22 @@
  */
 #include "vrx/vrx_renderer.h"
 
+/** @brief Select the current extent of one graph-owned slot before compilation.
+ * @param encoder Active plan worker.
+ * @param slot Abstract storage slot.
+ * @param width Buffer bytes or pixel width.
+ * @param height Zero for buffers or pixel height.
+ * @return True on recording. The join checks duplicates and bounds.
+ */
+bool vrx_plan_resize(vrx_encoder_t encoder, uint32_t slot, uint32_t width, uint32_t height);
+
+/** @brief Save an output key before joining. Only successful submissions publish outputs.
+ * @param encoder Active plan worker.
+ * @param slot Abstract storage slot.
+ * @return Generation key or zero for an expired encoder.
+ */
+vrx_output_t vrx_plan_output(vrx_encoder_t encoder, uint32_t slot);
+
 /** @brief A selected run of elements. Zero count selects the remaining elements. */
 typedef struct {
 	uint32_t first; /**< Zero-based first element. */

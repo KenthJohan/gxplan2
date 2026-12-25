@@ -1,4 +1,4 @@
-#include "registry.h"
+#include "transient.h"
 #include "geometry.h"
 #include <stdlib.h>
 #include <string.h>
@@ -30,11 +30,12 @@ struct vrx_resources {
 	const vrx_gring_allocator_t *ring;
 	/* Encoder-visible identities. A cleared entry with an occupied slot is
 	 * released but pinned. Compilation still resolves the allocation itself. */
-	vrx_buffer_handle_t live[SLOT_COUNT];
-	allocation_t       *slots[SLOT_COUNT];
-	submission_t        submissions[VRX_FRAMES_IN_FLIGHT];
-	uint64_t            generation;
-	_Atomic uint32_t    recording;
+	vrx_buffer_handle_t   live[SLOT_COUNT];
+	allocation_t         *slots[SLOT_COUNT];
+	submission_t          submissions[VRX_FRAMES_IN_FLIGHT];
+	vrx_transient_frame_t transients[VRX_FRAMES_IN_FLIGHT];
+	uint64_t              generation;
+	_Atomic uint32_t      recording;
 };
 
 uint64_t vrx_next_generation(void)
@@ -147,8 +148,20 @@ vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_alloc
 	return r;
 }
 
+vrx_transient_frame_t *vrx_registry_transients(vrx_resources_t *r, uint32_t slot)
+{
+	return &r->transients[slot];
+}
+
+const vrx_buffer_ops_t *vrx_registry_ops(const vrx_resources_t *r)
+{
+	return &r->ops;
+}
+
 void vrx_registry_destroy(vrx_resources_t *r)
 {
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; i++)
+		vrx_transient_free(&r->transients[i], &r->ops);
 	for (unsigned i = 0; i < SLOT_COUNT; ++i)
 		if (r->slots[i])
 			drop(r, r->slots[i]);
@@ -218,8 +231,13 @@ void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 		r->live[i] = r->slots[i]->handle = r->ring->uploads->buffers[i];
 }
 
-void vrx_registry_end(vrx_resources_t *r, uint32_t submitted)
+void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, bool retain, bool publish)
 {
+	vrx_transient_frame_t *f = &r->transients[r->ring->frame_index];
+	if (!retain)
+		vrx_transient_retire(f, &r->ops);
+	else if (publish && f->count)
+		f->published = r->generation;
 	submission_t *frame = &r->submissions[r->ring->frame_index];
 	uint32_t      pins  = atomic_exchange_explicit(&r->recording, 0, memory_order_relaxed);
 	for (unsigned i = VRX_FRAME_ARENAS; i < SLOT_COUNT && pins; ++i) {
@@ -242,6 +260,7 @@ void vrx_registry_end(vrx_resources_t *r, uint32_t submitted)
 
 void vrx_registry_complete(vrx_resources_t *r, uint32_t slot)
 {
+	vrx_transient_retire(&r->transients[slot], &r->ops);
 	submission_t *frame = &r->submissions[slot];
 	while (frame->count)
 		drop(r, frame->buffers[--frame->count]);
@@ -298,10 +317,32 @@ static bool gpu_range(const vrx_upload_plan_t *plan, uint32_t slot, vrx_buffer_u
 	       (slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(plan, slot, slice));
 }
 
+static const vrx_resolved_buffer_t *transient(const vrx_transient_frame_t *f, uint32_t slot)
+{
+	uint32_t index = slot - SLOT_COUNT;
+	return f && index < f->count ? &f->bindings[index].buffer : NULL;
+}
+
+static const vrx_resolved_buffer_t *resolve(const vrx_snapshot_t *s, uint32_t slot)
+{
+	if (slot < SLOT_COUNT)
+		return s->buffers + slot;
+	/* Sealed compilation checks every declaration. Frozen T2 may bind
+	 * only slots with storage, even if a later bind supersedes this one. */
+	const vrx_resolved_buffer_t *a = transient(s->transients, slot);
+	if (a && s->uploads->state == VRX_FROZEN && !s->transients->bindings[slot - SLOT_COUNT].native)
+		return NULL;
+	return a;
+}
+
 bool vrx_registry_gpu_range(const vrx_resources_t *r, vrx_buffer_slice_t slice)
 {
 	uint32_t slot = slot_of(slice.buffer);
-	if (slot >= SLOT_COUNT || !r->slots[slot])
+	if (slot >= SLOT_COUNT) {
+		const vrx_resolved_buffer_t *a = transient(&r->transients[r->ring->frame_index], slot);
+		return a && a->handle.id == slice.buffer.id && gpu_range(r->ring->uploads, slot, a->usage, a->bytes, slice);
+	}
+	if (!r->slots[slot])
 		return false;
 	const allocation_t *a = r->slots[slot];
 	return a->handle.id == slice.buffer.id && gpu_range(r->ring->uploads, slot, a->desc.usage, a->desc.byte_size, slice);
@@ -322,7 +363,7 @@ bool vrx_registry_pin_copy(vrx_resources_t *r, vrx_buffer_slice_t source, vrx_bu
 		if (!transfer_aligned(s) || !vrx_registry_gpu_range(r, s))
 			return false;
 		if (slot >= VRX_FRAME_ARENAS)
-			pins |= 1u << slot;
+			pins |= vrx_buffer_pin(s.buffer);
 	}
 	atomic_fetch_or_explicit(&r->recording, pins, memory_order_relaxed);
 	return true;
@@ -337,8 +378,12 @@ bool vrx_registry_pin_compute(vrx_resources_t *r, vrx_buffer_slice_t slice, uint
 {
 	if (!transfer_aligned(slice) || !vrx_registry_gpu_range(r, slice))
 		return false;
-	uint32_t                 slot = slot_of(slice.buffer);
-	const vrx_buffer_desc_t *d    = &r->slots[slot]->desc;
+	uint32_t slot = slot_of(slice.buffer);
+	if (slot >= SLOT_COUNT) {
+		const vrx_resolved_buffer_t *a = transient(&r->transients[r->ring->frame_index], slot);
+		return compute_usage(a->usage, a->bytes, limit);
+	}
+	const vrx_buffer_desc_t *d = &r->slots[slot]->desc;
 	if (!compute_usage(d->usage, d->byte_size, limit))
 		return false;
 	if (slot >= VRX_FRAME_ARENAS)
@@ -350,16 +395,16 @@ bool vrx_registry_compute(const vrx_snapshot_t *s, vrx_buffer_slice_t slice, uin
 {
 	if (!vrx_registry_transfer(s, slice))
 		return false;
-	const vrx_resolved_buffer_t *a = &s->buffers[slot_of(slice.buffer)];
+	const vrx_resolved_buffer_t *a = resolve(s, slot_of(slice.buffer));
 	return compute_usage(a->usage, a->bytes, limit);
 }
 
 bool vrx_registry_transfer(const vrx_snapshot_t *r, vrx_buffer_slice_t slice)
 {
-	uint32_t slot = slot_of(slice.buffer);
-	if (slot >= SLOT_COUNT)
+	uint32_t                     slot = slot_of(slice.buffer);
+	const vrx_resolved_buffer_t *a    = resolve(r, slot);
+	if (!a)
 		return false;
-	const vrx_resolved_buffer_t *a = &r->buffers[slot];
 	return transfer_aligned(slice) && a->handle.id == slice.buffer.id && gpu_range(r->uploads, slot, a->usage, a->bytes, slice);
 }
 
@@ -367,7 +412,7 @@ bool vrx_registry_transfer(const vrx_snapshot_t *r, vrx_buffer_slice_t slice)
  * still reference the original allocation until submission or cancellation. */
 void vrx_registry_resolve(const vrx_resources_t *r, vrx_snapshot_t *out)
 {
-	*out          = (vrx_snapshot_t){.uploads = r->ring->uploads, .device = r->device};
+	*out          = (vrx_snapshot_t){.transients = &r->transients[r->ring->frame_index], .uploads = r->ring->uploads, .device = r->device};
 	uint32_t pins = atomic_load_explicit(&r->recording, memory_order_relaxed);
 	for (unsigned i = 0; i < SLOT_COUNT; ++i) {
 		if (i >= VRX_FRAME_ARENAS && !(pins & (1u << i)))
@@ -381,10 +426,10 @@ void vrx_registry_resolve(const vrx_resources_t *r, vrx_snapshot_t *out)
  * additionally need producer coverage from the current sealed frame. */
 static bool descriptor_fits(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buffer_usage_t usage)
 {
-	uint32_t slot = slot_of(slice.buffer);
-	if (slot >= SLOT_COUNT)
+	uint32_t                     slot = slot_of(slice.buffer);
+	const vrx_resolved_buffer_t *a    = resolve(r, slot);
+	if (!a)
 		return false;
-	const vrx_resolved_buffer_t *a = &r->buffers[slot];
 	return a->handle.id == slice.buffer.id && (a->usage & usage) && slice.byte_size &&
 	       (uint64_t)slice.byte_offset + slice.byte_size <= a->bytes;
 }
@@ -415,5 +460,23 @@ void *vrx_registry_frame(const vrx_resources_t *r, vrx_frame_arena_t arena)
 
 void *vrx_registry_native(const vrx_resources_t *r, vrx_buffer_handle_t buffer)
 {
-	return r->slots[slot_of(buffer)]->native;
+	uint32_t slot = slot_of(buffer);
+	if (slot >= SLOT_COUNT)
+		return r->transients[r->ring->frame_index].bindings[slot - SLOT_COUNT].native;
+	return r->slots[slot]->native;
+}
+
+const vrx_transient_binding_t *vrx_transient_output(vrx_output_t key)
+{
+	if (!key.resources || !key.generation)
+		return NULL;
+	for (uint32_t i = 0; i < VRX_FRAMES_IN_FLIGHT; i++) {
+		const vrx_transient_frame_t *f = &key.resources->transients[i];
+		if (f->published != key.generation)
+			continue;
+		for (uint32_t j = 0; j < f->count; j++)
+			if (f->bindings[j].exported && f->bindings[j].storage.slot == key.slot)
+				return f->bindings + j;
+	}
+	return NULL;
 }

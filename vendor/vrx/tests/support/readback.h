@@ -2,10 +2,9 @@
 #include "../../src/backend/vulkan/internal.h"
 
 /* Use a separate native command buffer to observe submitted bytes. */
-static void check_bytes(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferBuffer *download,
+static void check_native_bytes(SDL_GPUDevice *device, SDL_GPUTransferBuffer *download, SDL_GPUBuffer *buffer, VkBuffer vk,
 vrx_buffer_slice_t slice, const void *expected_bytes)
 {
-	void *buffer = vrx_registry_native(r->backend.resources, slice.buffer);
 	if (device) {
 		SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
 		assert(cmd);
@@ -22,7 +21,7 @@ vrx_buffer_slice_t slice, const void *expected_bytes)
 		test_begin(&images);
 		VkMemoryBarrier read = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
 		vkCmdPipelineBarrier(images.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &read, 0, NULL, 0, NULL);
-		vkCmdCopyBuffer(images.cmd, ((vkx_buffer_t *)buffer)->handle, images.download, 1, &(VkBufferCopy){.srcOffset = slice.byte_offset, .size = slice.byte_size});
+		vkCmdCopyBuffer(images.cmd, vk, images.download, 1, &(VkBufferCopy){.srcOffset = slice.byte_offset, .size = slice.byte_size});
 		VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
 		vkCmdPipelineBarrier(images.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
 		test_finish(&images);
@@ -32,6 +31,12 @@ vrx_buffer_slice_t slice, const void *expected_bytes)
 		assert(!memcmp(expected_bytes, data, slice.byte_size));
 		vkUnmapMemory(d, images.memory);
 	}
+}
+
+static void check_bytes(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferBuffer *download, vrx_buffer_slice_t slice, const void *expected_bytes)
+{
+	void *native = vrx_registry_native(r->backend.resources, slice.buffer);
+	check_native_bytes(device, download, device ? native : NULL, device ? VK_NULL_HANDLE : ((vkx_buffer_t *)native)->handle, slice, expected_bytes);
 }
 
 static void download_sdl(SDL_GPUDevice *d, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, uint8_t *dst)
