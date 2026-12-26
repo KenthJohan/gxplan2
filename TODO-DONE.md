@@ -4,6 +4,18 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8D. Consolidate internal data structures
+
+Verified 2026-12-26 in the working tree following `b99f946`. [8C inventory](docs/vrx-storage.md) · [Combined comparison](docs/benchmarks/refcount.md#paired-recording) · [Shared checks](docs/benchmarks/refcount.md#shared-checks) · [Conditional experiments](docs/benchmarks/refcount.md#decision)
+
+[8D.1](#8d1-share-checked-array-growth-and-reservation), [8D.2](#8d2-unify-graph-join-layout-calculations), [8D.3](#8d3-evaluate-one-payload-per-joined-operation) and [8D.4](#8d4-share-atomic-reference-counting) passed against their predecessors. Both backends preserved commands, generated tables, images, buffers, diagnostics and retirement against 8C (`24470ed`). The public API, allocation-free worker recording, independent validation and fence ownership are unchanged. The shared helpers added no allocations or repeatable regression beyond control variation. Keep the smaller joined payload and the [device-heavy and asteroid follow-up](TODO.md#follow-up-from-8d3). Timing covers one RTX system. Defer 8D.5 until allocation time warrants it and 8D.6 until another production heap is needed.
+
+## 8D.4 Share atomic reference counting
+
+Verified 2026-12-26 in the working tree following `b99f946`. [Contract](vendor/vrx/README.md#cpu-revision-ownership) · [Lifetime checks](docs/benchmarks/refcount.md#lifetime-checks) · [Allocation and retention](docs/benchmarks/refcount.md#allocation-and-retention) · [Decision](docs/benchmarks/refcount.md#decision) · [Raw evidence](docs/data/vrx-8d/refcount/)
+
+[Element revisions, pages](vendor/vrx/src/recording/elements.c) and [plans](vendor/vrx/src/compiler/execution.c) now share [relaxed checked retain and acquire-release final decrement](vendor/vrx/src/core/refcount.h) under a live owner. Publication, page uniqueness and destruction stay local. Saturation preserved the count. Partial construction, cancellation, replacement with two earlier readers and concurrent release passed with one destruction per object. Two readers allocated nothing and held 28,104 extra bytes across a one-page replacement at 100k slots. The shared checks passed on both backends. Across 204 RTX pairs FPS rose 0.09% and process CPU fell 0.17%, within unchanged variation. The short windows measure overall frame costs.
+
 ## 8D.3 Evaluate one payload per joined operation
 
 Verified 2026-12-26 in the working tree following `ed0a0e5`. [Contract](vendor/vrx/README.md#performance-boundaries) · [Layout and retry](docs/benchmarks/payloads.md#layout-and-retry) · [Group sweep](docs/benchmarks/payloads.md#group-count-and-traversal) · [Decision](docs/benchmarks/payloads.md#decision) · [Shared checks](docs/benchmarks/payloads.md#shared-checks) · [Raw evidence](docs/data/vrx-8d/payloads/)

@@ -52,6 +52,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 8D.1 | [Checked array growth and reservation](benchmarks/arrays.md) | Allocation failure, sealed retry, occupied and retained bytes after a peak, paired recording paths |
 | 8D.2 | [Graph join layouts](benchmarks/joins.md) | Aligned offsets, relocation on sealed retry, scratch bounds, join growth and plan binding allocations |
 | 8D.3 | [Joined operation payloads](benchmarks/payloads.md) | Separate columns versus one union per declaration, device traversal, retained capacity and completed frame time |
+| 8D.4 | [Atomic reference counting](benchmarks/refcount.md) | Saturation, rollback, concurrent destruction, memory with two earlier readers and paired recording times |
 
 ## Using saved samples
 

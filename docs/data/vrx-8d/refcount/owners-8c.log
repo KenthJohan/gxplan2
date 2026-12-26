@@ -1,0 +1,9 @@
+plan allocations=50 held_B=3440
+published allocations=1564 held_B=4842504
+readers allocations=0 held_B=4842504
+edit allocations=1 held_B=4867528
+replacement allocations=1 held_B=4870608
+first-release allocations=0 held_B=4870608
+last-release allocations=0 held_B=4842504
+teardown allocations=0 held_B=0
+allocations=1616 peak_requested_B=4870608 temporary_B=4870608 plan_B=0

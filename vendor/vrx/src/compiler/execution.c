@@ -1,4 +1,5 @@
 #include "execution.h"
+#include "../core/refcount.h"
 #include "../logical.h"
 #include "../resources/transient.h"
 #include "../resources/versions.h"
@@ -401,13 +402,10 @@ vrx_plan_frame_t vrx_plan_acquire(vrx_execution_plan_t *p, uint32_t choice)
 		vrx_logical_fail("unsupported root choice", NULL, 0, NULL, 0);
 		return (vrx_plan_frame_t){0};
 	}
-	uint32_t refs = atomic_load_explicit(&p->references, memory_order_relaxed);
-	do {
-		if (refs == UINT32_MAX) {
-			vrx_logical_fail("plan reference limit", NULL, 0, NULL, 0);
-			return (vrx_plan_frame_t){0};
-		}
-	} while (!atomic_compare_exchange_weak_explicit(&p->references, &refs, refs + 1, memory_order_relaxed, memory_order_relaxed));
+	if (!vrx_refcount_retain(&p->references)) {
+		vrx_logical_fail("plan reference limit", NULL, 0, NULL, 0);
+		return (vrx_plan_frame_t){0};
+	}
 	return (vrx_plan_frame_t){p, p->revision, choice, p->schedules + choice};
 }
 
@@ -419,7 +417,7 @@ void vrx_plan_frame_release(vrx_plan_frame_t *frame)
 
 void vrx_plan_release(vrx_execution_plan_t *p)
 {
-	if (!p || atomic_fetch_sub_explicit(&p->references, 1, memory_order_acq_rel) != 1)
+	if (!p || !vrx_refcount_release(&p->references))
 		return;
 	for (uint32_t i = 0; i < p->published; ++i) {
 		vrx_graph_free(p->graphs[i]);

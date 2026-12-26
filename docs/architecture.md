@@ -35,7 +35,7 @@ those schedules. The compiler groups compatible renders. Plans can also request 
 include/vrx.h           portable entry point
 include/vrx/            public contracts and backend-specific headers
 src/
-  core/                 private, header-only storage utilities
+  core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
   compiler/             ordering, batching, physical planning and T2 emission
@@ -145,6 +145,8 @@ flowchart LR
     Compiler --> Arrays
     Recording --> Arrays
     Recording --> Layout[core/layout.h]
+    Recording --> References[core/refcount.h]
+    Compiler --> References
     Resources --> Arrays
     SDL[backend/sdlgpu] --> T2
     SDL -->|Setup| Renderer

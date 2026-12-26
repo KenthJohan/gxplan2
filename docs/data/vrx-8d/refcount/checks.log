@@ -1,0 +1,46 @@
+VRX 8D.4, 2026-12-26. Control b99f946 and working tree following b99f946.
+Linux 7.3.0-23-generic on Ryzen 7 7800X3D, GCC 15.3.0, SDL 3.5.0, Vulkan 1.4.357.
+RTX 5080, NVIDIA 620.73.04, X11. Radeon integrated graphics with RADV 26.2.4 offscreen.
+See docs/benchmarks/refcount.md for commands, sample counts, scope and limitations.
+
+Passed bake rebuild -r, bake rebuild benchmarks/flecs and bake run benchmarks/flecs -- check.
+75 Flecs configurations, verified=524 crc=33caae33.
+Passed bash examples/smoke.sh with all three rebuilds and 12 frames each on SDL GPU and Vulkan.
+Passed bash vendor/vrx/tests/run.sh --portable and --gpu on RTX including lifetime and recovery.
+Passed --offscreen on Radeon and --placement on both, eight placement policies and both modes.
+Compared GPU and placement logs to 8C and 8D.3. Only portable test announcements changed.
+Retained views reproduced 0, 40 and 176 changed pixels and the temporal traces matched.
+
+Passed 500 repeats of the new ownership executable and a separate GCC ThreadSanitizer run.
+Passed AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer with GCC and Clang 19.
+The sandbox blocked LeakSanitizer and i386 execution. Both passed on the host.
+The 32-bit test used GCC -m32 -malign-double for the existing ABI.
+GCC -O2 and -O3 produced byte-identical element objects against b99f946.
+An object comparison detected a code generation difference in vrx_plan_acquire.
+The function uses different registers and shrank from 186 to 170 bytes at both levels.
+
+Passed bash format.sh --check, git diff --check, shell syntax and public-only example checks.
+Doxygen reported two unresolved README anchors. Replaced with source links and verified again.
+GCC 15.3 and Clang 19 passed warnings-as-errors syntax checks including the probes and pedantic C11 header checks.
+Passed 2 graph and 18 external Python tests, strict mypy on temporal, graph, external and Flecs tools.
+Headless Chrome rendered all 11 Mermaid diagrams in docs/architecture.md.
+
+The owner probe matched 24470ed and b99f946 byte for byte. Zero allocations for both readers.
+All 42 array and 24 join rows matched b99f946. Worker recording and plan binding allocated nothing.
+Passed graph paired.sh reuse and paired.py --reuse --memory. Matched 76 rows with 8D.2 and all 60 shared with 8D.3.
+Passed bash benchmarks/vrx/gpu/graph/current.sh on both sources. Their complete output directories matched.
+Compared 52 fresh, 52 plan and 48 chain rows with 8C. Only expected 8D.3 peak and retained capacities changed.
+Matched 263 output hashes, 60 chain hashes, four shader hashes and the command, reference and generated tables.
+Passed bash benchmarks/run.sh --gpu twice per build with 32 CPU cases, 480000 matching pixels and 12 GPU timestamps per run.
+
+Passed the initial unchanged external control and both orders of the paired comparison.
+Each full run covered 204 VRX and 22 sequential bgfx windows. Matched 95,372 physical and verification records
+against 8C per run after accounting for the 96 B smaller compiler peak on both graph paths.
+On CPUs 4 to 7, compared 256 identical-binary and 256 cross-build pairs.
+All 1,024 CPU rows matched physical work, commands, transfers and peak storage.
+The combined CPU CSV snapshot has a zero gzip timestamp and its bytes matched on decompression.
+Passed four additional orders for 19 flagged cases (76 pairs), then 11 cases (44 pairs).
+Compared two remaining cases on CPUs 4 and 5 in both block orders.
+16 identical-binary and 16 cross-build pairs matched work. The initial losses did not repeat beyond variation.
+Replayed all 15 external summaries from the retained samples byte for byte.
+Checked gzip timestamps and the 100 KiB CSV threshold. Matched stored graph and standard results to the controls.

@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8D.4 Share atomic reference counting](#8d4-share-atomic-reference-counting).** Use [8D.3](TODO-DONE.md#8d3-evaluate-one-payload-per-joined-operation) as the predecessor and the [8C storage inventory](docs/vrx-storage.md#other-storage-and-ownership) for owners and release paths. Finish [8D](#8d-consolidate-internal-data-structures) before [9](#9-add-gpu-driven-rendering-incrementally). After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9. Add GPU-driven rendering incrementally](#9-add-gpu-driven-rendering-incrementally).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -12,26 +12,9 @@ The highest performance priority is [separating Flecs extraction from revision c
 
 Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering) and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler, allocation and retirement in resources, validation and execution in backend.
 
-## 8D. Consolidate internal data structures
-
-Requires [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets), verified at `24470ed`. The [temporal experiment](docs/benchmarks/temporal.md#decision) added no production scheduler or queue. Use the [storage inventory](docs/vrx-storage.md) for owners, relocation rules and callers. Preserve the public API, allocation-free worker recording, independent submission checks and fence ownership.
-
-**Target design.** Introduce private, header-only utilities under `vendor/vrx/src/core/` as each subsection needs them. Use only standard C facilities. Keep typed fields, indexing, counts, diagnostics, rollback and destruction with callers. The [test](vendor/vrx/tests/run.sh) and [graph audit](benchmarks/vrx/gpu/graph/current.sh) builds enumerate source directories explicitly.
-
-[8D.1 Share checked array growth and reservation](TODO-DONE.md#8d1-share-checked-array-growth-and-reservation), [8D.2 Unify graph join layout calculations](TODO-DONE.md#8d2-unify-graph-join-layout-calculations) and [8D.3 Evaluate one payload per joined operation](TODO-DONE.md#8d3-evaluate-one-payload-per-joined-operation) are verified. Reuse the [array](docs/benchmarks/arrays.md#reproduction), [join](docs/benchmarks/joins.md#reproduction) and [payload](docs/benchmarks/payloads.md#reproduction) controls for comparisons with 8C. Keep the temporal fixtures in the regression suite.
-
-Verify each subsection separately against its predecessor and the combined result against 8C. Repeat unchanged controls to measure variation, then alternate both run orders with identical inputs and physical work. Track cold and warm allocation counts, occupied and retained bytes after a peak, process CPU, completed FPS and latency tails. For 8D.1, 8D.2 and 8D.4 require unchanged storage policies, no additional allocations and no repeatable regression beyond control variation. For experiments, report measured benefits and costs even when retaining the control.
-
-**Done when** 8D.1–8D.4 pass the [shared checks](#implementation-and-verification-checklist) with equivalent commands, generated tables, images, buffers, diagnostics and retirement on both backends. Record the decision on [8D.5 and 8D.6](#8d5-and-8d6-conditional-container-experiments). Neither experiment blocks 9.
-
-### 8D.4 Share atomic reference counting
-
-- [ ] In `core/refcount.h`, share checked acquisition and last-release detection across [element revisions and pages](vendor/vrx/src/recording/elements.c) and [execution plans](vendor/vrx/src/compiler/execution.c). Require an existing live owner. Preserve relaxed compare-exchange on retain, rejection at `UINT32_MAX` and acquire-release decrement. Keep publication, the acquire load for page uniqueness and destruction with each owner. Leave registry pins and fence retirement separate.
-- [ ] Verify overflow rejection without a changed count, partial construction, cancellation, [replacement with two older readers](docs/benchmarks/elements.md#correctness-and-lifetime), concurrent releases and exactly one final destruction.
-
 ## 9. Add GPU-driven rendering incrementally
 
-Requires [8D](#8d-consolidate-internal-data-structures). Keep [8B persistent descriptions](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates) optional and temporal scheduling disabled. Keep indirect capabilities in backend, strategy in compiler and persistent GPU tables in resources.
+Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B persistent descriptions](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates) optional and temporal scheduling disabled. Keep indirect capabilities in backend, strategy in compiler and persistent GPU tables in resources.
 
 - [ ] Maintain geometry, material, object and transform tables. Replay the [8B update patterns](docs/benchmarks/elements.md#flecs-updates) against a full repack and upload. Compare exact ranges, several page sizes and supported compute scatter on persistent GPU storage. Verify unchanged records and full images through slot reuse. Choose granularity from measured CPU and GPU time, useful and transferred bytes, copy count, scratch and completed frame time. Keep CPU extraction thresholds separate.
 - [ ] Compile dependencies from compute writes to indirect and shader reads. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Verify CPU-generated indirect T2 against direct and instanced draws before compute frustum culling and argument generation, then evaluate occlusion. Vary GPU draw counts on one plan. Check [empty, partial, full and overflowing outputs](vendor/vrx/tests/support/variable_work.h) for stale records.
@@ -143,9 +126,9 @@ The [Radeon discrepancy](docs/benchmarks/compact-asteroids.md#cross-device-proje
 
 ### 8D.5 and 8D.6 Conditional container experiments
 
-Reassess after 8D.1–8D.4. Defer either experiment if its trigger is absent.
+Both experiments are [deferred after 8D](docs/benchmarks/refcount.md#decision). Neither blocks 9.
 
-- [ ] **8D.5 Scoped allocation.** If allocation cost is significant, compare stable pages with individual allocations for [inherited fragments and roots](vendor/vrx/src/graph/dependencies.c) and separately for [copied plan declarations](vendor/vrx/src/compiler/execution.c). Keep graph-build and plan-revision lifetimes separate. Extend the [7F.1 controls](docs/benchmarks/graph.md#scratch-ownership) with partial updates, many roots and retained readers. Require stable addresses, correct cleanup on failure and repeatable time savings that justify peak and retained bytes.
+- [ ] **8D.5 Scoped allocation.** If profiling attributes significant time to these allocations, compare stable pages with individual allocations for [inherited fragments and roots](vendor/vrx/src/graph/dependencies.c) and separately for [copied plan declarations](vendor/vrx/src/compiler/execution.c). Keep graph-build and plan-revision lifetimes separate. Extend the [7F.1 controls](docs/benchmarks/graph.md#scratch-ownership) with partial updates, many roots and retained readers. Require stable addresses, correct cleanup on failure and repeatable time savings that justify peak and retained bytes.
 - [ ] **8D.6 In-place heaps.** Deferred until another production workload needs a compatible heap. [8C compares two requests directly](vendor/vrx/tests/support/temporal.h). If triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/graph/graph.c) and [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader intervals, tie breaks and scratch reuse. Require identical results, no extra allocations and no repeatable scheduling regression.
 
 ### Follow-up from 7F.2

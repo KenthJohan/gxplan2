@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8D.3 joined operation payloads**, reviewed 2026-12-26 in the working tree following `ed0a0e5`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8D.4 atomic reference counting**, reviewed 2026-12-26 in the working tree following `b99f946`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -75,6 +75,15 @@ With [one payload per declaration](benchmarks/payloads.md#allocation-and-retenti
 returning to two versions used 632 B of a retained 15,624 B block.
 Binding remained allocation-free. The recording owns the block.
 GPU retirement stays with resources.
+
+**Keep reference counting separate from publication.** A reader must
+already have a live owner before acquiring an immutable revision.
+Only the last releaser destroys it. With [two readers and 100k slots](benchmarks/refcount.md#allocation-and-retention),
+retaining both readers and their plan selections allocated nothing.
+Replacing one material held another 28,104 B until both readers finished.
+The directory and the detached page account for the entire increase.
+This measures requested CPU storage for one replacement. GPU bindings
+still need pins and fence retirement.
 
 **Use the declared kind and index to select a joined payload.**
 The [group sweep](benchmarks/payloads.md#group-count-and-traversal)

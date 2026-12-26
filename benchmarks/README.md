@@ -83,6 +83,9 @@ each timed case.
 The [payload sweep](vrx/gpu/graph/README.md#joined-payloads) varies
 declaration count at a fixed transfer size and measures traversal
 separately from completed frame time.
+The [owner probe](vrx/cpu/refcount.c) tracks a plan and two older
+element readers through replacement and final release. See the
+[8D.4 commands](../docs/benchmarks/refcount.md#reproduction).
 
 ## Temporal scheduling
 

@@ -1,6 +1,6 @@
 # VRX storage inventory at 8C
 
-This is a snapshot of `vendor/vrx/include/` and `vendor/vrx/src/` at `24470ed`. The [8D roadmap](../TODO.md#8d-consolidate-internal-data-structures) describes proposed changes. The [library contracts](../vendor/vrx/README.md) and [frame lifecycle](architecture.md#current-frame-lifecycle) define observable behavior.
+This is a snapshot of `vendor/vrx/include/` and `vendor/vrx/src/` at `24470ed`. The [8D archive](../TODO-DONE.md#8d-consolidate-internal-data-structures) records subsequent changes. The [library contracts](../vendor/vrx/README.md) and [frame lifecycle](architecture.md#current-frame-lifecycle) define observable behavior.
 
 **Thirteen arrays can share reservation logic.** Each has one owner that can replace the allocation before using it. Other storage has additional constraints such as stable addresses, coupled capacities, ordered publication or GPU completion. Those constraints determine what can be shared.
 

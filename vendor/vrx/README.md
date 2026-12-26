@@ -207,6 +207,18 @@ cancellation. Each submitted frame retains its own allocation references until
 its fence completes, independently of slot reuse. Release an import through
 the same API to unregister it. External GPU work is outside this accounting.
 
+### CPU revision ownership
+
+[Element revisions](src/recording/elements.c), their pages and
+[execution plans](src/compiler/execution.c) start with one reference.
+Keep an existing owner live throughout acquisition. Serialize publication
+and transfer to readers separately. The [private counter](src/core/refcount.h)
+uses relaxed compare-exchange to retain and rejects `UINT32_MAX` without
+changing the count. Only the acquire-release decrement from one to zero
+authorizes destruction. Each owner releases its own contents, including
+those acquired before a failed construction. Registry pins and frame
+fences govern GPU storage independently.
+
 ## Persistent render descriptions
 
 An optional [element table](include/vrx/vrx_elements.h) stores source asset
@@ -219,10 +231,12 @@ occupant, then insert with a new generation even at the same slot.
 
 Create an edit, insert descriptions and publish. Retain the immutable
 revision for each reader before replacing the owner. Edit a published
-revision by copying its page directory. The first write to a shared page
-copies its records. Replace every affected description when an asset key
-or layout changes. The sorted changed runs include removals and describe
-writes since the immediate parent. A scheduler skipping revisions must
+revision by copying its page directory. Each directory holds one reference
+per populated page. The writer checks uniqueness with an acquire load
+and copies the records on the first write to a shared page. Replace every
+affected description when an asset key or layout changes. The sorted
+changed runs include removals and describe writes since the immediate
+parent. A scheduler skipping revisions must
 accumulate runs or rebuild. Drop an unpublished edit to cancel it. Serialize
 publication and handle mapping changes. Release each view after its workers
 finish copying selections into T1. Release acquired revisions independently
@@ -1345,6 +1359,8 @@ It compares public schedules with the compiler's compact projection for
 every graph build, including failures, live group identity and copy cuts.
 The [plan suite](tests/plans.c) compares each selection with fresh builds
 and exercises lifetime bounds, dead branches and retained earlier revisions.
+The [reference count suite](tests/refcount.c) checks saturation, rollback,
+cancelled edits and final destruction during concurrent releases.
 The [temporal suite](tests/temporal.c) shuffles requests, verifies deadlines
 and independent budgets under overload, and delivers completions out of order.
 The portable device also verifies a zero-byte graph submission,
