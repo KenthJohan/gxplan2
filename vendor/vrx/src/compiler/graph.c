@@ -2,6 +2,7 @@
 #include "../recording/graph.h"
 #include "../resources/compute.h"
 #include "execution.h"
+#include "../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -84,13 +85,10 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 	uint32_t                   renders  = 0;
 	for (uint32_t i = 0; i < graph->count; ++i)
 		renders += logical->groups[graph->steps[i].group].work->kind == VRX_WORK_RENDER;
-	if (graph->count > plan->operation_capacity) {
-		vrx_operation_t *p = realloc(plan->operations, graph->count * sizeof(*p));
-		if (!p)
-			return vrx_logical_fail("operation schedule allocation failed", NULL, 0, NULL, 0);
-		plan->operations         = p;
-		plan->operation_capacity = graph->count;
-	}
+	vrx_array_result_t operations = vrx_array_reserve(plan->operations, &plan->operation_capacity, graph->count, 0, sizeof(*plan->operations));
+	if (operations.error)
+		return vrx_logical_fail("operation schedule allocation failed", NULL, 0, NULL, 0);
+	plan->operations      = operations.data;
 	plan->operation_count = graph->count;
 	if (!reserve(s, renders))
 		return vrx_logical_fail("graph schedule allocation failed", NULL, 0, NULL, 0);

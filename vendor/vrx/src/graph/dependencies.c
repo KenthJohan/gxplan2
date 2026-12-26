@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "../resources/versions.h"
+#include "../core/array.h"
 #include <stdlib.h>
 
 /* Only terminal uses and the inherited fragments of partial buffer reads
@@ -220,16 +221,12 @@ static bool conflict(vrx_analysis_t *g, conflicts_t *c, output_t a, output_t b, 
 	if (a.writer->node == b.writer->node || (terminal(g, a.result, overlap) && terminal(g, b.result, overlap)))
 		return vrx_logical_fail("ambiguous writes to shared storage", owner(g, a.writer), a.result->version->id,
 		owner(g, b.writer), b.result->version->id);
-	if (c->count == c->capacity) {
-		size_t capacity = c->capacity ? c->capacity * 2 : 8;
-		if (capacity > SIZE_MAX / sizeof(*c->pairs))
-			return vrx_logical_fail("too many storage conflicts", NULL, 0, NULL, 0);
-		reuse_t *pairs = realloc(c->pairs, capacity * sizeof(*pairs));
-		if (!pairs)
-			return vrx_logical_fail("storage analysis allocation failed", NULL, 0, NULL, 0);
-		c->pairs    = pairs;
-		c->capacity = capacity;
-	}
+	vrx_array_result_t pairs = vrx_array_grow(c->pairs, &c->capacity, c->count, 8, sizeof(*c->pairs));
+	if (pairs.error == VRX_ARRAY_OVERFLOW)
+		return vrx_logical_fail("too many storage conflicts", NULL, 0, NULL, 0);
+	if (pairs.error)
+		return vrx_logical_fail("storage analysis allocation failed", NULL, 0, NULL, 0);
+	c->pairs             = pairs.data;
 	c->pairs[c->count++] = (reuse_t){a, b, overlap};
 	return true;
 }

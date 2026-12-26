@@ -1,5 +1,5 @@
 #include "plan.h"
-#include <stdlib.h>
+#include "../core/array.h"
 #include <string.h>
 
 /* Walk the ordered inputs independently of batch cuts and generated records. */
@@ -17,43 +17,28 @@ static void freeze_selections(const vrx_phase_plan_t *phase, vrx_upload_plan_t *
 
 static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, size_t draws)
 {
-	size_t count = plan->table_count ? w->schedule.count : 0;
-	if (count > plan->selection_capacity) {
-		if (count > SIZE_MAX / sizeof(vrx_selection_t))
-			return false;
-		vrx_selection_t *p = realloc(plan->selections, count * sizeof(*p));
-		if (!p)
-			return false;
-		plan->selections         = p;
-		plan->selection_capacity = count;
-	}
+	size_t             count               = plan->table_count ? w->schedule.count : 0;
+	vrx_array_result_t reserved_selections = vrx_array_reserve(plan->selections, &plan->selection_capacity, count, 0, sizeof(*plan->selections));
+	if (reserved_selections.error)
+		return false;
+	plan->selections = reserved_selections.data;
 	if (!plan->graph) {
 		if (count)
 			for (uint32_t i = 0; i < w->schedule.phase_count; ++i)
 				freeze_selections(w->phases + i, plan);
 		return true;
 	}
-	if (draws > plan->draw_capacity) {
-		if (draws > SIZE_MAX / sizeof(vrx_frozen_draw_t))
-			return false;
-		vrx_frozen_draw_t *p = realloc(plan->draws, draws * sizeof(*p));
-		if (!p)
-			return false;
-		plan->draws         = p;
-		plan->draw_capacity = draws;
-	}
+	vrx_array_result_t reserved_draws = vrx_array_reserve(plan->draws, &plan->draw_capacity, draws, 0, sizeof(*plan->draws));
+	if (reserved_draws.error)
+		return false;
+	plan->draws = reserved_draws.data;
 	/* Every emitted indexed draw owns one table, even after splitting or
 	 * combining inputs. Only the remaining draws need inline models. */
-	size_t arrays = draws - plan->table_count;
-	if (arrays > plan->model_capacity) {
-		if (arrays > SIZE_MAX / sizeof(*plan->models))
-			return false;
-		void *p = realloc(plan->models, arrays * sizeof(*plan->models));
-		if (!p)
-			return false;
-		plan->models         = p;
-		plan->model_capacity = arrays;
-	}
+	size_t             arrays          = draws - plan->table_count;
+	vrx_array_result_t reserved_models = vrx_array_reserve(plan->models, &plan->model_capacity, arrays, 0, sizeof(*plan->models));
+	if (reserved_models.error)
+		return false;
+	plan->models = reserved_models.data;
 	/* Graph lowering assigns one ordered phase per live render group.
 	 * Publish both counts even when the group has no indexed inputs. */
 	uint32_t phase = 0;

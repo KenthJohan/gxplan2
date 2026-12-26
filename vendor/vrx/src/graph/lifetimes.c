@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "../resources/versions.h"
+#include "../core/array.h"
 #include <stdlib.h>
 
 /* A writer owns a disjoint region. Coverage has already forwarded exactly
@@ -24,16 +25,10 @@ static bool exhausted(void)
 
 static bool append(sweep_t *s, uint32_t start, uint32_t length, uint32_t last)
 {
-	if (s->used == s->capacity) {
-		size_t n = s->capacity ? 2 * s->capacity : 16;
-		if (n > SIZE_MAX / sizeof(*s->spans))
-			return exhausted();
-		span_t *p = realloc(s->spans, n * sizeof(*p));
-		if (!p)
-			return exhausted();
-		s->spans    = p;
-		s->capacity = n;
-	}
+	vrx_array_result_t spans = vrx_array_grow(s->spans, &s->capacity, s->used, 16, sizeof(*s->spans));
+	if (spans.error)
+		return exhausted();
+	s->spans            = spans.data;
 	s->spans[s->used++] = (span_t){start, start + length, last};
 	return true;
 }
@@ -46,16 +41,10 @@ static int compare(const void *a, const void *b)
 
 static bool emit(sweep_t *s, vrx_lifetime_t value)
 {
-	if (s->count == s->reserved) {
-		size_t n = s->reserved ? 2 * s->reserved : 8;
-		if (n > SIZE_MAX / sizeof(*s->items))
-			return exhausted();
-		vrx_lifetime_t *p = realloc(s->items, n * sizeof(*p));
-		if (!p)
-			return exhausted();
-		s->items    = p;
-		s->reserved = n;
-	}
+	vrx_array_result_t items = vrx_array_grow(s->items, &s->reserved, s->count, 8, sizeof(*s->items));
+	if (items.error)
+		return exhausted();
+	s->items             = items.data;
 	s->items[s->count++] = value;
 	return true;
 }

@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+void test_arrays(vrx_backend_t *b);
+
 static char     diagnostic[160];
 static bool     target, mapped, fail_wait;
 static unsigned buffers, closed, waits, submissions;
@@ -90,7 +92,9 @@ static void close_device(vrx_backend_state_t *s)
 static bool pipeline(const void *s, uint32_t id, vrx_pipeline_inputs_t *inputs)
 {
 	*inputs = (vrx_pipeline_inputs_t){.stride = 8};
-	return s && id == 0;
+	if (id == 1)
+		inputs->instances = (vrx_layout_t){1, 64, 64};
+	return s && id <= 1;
 }
 
 static bool material(const void *context, uint32_t id, vrx_material_views_t *views)
@@ -111,7 +115,7 @@ static const vrx_backend_ops_t ops = {
 
 int main(void)
 {
-	vrx_backend_state_t s      = {.ops = &ops, .caps = {.offscreen = true, .max_instances_per_draw = 2}, .buffers = {&s, create, destroy}, .device = {.clock_ns = ticks, .context = &s, .pipeline = pipeline, .material = material}};
+	vrx_backend_state_t s      = {.ops = &ops, .caps = {.offscreen = true, .max_instances_per_draw = 2}, .buffers = {.context = &s, .create = create, .destroy = destroy}, .device = {.clock_ns = ticks, .context = &s, .pipeline = pipeline, .material = material}};
 	vrx_frame_limits_t  limits = {1024, 256, 256, 512, 8};
 	vrx_renderer_desc_t desc   = {.limits = limits, .max_instances_per_draw = 3};
 	assert(!vrx_renderer_open(&s, &desc) && strstr(diagnostic, "device maximum 2"));
@@ -124,6 +128,7 @@ int main(void)
 	b.max_instances_per_draw = 3;
 	assert(!vrx_backend_begin(&b) && !mapped && strstr(diagnostic, "max_instances_per_draw"));
 	b.max_instances_per_draw = 2;
+	test_arrays(&b);
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 4, 512}));
 	vrx_phase_desc_t phase = {VRX_PHASE_STRICT};

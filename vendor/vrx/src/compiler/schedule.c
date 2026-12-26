@@ -1,4 +1,5 @@
 #include "schedule.h"
+#include "../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,14 +30,11 @@ static bool reserve(vrx_schedule_t *s, size_t count, uint32_t phases)
 		s->scratch  = scratch;
 		s->capacity = count;
 	}
-	if (phases >= s->phase_capacity) {
-		uint32_t *offsets = realloc(s->offsets, (phases + 1) * sizeof(*offsets));
-		if (!offsets)
-			return false;
-		s->offsets        = offsets;
-		s->phase_capacity = phases + 1;
-	}
-	s->count = count;
+	vrx_array_result_t offsets = vrx_array_reserve(s->offsets, &s->phase_capacity, phases, 1, sizeof(*s->offsets));
+	if (offsets.error)
+		return false;
+	s->offsets = offsets.data;
+	s->count   = count;
 	return true;
 }
 
@@ -71,17 +69,17 @@ void vrx_schedule_partition(vrx_schedule_t *s)
 
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 {
-	s->passes      = r->passes;
-	s->phases      = r->phases;
-	s->pass_count  = r->pass_count;
-	s->phase_count = r->group_count;
-	size_t count   = 0;
+	size_t count = 0;
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		count += r->workers[i].count;
 		stats->t1_bytes += r->workers[i].bytes;
 	}
 	if (!reserve(s, count, r->group_count))
 		return false;
+	s->passes          = r->passes;
+	s->phases          = r->phases;
+	s->pass_count      = r->pass_count;
+	s->phase_count     = r->group_count;
 	stats->input_draws = count;
 	stats->peak_bytes += stats->t1_bytes + 2ull * count * sizeof(vrx_entry_t) + (r->group_count + 1) * sizeof(uint32_t);
 

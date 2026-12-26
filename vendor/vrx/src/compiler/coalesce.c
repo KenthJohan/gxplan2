@@ -1,4 +1,4 @@
-#include <stdlib.h>
+#include "../core/array.h"
 #include "coalesce.h"
 #include "../resources/upload.h"
 
@@ -109,16 +109,10 @@ bool vrx_plan_copies(vrx_copy_plan_t *copies, const vrx_gring_allocator_t *ring,
 	uint32_t                  cursor = 0;
 	vrx_t2cmd_upload_buffer_t copy;
 	while (vrx_next_upload(ring, mode, &cursor, &copy)) {
-		if (copies->count == copies->capacity) {
-			size_t capacity = copies->capacity ? copies->capacity * 2 : 8;
-			if (capacity > SIZE_MAX / sizeof(copy))
-				return false;
-			void *p = realloc(copies->commands, capacity * sizeof(copy));
-			if (!p)
-				return false;
-			copies->commands = p;
-			copies->capacity = capacity;
-		}
+		vrx_array_result_t commands = vrx_array_grow(copies->commands, &copies->capacity, copies->count, 8, sizeof(*copies->commands));
+		if (commands.error)
+			return false;
+		copies->commands                  = commands.data;
 		copies->commands[copies->count++] = copy;
 	}
 	return true;

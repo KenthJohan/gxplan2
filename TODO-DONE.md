@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8D.1 Share checked array growth and reservation
+
+Verified 2026-12-26 in the working tree following `8a4d526`. [Contract](vendor/vrx/README.md#performance-boundaries) · [Failure and retry](docs/benchmarks/arrays.md#failure-and-retry) · [Allocation and reuse](docs/benchmarks/arrays.md#allocation-and-reuse) · [Paired controls](docs/benchmarks/arrays.md#final-comparison) · [Shared checks](docs/benchmarks/arrays.md#shared-checks) · [Raw evidence](docs/data/vrx-8d/arrays/)
+
+Required checked addition, doubling, byte size and capacity conversion with unchanged ownership, diagnostics, initial sizes and reuse. Six growing and seven exact arrays use [private helpers](vendor/vrx/src/core/array.h) that return storage by value. Six specialized resizes remain local. Zero, exact fit, first and repeated growth, overflow, allocation failure and retry passed. Failed reservations preserve live data and counts. A later model allocation failure restored the sealed producer prefix and both compile modes passed independent validation on retry.
+
+The unchanged control matched 8C. All 42 allocation observations, 152 graph audit rows and output hashes matched after migration. No worker allocations or public API changes. Both backends passed the shared checks. Across 204 RTX pairs median FPS and CPU changed by −0.16% and +0.18%. Focused repeats found no repeatable regression beyond control variation. Short timing windows on one RTX limit tail comparisons. Peak capacity stays retained.
+
 ## 8C. Evaluate temporal scheduling and frame budgets
 
 Verified 2026-12-26 in the working tree following `8d86719`. [Experiment contract](vendor/vrx/README.md#temporal-selection-experiment) · [Required work and retirement](docs/benchmarks/temporal.md#required-work-and-retirement) · [Request outcomes](docs/benchmarks/temporal.md#request-outcomes) · [Decision](docs/benchmarks/temporal.md#decision) · [Shared checks](docs/benchmarks/temporal.md#shared-checks) · [Raw evidence](docs/data/vrx-8c/)

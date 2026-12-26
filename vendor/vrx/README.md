@@ -1125,6 +1125,14 @@ when the backend rotates slots. **Setup and teardown paths** allocate or release
 reusable resources and are never part of steady-state recording. Frame begin and compilation grow
 reusable declaration, scheduling and command storage on new peaks.
 
+The private [array helpers](src/core/array.h) reserve space for one more
+element by doubling from an initial 8 or 16, or reserve an exact count
+including any end offset. Both reuse spare capacity. A failed reservation
+leaves the array's pointer, capacity, count and live elements unchanged.
+After success the owner uses the returned pointer and rebuilds any views.
+If a later reservation fails, compilation keeps earlier capacity, clears
+the command list and restores the sealed producer prefix for retry.
+
 Standalone allocation tests can initialize a ring with `vrx_gring_allocator_init`,
 start a generation with `vrx_gring_begin` and release with
 `vrx_gring_allocator_fini`. Compilation needs a registry and its active
@@ -1303,6 +1311,9 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 Run `bash vendor/vrx/tests/run.sh --portable` from the repository root to
 compile and link the common modules with a test device and no native SDK.
 It exercises capability rejection, range validation, reuse and completion retry.
+The [array tests](tests/arrays.c) inject allocation failures into graph
+links, transient bindings and a mixed draw list. They check overflow,
+retained capacity, unchanged live data and recompilation after rollback.
 The portable run also builds [logical declarations](tests/logical.c) using
 only public headers. The [graph suite](tests/graph.c) checks dependency
 diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled schedules,

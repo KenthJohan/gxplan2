@@ -1,5 +1,5 @@
 #include "plan.h"
-#include <stdlib.h>
+#include "../core/array.h"
 
 /* Within one ordered phase only. Bindings come from immutable packets;
  * different instance ranges are the payload being gathered. */
@@ -15,16 +15,10 @@ static bool compatible(const vrx_entry_t *first, const vrx_entry_t *next)
 
 static bool append(vrx_phase_plan_t *phase, vrx_batch_t batch)
 {
-	if (phase->used == phase->capacity) {
-		size_t capacity = phase->capacity ? phase->capacity * 2 : 8;
-		if (capacity > SIZE_MAX / sizeof(vrx_batch_t))
-			return false;
-		vrx_batch_t *p = realloc(phase->batches, capacity * sizeof(*p));
-		if (!p)
-			return false;
-		phase->batches  = p;
-		phase->capacity = capacity;
-	}
+	vrx_array_result_t batches = vrx_array_grow(phase->batches, &phase->capacity, phase->used, 8, sizeof(*phase->batches));
+	if (batches.error)
+		return false;
+	phase->batches                = batches.data;
 	phase->batches[phase->used++] = batch;
 	return true;
 }

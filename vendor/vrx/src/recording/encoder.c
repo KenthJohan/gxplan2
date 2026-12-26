@@ -2,6 +2,7 @@
 #include "../attachment.h"
 #include "../resources/registry.h"
 #include "graph.h"
+#include "../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -73,13 +74,10 @@ static bool declare_passes(vrx_recording_t *r, const vrx_frame_desc_t *desc)
 			if ((unsigned)pass->phases[j].order > VRX_PHASE_UNORDERED)
 				return false;
 	}
-	if (total > r->phase_capacity) {
-		vrx_phase_desc_t *phases = realloc(r->phases, total * sizeof(*phases));
-		if (!phases)
-			return false;
-		r->phases         = phases;
-		r->phase_capacity = total;
-	}
+	vrx_array_result_t phases = vrx_array_reserve(r->phases, &r->phase_capacity, total, 0, sizeof(*r->phases));
+	if (phases.error)
+		return false;
+	r->phases = phases.data;
 	memcpy(r->lookup, lookup, sizeof(lookup));
 	r->pass_count  = desc->pass_count;
 	r->group_count = 0;

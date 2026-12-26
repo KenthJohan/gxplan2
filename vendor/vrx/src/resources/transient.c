@@ -1,4 +1,5 @@
 #include "transient.h"
+#include "../core/array.h"
 #include <stdlib.h>
 
 /* A capacity belongs exclusively to a frame slot. A new compile can
@@ -142,19 +143,16 @@ static capacity_t *acquire(vrx_transient_frame_t *f, const vrx_buffer_ops_t *ops
 bool vrx_transient_bind(vrx_resources_t *r, uint32_t slot, uint64_t generation, const vrx_plan_schedule_t *s,
 const vrx_transient_t *sizes, vrx_transient_stats_t *stats)
 {
-	vrx_transient_frame_t  *f   = vrx_registry_transients(r, slot);
-	const vrx_buffer_ops_t *ops = vrx_registry_ops(r);
+	vrx_transient_frame_t  *f        = vrx_registry_transients(r, slot);
+	const vrx_buffer_ops_t *ops      = vrx_registry_ops(r);
+	vrx_array_result_t      bindings = vrx_array_reserve(f->bindings, &f->capacity, s->transient_count, 0, sizeof(*f->bindings));
+	if (bindings.error)
+		return false;
+	f->bindings = bindings.data;
 	vrx_transient_retire(f, ops);
 	f->independent = s->disable_pooling;
 	if (f->independent)
 		discard_unused(f, ops);
-	if (f->capacity < s->transient_count) {
-		void *next = realloc(f->bindings, s->transient_count * sizeof(*f->bindings));
-		if (!next)
-			return false;
-		f->bindings = next;
-		f->capacity = s->transient_count;
-	}
 	for (uint32_t i = 0; i < s->transient_count; i++) {
 		const vrx_transient_use_t *u = s->transients + i;
 		vrx_transient_t            t = u->storage;

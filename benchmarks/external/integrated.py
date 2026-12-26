@@ -583,12 +583,12 @@ class Checks:
         return result
 
 
-def report(group: str, data: bytes) -> bytes:
+def report(group: str, data: bytes, cases: Iterator[tuple[str, int, Trial]] | None = None) -> bytes:
     checks = Checks(group in PLACEMENT_GROUPS, group in VALIDATION_GROUPS, group == "allocation")
     stream = io.BytesIO(data)
     header = stream.readline()
     rows: list[Result] = []
-    for phase, repeat, case in matrix(group):
+    for phase, repeat, case in matrix(group) if cases is None else cases:
         expected = f"case={phase}-{repeat}-{case.name()}\n".encode()
         require(header == expected, f"missing or out of order {expected!r}")
         block = io.BytesIO()

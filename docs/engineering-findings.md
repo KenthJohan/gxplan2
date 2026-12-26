@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8C temporal scheduling and frame budgets**, reviewed 2026-12-26 in the working tree following `8d86719`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8D.1 checked array growth and reservation**, reviewed 2026-12-26 in the working tree following `8a4d526`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -55,6 +55,18 @@ halved CPU construction time for repeated reads but cost 256 KiB and time
 for 16,384 unique pairs. Split fields penalized chains. Saving key differences
 helped ordering without consistent frame gains. Require equivalent diagnostics
 before revisiting representation.
+
+**Keep reservation separate from publication.** At frame boundaries
+the [13 independent arrays](vrx-storage.md#array-reservations) can share
+checked growth while their owners commit live counts and handle rollback.
+Changing the phase count before reserving its end offset left a failed
+gather describing more offsets than it owned. [Failure injection and
+peak reuse](benchmarks/arrays.md#failure-and-retry) verified retry without
+discarding earlier capacity. After 10k mixed draws an optimized plan
+used 368 B of the measured arrays at two draws but retained 1,368,040 B.
+The [paired comparisons](benchmarks/arrays.md#final-comparison) found no
+repeatable frame regression beyond control variation on RTX. Keep
+coupled storage, joined views and GPU retirement with their owners.
 
 **Validate in arena order, then order within legal intervals.**
 [Sorted pointer traversal](benchmarks/validation.md#milestone-6c-validation-and-recording-efficiency)

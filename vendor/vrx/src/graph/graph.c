@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,16 +10,10 @@ static bool exhausted(void)
 
 bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, uint32_t reason)
 {
-	if (g->count == g->capacity) {
-		size_t capacity = g->capacity ? g->capacity * 2 : 16;
-		if (capacity > SIZE_MAX / sizeof(*g->arcs))
-			return exhausted();
-		vrx_arc_t *arcs = realloc(g->arcs, capacity * sizeof(*arcs));
-		if (!arcs)
-			return exhausted();
-		g->arcs     = arcs;
-		g->capacity = capacity;
-	}
+	vrx_array_result_t arcs = vrx_array_grow(g->arcs, &g->capacity, g->count, 16, sizeof(*g->arcs));
+	if (arcs.error)
+		return exhausted();
+	g->arcs       = arcs.data;
 	vrx_node_t *a = &g->nodes[before], *b = &g->nodes[after];
 	g->arcs[g->count++] = (vrx_arc_t){before, after, reason, b->incoming, a->outgoing};
 	b->incoming = a->outgoing = g->count;

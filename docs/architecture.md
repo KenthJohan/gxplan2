@@ -35,6 +35,7 @@ those schedules. The compiler groups compatible renders. Plans can also request 
 include/vrx.h           portable entry point
 include/vrx/            public contracts and backend-specific headers
 src/
+  core/                 private, header-only storage utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
   compiler/             ordering, batching, physical planning and T2 emission
@@ -140,6 +141,10 @@ flowchart LR
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
     Graph --> Resources
+    Graph --> Arrays[core/array.h]
+    Compiler --> Arrays
+    Recording --> Arrays
+    Resources --> Arrays
     SDL[backend/sdlgpu] --> T2
     SDL -->|Setup| Renderer
     SDL -->|implements| Ops
@@ -336,6 +341,7 @@ flowchart TD
 
 | Current module under `vendor/vrx/src/` | Responsibility |
 |---|---|
+| [core/array.h](../vendor/vrx/src/core/array.h) | Check element counts and allocation sizes for independent arrays. Owners retain typed fields, lifetimes and rollback. |
 | `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
 | [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references after the join |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |

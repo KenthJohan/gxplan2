@@ -1,0 +1,35 @@
+VRX 8D.1, 2026-12-26, working tree following 8a4d526
+Linux 7.3.0-23-generic, Ryzen 7 7800X3D, SDL 3.5.0, Vulkan 1.4.357
+RTX 5080, NVIDIA 620.73.04, X11. Radeon integrated graphics, RADV 26.2.4, offscreen.
+See docs/benchmarks/arrays.md for commands, boundaries, comparisons and limitations.
+
+The renderer at 8a4d526 matches 24470ed. Public headers and examples are unchanged.
+Six growing arrays and seven exact reservations share core/array.h. Six specialized resizes remain local.
+Against the original schedule the new maximum-count test caught a zero-byte realloc.
+Against the original transient binding code the injected expansion failure lost the previous count.
+The first revision rejected the overflowing size but still published the larger phase count.
+The final portable suite passed arithmetic, allocation failure, retry and sealed producer rollback checks.
+
+Passed bake rebuild -r, bake rebuild benchmarks/flecs and bake run benchmarks/flecs -- check
+75 Flecs configurations, verified=524 crc=33caae33
+Passed bash examples/smoke.sh, all three rebuilds and 12 frames each on SDL GPU and Vulkan.
+Passed bash vendor/vrx/tests/run.sh --gpu on RTX including Vulkan lifetime and recovery.
+Passed --offscreen on Radeon and --placement on both, eight placement policies and both modes.
+144 matching transient rows, retained view differences 0, 40 and 176 pixels, and matching temporal traces.
+Passed bash benchmarks/vrx/gpu/graph/current.sh, 52 fresh, 52 plan and 48 chain rows and all hashes identical to 8C.
+Compressed commands, tables and references match 7H.4. Copies and compute match 7I, integration matches 8.1.1.
+All 42 allocation and reuse rows identical on baseline, first and final sources, zero worker allocations.
+
+Passed bash format.sh --check, git diff --check, public include and shell syntax checks.
+Passed GCC 15.3 and Clang 19 warnings-as-errors syntax on renderer, portable, array, ID and temporal tests, temporal replay and allocation probe.
+Passed standalone C11 pedantic header checks. Portable tests passed address, leak and undefined-behavior sanitizers with both compilers.
+Passed 2 graph and 18 external Python tests, C placement test, strict mypy on temporal, graph, external and Flecs tools.
+Initial checks exposed a positional initializer warning and a bytearray type mismatch in the new runner. Both corrected and rechecked.
+Passed Doxygen. Mermaid 12.3 and Chromium rendered all 11 architecture diagrams.
+
+Passed bash benchmarks/run.sh --gpu twice per build, 32 CPU rows, 480000 matching pixels and 12 GPU timestamps per run.
+Some builds overlapped untimed checks. Paired timings ran serially on RTX with default clocks.
+Passed disabled controls, 226 windows per full run including 22 bgfx controls. Matched 95,372 records against 8C.
+Preserved first comparison and 92 recheck pairs. Final comparison included 204 VRX pairs, then 64 recheck and 64 focused pairs.
+Final Vulkan controls on CPUs 4 and 5 added 16 identical-binary pairs and 16 candidate pairs.
+Offline replay reproduced every summary. Verified raw samples and deterministic gzip headers.

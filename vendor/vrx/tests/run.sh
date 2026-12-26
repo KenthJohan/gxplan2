@@ -5,9 +5,9 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
 sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)
-cc "${flags[@]}" tests/portable.c "${sources[@]}" -o "$build/portable"
+cc "${flags[@]}" tests/portable.c tests/arrays.c "${sources[@]}" -Wl,--wrap=realloc -o "$build/portable"
 "$build/portable"
-echo "portable backend passed"
+echo "portable backend, checked array growth and sealed retry passed"
 cc "${flags[@]}" tests/logical.c "${sources[@]}" -o "$build/logical"
 "$build/logical"
 echo "logical declarations passed"
