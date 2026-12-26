@@ -1,0 +1,58 @@
+VRX 8D.3, 2026-12-26. Control ed0a0e5 and working tree following ed0a0e5.
+Linux 7.3.0-23-generic on Ryzen 7 7800X3D, SDL 3.5.0, Vulkan 1.4.357.
+RTX 5080, NVIDIA 620.73.04, X11. Radeon integrated graphics with RADV offscreen.
+See docs/benchmarks/payloads.md for the commands, measurement boundaries and limitations.
+
+Passed bake rebuild -r, bake rebuild benchmarks/flecs and bake run benchmarks/flecs -- check.
+75 Flecs configurations, verified=524 crc=33caae33.
+Passed bash examples/smoke.sh with all three rebuilds and 12 frames each on SDL GPU and Vulkan.
+Passed bash vendor/vrx/tests/run.sh --gpu on RTX including native Vulkan lifetime and recovery.
+Passed --offscreen on Radeon and --placement on both, eight placement policies and both modes.
+Matched 144 transient rows, retained view differences of 0, 40 and 176 pixels and temporal traces.
+Passed bash benchmarks/vrx/gpu/asteroids/run.sh for both layouts, backends and modes.
+All seven paused scene and overlay hashes matched 7H.4. Title and recording failure checks passed.
+
+Passed bash benchmarks/vrx/gpu/graph/current.sh on both sources.
+Matched 52 fresh, 52 plan and 48 chain rows against 8D.2 and 8C with expected peak and capacity changes.
+Matched 263 output hashes, 60 chain hashes, four shader hashes and the command, reference and generated tables.
+The first byte comparison of array probe CSVs detected the expected 96 B change in the one-group compiler peak.
+Compared the sizes separately. All 42 array and 24 join rows matched after accounting for the storage difference.
+No additional allocations. Worker recording and plan binding remained allocation-free.
+Passed graph paired.sh binding, paired.py --binding --reuse --memory and binding.py --run.
+148 memory rows matched 8B, 60 shared rows matched 8D.2 and all 56 diagnostic and read cases passed.
+Passed bash benchmarks/run.sh --gpu twice per build with 32 CPU cases, 480000 matching pixels and 12 GPU timestamps per run.
+
+The first sweep build used test support headers from the wrong revision. Each build now uses its own headers.
+Passed payloads.py --run with both source trees, 1312 windows and 132512 samples per series.
+All occupied join and compiler peak deltas were 8 + 88 times the declared group count in bytes.
+All retained capacities followed the largest occupied join. Images, command checksums and buffer readbacks passed.
+Passed the initial unchanged external graphs control and both orders of the paired comparison.
+Each full run covered 204 VRX and 22 sequential bgfx windows. Matched 95372 physical and verification records
+against 8C per run after accounting for the 96 B smaller compiler peak on both graph paths.
+Completed the repeated CPU comparison on CPUs 4 to 7, with 256 identical-binary and 256 cross-build pairs.
+All 1024 rows matched work and sizes. The fixed CPU sample archive round-tripped exactly.
+Completed the initial case review and four additional orders across 32 cases, 128 matched pairs.
+The next two full group sweeps used CPUs 4 to 7, with default settings then a 32 KiB mmap threshold.
+Each matched the expected work and memory deltas in all 1312 windows.
+Completed the 13 focused cases in four additional orders, 52 matched pairs.
+All 52 focused pairs matched T1, T2, transfers, placement and draw counts. Graph peaks fell by 96 B.
+Reproduced the seven external summaries, three payload summaries and binding diagnostics from the saved samples.
+
+The sandbox blocked i386 execution. The first host run exposed an invalid empty-layout test assumption.
+After accounting for alignment padding, GCC -m32 -malign-double and the 64-bit portable suite passed.
+Both fresh and plan sealed retries forced relocation after a failed allocation in both compile modes.
+Wrong-kind references were rejected twice with the same work IDs, mapped uploads and no commands.
+Fresh recording accepted 65536 groups and rejected 65537 without growth.
+Portable AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer passed with GCC and Clang 19.
+Passed bash format.sh --check, git diff --check, public header and example include checks, shell syntax and Doxygen.
+GCC 15.3 and Clang 19 passed warnings-as-errors syntax checks including the probes and pedantic C11 header checks.
+Passed 2 graph and 18 external Python tests, strict mypy on temporal, graph, external and Flecs tools.
+The complete --gpu suite with the added wrong-kind tests passed again with byte-identical output.
+Headless Chrome rendered all 11 Mermaid diagrams in docs/architecture.md.
+Both additional group sweeps passed, one with the original settings and one with glibc tcache disabled.
+Verified that all five sweeps used byte-identical copies of the two executables.
+Each sweep ran 1312 windows with two unchanged pairs and six cross-build pairs for each of 82 cases.
+Completed the five cases on CPUs 4 and 5 in four orders with identical binaries then both builds.
+All 20 identical-binary and 20 cross-build pairs matched work. The sample archives round-tripped exactly.
+Reproduced all 11 external summaries, five group sweeps and the binding profiles byte for byte from the saved samples.
+Checked receipt of compressed CSVs for every table at or above 100 KiB, deterministic timestamps and decompressed sizes.

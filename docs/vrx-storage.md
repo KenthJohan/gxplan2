@@ -62,7 +62,7 @@ Plan     header | devices | renders | versions | array pointers | scratch
 
 In the plan path [alias sorting and operand resolution](../vendor/vrx/src/compiler/instantiate.c) use scratch at different times. Its size is the larger of two `uint32_t` indices per version and the largest single group's operand array. When the schedule has transients, the final column holds one input per version. Measure block growth separately from allocations inside binding.
 
-**8D.3 estimate.** Each declared work group reserves a 160 B render input and an 88 B device input on x86-64, including groups later culled. A union selected by work kind would occupy 160 B at 8 B alignment. That removes 88 B per declared group regardless of draw count, but increases the stride for device-only traversal. Actual retained capacity depends on earlier peaks.
+**8D.3 estimate.** Each declared work group reserves a 160 B render input and an 88 B device input on x86-64, including groups later culled. A union selected by work kind would occupy 160 B at 8 B alignment. That removes 88 B per declared group regardless of draw count, but increases the stride for device-only traversal. Actual retained capacity depends on earlier peaks. See the [measured comparison](benchmarks/payloads.md) for the later layout and the changes to these 8C consumers.
 
 | Consumer | Dependency on the layout |
 |---|---|

@@ -34,15 +34,16 @@ typedef struct {
 	uint32_t         request, owner;
 } vrx_input_t;
 
+/* Indexed by declaration, with desc.work[i].kind selecting the member. */
 typedef union {
+	vrx_render_input_t       render;
 	vrx_scheduled_dispatch_t dispatch;
 	vrx_scheduled_copy_t     copy;
-} vrx_device_input_t;
+} vrx_work_input_t;
 
 typedef struct vrx_joined {
 	vrx_logical_desc_t  desc;
-	vrx_render_input_t *renders;
-	vrx_device_input_t *devices;
+	vrx_work_input_t   *payloads;
 	const vrx_input_t **arrays;
 	union {
 		vrx_name_t   *names;    /* Fresh: work IDs followed by version IDs. */

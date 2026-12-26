@@ -174,12 +174,14 @@ static void inspect(const vrx_t2cmd_list_t *list)
 			assert(!a.byte_offset && a.byte_size == count * ARROW_VERTICES * sizeof(vertex_t));
 			for (unsigned j = 0; j < d->work_count; ++j) {
 				if (d->work[j].id == 1) {
-					const vrx_packet_t *packet = recording->joined->renders[j].first->packet;
+					assert(d->work[j].kind == VRX_WORK_RENDER);
+					const vrx_packet_t *packet = recording->joined->payloads[j].render.first->packet;
 					assert(vrx_same_slice(a, vrx_packet_geometry(packet)->vertices));
 					++checked;
 				}
 				if (d->work[j].id == 3) {
-					const vrx_scheduled_dispatch_t *dispatch = &recording->joined->devices[j].dispatch;
+					assert(d->work[j].kind == VRX_WORK_COMPUTE);
+					const vrx_scheduled_dispatch_t *dispatch = &recording->joined->payloads[j].dispatch;
 					assert(vrx_same_slice(a, dispatch->buffers[2]));
 					assert(dispatch->command.groups[0] == (count + ARROW_THREADS - 1) / ARROW_THREADS);
 					++checked;

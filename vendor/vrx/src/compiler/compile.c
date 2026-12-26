@@ -223,7 +223,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 				if (!bad)
 					continue;
 				const vrx_work_t       *op    = r->joined->desc.work + bad->group;
-				const vrx_draw_input_t *input = r->joined->renders[bad->group].first;
+				const vrx_draw_input_t *input = r->joined->payloads[bad->group].render.first;
 				while (input->packet != bad)
 					input = input->next;
 				vrx_logical_fail("invalid geometry or instance range", op, input->mesh.vertices, NULL, input->instances);

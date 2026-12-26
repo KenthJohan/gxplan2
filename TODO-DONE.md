@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8D.3 Evaluate one payload per joined operation
+
+Verified 2026-12-26 in the working tree following `ed0a0e5`. [Contract](vendor/vrx/README.md#performance-boundaries) · [Layout and retry](docs/benchmarks/payloads.md#layout-and-retry) · [Group sweep](docs/benchmarks/payloads.md#group-count-and-traversal) · [Decision](docs/benchmarks/payloads.md#decision) · [Shared checks](docs/benchmarks/payloads.md#shared-checks) · [Raw evidence](docs/data/vrx-8d/payloads/)
+
+Required an equal-work comparison with 8D.2 of separate columns and a union selected by work kind. Fresh and reused plans covered shuffled recording, sealed retries, empty, device-only, mixed and culled work with group count independent of draws. Both backends passed the shared checks with equivalent commands, tables, outputs, diagnostics and retirement. Worker recording and plan binding remained allocation-free.
+
+Keep the union. Occupied storage fell by 8 B per join plus 88 B per declaration on x86-64. After 256 copies the plan retained 41,432 B instead of 63,968 B. Warm traversal cost 0.036 ns more per group there. Across 204 RTX pairs median FPS fell 0.11% and CPU rose 0.15%, within unchanged variation. Short windows on one RTX showed larger costs on some [device-heavy and asteroid cases](TODO.md#follow-up-from-8d3). The 32-bit check required GCC `-malign-double` for the existing ABI.
+
 ## 8D.2 Unify graph join layout calculations
 
 Verified 2026-12-26 in the working tree following `88127d0`. [Contract](vendor/vrx/README.md#performance-boundaries) · [Layout and retry](docs/benchmarks/joins.md#layout-and-retry) · [Allocation and scratch](docs/benchmarks/joins.md#allocation-and-scratch) · [Paired recording](docs/benchmarks/joins.md#paired-recording) · [Shared checks](docs/benchmarks/joins.md#shared-checks) · [Raw evidence](docs/data/vrx-8d/joins/)

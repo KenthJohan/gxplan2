@@ -191,8 +191,8 @@ bool vrx_instantiate(const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
 			}
 		}
 		w.accesses = uses;
-		if (w.render) {
-			if (!render(p->reads + i, group.work->accesses, &w, s->renders + i))
+		if (w.kind == VRX_WORK_RENDER) {
+			if (!render(p->reads + i, group.work->accesses, &w, &s->payloads[i].render))
 				return false;
 			continue;
 		}
@@ -203,7 +203,7 @@ bool vrx_instantiate(const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
 		}
 		vrx_dispatch_t dispatch;
 		if (w.kind == VRX_WORK_COMPUTE) {
-			dispatch   = s->devices[i].dispatch.command;
+			dispatch   = s->payloads[i].dispatch.command;
 			w.dispatch = &dispatch;
 		}
 		group.work     = &w;

@@ -1141,6 +1141,11 @@ and end offset before any growth. Alignment may not exceed that of
 clears only the active bytes and binds every view from the resulting base.
 Views expire on the next join, even at unchanged capacity. A failed
 resize leaves the previous allocation intact for a sealed retry.
+Each declared work index has one [joined input](src/recording/graph.h),
+including empty renders and groups later culled. The declaration's kind
+selects the render list, scheduled copy or scheduled dispatch. Use the
+original declaration index even when recording and execution orders differ.
+Only the separate frozen operations and draw records survive into submission.
 Fresh graphs store work and version names together. Plan scratch holds
 the larger of two full version index arrays and the largest single
 group's operand list. Only schedules with transients need the final
@@ -1327,8 +1332,10 @@ It exercises capability rejection, range validation, reuse and completion retry.
 The [array tests](tests/arrays.c) inject allocation failures into graph
 links, transient bindings and a mixed draw list. They check overflow,
 retained capacity, unchanged live data and recompilation after rollback.
-Join tests force relocation on sealed retry, check the 65,536-group
-limit and reuse a larger block for empty frames. The [transient
+Join tests force relocation on sealed retry with a copy and a render in
+different declaration orders. They reject a draw naming a copy and a
+dispatch naming a render, check the 65,536-group limit and reuse
+a larger block for empty frames. The [transient
 tests](tests/transients.c) check the input column after operand scratch.
 The portable run also builds [logical declarations](tests/logical.c) using
 only public headers. The [graph suite](tests/graph.c) checks dependency

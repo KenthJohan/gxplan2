@@ -26,6 +26,37 @@ group markers, indexed selections, images, buffers and slot retirement.
 Compare `chains.csv` and `chains.sha256` with the
 [8.2.2 archive](../../../../docs/data/vrx-822/graph/).
 
+## Joined payloads
+
+The [8D.3 comparison](../../../../docs/benchmarks/payloads.md) builds
+the [same workload](payloads.c) against `ed0a0e5` and the working tree.
+Use x86-64 Linux, a single ICD, and a fresh directory. Leave other
+benchmarks idle during the sweep.
+
+```bash
+set -euo pipefail
+graph=benchmarks/vrx/gpu/graph
+out=$(mktemp -d)
+bash "$graph/payloads.sh" "$out/groups"
+python3 -B "$graph/payloads.py" "$out/groups" --run > "$out/groups/summary.csv"
+```
+
+Each process uses two encoders. Split a 16 KiB copy into shuffled pieces
+that still emit one transfer. Check the copied bytes, render output and
+command stream outside the frame windows. The separate traversal probe
+reads the active member of each joined slot repeatedly. Compare the
+empty graph and fully culled cases by CPU cost, since neither submits.
+
+The [checker](payloads.py) verifies work, image and T2 checksums, active
+bytes and retained high water marks. Reproduce the summary offline with
+the following commands.
+
+```bash
+set -euo pipefail
+data=docs/data/vrx-8d/payloads/groups
+python3 -B benchmarks/vrx/gpu/graph/payloads.py "$data" | cmp - <(gzip -dc "$data/summary.csv.gz")
+```
+
 ## Scheduled uploads
 
 The [quota experiment](../../../../docs/benchmarks/upload-budgets.md#scheduled-quotas)

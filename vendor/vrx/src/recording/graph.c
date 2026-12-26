@@ -422,7 +422,7 @@ static bool resolve_draw(const join_t *j, vrx_draw_input_t *d, const vrx_device_
 	if (k == UINT32_MAX || work[k].kind != VRX_WORK_RENDER)
 		return vrx_logical_fail("missing render group", &(vrx_work_t){.id = d->work}, d->mesh.vertices, NULL, 0);
 	const vrx_work_t   *w      = work + k;
-	vrx_render_input_t *render = j->r->joined->renders + k;
+	vrx_render_input_t *render = &j->r->joined->payloads[k].render;
 	vrx_packet_t       *p      = d->packet;
 	p->group                   = k;
 	bool               indexed = p->tag == VRX_INDEXED;
@@ -573,15 +573,17 @@ static bool membership(join_t *j)
 			for (uint32_t a = 0; a < phase->group_count; a++) {
 				vrx_work_id_t id = phase->groups[a];
 				uint32_t      k  = vrx_find_name(j->groups, d->work_count, id);
-				if (k == UINT32_MAX || !j->work[k].render || joined->renders[k].ordered)
+				if (k == UINT32_MAX || j->work[k].kind != VRX_WORK_RENDER || joined->payloads[k].render.ordered)
 					return vrx_logical_fail("invalid group membership", &(vrx_work_t){.id = id}, 0, NULL, 0);
-				joined->renders[k].ordered = true;
+				joined->payloads[k].render.ordered = true;
 			}
 		}
 	}
 	for (uint32_t i = 0; i < d->work_count; i++) {
-		vrx_render_input_t *r = joined->renders + i;
-		if (j->work[i].render && !r->ordered)
+		if (j->work[i].kind != VRX_WORK_RENDER)
+			continue;
+		vrx_render_input_t *r = &joined->payloads[i].render;
+		if (!r->ordered)
 			j->passes[d->pass_count++] = (vrx_logical_pass_t){j->work[i].id, &r->phase, 1};
 	}
 	return true;
@@ -670,13 +672,12 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 	} scratch_t;
 	size_t indices, operands, bytes = sizeof(vrx_joined_t);
 	struct {
-		size_t devices, renders, versions, arrays, scratch, inputs;
+		size_t payloads, versions, arrays, scratch, inputs;
 	} offset;
 	bool transients = r->plan.schedule->transient_count != 0;
 	if (!vrx_layout_size(values, sizeof(uint32_t[2]), &indices) ||
 	    !vrx_layout_size(max_operands, sizeof(vrx_access_t), &operands) ||
-	    !VRX_LAYOUT_COLUMN(bytes, offset.devices, vrx_device_input_t, count) ||
-	    !VRX_LAYOUT_COLUMN(bytes, offset.renders, vrx_render_input_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.payloads, vrx_work_input_t, count) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.versions, vrx_version_t, values) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.arrays, const vrx_input_t *, values) ||
 	    !vrx_layout_append(&bytes, &offset.scratch, indices > operands ? indices : operands, 1, _Alignof(scratch_t)) ||
@@ -685,10 +686,9 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 	vrx_joined_t *s = reserve_join(r, bytes, stats);
 	if (!s)
 		return false;
-	join_t j   = {.r = r, .definition = definition};
-	s->devices = vrx_layout_at(s, offset.devices);
-	s->renders = vrx_layout_at(s, offset.renders);
-	j.versions = vrx_layout_at(s, offset.versions);
+	join_t j    = {.r = r, .definition = definition};
+	s->payloads = vrx_layout_at(s, offset.payloads);
+	j.versions  = vrx_layout_at(s, offset.versions);
 	s->arrays = j.arrays = vrx_layout_at(s, offset.arrays);
 	s->operands          = vrx_layout_at(s, offset.scratch);
 	s->desc              = *d;
@@ -724,9 +724,9 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 			} else {
 				vrx_work_id_t id = a->compute.id;
 				uint32_t      k  = vrx_work_index(definition, id);
-				if (k == UINT32_MAX || d->work[k].kind != VRX_WORK_COMPUTE || s->devices[k].dispatch.command.pipeline.id)
+				if (k == UINT32_MAX || d->work[k].kind != VRX_WORK_COMPUTE || s->payloads[k].dispatch.command.pipeline.id)
 					return vrx_logical_fail("unknown or duplicate plan dispatch", &(vrx_work_t){.id = id}, 0, NULL, 0);
-				s->devices[k].dispatch.command = a->compute.command;
+				s->payloads[k].dispatch.command = a->compute.command;
 			}
 		}
 	}
@@ -769,13 +769,12 @@ bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const v
 	size_t accesses = 2 * n[COPY] + 3 * VRX_COMPUTE_BINDINGS * n[DISPATCH];
 	size_t bytes    = sizeof(vrx_joined_t);
 	struct {
-		size_t groups, values, devices, work, renders, versions, arrays, passes, edges, roots, access, dispatch;
+		size_t groups, values, work, payloads, versions, arrays, passes, edges, roots, access, dispatch;
 	} offset;
 	if (!VRX_LAYOUT_COLUMN(bytes, offset.groups, vrx_name_t, count) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.values, vrx_name_t, values) ||
-	    !VRX_LAYOUT_COLUMN(bytes, offset.devices, vrx_device_input_t, count) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.work, vrx_work_t, count) ||
-	    !VRX_LAYOUT_COLUMN(bytes, offset.renders, vrx_render_input_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.payloads, vrx_work_input_t, count) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.versions, vrx_version_t, values) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.arrays, const vrx_input_t *, values) ||
 	    !VRX_LAYOUT_COLUMN(bytes, offset.passes, vrx_logical_pass_t, n[RENDER]) ||
@@ -790,9 +789,8 @@ bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const v
 	join_t j = {.r = r};
 	s->names = j.groups = vrx_layout_at(s, offset.groups);
 	j.values            = vrx_layout_at(s, offset.values);
-	s->devices          = vrx_layout_at(s, offset.devices);
 	j.work              = vrx_layout_at(s, offset.work);
-	s->renders          = vrx_layout_at(s, offset.renders);
+	s->payloads         = vrx_layout_at(s, offset.payloads);
 	j.versions          = vrx_layout_at(s, offset.versions);
 	s->arrays = j.arrays  = vrx_layout_at(s, offset.arrays);
 	j.passes              = vrx_layout_at(s, offset.passes);
@@ -812,7 +810,7 @@ bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const v
 			case RENDER: {
 				const vrx_graph_render_t *g     = &a->render;
 				uint32_t                  k     = d->work_count++;
-				vrx_render_input_t       *input = s->renders + k;
+				vrx_render_input_t       *input = &s->payloads[k].render;
 				input->color                    = (vrx_attachment_t){.view = r->target, .load = g->color.load, .store = g->color.store, .input = g->color.input, .output = g->color.output};
 				memcpy(input->color.clear, g->color.clear, sizeof(g->color.clear));
 				input->group                   = (vrx_render_group_t){.attachments = &input->color, .attachment_count = 1};

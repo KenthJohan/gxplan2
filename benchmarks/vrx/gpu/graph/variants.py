@@ -53,9 +53,9 @@ static unsigned pairs, comparisons, checks, ranges, same, lengths;
     pairs = comparisons = checks = ranges = same = lengths = 0;
     Uint64 begin = SDL_GetTicksNS(), permissions = 0;""")
     frame = replace(frame, "/* Only one group", "Uint64 sharing_ns = SDL_GetTicksNS() - begin;\n\t/* Only one group")
-    frame = replace(frame, "if (!render(", "Uint64 start = SDL_GetTicksNS();\n\t\t\tif (!render(")
-    frame = replace(frame, "s->renders + i))\n\t\t\t\treturn false;",
-                    "s->renders + i))\n\t\t\t\treturn false;\n\t\t\tpermissions += SDL_GetTicksNS() - start;")
+    check = section(frame, "if (!render(", "continue;")
+    frame = replace(frame, check, "Uint64 start = SDL_GetTicksNS();\n\t\t\t" + check +
+                    "permissions += SDL_GetTicksNS() - start;\n\t\t\t")
     frame = frame[:frame.rindex("return true;")] + """
     printf("sharing=%llu permissions=%llu pairs=%u sort=%u checks=%u ranges=%u slot=%u length=%u\\n",
        (unsigned long long)sharing_ns, (unsigned long long)permissions, pairs, comparisons, checks, ranges, same, lengths);

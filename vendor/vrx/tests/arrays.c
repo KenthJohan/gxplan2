@@ -14,8 +14,16 @@ static void            *reject;
 static size_t           rejected_bytes;
 static vrx_recording_t *relocate;
 static unsigned         calls;
-void                   *__real_realloc(void *, size_t);
-void                   *__wrap_realloc(void *old, size_t bytes)
+
+/* The first empty column can require padding after the last pointer.
+ * Use the ABI's offset independently of the join layout helper. */
+typedef struct {
+	vrx_joined_t     header;
+	vrx_work_input_t payloads[];
+} empty_join_t;
+
+void *__real_realloc(void *, size_t);
+void *__wrap_realloc(void *old, size_t bytes)
 {
 	++calls;
 	assert(bytes);
@@ -91,17 +99,19 @@ static void group_limit(vrx_backend_t *b)
 
 static vrx_execution_plan_t *draw_plan(void)
 {
-	const vrx_version_t       v[]    = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_image(2, 2, VRX_PRODUCED)};
+	const vrx_version_t       v[]    = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_image(2, 2, VRX_PRODUCED), plan_buffer(3, 3, 24, VRX_PRODUCED)};
 	const vrx_plan_buffer_t   rule   = {1, {0, 8, 4}, 0};
 	const vrx_access_t        read   = plan_read(1, VRX_ACCESS_VERTEX);
 	const vrx_attachment_t    color  = plan_color(0, 2);
 	const vrx_render_group_t  render = {.attachments = &color, .attachment_count = 1};
-	const vrx_work_t          work   = {.id = 3, .render = &render, .accesses = &read, .access_count = 1};
-	const vrx_logical_phase_t phase  = {1, VRX_PHASE_STRICT, &work.id, 1};
+	const vrx_access_t        copy[] = {plan_device(1, true, VRX_READ), plan_device(3, true, VRX_WRITE)};
+	const vrx_work_t          work[] = {{.id = 1, .kind = VRX_WORK_COPY, .accesses = copy, .access_count = 2, .observable = true},
+	         {.id = 3, .render = &render, .accesses = &read, .access_count = 1}};
+	const vrx_logical_phase_t phase  = {1, VRX_PHASE_STRICT, &work[1].id, 1};
 	const vrx_logical_pass_t  pass   = {1, &phase, 1};
 	const vrx_root_t          root   = {VRX_ROOT_PRESENT, 2};
 	const vrx_root_set_t      set    = {&root, 1};
-	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 2, .buffers = &rule, .buffer_count = 1, .work = &work, .work_count = 1, .passes = &pass, .pass_count = 1, .choices = &set, .choice_count = 1});
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 3, .buffers = &rule, .buffer_count = 1, .work = work, .work_count = 2, .passes = &pass, .pass_count = 1, .choices = &set, .choice_count = 1});
 }
 
 static void plan_limits(vrx_backend_t *b)
@@ -115,7 +125,8 @@ static void plan_limits(vrx_backend_t *b)
 	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
 	vrx_recording_t *r = f.recording;
 	vrx_joined_t    *s = r->joined;
-	assert(r->graph_capacity == sizeof(*s) && (void *)s->operands == (void *)(s + 1));
+	assert(r->graph_capacity == offsetof(empty_join_t, payloads));
+	assert((void *)s->payloads == (unsigned char *)s + r->graph_capacity && (void *)s->operands == (void *)s->payloads);
 
 	/* Only size the maximum plan. Intercept growth before committing
 	 * storage or reading any of the synthetic declarations. */
@@ -133,7 +144,7 @@ static void plan_limits(vrx_backend_t *b)
 	assert(reject == s && strstr(vrx_logical_error(), "graph join layout overflow"));
 	reject = NULL;
 #endif
-	assert(r->joined == s && r->graph_capacity == sizeof(*s) && !s->desc.version_count);
+	assert(r->joined == s && r->graph_capacity == offsetof(empty_join_t, payloads) && !s->desc.version_count);
 	assert(vrx_backend_cancel(b));
 	vrx_plan_release(plan);
 	vrx_t2cmd_list_free(&list);
@@ -143,14 +154,16 @@ static void plan_limits(vrx_backend_t *b)
 static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 {
 	vrx_frame_t f;
-	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 1, 256}));
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){2, 1, 256}));
+	vrx_buffer_handle_t dst;
+	assert(vrx_buffer_create(b->resources, &(vrx_buffer_desc_t){24, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, &dst));
 	vrx_recording_t      *r      = f.recording;
 	vrx_t2cmd_list_t      list   = {0};
 	vrx_texture_view_t    target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_execution_plan_t *plan   = reuse ? draw_plan() : NULL;
 	assert(!reuse || plan);
 	assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
-	assert(vrx_frame_compile(&f, &list, mode) && !list.head && r->graph_capacity == sizeof(vrx_joined_t));
+	assert(vrx_frame_compile(&f, &list, mode) && !list.head && r->graph_capacity == offsetof(empty_join_t, payloads));
 	assert(vrx_backend_cancel(b));
 
 	assert(vrx_backend_begin(b));
@@ -159,16 +172,21 @@ static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 	void         *v = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});
 	assert(v);
 	memset(v, 0, 24);
+	/* The fresh join encounters the render first. Plan declarations and
+	 * execution put the copy first. The other worker supplies the draw. */
+	vrx_encoder_t peer = vrx_frame_encoder(&f, 1);
+	assert(vrx_graph_draw_array(peer, &(vrx_graph_array_t){.id = 3, .vertices = 1}));
 	if (!reuse) {
 		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 3, .color.output = 2}));
+		assert(vrx_graph_copy(peer, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 3, .observable = true}));
 		assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 2));
 	}
-	assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 3, .vertices = 1}));
+	assert(vrx_graph_buffer(peer, 3, (vrx_buffer_slice_t){dst, 0, 24}, VRX_PRODUCED));
 	vrx_joined_t     *old    = r->joined;
 	vrx_frame_usage_t prefix = b->ring.uploads->used;
 	reject                   = old;
 	assert(!vrx_frame_compile(&f, &list, mode) && !reject && strstr(vrx_logical_error(), "graph join allocation failed"));
-	assert(r->joined == old && r->graph_capacity == sizeof(*old) && !old->desc.work_count);
+	assert(r->joined == old && r->graph_capacity == offsetof(empty_join_t, payloads) && !old->desc.work_count);
 	assert(!list.head && !list.ring && b->ring.mapped_base && b->ring.uploads->state == VRX_SEALED);
 	assert(!memcmp(&prefix, &b->ring.uploads->used, sizeof(prefix)) && !vrx_graph_root(e, VRX_ROOT_PRESENT, 2));
 	relocate = r;
@@ -177,17 +195,47 @@ static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 	assert(!vrx_validate_commands(b, &list, &checked));
 	vrx_joined_t *s    = r->joined;
 	size_t        peak = r->graph_capacity;
-	assert(s->renders->group.draw_count == 1 && s->arrays[0]->id == 1 && !s->arrays[1]);
-	const void *end = reuse ? (const void *)(s->operands + 1) : (const void *)(s->desc.roots + 1);
+	assert(s->desc.work_count == 2 && s->arrays[0]->id == 1 && !s->arrays[1] && s->arrays[2]->id == 3);
+	assert(s->desc.work[reuse].kind == VRX_WORK_RENDER && s->desc.work[!reuse].kind == VRX_WORK_COPY);
+	const vrx_render_input_t *render = &s->payloads[reuse].render;
+	assert(render->group.draw_count == 1 && render->first == render->last && render->first->packet->group == reuse);
+	assert(s->payloads[!reuse].copy.destination.buffer.id == dst.id);
+	const vrx_operation_t *ops = b->ring.uploads->operations;
+	assert(ops[0].kind == VRX_WORK_COPY && ops[1].kind == VRX_WORK_RENDER && ops[1].render.work == 3);
+	const void *end = reuse ? (const void *)(s->operands + 2) : (const void *)(s->desc.work[1].accesses + 2);
 	assert(end == (unsigned char *)s + peak);
 	assert(vrx_backend_cancel(b));
 
-	/* Only the header is active on the next empty join. */
+	/* Reuse the block for incompatible references. A valid work ID
+	 * alone cannot authorize a different member of the union. */
+	assert(vrx_backend_begin(b));
+	if (reuse) {
+		assert(vrx_frame_begin_plan(&f, b->resources, &b->ring, plan, 0, target));
+		assert(vrx_plan_dispatch(vrx_frame_encoder(&f, 0), 3, (vrx_dispatch_t){.pipeline.id = 1, .groups = {1, 1, 1}}));
+	} else {
+		assert(vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
+		e = vrx_frame_encoder(&f, 0);
+		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 3}));
+		assert(vrx_graph_draw_array(vrx_frame_encoder(&f, 1), &(vrx_graph_array_t){.id = 1, .vertices = 1}));
+	}
+	e = vrx_frame_encoder(&f, 0);
+	v = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});
+	assert(v && vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){dst, 0, 24}, VRX_PRODUCED));
+	memset(v, 0, 24);
+	for (unsigned attempt = 0; attempt < 2; ++attempt) {
+		assert(!vrx_frame_compile(&f, &list, mode) && !list.head && b->ring.uploads->state == VRX_SEALED);
+		assert(strstr(vrx_logical_error(), reuse ? "unknown or duplicate plan dispatch [work #3]" : "missing render group [work #1]"));
+		assert(r->joined == s && r->graph_capacity == peak && b->ring.mapped_base);
+	}
+	assert(vrx_backend_cancel(b));
+	assert(vrx_buffer_release(b->resources, dst));
+
+	/* Only the header and alignment padding are active on an empty join. */
 	memset(s, 0xa5, peak);
 	assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
 	assert(vrx_frame_compile(&f, &list, mode) && !list.head);
 	assert(r->joined == s && r->graph_capacity == peak && !s->desc.work_count && !s->desc.version_count);
-	for (size_t i = sizeof(*s); i < peak; ++i)
+	for (size_t i = offsetof(empty_join_t, payloads); i < peak; ++i)
 		assert(((unsigned char *)s)[i] == 0xa5);
 	assert(vrx_backend_cancel(b));
 	if (plan)

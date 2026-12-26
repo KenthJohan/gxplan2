@@ -345,7 +345,7 @@ flowchart TD
 | [core/array.h](../vendor/vrx/src/core/array.h) | Check element counts and allocation sizes for independent arrays. Owners retain typed fields, lifetimes and rollback. |
 | [core/layout.h](../vendor/vrx/src/core/layout.h) | Calculate aligned column offsets and the active size of a [join block](../vendor/vrx/README.md#performance-boundaries). Recording owns the allocation and binds views after growth. |
 | `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
-| [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references after the join |
+| [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references into [one payload per declared group](../vendor/vrx/README.md#performance-boundaries) after the join |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
 | [compiler/instantiate.c](../vendor/vrx/src/compiler/instantiate.c) | Check bindings, common slot translations and lengths, physical aliases, device operands and exact per-group read permissions before lowering |
 | [compiler/graph.c](../vendor/vrx/src/compiler/graph.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |

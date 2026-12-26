@@ -80,6 +80,9 @@ separately from [paired recording times](external/paired_graphs.py). The
 [join](../docs/benchmarks/joins.md#reproduction) commands use the same
 probes with both source trees and alternate uninstrumented builds within
 each timed case.
+The [payload sweep](vrx/gpu/graph/README.md#joined-payloads) varies
+declaration count at a fixed transfer size and measures traversal
+separately from completed frame time.
 
 ## Temporal scheduling
 

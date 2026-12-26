@@ -47,7 +47,7 @@ typedef struct {
 	const vrx_name_t         *versions, *work;
 	vrx_work_group_t         *groups;
 	const vrx_work_t        **prefixes;
-	const vrx_render_input_t *renders;
+	const vrx_work_input_t   *payloads;
 } builder_t;
 
 static int compare(const void *a, const void *b)
@@ -299,7 +299,7 @@ static bool add(expansion_t *e, vrx_access_t a)
 	if (!v || (unsigned)a.intent > VRX_WRITE_PREFIX || (!read && (v->origin != VRX_PRODUCED || (v->previous && a.intent != VRX_WRITE))) ||
 	    !vrx_region_resolve(v->extent, &a.range) || !compatible(e->group->work->kind, &a, read))
 		return vrx_logical_fail(read ? "undeclared or invalid read" : "undeclared or invalid write", e->group->work, a.version, NULL, 0);
-	const vrx_work_t *writer = b->renders ? NULL : b->prefixes[v - b->desc->versions];
+	const vrx_work_t *writer = b->payloads ? NULL : b->prefixes[v - b->desc->versions];
 	if (writer) {
 		if (a.count != writer->prefix->count || a.intent != (read ? VRX_READ_PREFIX : VRX_WRITE_PREFIX) ||
 		    a.range.buffer.byte_size != v->extent.buffer.byte_size)
@@ -422,8 +422,8 @@ static bool expand(expansion_t *e)
 		for (uint32_t i = 0; i < r->attachment_count; ++i)
 			if (!attachment(e, &r->attachments[i]))
 				return false;
-		if (e->builder->renders) {
-			for (const vrx_draw_input_t *in = e->builder->renders[w - e->builder->desc->work].first; in; in = in->next)
+		if (e->builder->payloads) {
+			for (const vrx_draw_input_t *in = e->builder->payloads[w - e->builder->desc->work].render.first; in; in = in->next)
 				if (!packet_reads(e, in))
 					return false;
 		} else
@@ -464,11 +464,11 @@ static bool build_group(const builder_t *b, vrx_work_group_t *g)
 	uint64_t          capacity = (uint64_t)w->access_count + (w->prefix ? 3 : 0);
 	if (w->render) {
 		const vrx_render_group_t *r = w->render;
-		if ((r->attachment_count && !r->attachments) || (r->draw_count && !r->draws && !b->renders))
+		if ((r->attachment_count && !r->attachments) || (r->draw_count && !r->draws && !b->payloads))
 			return false;
 		capacity += 2ull * r->attachment_count;
-		if (b->renders) {
-			capacity += b->renders[w - b->desc->work].reads;
+		if (b->payloads) {
+			capacity += b->payloads[w - b->desc->work].render.reads;
 		} else
 			for (uint32_t i = 0; i < r->draw_count; ++i) {
 				const vrx_logical_draw_t *d = &r->draws[i];
@@ -533,7 +533,7 @@ static vrx_logical_t *build(const vrx_logical_desc_t *d, const vrx_joined_t *joi
 	b.work     = joined ? joined->names : index->names;
 	b.versions = b.work + d->work_count;
 	if (joined)
-		b.renders = joined->renders;
+		b.payloads = joined->payloads;
 	else
 		b.prefixes = calloc(d->version_count, sizeof(*b.prefixes));
 	index->view     = (vrx_logical_t){d, b.groups};

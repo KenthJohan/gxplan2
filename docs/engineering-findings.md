@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8D.2 graph join layouts**, reviewed 2026-12-26 in the working tree following `88127d0`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8D.3 joined operation payloads**, reviewed 2026-12-26 in the working tree following `ed0a0e5`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -71,11 +71,20 @@ For [graph joins](benchmarks/joins.md#allocation-and-scratch), calculate
 aligned offsets before growth and bind views only after it succeeds.
 The same plan scratch holds alias indices and then operands. With one
 copy and 128 versions, sorting needed 1,024 B against 144 B for operands.
-Returning to two versions used 728 B of a retained 15,720 B block.
-Count growth separately from binding, which remained allocation-free.
-The [paired RTX runs](benchmarks/joins.md#final-comparison) found no
-repeatable frame regression beyond control variation.
-The recording owns the block. GPU retirement stays with resources.
+With [one payload per declaration](benchmarks/payloads.md#allocation-and-retention),
+returning to two versions used 632 B of a retained 15,624 B block.
+Binding remained allocation-free. The recording owns the block.
+GPU retirement stays with resources.
+
+**Use the declared kind and index to select a joined payload.**
+The [group sweep](benchmarks/payloads.md#group-count-and-traversal)
+saved 8 B per join plus 88 B per declared group on x86-64, even
+when all work was culled. At 256 copies the wider device stride cost
+0.03–0.04 ns per warm read. The plan retained 22,536 B less after
+returning to one copy. [Completed frame costs](benchmarks/payloads.md#sensitivity-to-cpu-and-allocation)
+varied with workload and run settings on RTX. Recheck device-heavy
+plans at representative counts before trading storage for a denser
+device traversal.
 
 **Validate in arena order, then order within legal intervals.**
 [Sorted pointer traversal](benchmarks/validation.md#milestone-6c-validation-and-recording-efficiency)

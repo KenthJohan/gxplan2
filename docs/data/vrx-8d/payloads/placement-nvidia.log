@@ -1,0 +1,6 @@
+portable backend, checked array growth, graph join layouts and sealed retry passed
+logical declarations passed
+graph dependencies and liveness passed
+reusable plans, lifetime intervals and revision ownership passed
+Temporal selection, request order, deadlines and retirement passed
+Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, compute dispatches, slot readbacks, corruption and wait failures
