@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8D. Consolidate internal data structures](#8d-consolidate-internal-data-structures).** Refresh the storage inventory against [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) before [9](#9-add-gpu-driven-rendering-incrementally) introduces GPU-driven rendering. After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [8D.1 Share checked array growth and reservation](#8d1-share-checked-array-growth-and-reservation).** Start with the [8C storage inventory](docs/vrx-storage.md) and capture the [8D baseline](#8d-consolidate-internal-data-structures) before editing. Complete 8D.1–8D.4 before [9](#9-add-gpu-driven-rendering-incrementally). After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -14,29 +14,41 @@ Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ord
 
 ## 8D. Consolidate internal data structures
 
-Requires [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets). Keep shared storage utilities private to VRX. Preserve the public API, allocation-free worker recording, independent submission checks and fence ownership.
+Requires [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets), verified at `24470ed`. The [temporal experiment](docs/benchmarks/temporal.md#decision) added no production scheduler or queue. Use the [storage inventory](docs/vrx-storage.md) for owners, relocation rules and callers. Preserve the public API, allocation-free worker recording, independent submission checks and fence ownership.
 
-- [ ] Before implementation, refresh the container inventory against the verified 8C revision `24470ed`. Include any request queues, priority ordering, retained versions and reader state. Record owners, address stability, growth and retirement rules. Confirm or revise the scope below against actual callers and save the 8C comparison baseline.
+**Target design.** Introduce private, header-only utilities under `vendor/vrx/src/core/` as each subsection needs them. Use only standard C facilities. Keep typed fields, indexing, counts, diagnostics, rollback and destruction with callers. The [test](vendor/vrx/tests/run.sh) and [graph audit](benchmarks/vrx/gpu/graph/current.sh) builds enumerate source directories explicitly.
 
-Verify 8D.1–8D.4 separately. Compare each change with its predecessor and the combined result with 8C. Repeat in both orders with identical inputs and physical work. Track cold and warm allocation counts, occupied and retained bytes after a peak, process CPU, completed FPS and latency tails. Repeat the 8C scheduling controls for affected paths.
+- [ ] Before editing for 8D.1, capture an unchanged control using the [8C setup](docs/benchmarks/temporal.md#reproduction). Compare with the [standard samples](docs/data/vrx-8c/standard/) and [graph audits](docs/data/vrx-8c/graph/) by workload and physical work. Use [policy-disabled controls](docs/benchmarks/temporal.md#disabled-controls) for affected recording paths. Keep the temporal fixtures in the regression suite.
+
+```bash
+out=$(mktemp -d)
+bash benchmarks/run.sh --gpu > "$out/standard.log"
+bash benchmarks/vrx/gpu/graph/current.sh "$out/graph"
+```
+
+Verify each subsection separately against its predecessor and the combined result against 8C. Repeat unchanged controls to measure variation, then alternate both run orders with identical inputs and physical work. Track cold and warm allocation counts, occupied and retained bytes after a peak, process CPU, completed FPS and latency tails. For 8D.1, 8D.2 and 8D.4 require unchanged storage policies, no additional allocations and no repeatable regression beyond control variation. For experiments, report measured benefits and costs even when retaining the control.
 
 **Done when** 8D.1–8D.4 pass the [shared checks](#implementation-and-verification-checklist) with equivalent commands, generated tables, images, buffers, diagnostics and retirement on both backends. Record the decision on [8D.5 and 8D.6](#8d5-and-8d6-conditional-container-experiments). Neither experiment blocks 9.
 
 ### 8D.1 Share checked array growth and reservation
 
-- [ ] Consolidate geometric growth for [batches](vendor/vrx/src/compiler/batch.c), [upload commands](vendor/vrx/src/compiler/coalesce.c), [arcs](vendor/vrx/src/graph/graph.c), [conflicts](vendor/vrx/src/graph/dependencies.c), [spans and lifetimes](vendor/vrx/src/graph/lifetimes.c). Preserve typed access and initial capacities. Share exact reservation where counts are known, including [frozen inputs](vendor/vrx/src/compiler/instances.c). Test empty arrays, growth boundaries, overflow, allocation failure and retry. Failed growth must preserve the previous contents, count and capacity.
+- [ ] In `core/array.h`, share checked doubling and exact reservation across the [six growing and seven exact arrays](docs/vrx-storage.md#array-reservations). Preserve initial capacities, element types and reuse of spare capacity. Leave the [six specialized sites](docs/vrx-storage.md#specialized-resizes) with their owners.
+- [ ] Check count addition, doubling, byte multiplication and conversion to each capacity type before committing the new pointer and capacity. Avoid casting typed pointer addresses to `void **`. Test zero, exact fit, first allocation, repeated growth, overflow, allocation failure and retry. A failed reservation leaves that array's pointer, contents, count and capacity intact. Verify caller rollback when a later reservation fails.
 
 ### 8D.2 Unify graph join layout calculations
 
-- [ ] After 8D.1, use one layout builder with checked arithmetic to derive aligned offsets and total bytes for both [recording joins](vendor/vrx/src/recording/graph.c). Reserve once and bind views after growth. Preserve existing column layouts and scratch reuse. Verify [command and table equivalence](docs/benchmarks/reuse.md#counting-builds-and-checking-execution), [scratch bounds](docs/benchmarks/reuse.md#scratch-and-retained-capacity) and zero heap allocations during [plan binding](docs/benchmarks/elements.md#binding).
+- [ ] After 8D.1, use `core/layout.h` to derive aligned offsets and total bytes in one pass per [join layout](docs/vrx-storage.md#joined-recordings). Check alignment, multiplication and addition before reserving once. Bind views from those offsets after growth. Preserve column order, scratch reuse and clearing of active bytes.
+- [ ] Test empty and maximum counts, overflow, transient inputs, relocation, sealed retry and reuse after a peak. Verify [command and table equivalence](docs/benchmarks/reuse.md#counting-builds-and-checking-execution), [scratch bounds](docs/benchmarks/reuse.md#scratch-and-retained-capacity) and zero heap allocations inside [plan binding](docs/benchmarks/elements.md#binding). Count join growth separately.
 
 ### 8D.3 Evaluate one payload per joined operation
 
-- [ ] Against 8D.2, compare the separate [render and device arrays](vendor/vrx/src/recording/graph.h) with a union selected by the existing work kind. Verify the estimated 88 B saving per declared operation on x86-64. Vary group count independently of draw count, including device-only, mixed, empty and culled work. Check fresh and reused plans, shuffled recording and sealed retries. Retain the union only if memory savings justify any traversal and frame costs.
+- [ ] Against 8D.2, compare the separate [render and device arrays](vendor/vrx/src/recording/graph.h) with a union selected by the existing work kind. Update the [join consumers and benchmark probes](docs/vrx-storage.md#joined-recordings) together. Verify the estimated 88 B saving per declared group on x86-64. Vary group count independently of draw count, including device-only, mixed, empty and culled work.
+- [ ] Check fresh and reused plans, shuffled recording and sealed retries. Measure occupied and retained bytes, traversal CPU and completed frame time. Adopt the union only if measured savings justify any traversal and frame costs. Otherwise keep the separate columns and record the result.
 
 ### 8D.4 Share atomic reference counting
 
-- [ ] Share checked acquisition and last-release detection across [element revisions and pages](vendor/vrx/src/recording/elements.c) and [execution plans](vendor/vrx/src/compiler/execution.c). Keep publication and destruction with each owner. Verify overflow rejection, cancellation, replacement with two older readers, concurrent releases and exactly one final destruction.
+- [ ] In `core/refcount.h`, share checked acquisition and last-release detection across [element revisions and pages](vendor/vrx/src/recording/elements.c) and [execution plans](vendor/vrx/src/compiler/execution.c). Require an existing live owner. Preserve relaxed compare-exchange on retain, rejection at `UINT32_MAX` and acquire-release decrement. Keep publication, the acquire load for page uniqueness and destruction with each owner. Leave registry pins and fence retirement separate.
+- [ ] Verify overflow rejection without a changed count, partial construction, cancellation, [replacement with two older readers](docs/benchmarks/elements.md#correctness-and-lifetime), concurrent releases and exactly one final destruction.
 
 ## 9. Add GPU-driven rendering incrementally
 
@@ -151,7 +163,7 @@ The [Radeon discrepancy](docs/benchmarks/compact-asteroids.md#cross-device-proje
 Reassess after 8D.1–8D.4. Defer either experiment if its trigger is absent.
 
 - [ ] **8D.5 Scoped allocation.** If allocation cost is significant, compare stable pages with individual allocations for [inherited fragments and roots](vendor/vrx/src/graph/dependencies.c) and separately for [copied plan declarations](vendor/vrx/src/compiler/execution.c). Keep graph-build and plan-revision lifetimes separate. Extend the [7F.1 controls](docs/benchmarks/graph.md#scratch-ownership) with partial updates, many roots and retained readers. Require stable addresses, correct cleanup on failure and repeatable time savings that justify peak and retained bytes.
-- [ ] **8D.6 In-place heaps.** If 8C or another workload adds a compatible consumer, compare shared typed heap operations with the [ready queue](vendor/vrx/src/graph/graph.c) and [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader intervals, scheduler tie breaks and scratch reuse. Require identical results, no extra allocations and no repeatable scheduling regression.
+- [ ] **8D.6 In-place heaps.** Deferred until another production workload needs a compatible heap. [8C compares two requests directly](vendor/vrx/tests/support/temporal.h). If triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/graph/graph.c) and [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader intervals, tie breaks and scratch reuse. Require identical results, no extra allocations and no repeatable scheduling regression.
 
 ### Follow-up from 7F.2
 

@@ -1,6 +1,6 @@
 # VRX architecture
 
-The [roadmap](../TODO.md) assigns each migration to a milestone. The [library README](../vendor/vrx/README.md) describes the current API.
+The [roadmap](../TODO.md) assigns each migration to a milestone. The [library README](../vendor/vrx/README.md) describes the current API. The [8C storage inventory](vrx-storage.md) maps internal arrays, stable addresses and retirement rules to their owners.
 
 ## Repository dependencies
 

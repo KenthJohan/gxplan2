@@ -1,0 +1,273 @@
+module,category,kind,name,size_bytes,alignment_bytes,path,line
+Public headers,Named record,struct,vrx_capabilities_t,40,4,vendor/vrx/include/vrx/vrx_backend.h,18
+Public headers,Named record,struct,vrx_backend_t,72,8,vendor/vrx/include/vrx/vrx_backend.h,28
+Public headers,Named record,struct,vrx_buffer_desc_t,24,8,vendor/vrx/include/vrx/vrx_buffer.h,27
+Public headers,Named record,struct,vrx_buffer_slice_t,16,8,vendor/vrx/include/vrx/vrx_buffer.h,35
+Public headers,Named record,struct,vrx_compute_handle_t,8,8,vendor/vrx/include/vrx/vrx_compute.h,12
+Public headers,Named record,struct,vrx_compute_desc_t,24,8,vendor/vrx/include/vrx/vrx_compute.h,17
+Public headers,Named record,struct,vrx_compute_limits_t,32,4,vendor/vrx/include/vrx/vrx_compute.h,25
+Public headers,Named record,struct,vrx_dispatch_t,24,8,vendor/vrx/include/vrx/vrx_compute.h,33
+Public headers,Named record,struct,vrx_element_handle_t,16,8,vendor/vrx/include/vrx/vrx_elements.h,11
+Public headers,Named record,struct,vrx_element_desc_t,40,8,vendor/vrx/include/vrx/vrx_elements.h,17
+Public headers,Named record,struct,vrx_encoder_desc_t,24,8,vendor/vrx/include/vrx/vrx_encoder.h,12
+Public headers,Named record,struct,vrx_draw_t,28,4,vendor/vrx/include/vrx/vrx_encoder.h,25
+Public headers,Named record,struct,vrx_encoder_t,16,8,vendor/vrx/include/vrx/vrx_encoder.h,36
+Public headers,Named record,struct,vrx_render_draw_t,40,8,vendor/vrx/include/vrx/vrx_encoder.h,58
+Public headers,Named record,struct,vrx_frame_desc_t,16,8,vendor/vrx/include/vrx/vrx_frame.h,11
+Public headers,Named record,struct,vrx_frame_t,8,8,vendor/vrx/include/vrx/vrx_frame.h,17
+Public headers,Named record,struct,vrx_executor_t,24,8,vendor/vrx/include/vrx/vrx_frame.h,77
+Public headers,Named record,struct,vrx_gcmd_indexed_t,80,8,vendor/vrx/include/vrx/vrx_gcmd.h,23
+Public headers,Named record,struct,vrx_gcmd_array_t,120,8,vendor/vrx/include/vrx/vrx_gcmd.h,33
+Public headers,Named record,struct,vrx_geometry_t,48,8,vendor/vrx/include/vrx/vrx_geometry.h,16
+Public headers,Named record,struct,vrx_dependency_t,12,4,vendor/vrx/include/vrx/vrx_graph.h,16
+Public headers,Named record,struct,vrx_lifetime_t,56,8,vendor/vrx/include/vrx/vrx_graph.h,23
+Public headers,Named record,struct,vrx_graph_t,48,8,vendor/vrx/include/vrx/vrx_graph.h,31
+Public headers,Named record,struct,vrx_layout_t,12,4,vendor/vrx/include/vrx/vrx_gring.h,22
+Public headers,Named record,struct,vrx_allocation_t,20,4,vendor/vrx/include/vrx/vrx_gring.h,29
+Public headers,Named record,struct,vrx_frame_limits_t,20,4,vendor/vrx/include/vrx/vrx_gring.h,36
+Public headers,Named record,struct,vrx_gring_slice_t,32,8,vendor/vrx/include/vrx/vrx_gring.h,45
+Public headers,Named record,struct,vrx_gring_block_t,40,8,vendor/vrx/include/vrx/vrx_gring.h,53
+Public headers,Named record,struct,vrx_gring_allocator_t,32,8,vendor/vrx/include/vrx/vrx_gring.h,62
+Public headers,Named record,struct,vrx_region_t,40,8,vendor/vrx/include/vrx/vrx_logical.h,25
+Public headers,Nested record,union,vrx_region_t / union,32,8,vendor/vrx/include/vrx/vrx_logical.h,27
+Public headers,Named record,struct,vrx_frame_write_t,40,8,vendor/vrx/include/vrx/vrx_logical.h,42
+Public headers,Named record,struct,vrx_version_t,104,8,vendor/vrx/include/vrx/vrx_logical.h,53
+Public headers,Named record,struct,vrx_access_t,72,8,vendor/vrx/include/vrx/vrx_logical.h,95
+Public headers,Named record,struct,vrx_prefix_t,32,8,vendor/vrx/include/vrx/vrx_logical.h,105
+Public headers,Named record,struct,vrx_logical_draw_t,128,8,vendor/vrx/include/vrx/vrx_logical.h,114
+Public headers,Named record,struct,vrx_attachment_t,72,8,vendor/vrx/include/vrx/vrx_logical.h,128
+Public headers,Named record,struct,vrx_render_group_t,32,8,vendor/vrx/include/vrx/vrx_logical.h,138
+Public headers,Named record,struct,vrx_work_t,88,8,vendor/vrx/include/vrx/vrx_logical.h,161
+Public headers,Named record,struct,vrx_logical_phase_t,24,8,vendor/vrx/include/vrx/vrx_logical.h,178
+Public headers,Named record,struct,vrx_logical_pass_t,24,8,vendor/vrx/include/vrx/vrx_logical.h,186
+Public headers,Named record,struct,vrx_edge_t,8,4,vendor/vrx/include/vrx/vrx_logical.h,193
+Public headers,Named record,struct,vrx_root_t,16,8,vendor/vrx/include/vrx/vrx_logical.h,206
+Public headers,Named record,struct,vrx_logical_desc_t,80,8,vendor/vrx/include/vrx/vrx_logical.h,212
+Public headers,Named record,struct,vrx_work_group_t,48,8,vendor/vrx/include/vrx/vrx_logical.h,226
+Public headers,Named record,struct,vrx_logical_t,16,8,vendor/vrx/include/vrx/vrx_logical.h,238
+Public headers,Named record,struct,vrx_color_attachment_t,28,4,vendor/vrx/include/vrx/vrx_pass.h,27
+Public headers,Named record,struct,vrx_pass_desc_t,48,8,vendor/vrx/include/vrx/vrx_pass.h,35
+Public headers,Named record,struct,vrx_phase_desc_t,4,4,vendor/vrx/include/vrx/vrx_phase.h,16
+Public headers,Named record,struct,vrx_root_set_t,16,8,vendor/vrx/include/vrx/vrx_plan.h,8
+Public headers,Named record,struct,vrx_plan_buffer_t,24,8,vendor/vrx/include/vrx/vrx_plan.h,14
+Public headers,Named record,struct,vrx_transient_t,16,4,vendor/vrx/include/vrx/vrx_plan.h,21
+Public headers,Named record,struct,vrx_transient_use_t,40,4,vendor/vrx/include/vrx/vrx_plan.h,29
+Public headers,Named record,struct,vrx_graph_definition_t,112,8,vendor/vrx/include/vrx/vrx_plan.h,43
+Public headers,Named record,struct,vrx_plan_pass_t,36,4,vendor/vrx/include/vrx/vrx_plan.h,62
+Public headers,Named record,struct,vrx_plan_sync_t,8,4,vendor/vrx/include/vrx/vrx_plan.h,71
+Public headers,Named record,struct,vrx_plan_schedule_t,48,8,vendor/vrx/include/vrx/vrx_plan.h,77
+Public headers,Named record,struct,vrx_plan_frame_t,32,8,vendor/vrx/include/vrx/vrx_plan.h,93
+Public headers,Named record,struct,vrx_elements_t,8,4,vendor/vrx/include/vrx/vrx_record.h,24
+Public headers,Named record,struct,vrx_bytes_t,8,4,vendor/vrx/include/vrx/vrx_record.h,30
+Public headers,Named record,struct,vrx_vertex_range_t,24,8,vendor/vrx/include/vrx/vrx_record.h,36
+Public headers,Named record,struct,vrx_mesh_t,16,8,vendor/vrx/include/vrx/vrx_record.h,45
+Public headers,Named record,struct,vrx_graph_color_t,40,8,vendor/vrx/include/vrx/vrx_record.h,51
+Public headers,Named record,struct,vrx_graph_render_t,64,8,vendor/vrx/include/vrx/vrx_record.h,60
+Public headers,Named record,struct,vrx_graph_bindings_t,56,8,vendor/vrx/include/vrx/vrx_record.h,69
+Public headers,Nested record,struct,vrx_graph_bindings_t / slots,8,4,vendor/vrx/include/vrx/vrx_record.h,72
+Public headers,Named record,struct,vrx_graph_array_t,192,8,vendor/vrx/include/vrx/vrx_record.h,87
+Public headers,Named record,struct,vrx_graph_indexed_t,160,8,vendor/vrx/include/vrx/vrx_record.h,98
+Public headers,Named record,struct,vrx_graph_copy_t,56,8,vendor/vrx/include/vrx/vrx_record.h,111
+Public headers,Named record,struct,vrx_graph_dispatch_t,208,8,vendor/vrx/include/vrx/vrx_record.h,122
+Public headers,Named record,struct,vrx_renderer_desc_t,64,8,vendor/vrx/include/vrx/vrx_renderer.h,13
+Public headers,Named record,struct,vrx_renderer_stats_t,304,8,vendor/vrx/include/vrx/vrx_renderer.h,22
+Public headers,Named record,struct,vrx_output_t,24,8,vendor/vrx/include/vrx/vrx_resource.h,12
+Public headers,Named record,struct,vrx_buffer_handle_t,8,8,vendor/vrx/include/vrx/vrx_resource.h,19
+Public headers,Named record,struct,vrx_texture_handle_t,8,8,vendor/vrx/include/vrx/vrx_resource.h,24
+Public headers,Named record,struct,vrx_sampler_handle_t,8,8,vendor/vrx/include/vrx/vrx_resource.h,29
+Public headers,Named record,struct,vrx_pipeline_handle_t,8,8,vendor/vrx/include/vrx/vrx_resource.h,34
+Public headers,Named record,struct,vrx_material_handle_t,8,8,vendor/vrx/include/vrx/vrx_resource.h,39
+Public headers,Named record,struct,vrx_geometry_handle_t,8,8,vendor/vrx/include/vrx/vrx_resource.h,44
+Public headers,Named record,struct,vrx_sdlgpu_desc_t,112,8,vendor/vrx/include/vrx/vrx_sdlgpu.h,10
+Public headers,Named record,struct,vrx_sdlgpu_material_t,24,8,vendor/vrx/include/vrx/vrx_sdlgpu.h,25
+Public headers,Named record,struct,vrx_sdlgpu_pipeline_t,24,8,vendor/vrx/include/vrx/vrx_sdlgpu.h,32
+Public headers,Named record,struct,vrx_sdlgpu_views_t,40,8,vendor/vrx/include/vrx/vrx_sdlgpu.h,38
+Public headers,Named record,struct,vrx_sdlgpu_output_t,16,8,vendor/vrx/include/vrx/vrx_sdlgpu.h,120
+Public headers,Named record,struct,vrx_transient_stats_t,48,8,vendor/vrx/include/vrx/vrx_t2.h,24
+Public headers,Named record,struct,vrx_upload_stats_t,24,4,vendor/vrx/include/vrx/vrx_t2.h,35
+Public headers,Named record,struct,vrx_compile_stats_t,280,8,vendor/vrx/include/vrx/vrx_t2.h,45
+Public headers,Named record,struct,vrx_t2cmd_list_t,344,8,vendor/vrx/include/vrx/vrx_t2.h,83
+Public headers,Named record,struct,vrx_texture_view_t,32,8,vendor/vrx/include/vrx/vrx_texture.h,15
+Public headers,Named record,struct,vrx_material_views_t,16,8,vendor/vrx/include/vrx/vrx_texture.h,25
+Public headers,Named record,struct,vrx_vulkan_device_t,24,8,vendor/vrx/include/vrx/vrx_vulkan.h,10
+Public headers,Named record,struct,vrx_vulkan_target_t,24,8,vendor/vrx/include/vrx/vrx_vulkan.h,17
+Public headers,Named record,struct,vrx_vulkan_context_t,48,8,vendor/vrx/include/vrx/vrx_vulkan.h,24
+Public headers,Named record,struct,vrx_vulkan_desc_t,128,8,vendor/vrx/include/vrx/vrx_vulkan.h,30
+Public headers,Named record,struct,vrx_vulkan_pipeline_desc_t,64,8,vendor/vrx/include/vrx/vrx_vulkan.h,38
+Public headers,Named record,struct,vrx_vulkan_pipeline_t,32,8,vendor/vrx/include/vrx/vrx_vulkan.h,51
+Public headers,Named record,struct,vrx_vulkan_pair_t,16,8,vendor/vrx/include/vrx/vrx_vulkan.h,59
+Public headers,Named record,struct,vrx_vulkan_material_t,24,8,vendor/vrx/include/vrx/vrx_vulkan.h,65
+Public headers,Named record,struct,vrx_vulkan_views_t,32,8,vendor/vrx/include/vrx/vrx_vulkan.h,72
+Public headers,Named record,struct,vrx_vulkan_output_t,16,8,vendor/vrx/include/vrx/vrx_vulkan.h,144
+Backend,Named record,struct,vrx_pipeline_inputs_t,20,4,vendor/vrx/src/backend/device.h,6
+Backend,Named record,struct,vrx_sampler_pair_t,16,8,vendor/vrx/src/backend/device.h,12
+Backend,Named record,struct,vrx_device_t,56,8,vendor/vrx/src/backend/device.h,19
+Backend,Named record,struct,vrx_buffer_ops_t,48,8,vendor/vrx/src/backend/device.h,30
+Backend,Named record,struct,vrx_validated_frame_t,136,8,vendor/vrx/src/backend/internal.h,7
+Backend,Named record,struct,vrx_compute_ranges_t,32,4,vendor/vrx/src/backend/internal.h,18
+Backend,Named record,struct,vrx_backend_ops_t,112,8,vendor/vrx/src/backend/internal.h,44
+Backend,Named record,struct,vrx_backend_state_t,12568,8,vendor/vrx/src/backend/internal.h,65
+Backend,Named record,struct,vrx_renderer_t,21048,8,vendor/vrx/src/backend/internal.h,83
+Backend,Named record,struct,vrx_sdlgpu_tables_t,12288,8,vendor/vrx/src/backend/sdlgpu/internal.h,5
+Backend,Named record,struct,vrx_sdlgpu_state_t,12696,8,vendor/vrx/src/backend/sdlgpu/internal.h,10
+Backend,Named record,struct,sampler_state_t,20,4,vendor/vrx/src/backend/validate.c,9
+Backend,Named record,struct,compute_t,40,8,vendor/vrx/src/backend/vulkan/compute.c,6
+Backend,Named record,struct,vkx_placement_t,8,4,vendor/vrx/src/backend/vulkan/internal.h,18
+Backend,Named record,struct,vkx_upload_stats_t,16,4,vendor/vrx/src/backend/vulkan/internal.h,22
+Backend,Named record,struct,vkx_buffer_t,24,8,vendor/vrx/src/backend/vulkan/internal.h,37
+Backend,Named record,struct,vkx_slot_t,168,8,vendor/vrx/src/backend/vulkan/internal.h,43
+Backend,Named record,struct,vkx_image_t,24,8,vendor/vrx/src/backend/vulkan/internal.h,55
+Backend,Named record,struct,vkx_color_t,48,8,vendor/vrx/src/backend/vulkan/internal.h,61
+Backend,Named record,struct,vkx_chain_t,32,8,vendor/vrx/src/backend/vulkan/internal.h,72
+Backend,Named record,struct,vkx_tables_t,14336,8,vendor/vrx/src/backend/vulkan/internal.h,79
+Backend,Named record,struct,vkx_t,14776,8,vendor/vrx/src/backend/vulkan/internal.h,84
+Compiler,Named record,struct,vrx_copy_plan_t,24,8,vendor/vrx/src/compiler/coalesce.h,15
+Compiler,Named record,struct,jobs_t,112,8,vendor/vrx/src/compiler/compile.c,63
+Compiler,Named record,struct,writer_t,64,8,vendor/vrx/src/compiler/emit.c,7
+Compiler,Named record,struct,bindings_t,16,8,vendor/vrx/src/compiler/emit.c,77
+Compiler,Named record,struct,cursor_t,40,8,vendor/vrx/src/compiler/emit.c,181
+Compiler,Named record,struct,emission_t,888,8,vendor/vrx/src/compiler/emit.c,270
+Compiler,Named record,struct,block_t,8,8,vendor/vrx/src/compiler/execution.c,10
+Compiler,Named record,struct,stages_t,8,4,vendor/vrx/src/compiler/execution.c,124
+Compiler,Named record,struct,vrx_binding_class_t,8,4,vendor/vrx/src/compiler/execution.h,6
+Compiler,Named record,struct,vrx_read_index_t,24,8,vendor/vrx/src/compiler/execution.h,10
+Compiler,Named record,struct,vrx_execution_plan_t,280,8,vendor/vrx/src/compiler/execution.h,20
+Compiler,Named record,struct,vrx_batch_t,20,4,vendor/vrx/src/compiler/plan.h,10
+Compiler,Named record,struct,vrx_phase_plan_t,64,8,vendor/vrx/src/compiler/plan.h,13
+Compiler,Named record,struct,vrx_workspace_t,144,8,vendor/vrx/src/compiler/plan.h,23
+Compiler,Named record,struct,vrx_inputs_t,16,8,vendor/vrx/src/compiler/plan.h,30
+Compiler,Named record,struct,vrx_thresholds_t,24,4,vendor/vrx/src/compiler/plan.h,43
+Compiler,Named record,struct,vrx_interval_t,8,4,vendor/vrx/src/compiler/schedule.h,8
+Compiler,Named record,struct,vrx_entry_t,16,8,vendor/vrx/src/compiler/schedule.h,13
+Compiler,Nested record,union,vrx_entry_t / union,8,8,vendor/vrx/src/compiler/schedule.h,15
+Compiler,Named record,struct,vrx_schedule_t,104,8,vendor/vrx/src/compiler/schedule.h,22
+Graph,Named record,struct,fragment_t,104,8,vendor/vrx/src/graph/dependencies.c,7
+Graph,Named record,struct,area_t,16,8,vendor/vrx/src/graph/dependencies.c,86
+Graph,Named record,struct,output_t,16,8,vendor/vrx/src/graph/dependencies.c,203
+Graph,Named record,struct,reuse_t,72,8,vendor/vrx/src/graph/dependencies.c,208
+Graph,Named record,struct,conflicts_t,24,8,vendor/vrx/src/graph/dependencies.c,213
+Graph,Named record,struct,vrx_step_t,8,4,vendor/vrx/src/graph/execution.h,6
+Graph,Named record,struct,vrx_execution_t,4,4,vendor/vrx/src/graph/execution.h,11
+Graph,Named record,struct,vrx_node_t,32,8,vendor/vrx/src/graph/internal.h,6
+Graph,Named record,struct,vrx_arc_t,32,8,vendor/vrx/src/graph/internal.h,11
+Graph,Named record,struct,vrx_use_t,24,8,vendor/vrx/src/graph/internal.h,16
+Graph,Named record,struct,vrx_result_t,40,8,vendor/vrx/src/graph/internal.h,22
+Graph,Named record,struct,vrx_analysis_t,88,8,vendor/vrx/src/graph/internal.h,28
+Graph,Named record,struct,span_t,12,4,vendor/vrx/src/graph/lifetimes.c,9
+Graph,Named record,struct,sweep_t,48,8,vendor/vrx/src/graph/lifetimes.c,13
+Shared names,Named record,struct,vrx_name_t,16,8,vendor/vrx/src/logical.h,4
+Recording,Named record,struct,entry_t,48,8,vendor/vrx/src/recording/elements.c,9
+Recording,Named record,struct,page_t,3080,8,vendor/vrx/src/recording/elements.c,14
+Recording,Named record,struct,block_t,16,8,vendor/vrx/src/recording/elements.c,19
+Recording,Named record,struct,vrx_element_table_t,16,8,vendor/vrx/src/recording/elements.c,24
+Recording,Named record,struct,event_t,224,8,vendor/vrx/src/recording/graph.c,18
+Recording,Nested record,union,event_t / union,208,8,vendor/vrx/src/recording/graph.c,21
+Recording,Nested record,struct,event_t / compute,32,8,vendor/vrx/src/recording/graph.c,27
+Recording,Named record,struct,log_t,88,8,vendor/vrx/src/recording/graph.c,37
+Recording,Named record,struct,join_t,80,8,vendor/vrx/src/recording/graph.c,382
+Recording,Named record,struct,vrx_draw_input_t,112,8,vendor/vrx/src/recording/graph.h,6
+Recording,Named record,struct,vrx_render_input_t,160,8,vendor/vrx/src/recording/graph.h,20
+Recording,Named record,struct,vrx_input_t,96,8,vendor/vrx/src/recording/graph.h,29
+Recording,Named record,union,vrx_device_input_t,88,8,vendor/vrx/src/recording/graph.h,37
+Recording,Named record,struct,vrx_joined_t,112,8,vendor/vrx/src/recording/graph.h,42
+Recording,Named record,struct,indexed_t,32,8,vendor/vrx/src/recording/logical.c,39
+Recording,Named record,struct,builder_t,48,8,vendor/vrx/src/recording/logical.c,45
+Recording,Named record,struct,expansion_t,32,8,vendor/vrx/src/recording/logical.c,287
+Recording,Named record,struct,vrx_packet_t,16,4,vendor/vrx/src/recording/packet.h,11
+Recording,Named record,struct,vrx_indexed_packet_t,64,8,vendor/vrx/src/recording/packet.h,19
+Recording,Named record,struct,vrx_worker_t,64,64,vendor/vrx/src/recording/packet.h,47
+Recording,Named record,struct,vrx_pass_t,36,4,vendor/vrx/src/recording/packet.h,55
+Recording,Named record,struct,vrx_recording_t,9912,8,vendor/vrx/src/recording/packet.h,60
+Resources,Named record,struct,vrx_binding_t,40,8,vendor/vrx/src/resources/bindings.c,6
+Resources,Named record,struct,vrx_binding_pool_t,10304,8,vendor/vrx/src/resources/bindings.h,9
+Resources,Named record,struct,vrx_bindings_t,20608,8,vendor/vrx/src/resources/bindings.h,19
+Resources,Named record,struct,vrx_compute_registry_t,12384,8,vendor/vrx/src/resources/compute.h,4
+Resources,Named record,struct,allocation_t,64,8,vendor/vrx/src/resources/registry.c,12
+Resources,Named record,struct,submission_t,264,8,vendor/vrx/src/resources/registry.c,22
+Resources,Named record,struct,vrx_resources_t,1576,8,vendor/vrx/src/resources/registry.c,27
+Resources,Named record,struct,vrx_resolved_buffer_t,16,8,vendor/vrx/src/resources/registry.h,11
+Resources,Named record,struct,vrx_snapshot_t,584,8,vendor/vrx/src/resources/registry.h,17
+Resources,Named record,struct,capacity_t,56,8,vendor/vrx/src/resources/transient.c,6
+Resources,Named record,struct,lane_t,24,8,vendor/vrx/src/resources/transient.c,64
+Resources,Named record,struct,vrx_transient_binding_t,48,8,vendor/vrx/src/resources/transient.h,6
+Resources,Named record,struct,vrx_transient_frame_t,48,8,vendor/vrx/src/resources/transient.h,13
+Resources,Named record,struct,vrx_upload_request_t,16,4,vendor/vrx/src/resources/upload.h,23
+Resources,Named record,struct,vrx_useful_range_t,8,4,vendor/vrx/src/resources/upload.h,30
+Resources,Named record,struct,vrx_instance_owner_t,16,4,vendor/vrx/src/resources/upload.h,37
+Resources,Named record,struct,vrx_owner_cache_t,12,4,vendor/vrx/src/resources/upload.h,43
+Resources,Named record,struct,vrx_selection_t,16,4,vendor/vrx/src/resources/upload.h,48
+Resources,Named record,struct,vrx_frozen_draw_t,56,8,vendor/vrx/src/resources/upload.h,56
+Resources,Named record,struct,vrx_frame_usage_t,28,4,vendor/vrx/src/resources/upload.h,62
+Resources,Named record,struct,vrx_storage_maps_t,16,8,vendor/vrx/src/resources/upload.h,81
+Resources,Named record,struct,vrx_scheduled_copy_t,40,8,vendor/vrx/src/resources/upload.h,87
+Resources,Named record,struct,vrx_scheduled_render_t,44,4,vendor/vrx/src/resources/upload.h,93
+Resources,Named record,struct,vrx_scheduled_dispatch_t,88,8,vendor/vrx/src/resources/upload.h,100
+Resources,Named record,struct,vrx_operation_t,96,8,vendor/vrx/src/resources/upload.h,105
+Resources,Nested record,union,vrx_operation_t / union,88,8,vendor/vrx/src/resources/upload.h,107
+Resources,Named record,struct,vrx_upload_plan_t,368,8,vendor/vrx/src/resources/upload.h,114
+Resources,Named record,struct,vrx_reservation_t,12,4,vendor/vrx/src/resources/upload.h,217
+T2,Named record,struct,vrx_t2cmd_op_t,4,4,vendor/vrx/src/vrx_t2.h,31
+T2,Named record,struct,vrx_t2cmd_render_pass_t,32,4,vendor/vrx/src/vrx_t2.h,36
+T2,Named record,struct,vrx_t2cmd_graph_pass_t,36,4,vendor/vrx/src/vrx_t2.h,42
+T2,Named record,struct,vrx_t2cmd_graph_group_t,8,4,vendor/vrx/src/vrx_t2.h,48
+T2,Named record,struct,vrx_t2cmd_upload_buffer_t,32,8,vendor/vrx/src/vrx_t2.h,53
+T2,Named record,struct,vrx_t2cmd_copy_buffer_t,32,8,vendor/vrx/src/vrx_t2.h,61
+T2,Named record,struct,vrx_t2cmd_dispatch_t,88,8,vendor/vrx/src/vrx_t2.h,69
+T2,Named record,struct,vrx_t2cmd_bind_handle_t,8,4,vendor/vrx/src/vrx_t2.h,76
+T2,Named record,struct,vrx_t2cmd_samplers_t,16,4,vendor/vrx/src/vrx_t2.h,82
+T2,Named record,struct,vrx_t2cmd_bind_buffer_t,24,8,vendor/vrx/src/vrx_t2.h,87
+T2,Named record,struct,vrx_t2cmd_model_matrix_t,68,4,vendor/vrx/src/vrx_t2.h,94
+T2,Named record,struct,vrx_t2cmd_instance_index_offset_t,8,4,vendor/vrx/src/vrx_t2.h,100
+T2,Named record,struct,vrx_instance_record_t,16,4,vendor/vrx/src/vrx_t2.h,106
+T2,Named record,struct,vrx_t2cmd_bind_storage_t,16,8,vendor/vrx/src/vrx_t2.h,112
+T2,Named record,struct,vrx_t2cmd_draw_t,12,4,vendor/vrx/src/vrx_t2.h,119
+Public headers,Enum,enum,vrx_frame_outcome_t,,,vendor/vrx/include/vrx/vrx_backend.h,9
+Public headers,Enum,enum,vrx_memory_class_t,,,vendor/vrx/include/vrx/vrx_buffer.h,10
+Public headers,Enum,enum,vrx_buffer_usage_t,,,vendor/vrx/include/vrx/vrx_buffer.h,17
+Public headers,Enum,enum,VRX_COMPUTE_BINDINGS …,,,vendor/vrx/include/vrx/vrx_compute.h,9
+Public headers,Enum,enum,vrx_order_flags_t,,,vendor/vrx/include/vrx/vrx_encoder.h,19
+Public headers,Enum,enum,vrx_gcmd_indexed_flags_t,,,vendor/vrx/include/vrx/vrx_gcmd.h,12
+Public headers,Enum,enum,vrx_index_format_t,,,vendor/vrx/include/vrx/vrx_geometry.h,9
+Public headers,Enum,enum,vrx_dependency_reason_t,,,vendor/vrx/include/vrx/vrx_graph.h,8
+Public headers,Enum,enum,vrx_allocation_kind_t,,,vendor/vrx/include/vrx/vrx_gring.h,14
+Public headers,Enum,enum,vrx_range_kind_t,,,vendor/vrx/include/vrx/vrx_logical.h,18
+Public headers,Enum,enum,vrx_origin_t,,,vendor/vrx/include/vrx/vrx_logical.h,34
+Public headers,Enum,enum,vrx_stage_t,,,vendor/vrx/include/vrx/vrx_logical.h,63
+Public headers,Enum,enum,vrx_access_role_t,,,vendor/vrx/include/vrx/vrx_logical.h,74
+Public headers,Enum,enum,vrx_intent_t,,,vendor/vrx/include/vrx/vrx_logical.h,86
+Public headers,Enum,enum,vrx_work_kind_t,,,vendor/vrx/include/vrx/vrx_logical.h,146
+Public headers,Enum,enum,vrx_requirement_t,,,vendor/vrx/include/vrx/vrx_logical.h,153
+Public headers,Enum,enum,vrx_root_kind_t,,,vendor/vrx/include/vrx/vrx_logical.h,199
+Public headers,Enum,enum,vrx_target_t,,,vendor/vrx/include/vrx/vrx_pass.h,9
+Public headers,Enum,enum,vrx_load_op_t,,,vendor/vrx/include/vrx/vrx_pass.h,14
+Public headers,Enum,enum,vrx_store_op_t,,,vendor/vrx/include/vrx/vrx_pass.h,21
+Public headers,Enum,enum,vrx_phase_order_t,,,vendor/vrx/include/vrx/vrx_phase.h,7
+Public headers,Enum,enum,vrx_resource_lifetime_t,,,vendor/vrx/include/vrx/vrx_resource.h,49
+Public headers,Enum,enum,vrx_compile_mode_t,,,vendor/vrx/include/vrx/vrx_t2.h,18
+Public headers,Enum,enum,vrx_aspect_t,,,vendor/vrx/include/vrx/vrx_texture.h,8
+Backend,Enum,enum,OP_CONSTANT …,,,vendor/vrx/src/backend/compute.c,9
+Backend,Enum,enum,OP_ENTRY_POINT …,,,vendor/vrx/src/backend/compute.c,25
+Backend,Enum,enum,vrx_submission_t,,,vendor/vrx/src/backend/internal.h,29
+Backend,Enum,enum,vrx_initial_upload_t,,,vendor/vrx/src/backend/internal.h,38
+Backend,Enum,enum,VRX_READY …,,,vendor/vrx/src/backend/internal.h,77
+Backend,Enum,enum,OUTSIDE …,,,vendor/vrx/src/backend/validate.c,87
+Backend,Enum,enum,VKX_SAMPLERS …,,,vendor/vrx/src/backend/vulkan/internal.h,7
+Backend,Enum,enum,vkx_route_t,,,vendor/vrx/src/backend/vulkan/internal.h,11
+Backend,Enum,enum,VKX_DEVICE …,,,vendor/vrx/src/backend/vulkan/internal.h,26
+Compiler,Enum,enum,VRX_MAX_JOBS …,,,vendor/vrx/src/compiler/plan.h,38
+Recording,Enum,enum,PAGE …,,,vendor/vrx/src/recording/elements.c,8
+Recording,Enum,enum,kind_t,,,vendor/vrx/src/recording/graph.c,8
+Recording,Enum,enum,vrx_packet_type_t,,,vendor/vrx/src/recording/packet.h,9
+Resources,Enum,enum,VRX_BINDING_SLOTS …,,,vendor/vrx/src/resources/bindings.h,6
+Resources,Enum,enum,SLOT_COUNT …,,,vendor/vrx/src/resources/registry.c,6
+Resources,Enum,enum,VRX_BUFFER_SLOTS …,,,vendor/vrx/src/resources/registry.h,8
+Resources,Enum,enum,vrx_frame_arena_t,,,vendor/vrx/src/resources/upload.h,13
+Resources,Enum,enum,vrx_frame_state_t,,,vendor/vrx/src/resources/upload.h,72
+Resources,Enum,enum,vrx_quota_result_t,,,vendor/vrx/src/resources/upload.h,206
+T2,Enum,enum,vrx_t2op_t,,,vendor/vrx/src/vrx_t2.h,6
+Public headers,ID or callback,ID,vrx_work_id_t,,,vendor/vrx/include/vrx/vrx_encoder.h,9
+Public headers,ID or callback,callback,vrx_compile_job_t,,,vendor/vrx/include/vrx/vrx_frame.h,74
+Public headers,ID or callback,ID,vrx_pass_id_t,,,vendor/vrx/include/vrx/vrx_logical.h,11
+Public headers,ID or callback,ID,vrx_phase_id_t,,,vendor/vrx/include/vrx/vrx_logical.h,13
+Public headers,ID or callback,ID,vrx_version_id_t,,,vendor/vrx/include/vrx/vrx_logical.h,15
+Backend,ID or callback,callback,vrx_clock_t,,,vendor/vrx/src/backend/device.h,17
