@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8D. Consolidate internal data structures](#8d-consolidate-internal-data-structures).** [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) kept temporal selection in tests and benchmarks. Refresh the storage inventory before [9](#9-add-gpu-driven-rendering-incrementally) introduces GPU-driven rendering. Both 10 and 11 depend on 9.
+**Next → [8D. Consolidate internal data structures](#8d-consolidate-internal-data-structures).** Refresh the storage inventory against [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) before [9](#9-add-gpu-driven-rendering-incrementally) introduces GPU-driven rendering. After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -16,7 +16,7 @@ Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ord
 
 Requires [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets). Keep shared storage utilities private to VRX. Preserve the public API, allocation-free worker recording, independent submission checks and fence ownership.
 
-- [ ] Before implementation, refresh the container inventory against the verified 8C revision. Include any request queues, priority ordering, retained versions and reader state. Record owners, address stability, growth and retirement rules. Confirm or revise the scope below against actual callers and save the 8C comparison baseline.
+- [ ] Before implementation, refresh the container inventory against the verified 8C revision `24470ed`. Include any request queues, priority ordering, retained versions and reader state. Record owners, address stability, growth and retirement rules. Confirm or revise the scope below against actual callers and save the 8C comparison baseline.
 
 Verify 8D.1–8D.4 separately. Compare each change with its predecessor and the combined result with 8C. Repeat in both orders with identical inputs and physical work. Track cold and warm allocation counts, occupied and retained bytes after a peak, process CPU, completed FPS and latency tails. Repeat the 8C scheduling controls for affected paths.
 
@@ -47,6 +47,17 @@ Requires [8D](#8d-consolidate-internal-data-structures). Keep [8B persistent des
 - [ ] Extend [direct Vulkan](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with supported multi-draw indirect and GPU counts. Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse). Evaluate bindless resources and meshlets separately.
 
 **Done when** generated work matches reference scenes and improves measured frame time. Select strategies by capability and workload. Keep the best verified compute and indirect controls for 10 and 11.
+
+## 9A. Evaluate GPU-bound temporal scheduling
+
+Requires [9](#9-add-gpu-driven-rendering-incrementally). Neither 10 nor 11 depends on 9A. [8C](docs/benchmarks/temporal.md#decision) found that measured costs left the selected work unchanged. Test whether accounting for shared dependencies improves frame delivery when optional jobs have different costs. Keep selection experimental. The application declares priorities, deadlines, acceptable age, invalidations and quality limits.
+
+- [ ] Reuse the persistent GPU tables and visibility results from 9 in dynamic 1440p and 4K scenes with multiple shadow maps, reflections, secondary cameras and optional post-processing. Vary how many views share a producer. Use GPU timestamps and vary shader cost at fixed draw counts to verify that GPU work limits completed FPS.
+- [ ] Replay identical bursts and sustained overload at 8.33 ms and 16.67 ms budgets on SDL GPU and native Vulkan. Keep multiple frames in flight without waiting for device idle each frame. Compare full updates, application intervals, round-robin and application priorities with VRX selection before recording. Isolate the effect of counting each shared prerequisite once by repeating the same policy with independent job costs. Record which decisions changed.
+- [ ] Preserve [required work and retirement](docs/benchmarks/temporal.md#required-work-and-retirement). Verify each selected frame against a full rebuild of the selected versions. Measure image error against full updates, per-reader age, update rates, skipped and deferred work, deadline misses and mandatory overruns. Exercise camera cuts, resize, failed updates and late completion with readers still in flight.
+- [ ] Repeat in both orders. Report completed frame budget misses, FPS, P50/P95/P99 latency, scheduler time, process CPU, GPU time and peak retained memory. Establish run-to-run variation with the unchanged 9 controls and measure disabled overhead using the [permanent comparisons](#permanent-external-comparisons).
+
+**Done when** the [shared checks](#implementation-and-verification-checklist) pass and matched runs support an adoption or deferral decision. Adopt only if VRX repeatedly reduces budget misses or tail latency against the best application policy at comparable update rates and equivalent quality and freshness, with disabled overhead within measured noise. Otherwise keep selection with the application.
 
 ## 10. Evaluate GPU-generated commands and dynamic state selection
 
