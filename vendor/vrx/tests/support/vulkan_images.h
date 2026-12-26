@@ -112,10 +112,11 @@ static void test_images_init(test_images_t *t, vrx_vulkan_context_t context)
 	test_finish(t);
 }
 
-static void test_download(test_images_t *t, uint8_t *pixels)
+static void test_download_bytes(test_images_t *t, uint8_t *pixels, size_t bytes)
 {
 	VkExtent2D extent = t->context.target.extent;
-	assert((uint64_t)extent.width * extent.height * 4 == BYTES);
+	assert((uint64_t)extent.width * extent.height * 4 == bytes);
+	assert(bytes && bytes <= BYTES);
 	test_begin(t);
 	VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {extent.width, extent.height, 1}};
 	vkCmdCopyImageToBuffer(t->cmd, t->context.target.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->download, 1, &copy);
@@ -124,8 +125,13 @@ static void test_download(test_images_t *t, uint8_t *pixels)
 	test_finish(t);
 	void *mapped;
 	assert(vkMapMemory(t->context.gpu.device, t->memory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS);
-	memcpy(pixels, mapped, BYTES);
+	memcpy(pixels, mapped, bytes);
 	vkUnmapMemory(t->context.gpu.device, t->memory);
+}
+
+static inline void test_download(test_images_t *t, uint8_t *pixels)
+{
+	test_download_bytes(t, pixels, BYTES);
 }
 
 static void test_images_fini(test_images_t *t)

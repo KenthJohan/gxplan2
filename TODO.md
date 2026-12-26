@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8C. Evaluate temporal scheduling and frame budgets](#8c-evaluate-temporal-scheduling-and-frame-budgets).** Start with the [retained view image checks](#retained-view-image-checks). Then [8D](#8d-consolidate-internal-data-structures) consolidates CPU storage before [9](#9-add-gpu-driven-rendering-incrementally) introduces GPU-driven rendering. Both 10 and 11 depend on 9.
+**Next → [8D. Consolidate internal data structures](#8d-consolidate-internal-data-structures).** [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) kept temporal selection in tests and benchmarks. Refresh the storage inventory before [9](#9-add-gpu-driven-rendering-incrementally) introduces GPU-driven rendering. Both 10 and 11 depend on 9.
 
 The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -12,19 +12,9 @@ The highest performance priority is [separating Flecs extraction from revision c
 
 Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering) and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler, allocation and retirement in resources, validation and execution in backend.
 
-## 8C. Evaluate temporal scheduling and frame budgets
-
-Requires [8B](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates). Keep [temporal scheduling](docs/architecture.md#target-temporal-scheduling) opt-in. Test a required main view, skippable effect and deferred minimap or reflection shared by two views. Verify [image sensitivity to depth and camera changes](#retained-view-image-checks) before using the 8B fixture as a reference.
-
-- [ ] Select among declared producers, retained versions and roots before recording. Vary freshness and priority within the compiled choices without rebuilding dependencies each frame. Specify deadlines, per-reader age, invalidation and supersession independently of phase order. Start with fixed intervals, then stable deadline and priority selection. Test shuffled requests, starvation, bounded backlog and mandatory overruns.
-- [ ] Verify versions, order, effects and images against a frame reference on both backends through first use, expiry, camera cuts, resize, replacement, cancellation, failure, late completion and fence reuse. When a reader skips revisions, accumulate all intervening [changed runs](vendor/vrx/README.md#persistent-render-descriptions) or rebuild its inputs.
-- [ ] Replay identical bursts and sustained overload in both orders. Compare full updates, application intervals, round-robin and VRX priorities, then isolate measured CPU/GPU estimates. Count every request outcome, queue depth, age distribution and maximum, deadline and budget misses, completed P50/P95/P99, scheduler wall, CPU, GPU and retained bytes. Measure error against full updates and disabled overhead via [permanent controls](#permanent-external-comparisons).
-
-**Done when** required work, freshness and retirement hold under overload. Retain only repeated improvements in budget misses or tails over the best application control at comparable update rates and equal quality limits.
-
 ## 8D. Consolidate internal data structures
 
-Requires [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets). Keep shared storage utilities private to VRX. Preserve the public API, allocation-free worker recording, independent submission checks and fence ownership.
+Requires [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets). Keep shared storage utilities private to VRX. Preserve the public API, allocation-free worker recording, independent submission checks and fence ownership.
 
 - [ ] Before implementation, refresh the container inventory against the verified 8C revision. Include any request queues, priority ordering, retained versions and reader state. Record owners, address stability, growth and retirement rules. Confirm or revise the scope below against actual callers and save the 8C comparison baseline.
 
@@ -83,11 +73,6 @@ Run the [five-path core, threading and scaling controls](benchmarks/external/REA
 Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
 
 ## Independent follow-ups
-
-### Retained view image checks
-
-- [ ] Keep the [three-slot geometry and lifetime checks](vendor/vrx/tests/support/element_images.h). Add overlapping draws with distinct materials on replacement and make the [shader](vendor/vrx/tests/ids.vert) move geometry using the changing camera coefficient. Match full rebuilds pixel for pixel. On the persistent path alone, reverse the depths and reuse the previous camera matrix in separate runs. Each fault must cause an image mismatch in reference and optimized modes on SDL GPU and native Vulkan. Repeat on RTX and Radeon.
-- [ ] Exercise real pipeline and instance layout changes across [published revisions](docs/benchmarks/elements.md#correctness-and-lifetime). Reuse the plan for a compatible pipeline replacement. Reject an incompatible layout before unmap, render with a new plan and verify both older views against their original references.
 
 ### Flecs extraction and revision costs
 

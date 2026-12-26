@@ -70,7 +70,8 @@ flowchart TD
     App -.-> Requests[Persistent update requests]
     Requests -.-> Selection[Choose updates and completed versions]
     Resources -.->|Valid retained results| Selection
-    Selection -.->|Selected producers and inputs| Frame
+    Selection -.->|Producer and root choice| Instance
+    Selection -.->|Retained inputs| Frame
     Selection -.->|Work to record this frame| Workers
     Workers -->|Joined T1 packets| Compiler[Frame compiler seals, orders and plans work]
     Sequence --> Compiler
@@ -85,11 +86,12 @@ flowchart TD
     Native --> GPU[GPU]
     Native -->|Submission outcome and completion proof| Backend
     Backend -->|Retire completed references| Resources
+    Backend -.->|Completion proof| Requests
 ```
 
 ## Target temporal scheduling
 
-[Milestone 8C](../TODO.md#8c-evaluate-temporal-scheduling-and-frame-budgets) evaluates whether VRX can use application priorities to spread optional work across frames. The current renderer executes an explicit sequence or a render graph. Its [phase policies](../vendor/vrx/README.md#ordering-and-reference-execution) only govern ordering within that frame.
+[Milestone 8C](../TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) evaluated application priorities for spreading optional work across frames. The [comparison](benchmarks/temporal.md#decision) kept selection experimental. The current renderer executes an explicit sequence or a render graph. Its [phase policies](../vendor/vrx/README.md#ordering-and-reference-execution) only govern ordering within that frame.
 
 | Application permission | When the budget is tight |
 |---|---|
@@ -109,6 +111,11 @@ Retain requests, descriptions and versioned outputs across frames. Rebuild
 T1, T2 and bindings for the [current generation](#current-frame-lifecycle).
 Only successful, still-valid completions become reusable. Even superseded
 allocations survive their last in-flight reader or writer.
+
+The [8C experiment](../vendor/vrx/README.md#temporal-selection-experiment)
+uses existing plan choices and resident geometry for the shared minimap.
+Both views still draw the selected geometry after clearing. The application
+keeps request state and completion records outside the renderer.
 
 ## Target module dependencies
 

@@ -74,6 +74,13 @@ bash benchmarks/vrx/gpu/graph/current.sh "$out/current"
 bash benchmarks/vrx/gpu/graph/run.sh "$out/control" "$out/build" control
 ```
 
+## Temporal scheduling
+
+Run the [8C comparisons](vrx/gpu/temporal/README.md) separately from the
+[permanent controls](external/README.md#integrated-controls). Only the
+temporal runner enables request selection. It compares whole-frame
+latency under burst and sustained demand on SDL GPU and native Vulkan.
+
 ## GPU verification
 
 The [Flecs render graph probe](vrx/gpu/asteroids/run.sh) compares the

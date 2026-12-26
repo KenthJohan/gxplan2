@@ -17,10 +17,13 @@ echo "graph dependencies and liveness passed"
 cc "${flags[@]}" tests/plans.c "${sources[@]}" -o "$build/plans"
 "$build/plans"
 echo "reusable plans, lifetime intervals and revision ownership passed"
+cc "${flags[@]}" tests/temporal.c -o "$build/temporal"
+"$build/temporal"
+echo "Temporal selection, request order, deadlines and retirement passed"
 if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/backend/sdlgpu/*.c)
-if [[ ${1:-} != --placement ]]; then
+if [[ ${1:-} != --placement && ${1:-} != --offscreen ]]; then
     cc "${flags[@]}" tests/reuse.c tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" \
         -Wl,--wrap={vrx_plan_compile,vrx_graph_dependencies,vrx_graph_select,vrx_instantiate} -o "$build/reuse"
     "$build/reuse"
@@ -31,12 +34,14 @@ if [[ ${1:-} != --placement ]]; then
         echo "$suite passed"
     done
 fi
-if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
+if [[ ${1:-} == --gpu || ${1:-} == --offscreen || ${1:-} == --placement ]]; then
     glslc -mfmt=c tests/buffer.comp -o "$build/buffer_spv.h"
     glslc -mfmt=c -DINCREMENT tests/buffer.comp -o "$build/increment_spv.h"
     glslc -mfmt=c tests/instances.vert -o "$build/instances_spv.h"
+    glslc -mfmt=c tests/minimap.vert -o "$build/minimap_spv.h"
     glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
     glslc -mfmt=c -DARRAY tests/ids.vert -o "$build/array_spv.h"
+    glslc -mfmt=c -DARRAY -DTINT tests/ids.vert -o "$build/tint_spv.h"
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
     read -ra vk <<<"$(pkg-config --cflags --libs vulkan)"
     sources+=(src/backend/vulkan/*.c)
@@ -53,14 +58,17 @@ if [[ ${1:-} == --gpu || ${1:-} == --placement ]]; then
         echo "Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, compute dispatches, slot readbacks, corruption and wait failures"
         exit 0
     fi
+    windows=(-DVRX_TEST_WINDOWS -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,vkAcquireNextImageKHR})
+    if [[ ${1:-} == --offscreen ]]; then windows=(); fi
     for policy in merged separate; do
         opts=()
         if [[ $policy == separate ]]; then opts=(-DVRX_SEPARATE_PASSES); fi
-        cc "${flags[@]}" "${opts[@]}" -DVRX_TEST_WINDOWS -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" \
-            -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,vkAcquireNextImageKHR} -o "$build/ids"
+        cc "${flags[@]}" "${opts[@]}" "${windows[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" \
+            -o "$build/ids"
         run_validated "$build/ids"
-        echo "$policy passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute, presentation skips and full images"
+        echo "$policy passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute and full images"
     done
+    if [[ ${1:-} == --offscreen ]]; then exit 0; fi
     glslc -mfmt=c -DPLAIN tests/ids.frag -o "$build/plain_spv.h"
     wrappers=(-Wl,--wrap=vk{AllocateMemory,AcquireNextImageKHR,CreateSwapchainKHR,QueuePresentKHR,QueueSubmit,WaitForFences,QueueWaitIdle,CreateFence,DestroyPipeline})
     cc "${flags[@]}" -I"$build" tests/vulkan.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" "${wrappers[@]}" -o "$build/vulkan"

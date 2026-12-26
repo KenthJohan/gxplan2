@@ -236,6 +236,32 @@ view. Apply the reusable plan compatibility rules independently.
 Changing layout, access bounds beyond the declared envelope or scheduling
 requires a new plan. Replacing compatible descriptions does not.
 
+## Temporal selection experiment
+
+The [8C test policy](tests/support/temporal.h) is private to tests and
+[benchmarks](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap). It adds no
+renderer state or public API. The coordinator accepts one update per job
+per frame and reserves room for one submission before selection.
+Selection is an optional application step before plan begin. Choose a
+compiled producer and root set, then record fresh commands. Required
+views and observable effects always run. A skippable contribution expires
+with this frame. A deferred, replaceable update keeps the earliest
+outstanding deadline and newest inputs. A failed refresh still ahead of the
+published source returns to that queue, preserving an earlier deadline
+even when newer inputs are waiting. Resolve all readers against the
+same completed version or a producer earlier in the current schedule.
+Measure age from the source frame. A tighter reader, invalidation or
+a due update can force a refresh over budget.
+Priority never changes phase order.
+
+Waiting successfully on the submission fence or for device idle proves
+completion. Publish only successful versions of the current epoch,
+in increasing source order. Keep resident
+writes off every buffer still pinned by a reader or writer. Cancellation
+before submission needs no fence. After partial submission, retain storage
+through completion even when the result cannot publish. Transient output
+keys alone cannot provide this lifetime. See the [experiment](../../docs/architecture.md#target-temporal-scheduling).
+
 ## Frame representations
 
 - **T0** supplies either an explicit pass sequence or a graph of versioned work.
@@ -1285,6 +1311,8 @@ It compares public schedules with the compiler's compact projection for
 every graph build, including failures, live group identity and copy cuts.
 The [plan suite](tests/plans.c) compares each selection with fresh builds
 and exercises lifetime bounds, dead branches and retained earlier revisions.
+The [temporal suite](tests/temporal.c) shuffles requests, verifies deadlines
+and independent budgets under overload, and delivers completions out of order.
 The portable device also verifies a zero-byte graph submission,
 [duplicate sequence rejection in dead work](tests/integration.c) and
 [copy boundaries across dead groups](tests/copies.c).
@@ -1301,6 +1329,10 @@ The [element suite](tests/elements.c) checks independent revisions, stale
 handles, changed runs, cancellation and commands for two older views.
 With `--gpu`, [image comparisons](tests/support/element_images.h) cover
 the replacement and both readers across three slots on each backend.
+Overlapping materials expose reversed depths and the vertex shader moves
+geometry with the camera. Separate persistent-only faults must change the
+image. Compatible pipelines share a plan. Rebinding a different instance
+layout must fail while mapped before a new plan renders it.
 [Renderer tests](tests/renderer.c) cover revision replacement,
 stale generations, rejected frames and delayed completion across all slots.
 The [reuse test](tests/reuse.c) counts builds through 10k draws, changes
@@ -1358,7 +1390,12 @@ force image loss and compare exports, increments and slot ownership with
 successful acquisition and frames without rendering. Tests also exercise native
 memory selection, resize, borrowing and injected failures with synchronization
 validation.
-Run timing experiments separately with validation disabled.
+Use `--offscreen` for the two image builds without presentation tests.
+The [temporal image trace](tests/support/temporal_images.h) checks
+both views and an unconditional marker through resize, cuts, cancellation,
+failure, delayed publication and slot reuse. It compares with repacking
+the selected source every frame. Run timing experiments separately with
+validation disabled.
 
 On devices with coherent host-visible device-local memory, run
 `bash vendor/vrx/tests/run.sh --placement` for the additional offscreen

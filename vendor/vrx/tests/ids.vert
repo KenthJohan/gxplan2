@@ -27,6 +27,12 @@ void main() {
     ok = ok && record.yzw == expected && model[0].x == float(instance + 1);
 #endif
     valid = ok && model[1].y == 1 ? 1 : 0;
+#ifdef TINT
+    valid *= .5;
+#endif
     vec2 center = vec2(float(instance)-.5, (vertex.y-1)*.625);
+#ifdef ARRAY
+    center.x += model[3].x;
+#endif
     gl_Position = vec4(points[int(vertex.x)] + center, 0, 1);
 }

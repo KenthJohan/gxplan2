@@ -4,6 +4,18 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8C. Evaluate temporal scheduling and frame budgets
+
+Verified 2026-12-26 in the working tree following `8d86719`. [Experiment contract](vendor/vrx/README.md#temporal-selection-experiment) · [Required work and retirement](docs/benchmarks/temporal.md#required-work-and-retirement) · [Request outcomes](docs/benchmarks/temporal.md#request-outcomes) · [Decision](docs/benchmarks/temporal.md#decision) · [Shared checks](docs/benchmarks/temporal.md#shared-checks) · [Raw evidence](docs/data/vrx-8c/)
+
+Required stable pre-recording selection without dependency rebuilds, bounded backlog and freshness, mandatory work through overload, and safe retirement on SDL GPU and native Vulkan. Two compiled producer choices and two root sets preserved both views, the shared minimap and observable copy. Rebuilding both layers crossed skipped revisions. Shuffled requests, cuts, resize, replacement, cancellation, failure, late completion and slot reuse passed. A failed writer keeps the newest queued input and earliest unserved deadline.
+
+Retain a renderer policy only for repeated gains in completed misses or tails at comparable rates and equal quality. Both corrected RTX runs covered 57,344 timed frames each. Queue depth stayed at one or less, age at two or less and no refresh missed its deadline. Priority halved age-two frames in bursts, but the SDL gain reversed on repeat. Sustained error exceeded both application controls. Measured CPU and GPU estimates selected the same work. Keep selection experimental. Timing serialized completion on small targets. All 600 supported [disabled windows](docs/benchmarks/temporal.md#disabled-controls) passed, with three bgfx capacity exclusions and two changed placements. Production and public APIs remain unchanged.
+
+### Retained view image checks
+
+Verified 2026-12-26 with [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets). The [three-slot reference](docs/benchmarks/temporal.md#retained-views) matched full rebuilds on RTX and Radeon, both backends and modes. Persistent-only reversed depths and stale camera changed 40 and 176 pixels. A compatible pipeline reused its plan. A different instance layout failed while mapped, then rendered on a new plan while both older images kept matching their original references.
+
 ## 8B. Persistent render descriptions and incremental ECS updates
 
 Verified 2026-12-26 in the working tree following `5a119db`. [Contracts](vendor/vrx/README.md#persistent-render-descriptions) · [Binding and paired controls](docs/benchmarks/elements.md#binding) · [Materials](docs/benchmarks/elements.md#sampled-materials) · [Flecs](docs/benchmarks/elements.md#flecs-updates) · [Shared checks](docs/benchmarks/elements.md#shared-checks) · [Raw evidence](docs/data/vrx-8b/)
@@ -173,7 +185,7 @@ Both RTX backends matched paused images, velocity arrows and fresh geometry acro
 
 Verified 2026-12-20 through [7F](#7f-integrated-verification) on `973d5b4` plus this change. [Contracts](vendor/vrx/README.md#logical-work-and-resources) · [Architecture](docs/architecture.md#current-logical-declarations) · [Evidence](docs/benchmarks/execution.md)
 
-A draw recorded before culling and its camera upload reads the generated vertices on SDL GPU and Vulkan. [7A](#7a-logical-work-and-resources) and [7B](#7b-dependencies-and-liveness) check independent branches, partial overlaps, explicit versions, side effects, cycles and dead outputs. [7C](#7c-compiler-integration), [7D](#7d-scheduled-copies) and [7E](#7e-compute-and-synchronization) lower live groups, transfers and compute in dependency order. Explicit frames preserve caller sequencing. Execution uses a single queue and one physical pass per live render group. Version age and priority remain in [8C](TODO.md#8c-evaluate-temporal-scheduling-and-frame-budgets).
+A draw recorded before culling and its camera upload reads the generated vertices on SDL GPU and Vulkan. [7A](#7a-logical-work-and-resources) and [7B](#7b-dependencies-and-liveness) check independent branches, partial overlaps, explicit versions, side effects, cycles and dead outputs. [7C](#7c-compiler-integration), [7D](#7d-scheduled-copies) and [7E](#7e-compute-and-synchronization) lower live groups, transfers and compute in dependency order. Explicit frames preserve caller sequencing. Execution uses a single queue and one physical pass per live render group. Version age and priority remain in [8C](#8c-evaluate-temporal-scheduling-and-frame-budgets).
 
 ## 7F. Integrated verification
 

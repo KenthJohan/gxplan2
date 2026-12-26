@@ -1,0 +1,36 @@
+VRX 8C, 2026-12-26, working tree following 8d86719
+Linux 7.3.0-23-generic, Ryzen 7 7800X3D, SDL 3.5.0, Vulkan 1.4.357
+RTX 5080, NVIDIA 620.73.04, X11. Radeon integrated graphics, RADV 26.2.4, offscreen.
+See docs/benchmarks/temporal.md for commands, boundaries, comparisons and limitations.
+
+Passed bake rebuild -r, bake rebuild benchmarks/flecs and bake run benchmarks/flecs -- check
+75 Flecs configurations, verified=524 crc=33caae33
+Passed bash examples/smoke.sh, all three rebuilds and 12 frames each on SDL GPU and Vulkan.
+No changes to vendor/vrx/src, vendor/vrx/include or examples. Examples use public headers.
+Passed bash vendor/vrx/tests/run.sh --gpu on RTX including Vulkan lifetime and recovery.
+Passed --offscreen on Radeon and --placement on both, eight placement policies and both modes.
+Both adapters, both pass policies, both compile modes, both backends
+Retained view differences 0 correct, 40 reversed depth, 176 stale camera. Layout rejection and retry passed.
+19 frames with 38 matching views and 19 markers per trace followed by a partial submission.
+144 transient rows identical to 8B on RTX and to Radeon.
+Graph audit identical to 8B across 52 fresh, 52 plan and 48 chain rows and all hashes.
+Duplicate compressed commands, tables and references match 7H.4. Copies and compute match 7I, integration matches 8.1.1.
+
+Passed bash format.sh --check, git diff --check and shell syntax on examples, tests and benchmarks.
+Passed GCC 15.3 and Clang 19 warnings-as-errors syntax on renderer, IDs, temporal test and replay.
+Passed address, leak and undefined-behavior sanitizers on temporal.c with both compilers.
+Passed glslc and spirv-val for minimap and ID shaders including tinted and untinted array variants.
+Passed Doxygen after correcting the cross-document link. Mermaid 12.3 and Chromium rendered 11 architecture diagrams.
+Passed 2 graph and 18 external Python tests, C placement test, strict mypy on temporal, graph, external and Flecs tools.
+Build installation, LeakSanitizer and GPU checks used host access. Type checks used both tool directories on MYPYPATH.
+A late failed refresh originally lost an earlier deadline with newer input waiting. The regression failed before merging retry inputs and passed after.
+
+Passed bash benchmarks/run.sh --gpu on clean 8d86719 and twice after editing. 32 rows, 480000 matching pixels and 12 timestamps per run.
+Passed the permanent controls and offline summary comparisons. 142 core, 88 threads, 114 scale, 226 graphs and 30 graph-repeat.
+Three bgfx capacity exclusions. Two changed placements on the repeated million-input bgfx case.
+Some first-order scale windows overlapped builds, Radeon checks and Flecs checks.
+Historical first and fused patches failed a dry run on current sources. The three 6K.4 patches apply to d4e8d1c.
+All integrated timing used --vulkan --controls with unchanged production and verified 8B shader hashes.
+Passed temporal, temporal-final and temporal-repeat online and offline. Each has 2 calibrations, 28 image replays, 112 timed windows and 57344 measured frames.
+Initial temporal predates the retry fix. Both corrected runs passed. All policies kept the two-frame age limit with zero missed update deadlines.
+All 432 compressed files decompressed successfully with zero gzip timestamps. All tables below 100 KiB remain plain CSV.

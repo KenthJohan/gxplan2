@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8B persistent descriptions and incremental updates**, reviewed 2026-12-26 at `cff5555`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8C temporal scheduling and frame budgets**, reviewed 2026-12-26 in the working tree following `8d86719`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -260,13 +260,16 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   identical code by up to 16 µs. [Per-command clocks](benchmarks/replay.md#validation-cost-and-probe-overhead)
   inflated 2.65 ms to 20.06 ms. Measure ordinary totals, vary placement and
   count nested records and requests separately.
-- [Temporal scheduling](architecture.md#target-temporal-scheduling) needs
-  quality, age and tail comparisons against application controls. The
-  [three-slot test](../vendor/vrx/tests/support/element_images.h) checks
-  replacement and output lifetime. Its draws occupy separate rows and the
-  [array shader](../vendor/vrx/tests/ids.vert) ignores the changing matrix
-  coefficient. Matching pixels there cannot establish depth order or camera
-  freshness.
+- Leave [temporal selection](benchmarks/temporal.md#decision) with the application.
+  With two views sharing a map, priority halved the frames at age two
+  under bursts. At a fixed SDL completion limit its 174 vs 234.5 misses
+  per 512 frames reversed to 238.5 vs 221 on repeat against round-robin.
+  Sustained image error exceeded both controls. CPU and GPU estimates
+  admitted identical work. Revisit with more independent jobs and overlapping
+  frames. Measure age from the source and [pin readers and writers](benchmarks/temporal.md#required-work-and-retirement)
+  through completion. Verify that retained-view references expose the faults
+  being tested. [Overlapping materials and camera translation](benchmarks/temporal.md#retained-views)
+  made reversed depth and stale camera change 40 and 176 pixels on both devices.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
   need matched compute and indirect baselines. Current scaling covers CPU-issued draws.
 

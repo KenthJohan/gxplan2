@@ -48,6 +48,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 8.4 | [Upload placement and staging budgets](benchmarks/upload-budgets.md) | [Recorded and live matrices](benchmarks/upload-budgets.md#native-placement), [scheduled quotas](benchmarks/upload-budgets.md#scheduled-quotas), [small writes](benchmarks/upload-budgets.md#small-writes) and slot reuse |
 | 8.5 | [Integrated verification](benchmarks/integration-8.md) | [Combined plan](benchmarks/integration-8.md#combined-plan), [matched history](benchmarks/integration-8.md#matched-history) and [external comparisons](benchmarks/integration-8.md#external-comparisons) |
 | 8B | [Persistent descriptions and incremental updates](benchmarks/elements.md) | [Binding](benchmarks/elements.md#binding), observable draws, allocator controls, sampled materials and [Flecs updates](benchmarks/elements.md#flecs-updates) |
+| 8C | [Temporal scheduling and frame budgets](benchmarks/temporal.md) | [Retained views](benchmarks/temporal.md#retained-views), shared minimap, deadlines, overload and [disabled controls](benchmarks/temporal.md#disabled-controls) |
 
 ## Using saved samples
 

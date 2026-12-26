@@ -5,8 +5,10 @@ out=$1
 tests=vendor/vrx/tests
 glslc -mfmt=c "$tests/buffer.comp" -o "$out/buffer_spv.h"
 glslc -mfmt=c "$tests/instances.vert" -o "$out/instances_spv.h"
+glslc -mfmt=c "$tests/minimap.vert" -o "$out/minimap_spv.h"
 glslc -mfmt=c "$tests/ids.vert" -o "$out/indexed_spv.h"
 glslc -mfmt=c -DARRAY "$tests/ids.vert" -o "$out/array_spv.h"
+glslc -mfmt=c -DARRAY -DTINT "$tests/ids.vert" -o "$out/tint_spv.h"
 glslc -mfmt=c "$tests/ids.frag" -o "$out/fragment_spv.h"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 for tree in vendor/vrx/src "$out"/src-{original,first,fused}; do
