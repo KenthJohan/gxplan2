@@ -76,7 +76,14 @@ Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptio
 
 ### Follow-up from 8D.3
 
-- [ ] Isolate the [device-heavy plan cost](docs/benchmarks/payloads.md#sensitivity-to-cpu-and-allocation) at 256 and 2,048 copies and the [asteroid compile and latency changes](docs/benchmarks/payloads.md#paired-recording). Separate device binding and lowering from allocation placement, submission and waits. Repeat both orders with unchanged controls, fixed CPU and allocation settings and equivalent output. Check completed rates and tails at representative group counts before reconsidering the union.
+Prioritize compact reused plans among the 8D storage experiments. These checks can proceed alongside [9](#9-add-gpu-driven-rendering-incrementally).
+
+- [ ] Compare the [current payload](docs/benchmarks/payloads.md#layout-and-retry) with a reused plan that uses its existing attachments and omits the inline color attachment from each joined operation. Keep fresh recording unchanged. Extend the [group sweep](docs/benchmarks/payloads.md#group-count-and-traversal) with real dispatches, multiple render groups and representative counts from 9. Include small fresh graphs after a peak. Require identical commands, images and buffers with no extra allocations. Adopt only if retained bytes fall and repeated frame gains justify any latency costs on both backends.
+- [ ] Isolate the [device-heavy plan cost](docs/benchmarks/payloads.md#sensitivity-to-cpu-and-allocation) at 256 and 2,048 copies and the [asteroid compile and latency changes](docs/benchmarks/payloads.md#paired-recording) at 50k inputs. Measure binding, lowering and command emission separately from allocation placement, submission and waits. Pin CPUs and repeat both orders with unchanged controls under both default and fixed allocator settings. Recheck completed FPS and latency tails without stage probes at equivalent physical work and output.
+
+### Follow-up from 8D.1
+
+- [ ] Investigate [array capacity after a peak](docs/benchmarks/arrays.md#allocation-and-reuse). After 10,000 draws, optimized fresh graphs and reused plans retained 1,368,040 B across eight arrays with 368 B occupied at two draws. Compare current reuse with releasing spare capacity after sustained low use. Vary the low-use interval and repeat the peak. Measure bytes by array, allocations, regrowth time and frame latency tails. Keep worker recording allocation-free and verify retry and output equivalence. Retain the current policy unless memory savings justify the cost of regrowth.
 
 ### Follow-up from 8B
 
@@ -126,7 +133,7 @@ The [Radeon discrepancy](docs/benchmarks/compact-asteroids.md#cross-device-proje
 
 ### 8D.5 and 8D.6 Conditional container experiments
 
-Both experiments are [deferred after 8D](docs/benchmarks/refcount.md#decision). Neither blocks 9.
+Both experiments are [deferred after 8D](docs/benchmarks/refcount.md#decision). Neither blocks 9. Keep storage helpers specific to demonstrated needs and avoid adding a general-purpose container library.
 
 - [ ] **8D.5 Scoped allocation.** If profiling attributes significant time to these allocations, compare stable pages with individual allocations for [inherited fragments and roots](vendor/vrx/src/graph/dependencies.c) and separately for [copied plan declarations](vendor/vrx/src/compiler/execution.c). Keep graph-build and plan-revision lifetimes separate. Extend the [7F.1 controls](docs/benchmarks/graph.md#scratch-ownership) with partial updates, many roots and retained readers. Require stable addresses, correct cleanup on failure and repeatable time savings that justify peak and retained bytes.
 - [ ] **8D.6 In-place heaps.** Deferred until another production workload needs a compatible heap. [8C compares two requests directly](vendor/vrx/tests/support/temporal.h). If triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/graph/graph.c) and [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader intervals, tie breaks and scratch reuse. Require identical results, no extra allocations and no repeatable scheduling regression.
