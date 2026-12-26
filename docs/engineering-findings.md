@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8D.1 checked array growth and reservation**, reviewed 2026-12-26 in the working tree following `8a4d526`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8D.2 graph join layouts**, reviewed 2026-12-26 in the working tree following `88127d0`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -65,8 +65,17 @@ peak reuse](benchmarks/arrays.md#failure-and-retry) verified retry without
 discarding earlier capacity. After 10k mixed draws an optimized plan
 used 368 B of the measured arrays at two draws but retained 1,368,040 B.
 The [paired comparisons](benchmarks/arrays.md#final-comparison) found no
-repeatable frame regression beyond control variation on RTX. Keep
-coupled storage, joined views and GPU retirement with their owners.
+repeatable frame regression beyond control variation on RTX.
+
+For [graph joins](benchmarks/joins.md#allocation-and-scratch), calculate
+aligned offsets before growth and bind views only after it succeeds.
+The same plan scratch holds alias indices and then operands. With one
+copy and 128 versions, sorting needed 1,024 B against 144 B for operands.
+Returning to two versions used 728 B of a retained 15,720 B block.
+Count growth separately from binding, which remained allocation-free.
+The [paired RTX runs](benchmarks/joins.md#final-comparison) found no
+repeatable frame regression beyond control variation.
+The recording owns the block. GPU retirement stays with resources.
 
 **Validate in arena order, then order within legal intervals.**
 [Sorted pointer traversal](benchmarks/validation.md#milestone-6c-validation-and-recording-efficiency)

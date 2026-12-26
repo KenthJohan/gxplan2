@@ -1133,6 +1133,19 @@ After success the owner uses the returned pointer and rebuilds any views.
 If a later reservation fails, compilation keeps earlier capacity, clears
 the command list and restores the sealed producer prefix for retry.
 
+The renderer package builds as GNU C11. For both graph paths the
+recording owns one reusable join block. The
+[layout helper](src/core/layout.h) checks each column's alignment, size
+and end offset before any growth. Alignment may not exceed that of
+`max_align_t`. A join grows the block at most once,
+clears only the active bytes and binds every view from the resulting base.
+Views expire on the next join, even at unchanged capacity. A failed
+resize leaves the previous allocation intact for a sealed retry.
+Fresh graphs store work and version names together. Plan scratch holds
+the larger of two full version index arrays and the largest single
+group's operand list. Only schedules with transients need the final
+column of one input per version.
+
 Standalone allocation tests can initialize a ring with `vrx_gring_allocator_init`,
 start a generation with `vrx_gring_begin` and release with
 `vrx_gring_allocator_fini`. Compilation needs a registry and its active
@@ -1314,6 +1327,9 @@ It exercises capability rejection, range validation, reuse and completion retry.
 The [array tests](tests/arrays.c) inject allocation failures into graph
 links, transient bindings and a mixed draw list. They check overflow,
 retained capacity, unchanged live data and recompilation after rollback.
+Join tests force relocation on sealed retry, check the 65,536-group
+limit and reuse a larger block for empty frames. The [transient
+tests](tests/transients.c) check the input column after operand scratch.
 The portable run also builds [logical declarations](tests/logical.c) using
 only public headers. The [graph suite](tests/graph.c) checks dependency
 diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled schedules,

@@ -1,4 +1,5 @@
 #include "graph.h"
+#include "../core/layout.h"
 #include "../resources/transient.h"
 #include "../resources/geometry.h"
 #include "../resources/versions.h"
@@ -662,25 +663,38 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 {
 	const vrx_logical_desc_t *d     = definition->desc;
 	size_t                    count = d->work_count, values = d->version_count;
-	/* The alias scan uses two index arrays before operand resolution. */
-	size_t scratch = max_operands * sizeof(vrx_access_t);
-	if (scratch < 2 * values * sizeof(uint32_t))
-		scratch = 2 * values * sizeof(uint32_t);
-	size_t bytes = sizeof(vrx_joined_t) + count * (sizeof(vrx_device_input_t) + sizeof(vrx_render_input_t)) +
-	               values * (sizeof(vrx_version_t) + sizeof(vrx_input_t *)) + scratch + (r->plan.schedule->transient_count ? values * sizeof(vrx_input_t) : 0);
+	/* Alias sorting finishes before the first group's operands are resolved. */
+	typedef union {
+		uint32_t     index;
+		vrx_access_t operand;
+	} scratch_t;
+	size_t indices, operands, bytes = sizeof(vrx_joined_t);
+	struct {
+		size_t devices, renders, versions, arrays, scratch, inputs;
+	} offset;
+	bool transients = r->plan.schedule->transient_count != 0;
+	if (!vrx_layout_size(values, sizeof(uint32_t[2]), &indices) ||
+	    !vrx_layout_size(max_operands, sizeof(vrx_access_t), &operands) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.devices, vrx_device_input_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.renders, vrx_render_input_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.versions, vrx_version_t, values) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.arrays, const vrx_input_t *, values) ||
+	    !vrx_layout_append(&bytes, &offset.scratch, indices > operands ? indices : operands, 1, _Alignof(scratch_t)) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.inputs, vrx_input_t, transients ? values : 0))
+		return vrx_logical_fail("graph join layout overflow", NULL, 0, NULL, 0);
 	vrx_joined_t *s = reserve_join(r, bytes, stats);
 	if (!s)
 		return false;
 	join_t j   = {.r = r, .definition = definition};
-	s->devices = (void *)s->names;
-	s->renders = (void *)(s->devices + count);
-	j.versions = (void *)(s->renders + count);
-	s->arrays = j.arrays = (void *)(j.versions + values);
-	s->operands          = (void *)(j.arrays + values);
+	s->devices = vrx_layout_at(s, offset.devices);
+	s->renders = vrx_layout_at(s, offset.renders);
+	j.versions = vrx_layout_at(s, offset.versions);
+	s->arrays = j.arrays = vrx_layout_at(s, offset.arrays);
+	s->operands          = vrx_layout_at(s, offset.scratch);
 	s->desc              = *d;
 	s->desc.versions     = j.versions;
 	r->group_count       = count;
-	if (r->plan.schedule->transient_count && !transient_inputs(&j, rules, (void *)((char *)s->operands + scratch), stats))
+	if (transients && !transient_inputs(&j, rules, vrx_layout_at(s, offset.inputs), stats))
 		return false;
 	for (uint32_t i = 0; i < count; ++i) {
 		const vrx_work_t *w = d->work + i;
@@ -696,7 +710,7 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 	for (size_t i = 0; i < r->limits.workers; ++i) {
 		for (event_t *a = r->workers[i].log->first; a; a = a->next) {
 			if (a->kind == RESIZE) {
-				if (!r->plan.schedule->transient_count)
+				if (!transients)
 					return vrx_logical_fail("unknown transient resize", NULL, 0, NULL, 0);
 				continue;
 			}
@@ -734,38 +748,58 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 
 bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
-	size_t n[DECLARATION_KINDS] = {0};
+	uint32_t n[DECLARATION_KINDS] = {0};
 	for (size_t i = 0; i < r->limits.workers; i++) {
 		log_t *l = r->workers[i].log;
-		for (unsigned k = 0; k < DECLARATION_KINDS; k++)
-			n[k] += l->counts[k];
 		stats->peak_bytes += sizeof(log_t) + l->capacity - l->top + r->workers[i].count * sizeof(vrx_draw_input_t);
+		if (definition)
+			continue;
+		for (unsigned k = 0; k < DECLARATION_KINDS; k++) {
+			if (l->counts[k] > UINT32_MAX - n[k])
+				return vrx_logical_fail("graph declaration limit exceeded", NULL, 0, NULL, 0);
+			n[k] += l->counts[k];
+		}
 	}
 	if (definition)
 		return join_plan(r, definition, rules, max_operands, &snapshot->device, stats);
-	size_t count = n[RENDER] + n[COPY] + n[DISPATCH], values = n[INPUT] + n[RENDER];
-	if (count > 65536 || n[PASS] > n[RENDER] || values > UINT32_MAX || n[EDGE] > UINT32_MAX || n[ROOT] > UINT32_MAX)
+	uint64_t count = (uint64_t)n[RENDER] + n[COPY] + n[DISPATCH], values = (uint64_t)n[INPUT] + n[RENDER];
+	if (count > 65536 || n[PASS] > n[RENDER] || values > UINT32_MAX)
 		return vrx_logical_fail("graph declaration limit exceeded", NULL, 0, NULL, 0);
-	/* All arrays have eight-byte-multiple element sizes. Keep one reusable
-	 * allocation and lay out only the columns needed by this recording. */
-	size_t bytes = sizeof(vrx_joined_t) + count * (sizeof(vrx_device_input_t) + sizeof(vrx_work_t) + sizeof(vrx_render_input_t) + sizeof(vrx_name_t)) +
-	               values * (sizeof(vrx_version_t) + sizeof(vrx_input_t *) + sizeof(vrx_name_t)) +
-	               n[RENDER] * sizeof(vrx_logical_pass_t) + n[EDGE] * sizeof(vrx_edge_t) + n[ROOT] * sizeof(vrx_root_t) +
-	               (2 * n[COPY] + 3 * VRX_COMPUTE_BINDINGS * n[DISPATCH]) * sizeof(vrx_access_t) + n[DISPATCH] * sizeof(vrx_dispatch_t);
+	/* The group limit bounds the sum of copy and dispatch operands. */
+	size_t accesses = 2 * n[COPY] + 3 * VRX_COMPUTE_BINDINGS * n[DISPATCH];
+	size_t bytes    = sizeof(vrx_joined_t);
+	struct {
+		size_t groups, values, devices, work, renders, versions, arrays, passes, edges, roots, access, dispatch;
+	} offset;
+	if (!VRX_LAYOUT_COLUMN(bytes, offset.groups, vrx_name_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.values, vrx_name_t, values) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.devices, vrx_device_input_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.work, vrx_work_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.renders, vrx_render_input_t, count) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.versions, vrx_version_t, values) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.arrays, const vrx_input_t *, values) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.passes, vrx_logical_pass_t, n[RENDER]) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.edges, vrx_edge_t, n[EDGE]) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.roots, vrx_root_t, n[ROOT]) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.access, vrx_access_t, accesses) ||
+	    !VRX_LAYOUT_COLUMN(bytes, offset.dispatch, vrx_dispatch_t, n[DISPATCH]))
+		return vrx_logical_fail("graph join layout overflow", NULL, 0, NULL, 0);
 	vrx_joined_t *s = reserve_join(r, bytes, stats);
 	if (!s)
 		return false;
-	join_t j   = {.r = r, .groups = s->names, .values = s->names + count};
-	s->devices = (void *)(j.values + values);
-	j.work     = (void *)(s->devices + count);
-	s->renders = (void *)(j.work + count);
-	j.versions = (void *)(s->renders + count);
-	s->arrays = j.arrays  = (void *)(j.versions + values);
-	j.passes              = (void *)(j.arrays + values);
-	vrx_edge_t *edges     = (void *)(j.passes + n[RENDER]);
-	vrx_root_t *roots     = (void *)(edges + n[EDGE]);
-	j.access              = (void *)(roots + n[ROOT]);
-	j.dispatch            = (void *)(j.access + 2 * n[COPY] + 3 * VRX_COMPUTE_BINDINGS * n[DISPATCH]);
+	join_t j = {.r = r};
+	s->names = j.groups = vrx_layout_at(s, offset.groups);
+	j.values            = vrx_layout_at(s, offset.values);
+	s->devices          = vrx_layout_at(s, offset.devices);
+	j.work              = vrx_layout_at(s, offset.work);
+	s->renders          = vrx_layout_at(s, offset.renders);
+	j.versions          = vrx_layout_at(s, offset.versions);
+	s->arrays = j.arrays  = vrx_layout_at(s, offset.arrays);
+	j.passes              = vrx_layout_at(s, offset.passes);
+	vrx_edge_t *edges     = vrx_layout_at(s, offset.edges);
+	vrx_root_t *roots     = vrx_layout_at(s, offset.roots);
+	j.access              = vrx_layout_at(s, offset.access);
+	j.dispatch            = vrx_layout_at(s, offset.dispatch);
 	vrx_logical_desc_t *d = &s->desc;
 	*d                    = (vrx_logical_desc_t){.work = j.work, .versions = j.versions, .passes = j.passes, .edges = edges, .roots = roots};
 	for (size_t i = 0; i < r->limits.workers; i++) {

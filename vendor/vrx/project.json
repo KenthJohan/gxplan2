@@ -7,7 +7,7 @@
         "use": []
     },
     "lang.c": {
-        "c-standard": "gnu99",
+        "c-standard": "gnu11",
         "export-symbols": true,
         "static": true,
         "lib": ["SDL3", "vulkan", "m"]

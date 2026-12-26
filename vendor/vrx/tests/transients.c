@@ -1,6 +1,7 @@
 #include "submission.h"
 #include "plan_inputs.h"
 #include "../src/backend/internal.h"
+#include "../src/recording/graph.h"
 #include "../src/resources/transient.h"
 #include <string.h>
 
@@ -71,7 +72,16 @@ static vrx_encoder_t start(vrx_execution_plan_t *plan, unsigned choice, unsigned
 
 static bool compile(void)
 {
-	return vrx_frame_compile(&frame, &commands, VRX_COMPILE_OPTIMIZED);
+	if (!vrx_frame_compile(&frame, &commands, VRX_COMPILE_OPTIMIZED))
+		return false;
+	/* Both copies use two operands. The version-indexed inputs survive
+	 * alias sorting and operand resolution, even when all work is culled. */
+	const vrx_joined_t *s      = frame.recording->joined;
+	const vrx_input_t  *inputs = (const void *)(s->operands + 2);
+	assert(s->arrays[1] == inputs + 1 && s->arrays[2] == s->arrays[1] && inputs[1].id == 2);
+	assert(s->arrays[3] == inputs + 3 && inputs[3].id == 4);
+	assert((const unsigned char *)(inputs + 5) == (const unsigned char *)s + frame.recording->graph_capacity);
+	return true;
 }
 
 static void rejected(vrx_execution_plan_t *p)

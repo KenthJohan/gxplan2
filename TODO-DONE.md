@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 8D.2 Unify graph join layout calculations
+
+Verified 2026-12-26 in the working tree following `88127d0`. [Contract](vendor/vrx/README.md#performance-boundaries) · [Layout and retry](docs/benchmarks/joins.md#layout-and-retry) · [Allocation and scratch](docs/benchmarks/joins.md#allocation-and-scratch) · [Paired recording](docs/benchmarks/joins.md#paired-recording) · [Shared checks](docs/benchmarks/joins.md#shared-checks) · [Raw evidence](docs/data/vrx-8d/joins/)
+
+Required one checked calculation of aligned offsets and active bytes per graph path before a single reservation. Both paths use [core/layout.h](vendor/vrx/src/core/layout.h) and bind views after growth. Empty and maximum counts, overflow, transient inputs, forced relocation on sealed retry and active clearing after a peak passed. Column order, shared scratch, retained capacity and the public API are unchanged. The package now uses GNU C11 for alignment.
+
+All 24 join, 42 array, 76 memory and 152 graph audit rows matched 8D.1. No extra allocations. Worker recording and plan binding remained allocation-free. Both backends passed the shared checks with equivalent commands, tables and outputs. Across 204 RTX pairs median FPS rose 0.33% and process CPU fell 0.31%. Repeats found no regression beyond control variation. Timing covers short windows on one RTX. The optional 32-bit portable check required GCC `-malign-double` for the existing ABI.
+
 ## 8D.1 Share checked array growth and reservation
 
 Verified 2026-12-26 in the working tree following `8a4d526`. [Contract](vendor/vrx/README.md#performance-boundaries) · [Failure and retry](docs/benchmarks/arrays.md#failure-and-retry) · [Allocation and reuse](docs/benchmarks/arrays.md#allocation-and-reuse) · [Paired controls](docs/benchmarks/arrays.md#final-comparison) · [Shared checks](docs/benchmarks/arrays.md#shared-checks) · [Raw evidence](docs/data/vrx-8d/arrays/)

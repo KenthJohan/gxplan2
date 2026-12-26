@@ -144,6 +144,7 @@ flowchart LR
     Graph --> Arrays[core/array.h]
     Compiler --> Arrays
     Recording --> Arrays
+    Recording --> Layout[core/layout.h]
     Resources --> Arrays
     SDL[backend/sdlgpu] --> T2
     SDL -->|Setup| Renderer
@@ -342,6 +343,7 @@ flowchart TD
 | Current module under `vendor/vrx/src/` | Responsibility |
 |---|---|
 | [core/array.h](../vendor/vrx/src/core/array.h) | Check element counts and allocation sizes for independent arrays. Owners retain typed fields, lifetimes and rollback. |
+| [core/layout.h](../vendor/vrx/src/core/layout.h) | Calculate aligned column offsets and the active size of a [join block](../vendor/vrx/README.md#performance-boundaries). Recording owns the allocation and binds views after growth. |
 | `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
 | [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references after the join |
 | `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |

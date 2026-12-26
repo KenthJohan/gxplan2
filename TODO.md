@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [8D.2 Unify graph join layout calculations](#8d2-unify-graph-join-layout-calculations).** Use [8D.1](TODO-DONE.md#8d1-share-checked-array-growth-and-reservation) as the predecessor and the [8C storage inventory](docs/vrx-storage.md#joined-recordings) for both layouts. Complete 8D.2–8D.4 before [9](#9-add-gpu-driven-rendering-incrementally). After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [8D.3 Evaluate one payload per joined operation](#8d3-evaluate-one-payload-per-joined-operation).** Use [8D.2](TODO-DONE.md#8d2-unify-graph-join-layout-calculations) as the predecessor and the [8C storage inventory](docs/vrx-storage.md#joined-recordings) for both layouts. Complete 8D.3–8D.4 before [9](#9-add-gpu-driven-rendering-incrementally). After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -18,16 +18,11 @@ Requires [8C](TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets), v
 
 **Target design.** Introduce private, header-only utilities under `vendor/vrx/src/core/` as each subsection needs them. Use only standard C facilities. Keep typed fields, indexing, counts, diagnostics, rollback and destruction with callers. The [test](vendor/vrx/tests/run.sh) and [graph audit](benchmarks/vrx/gpu/graph/current.sh) builds enumerate source directories explicitly.
 
-[8D.1 Share checked array growth and reservation](TODO-DONE.md#8d1-share-checked-array-growth-and-reservation) is verified. Reuse its [unchanged controls and reproduction commands](docs/benchmarks/arrays.md#reproduction) for comparisons with 8C. Keep the temporal fixtures in the regression suite.
+[8D.1 Share checked array growth and reservation](TODO-DONE.md#8d1-share-checked-array-growth-and-reservation) and [8D.2 Unify graph join layout calculations](TODO-DONE.md#8d2-unify-graph-join-layout-calculations) are verified. Reuse the [array](docs/benchmarks/arrays.md#reproduction) and [join](docs/benchmarks/joins.md#reproduction) controls for comparisons with 8C. Keep the temporal fixtures in the regression suite.
 
 Verify each subsection separately against its predecessor and the combined result against 8C. Repeat unchanged controls to measure variation, then alternate both run orders with identical inputs and physical work. Track cold and warm allocation counts, occupied and retained bytes after a peak, process CPU, completed FPS and latency tails. For 8D.1, 8D.2 and 8D.4 require unchanged storage policies, no additional allocations and no repeatable regression beyond control variation. For experiments, report measured benefits and costs even when retaining the control.
 
 **Done when** 8D.1–8D.4 pass the [shared checks](#implementation-and-verification-checklist) with equivalent commands, generated tables, images, buffers, diagnostics and retirement on both backends. Record the decision on [8D.5 and 8D.6](#8d5-and-8d6-conditional-container-experiments). Neither experiment blocks 9.
-
-### 8D.2 Unify graph join layout calculations
-
-- [ ] After 8D.1, use `core/layout.h` to derive aligned offsets and total bytes in one pass per [join layout](docs/vrx-storage.md#joined-recordings). Check alignment, multiplication and addition before reserving once. Bind views from those offsets after growth. Preserve column order, scratch reuse and clearing of active bytes.
-- [ ] Test empty and maximum counts, overflow, transient inputs, relocation, sealed retry and reuse after a peak. Verify [command and table equivalence](docs/benchmarks/reuse.md#counting-builds-and-checking-execution), [scratch bounds](docs/benchmarks/reuse.md#scratch-and-retained-capacity) and zero heap allocations inside [plan binding](docs/benchmarks/elements.md#binding). Count join growth separately.
 
 ### 8D.3 Evaluate one payload per joined operation
 

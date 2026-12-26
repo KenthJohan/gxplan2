@@ -50,6 +50,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 8B | [Persistent descriptions and incremental updates](benchmarks/elements.md) | [Binding](benchmarks/elements.md#binding), observable draws, allocator controls, sampled materials and [Flecs updates](benchmarks/elements.md#flecs-updates) |
 | 8C | [Temporal scheduling and frame budgets](benchmarks/temporal.md) | [Retained views](benchmarks/temporal.md#retained-views), shared minimap, deadlines, overload and [disabled controls](benchmarks/temporal.md#disabled-controls) |
 | 8D.1 | [Checked array growth and reservation](benchmarks/arrays.md) | Allocation failure, sealed retry, occupied and retained bytes after a peak, paired recording paths |
+| 8D.2 | [Graph join layouts](benchmarks/joins.md) | Aligned offsets, relocation on sealed retry, scratch bounds, join growth and plan binding allocations |
 
 ## Using saved samples
 

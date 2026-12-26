@@ -1,0 +1,183 @@
+portable backend, checked array growth, graph join layouts and sealed retry passed
+logical declarations passed
+graph dependencies and liveness passed
+reusable plans, lifetime intervals and revision ownership passed
+Temporal selection, request order, deadlines and retirement passed
+transient,sdl,1,1,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,sdl,1,1,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,sdl,1,1,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,1,1,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,sdl,1,1,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,sdl,1,1,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,sdl,1,1,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,sdl,1,1,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,sdl,1,1,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,1,1,1,0,128,16,33432,34456,34456,34456,2,9,0
+transient,sdl,1,1,1,1,64,16,33112,34136,34136,68592,2,9,0
+transient,sdl,1,1,1,2,256,16,34072,35096,35096,103688,2,9,0
+transient,sdl,1,1,1,3,256,32,34072,38168,5376,107400,5,6,0
+transient,sdl,1,1,1,4,64,16,33112,34136,0,107400,11,0,0
+transient,sdl,1,1,1,5,128,16,33432,35096,0,107400,11,0,0
+transient,sdl,1,1,1,6,64,16,33112,35096,1024,104328,10,1,0
+transient,sdl,1,1,1,7,128,16,33432,34456,640,104648,6,5,0
+transient,sdl,1,1,1,8,256,16,34072,35096,0,104648,11,0,0
+retained backend=sdl trial=1 changed=0
+retained backend=sdl trial=2 changed=40
+retained backend=sdl trial=3 changed=176
+temporal backend=sdl mode=1 frames=19 views=38 markers=19 partial=1
+transient,sdl,1,0,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,sdl,1,0,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,sdl,1,0,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,1,0,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,sdl,1,0,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,sdl,1,0,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,sdl,1,0,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,sdl,1,0,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,sdl,1,0,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,1,0,1,0,128,16,33432,34456,34456,34456,2,9,0
+transient,sdl,1,0,1,1,64,16,33112,34136,34136,68592,2,9,0
+transient,sdl,1,0,1,2,256,16,34072,35096,35096,103688,2,9,0
+transient,sdl,1,0,1,3,256,32,34072,38168,5376,107400,5,6,0
+transient,sdl,1,0,1,4,64,16,33112,34136,0,107400,11,0,0
+transient,sdl,1,0,1,5,128,16,33432,35096,0,107400,11,0,0
+transient,sdl,1,0,1,6,64,16,33112,35096,1024,104328,10,1,0
+transient,sdl,1,0,1,7,128,16,33432,34456,640,104648,6,5,0
+transient,sdl,1,0,1,8,256,16,34072,35096,0,104648,11,0,0
+retained backend=sdl trial=1 changed=0
+retained backend=sdl trial=2 changed=40
+retained backend=sdl trial=3 changed=176
+temporal backend=sdl mode=0 frames=19 views=38 markers=19 partial=1
+transient,vulkan,1,1,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,vulkan,1,1,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,vulkan,1,1,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,1,1,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,vulkan,1,1,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,vulkan,1,1,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,vulkan,1,1,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,vulkan,1,1,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,vulkan,1,1,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,1,1,1,0,128,16,33432,34456,34456,34456,2,9,1
+transient,vulkan,1,1,1,1,64,16,33112,34136,34136,68592,2,9,1
+transient,vulkan,1,1,1,2,256,16,34072,35096,35096,103688,2,9,1
+transient,vulkan,1,1,1,3,256,32,34072,38168,5376,107400,5,6,1
+transient,vulkan,1,1,1,4,64,16,33112,34136,0,107400,11,0,1
+transient,vulkan,1,1,1,5,128,16,33432,35096,0,107400,11,0,1
+transient,vulkan,1,1,1,6,64,16,33112,35096,1024,104328,10,1,1
+transient,vulkan,1,1,1,7,128,16,33432,34456,640,104648,6,5,1
+transient,vulkan,1,1,1,8,256,16,34072,35096,0,104648,11,0,1
+retained backend=vulkan trial=1 changed=0
+retained backend=vulkan trial=2 changed=40
+retained backend=vulkan trial=3 changed=176
+temporal backend=vulkan mode=1 frames=19 views=38 markers=19 partial=1
+transient,vulkan,1,0,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,vulkan,1,0,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,vulkan,1,0,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,1,0,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,vulkan,1,0,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,vulkan,1,0,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,vulkan,1,0,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,vulkan,1,0,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,vulkan,1,0,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,1,0,1,0,128,16,33432,34456,34456,34456,2,9,1
+transient,vulkan,1,0,1,1,64,16,33112,34136,34136,68592,2,9,1
+transient,vulkan,1,0,1,2,256,16,34072,35096,35096,103688,2,9,1
+transient,vulkan,1,0,1,3,256,32,34072,38168,5376,107400,5,6,1
+transient,vulkan,1,0,1,4,64,16,33112,34136,0,107400,11,0,1
+transient,vulkan,1,0,1,5,128,16,33432,35096,0,107400,11,0,1
+transient,vulkan,1,0,1,6,64,16,33112,35096,1024,104328,10,1,1
+transient,vulkan,1,0,1,7,128,16,33432,34456,640,104648,6,5,1
+transient,vulkan,1,0,1,8,256,16,34072,35096,0,104648,11,0,1
+retained backend=vulkan trial=1 changed=0
+retained backend=vulkan trial=2 changed=40
+retained backend=vulkan trial=3 changed=176
+temporal backend=vulkan mode=0 frames=19 views=38 markers=19 partial=1
+merged passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute and full images
+transient,sdl,0,1,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,sdl,0,1,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,sdl,0,1,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,0,1,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,sdl,0,1,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,sdl,0,1,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,sdl,0,1,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,sdl,0,1,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,sdl,0,1,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,0,1,1,0,128,16,33432,34456,34456,34456,2,9,0
+transient,sdl,0,1,1,1,64,16,33112,34136,34136,68592,2,9,0
+transient,sdl,0,1,1,2,256,16,34072,35096,35096,103688,2,9,0
+transient,sdl,0,1,1,3,256,32,34072,38168,5376,107400,5,6,0
+transient,sdl,0,1,1,4,64,16,33112,34136,0,107400,11,0,0
+transient,sdl,0,1,1,5,128,16,33432,35096,0,107400,11,0,0
+transient,sdl,0,1,1,6,64,16,33112,35096,1024,104328,10,1,0
+transient,sdl,0,1,1,7,128,16,33432,34456,640,104648,6,5,0
+transient,sdl,0,1,1,8,256,16,34072,35096,0,104648,11,0,0
+retained backend=sdl trial=1 changed=0
+retained backend=sdl trial=2 changed=40
+retained backend=sdl trial=3 changed=176
+temporal backend=sdl mode=1 frames=19 views=38 markers=19 partial=1
+transient,sdl,0,0,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,sdl,0,0,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,sdl,0,0,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,0,0,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,sdl,0,0,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,sdl,0,0,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,sdl,0,0,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,sdl,0,0,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,sdl,0,0,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,sdl,0,0,1,0,128,16,33432,34456,34456,34456,2,9,0
+transient,sdl,0,0,1,1,64,16,33112,34136,34136,68592,2,9,0
+transient,sdl,0,0,1,2,256,16,34072,35096,35096,103688,2,9,0
+transient,sdl,0,0,1,3,256,32,34072,38168,5376,107400,5,6,0
+transient,sdl,0,0,1,4,64,16,33112,34136,0,107400,11,0,0
+transient,sdl,0,0,1,5,128,16,33432,35096,0,107400,11,0,0
+transient,sdl,0,0,1,6,64,16,33112,35096,1024,104328,10,1,0
+transient,sdl,0,0,1,7,128,16,33432,34456,640,104648,6,5,0
+transient,sdl,0,0,1,8,256,16,34072,35096,0,104648,11,0,0
+retained backend=sdl trial=1 changed=0
+retained backend=sdl trial=2 changed=40
+retained backend=sdl trial=3 changed=176
+temporal backend=sdl mode=0 frames=19 views=38 markers=19 partial=1
+transient,vulkan,0,1,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,vulkan,0,1,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,vulkan,0,1,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,0,1,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,vulkan,0,1,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,vulkan,0,1,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,vulkan,0,1,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,vulkan,0,1,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,vulkan,0,1,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,0,1,1,0,128,16,33432,34456,34456,34456,2,9,1
+transient,vulkan,0,1,1,1,64,16,33112,34136,34136,68592,2,9,1
+transient,vulkan,0,1,1,2,256,16,34072,35096,35096,103688,2,9,1
+transient,vulkan,0,1,1,3,256,32,34072,38168,5376,107400,5,6,1
+transient,vulkan,0,1,1,4,64,16,33112,34136,0,107400,11,0,1
+transient,vulkan,0,1,1,5,128,16,33432,35096,0,107400,11,0,1
+transient,vulkan,0,1,1,6,64,16,33112,35096,1024,104328,10,1,1
+transient,vulkan,0,1,1,7,128,16,33432,34456,640,104648,6,5,1
+transient,vulkan,0,1,1,8,256,16,34072,35096,0,104648,11,0,1
+retained backend=vulkan trial=1 changed=0
+retained backend=vulkan trial=2 changed=40
+retained backend=vulkan trial=3 changed=176
+temporal backend=vulkan mode=1 frames=19 views=38 markers=19 partial=1
+transient,vulkan,0,0,0,0,128,16,33432,50968,50968,50968,0,11,0
+transient,vulkan,0,0,0,1,64,16,33112,50584,50584,101552,0,11,0
+transient,vulkan,0,0,0,2,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,0,0,0,3,256,32,34072,54808,54808,157128,0,11,0
+transient,vulkan,0,0,0,4,64,16,33112,50584,50584,157128,0,11,0
+transient,vulkan,0,0,0,5,128,16,33432,50968,50968,156360,0,11,0
+transient,vulkan,0,0,0,6,64,16,33112,50584,50584,152136,0,11,0
+transient,vulkan,0,0,0,7,128,16,33432,50968,50968,152520,0,11,0
+transient,vulkan,0,0,0,8,256,16,34072,51736,51736,153288,0,11,0
+transient,vulkan,0,0,1,0,128,16,33432,34456,34456,34456,2,9,1
+transient,vulkan,0,0,1,1,64,16,33112,34136,34136,68592,2,9,1
+transient,vulkan,0,0,1,2,256,16,34072,35096,35096,103688,2,9,1
+transient,vulkan,0,0,1,3,256,32,34072,38168,5376,107400,5,6,1
+transient,vulkan,0,0,1,4,64,16,33112,34136,0,107400,11,0,1
+transient,vulkan,0,0,1,5,128,16,33432,35096,0,107400,11,0,1
+transient,vulkan,0,0,1,6,64,16,33112,35096,1024,104328,10,1,1
+transient,vulkan,0,0,1,7,128,16,33432,34456,640,104648,6,5,1
+transient,vulkan,0,0,1,8,256,16,34072,35096,0,104648,11,0,1
+retained backend=vulkan trial=1 changed=0
+retained backend=vulkan trial=2 changed=40
+retained backend=vulkan trial=3 changed=176
+temporal backend=vulkan mode=0 frames=19 views=38 markers=19 partial=1
+separate passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute and full images

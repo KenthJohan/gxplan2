@@ -1,0 +1,42 @@
+VRX 8D.2, 2026-12-26, working tree following 88127d0
+Linux 7.3.0-23-generic, Ryzen 7 7800X3D, SDL 3.5.0, Vulkan 1.4.357
+RTX 5080, NVIDIA 620.73.04, X11. Radeon integrated graphics, RADV, offscreen.
+See docs/benchmarks/joins.md for controls, boundaries, comparisons and limitations.
+
+The initial Bake build selected GNU99, which did not provide max_align_t.
+The VRX package now uses GNU11 like the test and benchmark builds.
+Passed bake rebuild -r, bake rebuild benchmarks/flecs and bake run benchmarks/flecs -- check
+75 Flecs configurations, verified=524 crc=33caae33
+Passed bash examples/smoke.sh with all three rebuilds and 12 frames each on SDL GPU and Vulkan.
+Passed bash vendor/vrx/tests/run.sh --gpu on RTX including Vulkan lifetime and recovery.
+Passed --offscreen on Radeon and --placement on both, eight placement policies and both modes.
+Matched 144 transient rows, retained view differences of 0, 40 and 176 pixels, and temporal traces.
+Passed --portable with empty and synthetic maximum plan cases. The final --gpu suite includes these cases.
+Both revisions reject the default i386 ABI at the existing T1 and compiler reference size assertions.
+The 32-bit header arithmetic test passed on the host. With -m32 -malign-double GCC flagged the optional input offset.
+After making it a zero-count column the 32-bit portable fixture rejected the oversized plan before allocation.
+Both compile modes rejected failed growth on both paths and validated commands after forced relocation.
+Fresh joined 65,536 groups and rejected 65,537 without growing the block.
+
+Passed bash benchmarks/vrx/gpu/graph/current.sh on both sources and diff -qr on the outputs.
+Matched 52 fresh, 52 plan and 48 chain rows and all hashes against 8D.1 and 8C.
+Compared decompressed commands, references and tables with 7H.4, copy and compute traces with 7I, integration with 8.1.1.
+All 24 join and 42 array observations matched the preceding build. No worker or plan binding allocations.
+Passed graph paired.sh reuse and paired.py --reuse --memory on both builds with 76 matching rows.
+All 14 plan frame intervals allocated zero bytes. Fresh and plan cases also matched 8B.
+Passed bash benchmarks/run.sh --gpu twice per build, 32 CPU cases, 480000 matching pixels and 12 timestamps per run.
+Rebuilt and repeated the affected shared checks after the zero-count change. Graph audits and allocation results remained identical.
+External builds passed the placement test. Checked the pinned dependency revisions, Flecs source hash and seven shader hashes.
+
+Passed bash format.sh --check, git diff --check, public header and example include checks, shell syntax and Doxygen.
+GCC 15.3 and Clang 19 passed warnings-as-errors syntax checks including both probes, and pedantic C11 header checks.
+LeakSanitizer could not trace threads in the sandbox. Address, leak and undefined-behavior checks passed on the host with both compilers.
+Passed 2 graph and 18 external Python tests, strict mypy on temporal, graph, external and Flecs tools.
+Chrome rendered all 11 Mermaid architecture diagrams headlessly.
+
+Passed the unchanged graphs matrix and both paired comparisons. Matched 95,372 physical and verification records per run against 8C.
+Each full build covered 204 VRX and 22 sequential bgfx windows. The final VRX median changes were +0.33% FPS and -0.31% process CPU.
+Passed 76 recheck pairs and 88 focused pairs. Vulkan plan P95 fell 0.46% across 68 repeated pairs.
+SDL explicit automatic materials P50 rose 0.20% in eight fixed CPU pairs against 0.67% identical-binary variation.
+All 128 unrestricted and 256 fixed CPU pairs matched standard work. Median CPU changed by +0.21% and +0.14%.
+Verified fixed CPU CSV compression by decompression. All 17 external summaries reproduced byte for byte from the saved samples.

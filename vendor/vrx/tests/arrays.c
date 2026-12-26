@@ -1,4 +1,7 @@
 #include "../src/core/array.h"
+#include "../src/core/layout.h"
+#include "../src/recording/graph.h"
+#include "plan_inputs.h"
 #include "../src/backend/internal.h"
 #include "../src/compiler/plan.h"
 #include "../src/graph/internal.h"
@@ -7,18 +10,190 @@
 #include <string.h>
 
 /* Fail the named live allocation once, independently of other resizes. */
-static void    *reject;
-static unsigned calls;
-void           *__real_realloc(void *, size_t);
-void           *__wrap_realloc(void *old, size_t bytes)
+static void            *reject;
+static size_t           rejected_bytes;
+static vrx_recording_t *relocate;
+static unsigned         calls;
+void                   *__real_realloc(void *, size_t);
+void                   *__wrap_realloc(void *old, size_t bytes)
 {
 	++calls;
 	assert(bytes);
 	if (reject && old == reject) {
-		reject = NULL;
+		rejected_bytes = bytes;
+		reject         = NULL;
 		return NULL;
 	}
+	if (relocate && old == relocate->joined) {
+		assert(bytes > relocate->graph_capacity);
+		void *next = malloc(bytes);
+		assert(next && next != old);
+		memcpy(next, old, relocate->graph_capacity);
+		free(old);
+		relocate = NULL;
+		return next;
+	}
 	return __real_realloc(old, bytes);
+}
+
+static void layout(void)
+{
+	size_t bytes = 1, start = 0;
+	assert(VRX_LAYOUT_COLUMN(bytes, start, uint32_t, 0));
+	assert(start == _Alignof(uint32_t) && bytes == start);
+	assert(VRX_LAYOUT_COLUMN(bytes, start, uint32_t, 3));
+	assert(start == _Alignof(uint32_t) && bytes == start + 3 * sizeof(uint32_t));
+	bytes = 0;
+	assert(VRX_LAYOUT_COLUMN(bytes, start, unsigned char, SIZE_MAX) && !start && bytes == SIZE_MAX);
+	assert(!vrx_layout_append(&bytes, &start, 0, 1, 2)); /* Padding alone overflows. */
+	assert(!vrx_layout_append(&bytes, &start, 1, 1, 1));
+	assert(bytes == SIZE_MAX && !start);
+	bytes = 1;
+	assert(!vrx_layout_append(&bytes, &start, SIZE_MAX - 1, 1, 2));
+	assert(!vrx_layout_append(&bytes, &start, SIZE_MAX / 2 + 1, 2, 1));
+	assert(!vrx_layout_append(&bytes, &start, 1, 0, 1));
+	assert(!vrx_layout_append(&bytes, &start, 1, 1, 0));
+	assert(!vrx_layout_append(&bytes, &start, 1, 1, 3));
+	assert(!vrx_layout_append(&bytes, &start, 1, 1, 2 * _Alignof(max_align_t)));
+	assert(bytes == 1 && !start);
+}
+
+/* Exercise the actual declaration bound without running graph analysis
+ * on thousands of unrelated clears of the same target. */
+static void group_limit(vrx_backend_t *b)
+{
+	enum { LIMIT = 65536 };
+	vrx_frame_t f;
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){2, 1, 8 * 1024 * 1024}));
+	vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_recording_t   *r      = f.recording;
+	for (unsigned n = LIMIT; n <= LIMIT + 1; ++n) {
+		assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
+		for (unsigned i = 1; i <= n; ++i)
+			assert(vrx_graph_render(vrx_frame_encoder(&f, i % 2), &(vrx_graph_render_t){.id = i, .color.output = i}));
+		vrx_uploads_prepare(b->ring.uploads, true);
+		vrx_snapshot_t snapshot;
+		vrx_registry_resolve(b->resources, &snapshot);
+		vrx_compile_stats_t stats  = {0};
+		unsigned            before = calls;
+		bool                ok     = vrx_graph_join(r, NULL, NULL, 0, &snapshot, &stats);
+		if (n == LIMIT) {
+			assert(ok && calls == before + 1 && r->group_count == LIMIT);
+			assert(r->joined->desc.pass_count == LIMIT && r->joined->names[2 * LIMIT - 1].id == LIMIT);
+		} else {
+			assert(!ok && calls == before && !r->group_count);
+			assert(strstr(vrx_logical_error(), "graph declaration limit exceeded"));
+		}
+		assert(vrx_backend_cancel(b));
+	}
+	vrx_frame_fini(&f);
+}
+
+static vrx_execution_plan_t *draw_plan(void)
+{
+	const vrx_version_t       v[]    = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_image(2, 2, VRX_PRODUCED)};
+	const vrx_plan_buffer_t   rule   = {1, {0, 8, 4}, 0};
+	const vrx_access_t        read   = plan_read(1, VRX_ACCESS_VERTEX);
+	const vrx_attachment_t    color  = plan_color(0, 2);
+	const vrx_render_group_t  render = {.attachments = &color, .attachment_count = 1};
+	const vrx_work_t          work   = {.id = 3, .render = &render, .accesses = &read, .access_count = 1};
+	const vrx_logical_phase_t phase  = {1, VRX_PHASE_STRICT, &work.id, 1};
+	const vrx_logical_pass_t  pass   = {1, &phase, 1};
+	const vrx_root_t          root   = {VRX_ROOT_PRESENT, 2};
+	const vrx_root_set_t      set    = {&root, 1};
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = v, .version_count = 2, .buffers = &rule, .buffer_count = 1, .work = &work, .work_count = 1, .passes = &pass, .pass_count = 1, .choices = &set, .choice_count = 1});
+}
+
+static void plan_limits(vrx_backend_t *b)
+{
+	vrx_frame_t f;
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 1, 256}));
+	const vrx_root_set_t  empty = {0};
+	vrx_execution_plan_t *plan  = vrx_plan_compile(&(vrx_graph_definition_t){.choices = &empty, .choice_count = 1});
+	assert(plan && vrx_backend_begin(b) && vrx_frame_begin_plan(&f, b->resources, &b->ring, plan, 0, (vrx_texture_view_t){0}));
+	vrx_t2cmd_list_t list = {0};
+	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
+	vrx_recording_t *r = f.recording;
+	vrx_joined_t    *s = r->joined;
+	assert(r->graph_capacity == sizeof(*s) && (void *)s->operands == (void *)(s + 1));
+
+	/* Only size the maximum plan. Intercept growth before committing
+	 * storage or reading any of the synthetic declarations. */
+	vrx_logical_desc_t desc       = {.work_count = 65536, .version_count = UINT32_MAX};
+	vrx_logical_t      definition = {.desc = &desc};
+	vrx_snapshot_t     snapshot;
+	vrx_registry_resolve(b->resources, &snapshot);
+	vrx_uploads_prepare(b->ring.uploads, true);
+	reject = s;
+	assert(!vrx_graph_join(r, &definition, NULL, UINT32_MAX, &snapshot, &list.stats));
+#if SIZE_MAX > UINT32_MAX
+	assert(!reject && rejected_bytes > (size_t)UINT32_MAX * (sizeof(vrx_version_t) + sizeof(vrx_access_t)));
+	assert(strstr(vrx_logical_error(), "graph join allocation failed"));
+#else
+	assert(reject == s && strstr(vrx_logical_error(), "graph join layout overflow"));
+	reject = NULL;
+#endif
+	assert(r->joined == s && r->graph_capacity == sizeof(*s) && !s->desc.version_count);
+	assert(vrx_backend_cancel(b));
+	vrx_plan_release(plan);
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&f);
+}
+
+static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
+{
+	vrx_frame_t f;
+	assert(vrx_frame_init(&f, &(vrx_encoder_desc_t){1, 1, 256}));
+	vrx_recording_t      *r      = f.recording;
+	vrx_t2cmd_list_t      list   = {0};
+	vrx_texture_view_t    target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_execution_plan_t *plan   = reuse ? draw_plan() : NULL;
+	assert(!reuse || plan);
+	assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
+	assert(vrx_frame_compile(&f, &list, mode) && !list.head && r->graph_capacity == sizeof(vrx_joined_t));
+	assert(vrx_backend_cancel(b));
+
+	assert(vrx_backend_begin(b));
+	assert(reuse ? vrx_frame_begin_plan(&f, b->resources, &b->ring, plan, 0, target) : vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
+	vrx_encoder_t e = vrx_frame_encoder(&f, 0);
+	void         *v = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});
+	assert(v);
+	memset(v, 0, 24);
+	if (!reuse) {
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 3, .color.output = 2}));
+		assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 2));
+	}
+	assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 3, .vertices = 1}));
+	vrx_joined_t     *old    = r->joined;
+	vrx_frame_usage_t prefix = b->ring.uploads->used;
+	reject                   = old;
+	assert(!vrx_frame_compile(&f, &list, mode) && !reject && strstr(vrx_logical_error(), "graph join allocation failed"));
+	assert(r->joined == old && r->graph_capacity == sizeof(*old) && !old->desc.work_count);
+	assert(!list.head && !list.ring && b->ring.mapped_base && b->ring.uploads->state == VRX_SEALED);
+	assert(!memcmp(&prefix, &b->ring.uploads->used, sizeof(prefix)) && !vrx_graph_root(e, VRX_ROOT_PRESENT, 2));
+	relocate = r;
+	assert(vrx_frame_compile(&f, &list, mode) && !relocate && list.stats.emitted_draws == 1);
+	vrx_validated_frame_t checked;
+	assert(!vrx_validate_commands(b, &list, &checked));
+	vrx_joined_t *s    = r->joined;
+	size_t        peak = r->graph_capacity;
+	assert(s->renders->group.draw_count == 1 && s->arrays[0]->id == 1 && !s->arrays[1]);
+	const void *end = reuse ? (const void *)(s->operands + 1) : (const void *)(s->desc.roots + 1);
+	assert(end == (unsigned char *)s + peak);
+	assert(vrx_backend_cancel(b));
+
+	/* Only the header is active on the next empty join. */
+	memset(s, 0xa5, peak);
+	assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
+	assert(vrx_frame_compile(&f, &list, mode) && !list.head);
+	assert(r->joined == s && r->graph_capacity == peak && !s->desc.work_count && !s->desc.version_count);
+	for (size_t i = sizeof(*s); i < peak; ++i)
+		assert(((unsigned char *)s)[i] == 0xa5);
+	assert(vrx_backend_cancel(b));
+	if (plan)
+		vrx_plan_release(plan);
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&f);
 }
 
 static void limits(void)
@@ -165,6 +340,13 @@ static void snapshots(vrx_backend_t *b, vrx_compile_mode_t mode)
 
 void test_arrays(vrx_backend_t *b)
 {
+	layout();
+	group_limit(b);
+	plan_limits(b);
+	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+		join_retry(b, false, mode);
+		join_retry(b, true, mode);
+	}
 	limits();
 	links();
 	bindings(b);

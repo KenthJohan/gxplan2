@@ -74,11 +74,12 @@ bash benchmarks/vrx/gpu/graph/current.sh "$out/current"
 bash benchmarks/vrx/gpu/graph/run.sh "$out/control" "$out/build" control
 ```
 
-For 8D compare [array allocation and reuse](vrx/cpu/arrays.c) separately
-from [paired recording times](external/paired_graphs.py). The
-[reproduction commands](../docs/benchmarks/arrays.md#reproduction) use
-the same probes with both source trees and alternate uninstrumented builds
-within each timed case.
+For 8D measure [array reuse](vrx/cpu/arrays.c) and [join growth](vrx/cpu/joins.c)
+separately from [paired recording times](external/paired_graphs.py). The
+[array](../docs/benchmarks/arrays.md#reproduction) and
+[join](../docs/benchmarks/joins.md#reproduction) commands use the same
+probes with both source trees and alternate uninstrumented builds within
+each timed case.
 
 ## Temporal scheduling
 

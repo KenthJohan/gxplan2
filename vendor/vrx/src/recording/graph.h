@@ -44,8 +44,10 @@ typedef struct vrx_joined {
 	vrx_render_input_t *renders;
 	vrx_device_input_t *devices;
 	const vrx_input_t **arrays;
-	vrx_access_t       *operands;
-	vrx_name_t          names[]; /* Sorted work IDs followed by sorted version IDs. */
+	union {
+		vrx_name_t   *names;    /* Fresh: work IDs followed by version IDs. */
+		vrx_access_t *operands; /* Plan: alias indices, then group operands. */
+	};
 } vrx_joined_t;
 
 void          *vrx_reject(const char *reason);
