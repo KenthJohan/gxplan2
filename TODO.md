@@ -6,7 +6,7 @@ Worker recording order can vary. Establish legal order before optimizing. Preser
 
 **Next → [9. Add GPU-driven rendering incrementally](#9-add-gpu-driven-rendering-incrementally).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
-The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](#incremental-flecs-example), [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
+The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) is verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
 ## Architecture and module boundaries
 
@@ -68,11 +68,6 @@ Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptio
 - [ ] Separate tracking and extraction from directory and page copies, publication, retirement and changed-run traversal. Time per-view resolution separately from projection and packing. Against [8B](vendor/vrx/src/recording/elements.c), vary copy-on-write page size at fixed dirty destinations, then isolate batched handle lookup with identical generation and layout checks. Repeat in both orders without probes. Report process CPU, GPU time, completed FPS, latency tails and peak retained bytes by reader count.
 
 **Done when** the report identifies which costs dominate at each change rate and reader count. Adopt an optimization only if repeated frame gains justify CPU, memory and tail costs at equivalent outputs and lifetimes. Keep full rebuilding available.
-
-### Incremental Flecs example
-
-- [ ] Add one example in `examples/flecs_incremental` using the [public element API](vendor/vrx/include/vrx/vrx_elements.h). Show the previous revision of a mostly static scene beside the current one. Keep a stable handle across a Flecs table move, replace a material, delete an entity and reuse its slot with a new generation. Cancel an edit without changing the published table or handle mapping.
-- [ ] Display changed ranges separately from frame uploads. Toggle incremental extraction and full rebuilding with matching output for each view. Document controls and build commands. Extend [example smoke runs](examples/smoke.sh) to cover both modes on both backends. Keep correctness tests in `vendor/vrx/tests/` and timings in `benchmarks/`.
 
 ### Follow-up from 8D.3
 

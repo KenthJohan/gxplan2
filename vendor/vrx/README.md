@@ -221,6 +221,11 @@ fences govern GPU storage independently.
 
 ## Persistent render descriptions
 
+The [incremental Flecs example](../../examples/flecs_incremental/) uses
+two systems to draw saved poses and live tiles side by side. Each live
+entity carries its own element handle. The title separates the destination slots
+written by the last published edit from the bytes uploaded for both views.
+
 An optional [element table](include/vrx/vrx_elements.h) stores source asset
 keys and instance layouts in stable application-selected destination slots.
 Use revisioned, nonzero geometry, material and pipeline keys. Resolve them

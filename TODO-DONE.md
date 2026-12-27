@@ -4,6 +4,16 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## Incremental Flecs example
+
+Verified 2026-12-27 in the working tree following `bbdac85`. [Build and controls](examples/flecs_incremental/) · [Public element API](vendor/vrx/include/vrx/vrx_elements.h) · [Window comparisons](docs/data/vrx-flecs-incremental/views.csv) · [Shared checks](docs/data/vrx-flecs-incremental/checks.log)
+
+The [example](examples/flecs_incremental/) preserves the previous revision beside the current one through material replacement, a Flecs table move with a stable handle, deletion and reuse with a new generation. Cancelling a replacement preserves both tables and handle maps. The title separates published slot ranges from frame uploads. [Smoke runs](examples/smoke.sh) cover incremental extraction and full rebuilding on SDL GPU and native Vulkan. All 48 per-view image comparisons and 22 keyboard captures matched on RTX. Radeon coverage was offscreen placement only. No timing comparison was made.
+
+### Flecs systems for the incremental example
+
+Verified 2026-12-27 in the working tree following `bbdac85`. [Main](examples/flecs_incremental/src/main.c) owns the world, imports [Tiles](examples/flecs_incremental/src/Tiles.c) and [Vrx](examples/flecs_incremental/src/Vrx.c) and runs both draw systems through `ecs_progress`. Tiles runs with Flecs alone. Live entities carry their handles. Only the previous view needs a saved list of handles and poses. Removed `scene_init` and the entity array. Both RTX backends reproduced the original [70 windows and titles](docs/data/vrx-flecs-incremental/checks.log) on two repeats after one delayed SDL capture.
+
 ## 8D. Consolidate internal data structures
 
 Verified 2026-12-26 in the working tree following `b99f946`. [8C inventory](docs/vrx-storage.md) · [Combined comparison](docs/benchmarks/refcount.md#paired-recording) · [Shared checks](docs/benchmarks/refcount.md#shared-checks) · [Conditional experiments](docs/benchmarks/refcount.md#decision)

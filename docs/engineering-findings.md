@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8D.4 atomic reference counting**, reviewed 2026-12-26 in the working tree following `b99f946`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **8D.4 atomic reference counting** and the **incremental Flecs example**, reviewed 2026-12-27 in the working tree following `bbdac85`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -225,7 +225,11 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   10–11% clustered and 21–23% scattered. The [timed path](../benchmarks/external/elements.c)
   also published revisions, checked changed runs and resolved handles per view.
   An [incrementally updated cache](../benchmarks/flecs/src/Vrx.c) isolates
-  extraction for a current view. Older readers need preserved snapshots.
+  extraction for a current view. Older readers need preserved snapshots
+  of handles and pose alongside the table. The [two draw systems](../examples/flecs_incremental/README.md#how-flecs-draws-both-views)
+  read a saved snapshot and live components respectively. Adding a tag
+  rotated one tile with zero incremental description writes. Both modes
+  still [uploaded 15,840 B](data/vrx-flecs-incremental/views.csv) for 198 instances.
   At 1% scattered, pages of 64 fetched about 62 times the requested records.
   Keep exact destinations and a full rebuild control. Every matrix still
   uploads, so GPU table granularity remains open.

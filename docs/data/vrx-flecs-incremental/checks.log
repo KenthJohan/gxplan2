@@ -1,0 +1,65 @@
+Incremental Flecs example, 2026-12-27, working tree following bbdac85
+Linux x86-64, GCC 15.3, SDL 3.5.0, RTX 5080 driver 620.73.04, X11.
+Radeon RADV 26.2.4 covered offscreen placement only.
+
+Window comparison
+Use the four flecs_incremental runs from examples/smoke.sh. Each run
+starts a new process and advances the same five edits over 12 frames.
+For readback a separate GCC -O2 build linked the Bake debug libraries.
+A temporary linker probe captured the example's 1040 x 440 X11 client
+with XGetImage after each SDL_SetWindowTitle (400 ms first, then 130 ms).
+Split at x = 520. Compare each 520 x 440 BGRA view byte for byte with
+the other mode on that backend. Hash rows top to bottom without padding.
+views.csv records inclusive CPU runs and frame bytes from the titles.
+The generation is local to the run. robots.png reproduces SDL frame 1.
+
+All 48 view comparisons matched. Each new left view matched the preceding
+right view. The two sides differed for every pair. Cancellation kept both
+images, revisions, handle maps and table pointers. The scene_step probe
+also checked the Flecs table move, entity deletion, rejection of the old
+generation on reuse and unchanged handles for all surviving occupants.
+An SDL input probe sent Space, F, Right, Right, F, Right, Right, Right,
+Right, F, Right, Escape. All 11 paused captures per backend matched the
+corresponding automatic steps with no advance on F. An initial input
+probe overwrote the event type during initialization and was corrected.
+The CPU scene passed 2,000 alternating edits under GCC address, leak
+and undefined behavior sanitizers.
+
+Integration
+Passed bake rebuild -r, bake rebuild benchmarks/flecs and
+bake run benchmarks/flecs -- check (75 cases, verified=524 crc=33caae33).
+Passed bash examples/smoke.sh (four rebuilds, ten 12-frame runs).
+Passed bash vendor/vrx/tests/run.sh --gpu and --placement, also
+--placement with VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json.
+All three logs matched docs/data/vrx-8d/refcount/ byte for byte.
+Passed bash benchmarks/run.sh --gpu with 32 CPU cases, 480,000 equal
+pixels and 12 timestamp pairs. Work, transfers, peak and T2 bytes matched
+8D.4 standard/live-standard.csv. Input, draw and instance counts matched
+all 22 common rows of docs/data/vrx-baseline.csv. No renderer code changed.
+This example checks output and transfer sizes only.
+
+Passed bash format.sh --check, shell syntax, 20 Python tests, C placement
+buckets, strict mypy 2.5.0 by directory, Doxygen, installed header comparison,
+public includes, GCC and Clang 19 warnings as errors, pedantic C11 header
+consumers and Clang analysis of both example translation units.
+
+Flecs draw systems, 2026-12-27, same working tree and devices
+The standalone Tiles module created and queried a colored, tilted tile
+with Flecs alone. The Vrx module passed 2,000 alternating edits, checking
+the live components, retained poses, deletion, slot reuse and cancellation
+under address, leak and undefined behavior sanitizers. In the first build
+root deletion during ecs_fini triggered a removal outside an edit. Both
+observers now declare the VrxRender singleton in their queries. Flecs
+retires them before deleting the tiles at shutdown.
+
+Repeated the window runs above with a probe around ecs_progress. It
+checked each entity's VrxElement and Color against its published table.
+One SDL full-mode readback sequence showed earlier frames from step 6.
+Two repeats checked submission and matched all 70 original client images
+and titles byte for byte, including the 22 keyboard captures. The first
+waited for SDL GPU completion and used 400/200 ms delays. The second
+used the original 400/130 ms delays without an idle wait. Both reproduced
+views.csv exactly. The example itself uses ordinary frame submission.
+
+All integration checks above passed again, including all ten smoke runs
+and analysis of main.c, Tiles.c and Vrx.c. Renderer code is unchanged.
