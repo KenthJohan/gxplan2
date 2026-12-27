@@ -5,8 +5,19 @@ compiling them in a declared order and submitting them through SDL GPU or native
 
 ## Run an example
 
-Use Bake from the repository root with SDL3 and Vulkan development files.
-The native path requires Vulkan 1.3 and dynamic rendering. The Flecs examples need Flecs available to Bake.
+Run the examples from the repository root with Bake. The Flecs examples need Flecs available to Bake.
+The [`flecs_modules` example](examples/flecs_modules/src/main.c) depends only on Flecs. It imports the
+[Shapes module](examples/flecs_modules/src/Shapes.h), creates a canvas with a
+rectangle and a circle, and runs `ecs_progress` without opening a window.
+Press Ctrl+C to stop or pass `--frames N` to exit after N updates.
+
+```sh
+bake run examples/flecs_modules
+bake run examples/flecs_modules -- --frames 12
+```
+
+The rendering examples need SDL3 and Vulkan development files.
+The native path requires Vulkan 1.3 and dynamic rendering.
 
 ```sh
 bake run examples/triangle
@@ -28,7 +39,7 @@ inspect the graph and **V** to switch the presented color.
 [The two robots](examples/flecs_incremental/) show successive revisions of a
 Flecs scene. Press **F** to switch extraction modes and **Right** to step
 through material changes, table migration, slot reuse and cancellation.
-All examples use [shared rendering assets](support/rendering/).
+The four rendering examples use [shared rendering assets](support/rendering/).
 
 ## Build and verify
 
@@ -39,8 +50,8 @@ bash vendor/vrx/tests/run.sh --gpu
 bash format.sh --check
 ```
 
-The [smoke script](examples/smoke.sh) explicitly rebuilds all four examples
-and runs each for 12 frames on SDL GPU and native Vulkan. It exercises
+The [smoke script](examples/smoke.sh) rebuilds every example, runs `flecs_modules`
+for 12 updates and runs each rendering example for 12 frames on SDL GPU and native Vulkan. It exercises
 both extraction modes of the two-robot example on each backend.
 The [library](vendor/vrx/) includes its own CPU tests. For performance
 measurements, use [the benchmark runner](benchmarks/) and the

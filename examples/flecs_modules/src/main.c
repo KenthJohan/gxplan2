@@ -1,0 +1,51 @@
+#include "Shapes.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static long frame_limit(int argc, char **argv)
+{
+	if (argc == 1)
+		return 0;
+	if (argc != 3 || strcmp(argv[1], "--frames"))
+		return -1;
+
+	char *end;
+	errno       = 0;
+	long frames = strtol(argv[2], &end, 10);
+	return !errno && !*end && frames > 0 ? frames : -1;
+}
+
+int main(int argc, char **argv)
+{
+	long frames = frame_limit(argc, argv);
+	if (frames < 0) {
+		fprintf(stderr, "Usage: %s [--frames N]\n", argv[0]);
+		return 1;
+	}
+
+	ecs_world_t *world = ecs_init();
+	ECS_IMPORT(world, Shapes);
+
+	ecs_entity_t canvas = ecs_new(world);
+	ecs_set(world, canvas, Canvas, {.width = 800, .height = 600});
+
+	ecs_entity_t rectangle = ecs_entity(world, {.parent = canvas});
+	ecs_set(world, rectangle, Position2, {.x = 200, .y = 300});
+	ecs_set(world, rectangle, Rectangle, {.width = 160, .height = 100});
+	ecs_set(world, rectangle, Color, {.r = 0.2f, .g = 0.5f, .b = 1.0f, .a = 1.0f});
+
+	ecs_entity_t circle = ecs_entity(world, {.parent = canvas});
+	ecs_set(world, circle, Position2, {.x = 600, .y = 300});
+	ecs_set(world, circle, Circle, {.radius = 60});
+	ecs_set(world, circle, Color, {.r = 1.0f, .g = 0.5f, .b = 0.2f, .a = 1.0f});
+
+	ecs_set_target_fps(world, 60);
+	while (ecs_progress(world, 0)) {
+		if (frames > 0 && --frames == 0)
+			break;
+	}
+
+	return ecs_fini(world);
+}

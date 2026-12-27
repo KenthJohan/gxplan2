@@ -1,0 +1,26 @@
+{
+    "id": "flecs_modules",
+    "type": "application",
+    "value": {
+        "language": "c",
+        "use": ["flecs"],
+        "public": false
+    },
+    "lang.c": {
+        "c-standard": "gnu11",
+        "defines": ["_FORTIFY_SOURCE=2"],
+        "lib": ["flecs"],
+        "cflags": [
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wwrite-strings",
+            "-ftrapv",
+            "-fstack-clash-protection",
+            "-fstack-protector-strong",
+            "-Wl,-z,defs",
+            "-Wl,-z,now",
+            "-Wl,-z,relro"
+        ]
+    }
+}

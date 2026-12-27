@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+bake rebuild examples/flecs_modules
+bake run examples/flecs_modules -- --frames 12
+
 for project in examples/triangle examples/flecs_instancing examples/flecs_render_graph examples/flecs_incremental; do
     bake rebuild "$project"
     bake run "$project" -- --frames 12
