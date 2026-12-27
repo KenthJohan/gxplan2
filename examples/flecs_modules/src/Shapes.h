@@ -3,10 +3,6 @@
 #include <flecs.h>
 
 typedef struct {
-	float width, height;
-} Canvas;
-
-typedef struct {
 	float x, y;
 } Position2;
 
@@ -22,7 +18,6 @@ typedef struct {
 	float radius;
 } Circle;
 
-extern ECS_COMPONENT_DECLARE(Canvas);
 extern ECS_COMPONENT_DECLARE(Position2);
 extern ECS_COMPONENT_DECLARE(Color);
 extern ECS_COMPONENT_DECLARE(Rectangle);

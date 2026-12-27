@@ -1,4 +1,5 @@
 #include "Shapes.h"
+#include "Surfaces.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,16 +28,22 @@ int main(int argc, char **argv)
 
 	ecs_world_t *world = ecs_init();
 	ECS_IMPORT(world, Shapes);
+	ECS_IMPORT(world, Surfaces);
 
-	ecs_entity_t canvas = ecs_new(world);
-	ecs_set(world, canvas, Canvas, {.width = 800, .height = 600});
+	ecs_entity_t window = ecs_new(world);
+	ecs_set(world, window, Window, {.width = 960, .height = 720});
 
-	ecs_entity_t rectangle = ecs_entity(world, {.parent = canvas});
+	ecs_entity_t view = ecs_entity(world, {.parent = window});
+	ecs_set(world, view, Viewport, {.x = 80, .y = 60, .width = 800, .height = 600});
+	ecs_set(world, view, Camera2, {.zoom = 1.0f});
+	ecs_set(world, view, Position2, {.x = 400, .y = 300});
+
+	ecs_entity_t rectangle = ecs_entity(world, {.parent = view});
 	ecs_set(world, rectangle, Position2, {.x = 200, .y = 300});
 	ecs_set(world, rectangle, Rectangle, {.width = 160, .height = 100});
 	ecs_set(world, rectangle, Color, {.r = 0.2f, .g = 0.5f, .b = 1.0f, .a = 1.0f});
 
-	ecs_entity_t circle = ecs_entity(world, {.parent = canvas});
+	ecs_entity_t circle = ecs_entity(world, {.parent = view});
 	ecs_set(world, circle, Position2, {.x = 600, .y = 300});
 	ecs_set(world, circle, Circle, {.radius = 60});
 	ecs_set(world, circle, Color, {.r = 1.0f, .g = 0.5f, .b = 0.2f, .a = 1.0f});
