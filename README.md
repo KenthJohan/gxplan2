@@ -6,12 +6,16 @@ compiling them in a declared order and submitting them through SDL GPU or native
 ## Run an example
 
 Run the examples from the repository root with Bake. The Flecs examples need Flecs available to Bake.
-The [`flecs_modules` example](examples/flecs_modules/src/main.c) depends only on Flecs.
-It imports [Shapes](examples/flecs_modules/src/Shapes.h) and
-[Surfaces](examples/flecs_modules/src/Surfaces.h). A single view entity combines
-`Viewport`, `Camera2` and `Position2` under a `Window` entity. The rectangle and
-circle are children of the view. The example runs `ecs_progress` without opening a window.
-Press Ctrl+C to stop or pass `--frames N` to exit after N updates.
+The [`flecs_modules` example](examples/flecs_modules/src/main.c) needs Flecs and SDL3.
+[Shapes](examples/flecs_modules/src/Shapes.h) and [Surfaces](examples/flecs_modules/src/Surfaces.h)
+define the scene using Flecs alone. One view entity combines `Viewport`, `Camera2`
+and `Position2` under a `Window` entity. The rectangle and circle are children of the view.
+
+During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
+one native window for each `Window` entity at its requested size and attaches
+`SdlWindow` to that entity. The window opens without rendering the shapes.
+Closing it removes `Window` and releases its native window. Close the last window
+to quit or pass `--frames N` to exit after N updates.
 
 ```sh
 bake run examples/flecs_modules

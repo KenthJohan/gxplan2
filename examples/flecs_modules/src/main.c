@@ -1,5 +1,6 @@
 #include "Shapes.h"
 #include "Surfaces.h"
+#include "Sdl.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@ int main(int argc, char **argv)
 	ecs_world_t *world = ecs_init();
 	ECS_IMPORT(world, Shapes);
 	ECS_IMPORT(world, Surfaces);
+	ECS_IMPORT(world, Sdl);
 
 	ecs_entity_t window = ecs_new(world);
 	ecs_set(world, window, Window, {.width = 960, .height = 720});
@@ -54,5 +56,6 @@ int main(int argc, char **argv)
 			break;
 	}
 
-	return ecs_fini(world);
+	bool failed = ecs_singleton_has(world, SdlFailed);
+	return ecs_fini(world) || failed;
 }
