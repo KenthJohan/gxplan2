@@ -18,7 +18,7 @@ stays separate so the same projection works anywhere on the target.
 The camera is active while it has a `Position2`, positive viewport dimensions
 and positive zoom.
 
-The group and both shapes opt in to `WorldTransform3`. Spatials combines their
+The group, three rectangles and three circles opt in to `WorldTransform3`. Spatials combines their
 relative positions parent-first in the same phase. Moving the camera leaves
 the shapes' world coordinates unchanged.
 
@@ -28,7 +28,7 @@ one native window for each `Window` entity at its requested size and attaches
 During `EcsOnStore`, `DrawRectangles` finds the nearest camera and target up
 the hierarchy, including through nested groups. It prints the target, camera
 settings and view-projection matrix once per Flecs batch, followed by each
-rectangle's path, size, color and world matrix. The circle is excluded and the window stays blank.
+rectangle's path, size, color and world matrix. The circles are excluded and the window stays blank.
 Closing it removes `Window` and releases its native window. Close the last window
 to quit or pass `--frames N` to exit after N updates.
 

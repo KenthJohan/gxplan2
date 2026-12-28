@@ -21,6 +21,15 @@ static long frame_limit(int argc, char **argv)
 	return !errno && !*end && frames > 0 ? frames : -1;
 }
 
+static ecs_entity_t create_shape(ecs_world_t *world, ecs_entity_t group, const char *name, Position2 position, Color color)
+{
+	ecs_entity_t entity = ecs_entity(world, {.name = name, .parent = group});
+	ecs_set_ptr(world, entity, Position2, &position);
+	ecs_add(world, entity, WorldTransform3);
+	ecs_set_ptr(world, entity, Color, &color);
+	return entity;
+}
+
 int main(int argc, char **argv)
 {
 	long frames = frame_limit(argc, argv);
@@ -43,17 +52,23 @@ int main(int argc, char **argv)
 	ecs_set(world, group, Position2, {.x = 400, .y = 300});
 	ecs_add(world, group, WorldTransform3);
 
-	ecs_entity_t rectangle = ecs_entity(world, {.name = "Rectangle", .parent = group});
-	ecs_set(world, rectangle, Position2, {.x = -200, .y = 0});
-	ecs_add(world, rectangle, WorldTransform3);
+	ecs_entity_t rectangle = create_shape(world, group, "Rectangle", (Position2){-200, 0}, (Color){0.2f, 0.5f, 1.0f, 1.0f});
 	ecs_set(world, rectangle, Rectangle, {.width = 160, .height = 100});
-	ecs_set(world, rectangle, Color, {.r = 0.2f, .g = 0.5f, .b = 1.0f, .a = 1.0f});
 
-	ecs_entity_t circle = ecs_entity(world, {.name = "Circle", .parent = group});
-	ecs_set(world, circle, Position2, {.x = 200, .y = 0});
-	ecs_add(world, circle, WorldTransform3);
+	ecs_entity_t wide = create_shape(world, group, "WideRectangle", (Position2){200, -180}, (Color){0.1f, 0.8f, 0.6f, 1.0f});
+	ecs_set(world, wide, Rectangle, {.width = 220, .height = 70});
+
+	ecs_entity_t tall = create_shape(world, group, "TallRectangle", (Position2){200, 180}, (Color){0.7f, 0.3f, 0.9f, 1.0f});
+	ecs_set(world, tall, Rectangle, {.width = 90, .height = 150});
+
+	ecs_entity_t circle = create_shape(world, group, "Circle", (Position2){200, 0}, (Color){1.0f, 0.5f, 0.2f, 1.0f});
 	ecs_set(world, circle, Circle, {.radius = 60});
-	ecs_set(world, circle, Color, {.r = 1.0f, .g = 0.5f, .b = 0.2f, .a = 1.0f});
+
+	ecs_entity_t small = create_shape(world, group, "SmallCircle", (Position2){-200, -180}, (Color){1.0f, 0.8f, 0.2f, 1.0f});
+	ecs_set(world, small, Circle, {.radius = 40});
+
+	ecs_entity_t large = create_shape(world, group, "LargeCircle", (Position2){-200, 180}, (Color){0.9f, 0.2f, 0.3f, 1.0f});
+	ecs_set(world, large, Circle, {.radius = 80});
 
 	ecs_set_target_fps(world, 60);
 	while (ecs_progress(world, 0)) {
