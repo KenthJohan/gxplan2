@@ -3,10 +3,6 @@
 #include <flecs.h>
 
 typedef struct {
-	float x, y;
-} Position2;
-
-typedef struct {
 	float r, g, b, a; // Each channel ranges from 0 to 1.
 } Color;
 
@@ -18,7 +14,6 @@ typedef struct {
 	float radius;
 } Circle;
 
-extern ECS_COMPONENT_DECLARE(Position2);
 extern ECS_COMPONENT_DECLARE(Color);
 extern ECS_COMPONENT_DECLARE(Rectangle);
 extern ECS_COMPONENT_DECLARE(Circle);

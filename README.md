@@ -7,9 +7,12 @@ compiling them in a declared order and submitting them through SDL GPU or native
 
 Run the examples from the repository root with Bake. The Flecs examples need Flecs available to Bake.
 The [`flecs_modules` example](examples/flecs_modules/src/main.c) needs Flecs and SDL3.
-[Shapes](examples/flecs_modules/src/Shapes.h) and [Surfaces](examples/flecs_modules/src/Surfaces.h)
-define the scene using Flecs alone. One view entity combines `Viewport`, `Camera2`
-and `Position2` under a `Window` entity. The rectangle and circle are children of the view.
+[Spatials](examples/flecs_modules/src/Spatials.h), [Shapes](examples/flecs_modules/src/Shapes.h)
+and [Surfaces](examples/flecs_modules/src/Surfaces.h) define the scene using Flecs alone.
+Set `Position2` relative to the parent. Spatials adds `WorldTransform3` automatically
+and computes its 3×3 matrix parent-first during `EcsPostUpdate`.
+The camera and a group of shapes are siblings under the window. Moving the group
+moves both shapes without moving the camera.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
