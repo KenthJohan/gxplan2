@@ -3,6 +3,7 @@
 layout(location = 0) in vec2 position;
 layout(location = 0) out vec2 view_position;
 layout(location = 1) out vec4 color;
+layout(location = 2) out vec4 bounds; // Local position and half size.
 
 struct Rectangle {
     vec4 basis;
@@ -26,7 +27,8 @@ void main() {
     uint byte_offset = indices[base + uint(gl_InstanceIndex)].x;
     Rectangle rect = rectangles[byte_offset / 64u];
     mat2 basis = mat2(rect.basis.xy, rect.basis.zw);
-    view_position = rect.center + basis * (position * rect.size);
+    bounds = vec4(position * rect.size, 0.5 * rect.size);
+    view_position = rect.center + basis * bounds.xy;
     gl_Position = vec4(view_position * rect.viewport.xy + rect.viewport.zw, 0.0, 1.0);
     color = rect.color;
 }

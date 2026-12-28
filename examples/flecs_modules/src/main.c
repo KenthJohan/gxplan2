@@ -2,6 +2,7 @@
 #include "Spatials.h"
 #include "Shapes.h"
 #include "Surfaces.h"
+#include "Rendering.h"
 #include "Sdl.h"
 #include "Vrx.h"
 #include <errno.h>
@@ -9,17 +10,54 @@
 #include <stdlib.h>
 #include <string.h>
 
-static long frame_limit(int argc, char **argv)
-{
-	if (argc == 1)
-		return 0;
-	if (argc != 3 || strcmp(argv[1], "--frames"))
-		return -1;
+typedef struct {
+	long        frames;
+	const char *main_profile;
+	const char *second_profile;
+	bool        compare;
+} Options;
 
-	char *end;
-	errno       = 0;
-	long frames = strtol(argv[2], &end, 10);
-	return !errno && !*end && frames > 0 ? frames : -1;
+static bool parse_options(int argc, char **argv, Options *options)
+{
+	for (int i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--frames") && i + 1 < argc && !options->frames) {
+			char *end;
+			errno           = 0;
+			options->frames = strtol(argv[++i], &end, 10);
+			if (errno || *end || options->frames <= 0)
+				return false;
+		} else if (!strcmp(argv[i], "--compare") && i + 2 < argc && !options->compare) {
+			options->compare        = true;
+			options->main_profile   = argv[++i];
+			options->second_profile = argv[++i];
+		} else {
+			return false;
+		}
+	}
+	return true;
+}
+
+static ecs_entity_t create_profiles(ecs_world_t *world)
+{
+	ecs_entity_t profiles = ecs_entity(world, {.name = "Profiles"});
+	ecs_entity_t standard = ecs_entity(world, {.name = "Standard", .parent = profiles});
+	ecs_set_pair(world, standard, DrawWith, ecs_id(Rectangle), {.technique = QuadRectangle});
+	ecs_set_pair(world, standard, DrawWith, ecs_id(Circle), {.technique = SdfCircle});
+
+	ecs_entity_t rounded = ecs_entity(world, {.name = "Rounded", .parent = profiles});
+	ecs_add_pair(world, rounded, EcsIsA, standard);
+	ecs_set_pair(world, rounded, DrawWith, ecs_id(Rectangle), {.technique = SdfRectangle});
+	return profiles;
+}
+
+static ecs_entity_t select_profile(ecs_world_t *world, ecs_entity_t profiles, const char *name)
+{
+	ecs_entity_t profile = ecs_lookup_child(world, profiles, name);
+	if (!profile) {
+		fprintf(stderr, "Unknown rendering profile '%s'\n", name);
+		return 0;
+	}
+	return vrx_validate_profile(world, profile) ? profile : 0;
 }
 
 static ecs_entity_t create_shape(ecs_world_t *world, ecs_entity_t group, const char *name, Position2 position, Color color)
@@ -31,13 +69,16 @@ static ecs_entity_t create_shape(ecs_world_t *world, ecs_entity_t group, const c
 	return entity;
 }
 
-static void create_view(ecs_world_t *world, ecs_entity_t scene, const char *title, float zoom)
+static void create_view(ecs_world_t *world, ecs_entity_t scene, ecs_entity_t profile, const char *view, float zoom)
 {
+	char title[128];
+	snprintf(title, sizeof(title), "Flecs modules - %s (%s)", view, ecs_get_name(world, profile));
 	ecs_entity_t window = ecs_entity(world, {.name = title});
 	ecs_set(world, window, Window, {.width = 960, .height = 720});
 
 	ecs_entity_t camera = ecs_entity(world, {.name = "Camera", .parent = window});
 	ecs_add_pair(world, camera, Views, scene);
+	ecs_add_pair(world, camera, RenderProfile, profile);
 	ecs_set(world, camera, Camera2, {.viewport = {.x = 80, .y = 60, .width = 800, .height = 600}, .zoom = zoom});
 	ecs_set(world, camera, Position2, {.x = 400, .y = 300});
 }
@@ -73,22 +114,30 @@ static ecs_entity_t create_scene(ecs_world_t *world, const char *name)
 
 int main(int argc, char **argv)
 {
-	long frames = frame_limit(argc, argv);
-	if (frames < 0) {
-		fprintf(stderr, "Usage: %s [--frames N]\n", argv[0]);
+	Options options = {.main_profile = "Standard", .second_profile = "Rounded"};
+	if (!parse_options(argc, argv, &options)) {
+		fprintf(stderr, "Usage: %s [--compare PROFILE_A PROFILE_B] [--frames N]\n", argv[0]);
 		return 1;
 	}
 
 	ecs_world_t *world = ecs_init();
 	ECS_IMPORT(world, Vrx);
 
+	ecs_entity_t profiles = create_profiles(world);
+	ecs_entity_t first    = select_profile(world, profiles, options.main_profile);
+	ecs_entity_t second   = select_profile(world, profiles, options.second_profile);
+	if (!first || !second) {
+		ecs_fini(world);
+		return 1;
+	}
+
 	ecs_entity_t scene = create_scene(world, "MainScene");
-	create_view(world, scene, "Flecs modules", 1.0f);
-	create_view(world, scene, "Flecs modules - overview", 0.65f);
+	create_view(world, scene, first, "main", 1.0f);
+	create_view(world, scene, second, options.compare ? "comparison" : "overview", options.compare ? 1.0f : 0.65f);
 
 	ecs_set_target_fps(world, 60);
 	while (ecs_progress(world, 0)) {
-		if (frames > 0 && --frames == 0)
+		if (options.frames > 0 && --options.frames == 0)
 			break;
 	}
 

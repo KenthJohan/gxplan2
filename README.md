@@ -9,8 +9,9 @@ Run the examples from the repository root with Bake. The Flecs examples need Fle
 The [`flecs_modules` example](examples/flecs_modules/src/main.c) uses Flecs and
 the VRX SDL GPU backend.
 [Scenes](examples/flecs_modules/src/Scenes.h), [Spatials](examples/flecs_modules/src/Spatials.h),
-[Shapes](examples/flecs_modules/src/Shapes.h) and [Surfaces](examples/flecs_modules/src/Surfaces.h)
-define the scene and its views using Flecs alone.
+[Shapes](examples/flecs_modules/src/Shapes.h), [Surfaces](examples/flecs_modules/src/Surfaces.h)
+and [Rendering](examples/flecs_modules/src/Rendering.h) define the scene, views
+and rendering profiles using Flecs alone.
 The [Vrx module](examples/flecs_modules/src/Vrx.c) imports the scene modules and SDL.
 During `EcsPostUpdate`, [Surfaces](examples/flecs_modules/src/Surfaces.c) computes
 `Camera2.view_projection` once per camera from its `Position2`, rotation, zoom
@@ -33,20 +34,45 @@ moves its shapes with it. The group, three rectangles and three circles opt in
 to `WorldTransform3`. Spatials combines their relative positions parent-first
 once per update, so moving the group affects both views.
 
+The main camera uses the `Standard` profile. The overview uses `Rounded`.
+Pass `--compare Standard Rounded` for two views at the same zoom. Swap the
+names to swap techniques or use the same name twice to compare identical views.
+
+| Profile | Rectangle | Circle |
+|---|---|---|
+| `Standard` | Solid quad | Signed distance field (SDF) |
+| `Rounded` | Rounded corners using an SDF | Inherited from `Standard` |
+
+Each camera selects one profile with `(RenderProfile, profile)`. Each
+`(DrawWith, shape)` pair on a profile names a technique entity. Flecs shares
+inherited mappings until the derived profile overrides them. The example
+checks the selected profiles for missing or incompatible techniques at startup.
+
+To try a third profile, add these lines before `return profiles` in
+[`create_profiles`](examples/flecs_modules/src/main.c). Run with
+`--compare Square Standard` to check that both views look identical.
+
+```c
+ecs_entity_t square = ecs_entity(world, {.name = "Square", .parent = profiles});
+ecs_add_pair(world, square, EcsIsA, rounded);
+ecs_set_pair(world, square, DrawWith, ecs_id(Rectangle), {.technique = QuadRectangle});
+```
+
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
 `SdlWindow` to that entity. The two windows [share one renderer](vendor/vrx/README.md#recording-across-windows),
-rectangle mesh, material and pipeline. Each `VrxTarget` holds its own window handle.
+quad mesh, material and technique pipelines. Each `VrxTarget` holds its own window handle.
 `BeginFrame` gathers the windows and declares one pass per target.
-`DrawRectangles` matches rectangles and cameras in one query.
+`DrawRectangles` and `DrawCircles` each use one query.
 `Scene(up, $scene)` binds the nearest scene root and `Views($camera, $scene)`
-selects cameras viewing that root. Rectangles without a scene ancestor are skipped.
+selects cameras viewing that root. Shapes without a scene ancestor are skipped.
+Each query reads the camera profile's `DrawWith` pair for its shape.
 For each camera with a valid projection and a live target on an ancestor,
-it projects the shared world transforms and records the rectangles in the
-target's pass. The [rectangle shaders](support/rendering/README.md) clip each shape
+the system projects the shared world transforms and records the shapes in the
+target's pass. The [shape shaders](support/rendering/README.md) clip each shape
 to the camera's viewport. Each pass draws lower Flecs entity numbers first,
 independently of query order. `EndFrame` compiles once and presents both
-views. Circles remain in the scene for a later step.
+views.
 
 Closing either window releases its target before SDL destroys the native window.
 The remaining window keeps using the same renderer.
@@ -54,6 +80,7 @@ Close the last window to quit or pass `--frames N` to exit after N updates.
 
 ```sh
 bake run examples/flecs_modules
+bake run examples/flecs_modules -- --compare Standard Rounded
 bake run examples/flecs_modules -- --frames 12
 ```
 

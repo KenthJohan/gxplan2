@@ -3,6 +3,7 @@
 #include "Spatials.h"
 #include "Shapes.h"
 #include "Surfaces.h"
+#include "Rendering.h"
 #include "Sdl.h"
 #include "../../../support/rendering/rectangle.h"
 #include <stdio.h>
@@ -11,7 +12,6 @@
 typedef struct {
 	vrx_renderer_t       *renderer;
 	vrx_geometry_t        rectangle;
-	vrx_pipeline_handle_t pipeline;
 	vrx_material_handle_t material;
 
 	vrx_encoder_t encoder;
@@ -24,9 +24,45 @@ typedef struct {
 	int                 width, height;
 } VrxTarget;
 
+typedef struct {
+	ecs_entity_t          shape;
+	rectangle_fragment_t  fragment;
+	vrx_pipeline_handle_t pipeline;
+} VrxTechnique;
+
 static ECS_COMPONENT_DECLARE(VrxRenderer);
 static ECS_COMPONENT_DECLARE(VrxTarget);
+static ECS_COMPONENT_DECLARE(VrxTechnique);
 ECS_TAG_DECLARE(VrxFailed);
+
+ecs_entity_t QuadRectangle;
+ecs_entity_t SdfRectangle;
+ecs_entity_t SdfCircle;
+
+static ecs_entity_t define_technique(ecs_world_t *world, const char *name, ecs_entity_t shape, rectangle_fragment_t fragment)
+{
+	ecs_entity_t technique = ecs_entity(world, {.name = name});
+	ecs_set(world, technique, VrxTechnique, {.shape = shape, .fragment = fragment});
+	return technique;
+}
+
+bool vrx_validate_profile(const ecs_world_t *world, ecs_entity_t profile)
+{
+	const ecs_entity_t shapes[] = {ecs_id(Rectangle), ecs_id(Circle)};
+	for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+		const DrawWith *mapping = ecs_get_pair(world, profile, DrawWith, shapes[i]);
+		if (!mapping) {
+			fprintf(stderr, "Profile '%s' lacks a DrawWith mapping for %s\n", ecs_get_name(world, profile), ecs_get_name(world, shapes[i]));
+			return false;
+		}
+		const VrxTechnique *technique = ecs_is_valid(world, mapping->technique) ? ecs_get(world, mapping->technique, VrxTechnique) : NULL;
+		if (!technique || technique->shape != shapes[i]) {
+			fprintf(stderr, "Profile '%s' has an incompatible technique for %s\n", ecs_get_name(world, profile), ecs_get_name(world, shapes[i]));
+			return false;
+		}
+	}
+	return true;
+}
 
 static void fail(ecs_iter_t *it, const char *reason)
 {
@@ -53,7 +89,7 @@ static ECS_DTOR(VrxRenderer, state, {
 	destroy_renderer(state);
 })
 
-static bool register_window(VrxRenderer *state, SDL_Window *window, vrx_target_handle_t *out)
+static bool register_window(ecs_world_t *world, VrxRenderer *state, SDL_Window *window, vrx_target_handle_t *out)
 {
 	if (state->renderer)
 		return vrx_sdlgpu_register_window(state->renderer, window, out);
@@ -62,9 +98,22 @@ static bool register_window(VrxRenderer *state, SDL_Window *window, vrx_target_h
 	if (!state->renderer)
 		return false;
 	*out = vrx_renderer_default_target(state->renderer);
-	return rectangle_mesh(state->renderer, &state->rectangle) &&
-	       rectangle_pipeline(state->renderer, window, &state->pipeline) &&
-	       vrx_sdlgpu_material(state->renderer, &(vrx_sdlgpu_material_t){0}, &state->material);
+	if (!rectangle_mesh(state->renderer, &state->rectangle) ||
+	    !vrx_sdlgpu_material(state->renderer, &(vrx_sdlgpu_material_t){0}, &state->material))
+		return false;
+
+	// All windows share the first target's format and renderer-owned pipelines.
+	ecs_iter_t it = ecs_each(world, VrxTechnique);
+	while (ecs_each_next(&it)) {
+		VrxTechnique *techniques = ecs_field(&it, VrxTechnique, 0);
+		for (int i = 0; i < it.count; i++) {
+			if (!rectangle_pipeline(state->renderer, window, techniques[i].fragment, &techniques[i].pipeline)) {
+				ecs_iter_fini(&it);
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 static void CreateTargets(ecs_iter_t *it)
@@ -73,7 +122,7 @@ static void CreateTargets(ecs_iter_t *it)
 	VrxRenderer     *state   = ecs_field(it, VrxRenderer, 2);
 	for (int i = 0; i < it->count; i++) {
 		VrxTarget target = {0};
-		bool      ok     = register_window(state, windows[i].handle, &target.handle);
+		bool      ok     = register_window(it->stage, state, windows[i].handle, &target.handle);
 		// The initial claim also needs releasing if shared asset creation fails.
 		if (target.handle.id)
 			*ecs_emplace(it->stage, it->entities[i], VrxTarget, NULL) = target;
@@ -175,47 +224,88 @@ const WorldTransform3 *world, Rectangle rectangle, Color color)
 	.viewport = viewport};
 }
 
-static bool record_rectangle(const VrxRenderer *state, uint32_t pass, const vrx_gring_slice_t *slice, int index, ecs_entity_t entity)
+// One allocation and technique lookup per matched table and camera.
+typedef struct {
+	VrxRenderer           *state;
+	const Camera2         *camera;
+	const Color           *colors;
+	const WorldTransform3 *transforms;
+	rectangle_viewport_t   viewport;
+	vrx_render_draw_t      draw;
+	vrx_gring_slice_t      slice;
+} QuadBatch;
+
+static bool begin_quads(ecs_iter_t *it, QuadBatch *batch)
 {
-	// Each pass has its own sequence space, so both views can use the same entity IDs.
-	vrx_render_draw_t  draw    = {.pass = pass, .pipeline = state->pipeline, .material = state->material, .sequence = (uint32_t)ecs_strip_generation(entity)};
+	const Camera2   *camera  = ecs_field(it, Camera2, 5);
+	const VrxTarget *target  = ecs_field(it, VrxTarget, 6);
+	const DrawWith  *mapping = ecs_field(it, DrawWith, 8);
+	VrxRenderer     *state   = ecs_field(it, VrxRenderer, 9);
+	if (!state->recording || !camera->has_projection || !target->width || !target->height)
+		return false;
+
+	const VrxTechnique *technique = ecs_get(it->stage, mapping->technique, VrxTechnique);
+	batch->state                  = state;
+	batch->camera                 = camera;
+	batch->colors                 = ecs_field(it, Color, 1);
+	batch->transforms             = ecs_field(it, WorldTransform3, 2);
+	batch->viewport               = window_viewport(target, camera->viewport);
+	batch->draw                   = (vrx_render_draw_t){.pass = target->pass, .pipeline = technique->pipeline, .material = state->material};
+
+	const vrx_allocation_t allocation = {VRX_ALLOC_INSTANCE, it->count, rectangle_layout};
+	if (!vrx_renderer_alloc(state->renderer, &allocation, &batch->slice)) {
+		cancel_frame(it, state, SDL_GetError());
+		return false;
+	}
+	return true;
+}
+
+static bool record_quad(ecs_iter_t *it, QuadBatch *batch, int i, Rectangle bounds)
+{
+	rectangle_instance_t *instances = batch->slice.cpu_ptr;
+	instances[i]                    = rectangle_instance(batch->camera, batch->viewport, &batch->transforms[i], bounds, batch->colors[i]);
+
+	// All shape systems share the entity order within each pass.
+	batch->draw.sequence       = (uint32_t)ecs_strip_generation(it->entities[i]);
 	vrx_gcmd_indexed_t command = {
-	.geometry       = state->rectangle,
-	.instances      = slice->destination,
-	.instance_owner = slice->instance_owner,
+	.geometry       = batch->state->rectangle,
+	.instances      = batch->slice.destination,
+	.instance_owner = batch->slice.instance_owner,
 	.instance_count = 1,
 	.flags          = VRX_GCMD_INDEXED_BATCHABLE};
-	command.instances.byte_offset += index * rectangle_layout.stride;
+	command.instances.byte_offset += i * rectangle_layout.stride;
 	command.instances.byte_size = rectangle_layout.stride;
-	return vrx_render_indexed(state->encoder, draw, &command);
+	if (!vrx_render_indexed(batch->state->encoder, batch->draw, &command)) {
+		cancel_frame(it, batch->state, vrx_encoder_error());
+		return false;
+	}
+	return true;
 }
 
 static void DrawRectangles(ecs_iter_t *it)
 {
-	const Rectangle       *rectangles = ecs_field(it, Rectangle, 0);
-	const Color           *colors     = ecs_field(it, Color, 1);
-	const WorldTransform3 *transforms = ecs_field(it, WorldTransform3, 2);
-	const Camera2         *camera     = ecs_field(it, Camera2, 5);
-	const VrxTarget       *target     = ecs_field(it, VrxTarget, 6);
-	VrxRenderer           *state      = ecs_field(it, VrxRenderer, 7);
-	if (!state->recording || !camera->has_projection || !target->width || !target->height)
+	QuadBatch batch;
+	if (!begin_quads(it, &batch))
 		return;
 
-	const rectangle_viewport_t viewport   = window_viewport(target, camera->viewport);
-	const vrx_allocation_t     allocation = {VRX_ALLOC_INSTANCE, it->count, rectangle_layout};
-	vrx_gring_slice_t          slice;
-	if (!vrx_renderer_alloc(state->renderer, &allocation, &slice)) {
-		cancel_frame(it, state, SDL_GetError());
-		return;
-	}
-
-	rectangle_instance_t *instances = slice.cpu_ptr;
+	const Rectangle *rectangles = ecs_field(it, Rectangle, 0);
 	for (int i = 0; i < it->count; i++) {
-		instances[i] = rectangle_instance(camera, viewport, &transforms[i], rectangles[i], colors[i]);
-		if (!record_rectangle(state, target->pass, &slice, i, it->entities[i])) {
-			cancel_frame(it, state, vrx_encoder_error());
+		if (!record_quad(it, &batch, i, rectangles[i]))
 			return;
-		}
+	}
+}
+
+static void DrawCircles(ecs_iter_t *it)
+{
+	QuadBatch batch;
+	if (!begin_quads(it, &batch))
+		return;
+
+	const Circle *circles = ecs_field(it, Circle, 0);
+	for (int i = 0; i < it->count; i++) {
+		float diameter = 2 * circles[i].radius;
+		if (!record_quad(it, &batch, i, (Rectangle){diameter, diameter}))
+			return;
 	}
 }
 
@@ -236,7 +326,13 @@ void VrxImport(ecs_world_t *world)
 	ECS_IMPORT(world, Spatials);
 	ECS_IMPORT(world, Shapes);
 	ECS_IMPORT(world, Surfaces);
+	ECS_IMPORT(world, Rendering);
 	ECS_IMPORT(world, Sdl);
+
+	ECS_COMPONENT_DEFINE(world, VrxTechnique);
+	QuadRectangle = define_technique(world, "QuadRectangle", ecs_id(Rectangle), solid_rectangle_shader);
+	SdfRectangle  = define_technique(world, "SdfRectangle", ecs_id(Rectangle), rounded_rectangle_shader);
+	SdfCircle     = define_technique(world, "SdfCircle", ecs_id(Circle), circle_shader);
 
 	ECS_TAG_DEFINE(world, VrxFailed);
 	ECS_COMPONENT_DEFINE(world, VrxRenderer);
@@ -249,20 +345,20 @@ void VrxImport(ecs_world_t *world)
 	                    .query.terms = {{.id = ecs_id(VrxTarget)}, {.id = ecs_id(SdlWindow)}},
 	                    .callback    = DestroyTargets});
 
-	ECS_SYSTEM(world, CreateTargets, EcsPostLoad, [in] sdl.SdlWindow, [out] !VrxTarget, [inout] VrxRenderer);
+	ECS_SYSTEM(world, CreateTargets, EcsPostLoad, [in] sdl.SdlWindow, [out] !VrxTarget, [inout] VrxRenderer, [out] VrxTechnique());
 	ecs_system(world, {.phase      = EcsPreStore,
 	                  .query.terms = {{.id = ecs_id(SdlWindow), .inout = EcsIn}, {.id = ecs_id(VrxTarget), .inout = EcsInOut},
 	                  {.id = ecs_id(VrxRenderer), .inout = EcsInOut}},
 	                  .run         = BeginFrame});
 
-	ECS_SYSTEM(world, DrawRectangles, EcsOnStore,
-	[in] shapes.Rectangle,
-	[in] shapes.Color,
-	[in] spatials.WorldTransform3,
-	scenes.Scene(up, $scene),
-	surfaces.Views($camera, $scene),
-	[in] surfaces.Camera2($camera),
-	[in] VrxTarget($camera | up),
-	[inout] VrxRenderer);
+#define SHAPE_TERMS(Shape)                                                                       \
+	[in] shapes.Shape, [in] shapes.Color, [in] spatials.WorldTransform3,                         \
+	scenes.Scene(up, $scene), surfaces.Views($camera, $scene),                                   \
+	[in] surfaces.Camera2($camera), [in] VrxTarget($camera | up),                                \
+	rendering.RenderProfile($camera, $profile), [in] rendering.DrawWith($profile, shapes.Shape), \
+	[inout] VrxRenderer, [in] VrxTechnique()
+	ECS_SYSTEM(world, DrawRectangles, EcsOnStore, SHAPE_TERMS(Rectangle));
+	ECS_SYSTEM(world, DrawCircles, EcsOnStore, SHAPE_TERMS(Circle));
+#undef SHAPE_TERMS
 	ECS_SYSTEM(world, EndFrame, EcsPostFrame, [inout] VrxRenderer);
 }
