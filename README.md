@@ -6,7 +6,8 @@ compiling them in a declared order and submitting them through SDL GPU or native
 ## Run an example
 
 Run the examples from the repository root with Bake. The Flecs examples need Flecs available to Bake.
-The [`flecs_modules` example](examples/flecs_modules/src/main.c) needs Flecs and SDL3.
+The [`flecs_modules` example](examples/flecs_modules/src/main.c) uses Flecs and
+the VRX SDL GPU backend.
 [Spatials](examples/flecs_modules/src/Spatials.h), [Shapes](examples/flecs_modules/src/Shapes.h)
 and [Surfaces](examples/flecs_modules/src/Surfaces.h) define the scene using Flecs alone.
 The [Vrx module](examples/flecs_modules/src/Vrx.c) imports the scene modules and SDL.
@@ -24,20 +25,24 @@ the shapes' world coordinates unchanged.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
-`SdlWindow` to that entity. Vrx marks each live SDL window with `VrxTarget`.
-During `EcsOnStore`, `DrawRectangles` finds the nearest camera and target up
-the hierarchy, including through nested groups. It prints the target, camera
-settings and view-projection matrix once per Flecs batch, followed by each
-rectangle's path, size, color and world matrix. The circles are excluded and the window stays blank.
-Closing it removes `Window` and releases its native window. Close the last window
-to quit or pass `--frames N` to exit after N updates.
+`SdlWindow` to that entity. Vrx creates one `VrxTarget` per live SDL window.
+`BeginFrame` declares a clear pass and `DrawRectangles` records centered, colored
+rectangles using the nearest camera and target up the hierarchy. The
+[rectangle shaders](support/rendering/README.md) clip each shape to the
+camera's viewport. Lower Flecs entity numbers draw first, independently of
+query order. `EndFrame` compiles and presents each window. Circles remain
+in the scene for a later step.
+
+Closing a window releases its renderer before SDL destroys the native window.
+Close the last window to quit or pass `--frames N` to exit after N updates.
 
 ```sh
 bake run examples/flecs_modules
 bake run examples/flecs_modules -- --frames 12
 ```
 
-The rendering examples need SDL3 and Vulkan development files.
+The following four examples support both SDL GPU and native Vulkan and need
+SDL3 and Vulkan development files.
 The native path requires Vulkan 1.3 and dynamic rendering.
 
 ```sh
@@ -60,7 +65,7 @@ inspect the graph and **V** to switch the presented color.
 [The two robots](examples/flecs_incremental/) show successive revisions of a
 Flecs scene. Press **F** to switch extraction modes and **Right** to step
 through material changes, table migration, slot reuse and cancellation.
-The four rendering examples use [shared rendering assets](support/rendering/).
+The rendering examples use [shared rendering assets](support/rendering/).
 
 ## Build and verify
 
@@ -72,7 +77,7 @@ bash format.sh --check
 ```
 
 The [smoke script](examples/smoke.sh) rebuilds every example, runs `flecs_modules`
-for 12 updates and runs each rendering example for 12 frames on SDL GPU and native Vulkan. It exercises
+for 12 SDL GPU frames and runs the other examples for 12 frames on SDL GPU and native Vulkan. It exercises
 both extraction modes of the two-robot example on each backend.
 The [library](vendor/vrx/) includes its own CPU tests. For performance
 measurements, use [the benchmark runner](benchmarks/) and the

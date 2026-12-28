@@ -3,7 +3,7 @@
     "type": "application",
     "value": {
         "language": "c",
-        "use": ["flecs"],
+        "use": ["flecs", "vrx"],
         "public": false
     },
     "lang.c": {

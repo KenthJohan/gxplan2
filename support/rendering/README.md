@@ -13,6 +13,12 @@ matrices aligned to 64, so this shader divides the offset by 64 to index
 its matrix array. The [VRX draw contract](../../vendor/vrx/README.md#draw-contract)
 also permits other record layouts.
 
+The [rectangle pipeline](rectangle.h) draws an indexed unit quad. Each
+64-byte instance holds the projected basis, center, size, straight RGBA and
+viewport scale and offset. The [vertex shader](shaders/rectangle.vert)
+maps camera coordinates into the window. The [fragment shader](shaders/rectangle.frag)
+clips against the camera viewport before alpha blending.
+
 The [graph example](../../examples/flecs_render_graph/) uses
 [arrows.comp](shaders/arrows.comp) to emit nine packed [vertices](vertex.h)
 per asteroid. It and [asteroids.vert](shaders/asteroids.vert) read the same
@@ -29,6 +35,8 @@ Regenerate the headers from the repository root.
 ```sh
 glslangValidator -V --vn triangle_vert -o support/rendering/triangle_vert.h support/rendering/shaders/triangle.vert
 glslangValidator -V --vn triangle_frag -o support/rendering/triangle_frag.h support/rendering/shaders/triangle.frag
+glslangValidator -V --vn rectangle_vert -o support/rendering/rectangle_vert.h support/rendering/shaders/rectangle.vert
+glslangValidator -V --vn rectangle_frag -o support/rendering/rectangle_frag.h support/rendering/shaders/rectangle.frag
 glslangValidator -V --vn particles_vert -o support/rendering/particles_vert.h support/rendering/shaders/particles.vert
 glslangValidator -V --vn array_vert -o support/rendering/array_vert.h support/rendering/shaders/array.vert
 glslangValidator -V --vn asteroids_vert -o support/rendering/asteroids_vert.h support/rendering/shaders/asteroids.vert

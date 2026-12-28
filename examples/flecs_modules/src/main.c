@@ -76,6 +76,6 @@ int main(int argc, char **argv)
 			break;
 	}
 
-	bool failed = ecs_singleton_has(world, SdlFailed);
+	bool failed = ecs_singleton_has(world, SdlFailed) || ecs_singleton_has(world, VrxFailed);
 	return ecs_fini(world) || failed;
 }
