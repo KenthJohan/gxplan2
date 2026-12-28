@@ -32,7 +32,6 @@ void SpatialsImport(ecs_world_t *world)
 	ECS_COMPONENT_DEFINE(world, Position2);
 	ECS_COMPONENT_DEFINE(world, WorldTransform3);
 
-	ecs_add_pair(world, ecs_id(Position2), EcsWith, ecs_id(WorldTransform3));
 	ecs_observer(world, {.events     = {EcsOnRemove},
 	                    .query.terms = {{.id = ecs_id(Position2)}},
 	                    .callback    = PositionRemoved});

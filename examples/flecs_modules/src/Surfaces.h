@@ -17,13 +17,13 @@ typedef struct {
 } Viewport;
 
 typedef struct {
-	float zoom;     // Destination units per world unit.
-	float rotation; // Radians about the camera's Position2.
+	Viewport viewport;
+	float    zoom;     // Destination units per world unit.
+	float    rotation; // Radians about the camera's Position2.
 } Camera2;
 
 extern ECS_COMPONENT_DECLARE(Window);
 extern ECS_COMPONENT_DECLARE(Texture);
-extern ECS_COMPONENT_DECLARE(Viewport);
 extern ECS_COMPONENT_DECLARE(Camera2);
 
 void SurfacesImport(ecs_world_t *world);

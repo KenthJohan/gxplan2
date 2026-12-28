@@ -9,14 +9,17 @@ Run the examples from the repository root with Bake. The Flecs examples need Fle
 The [`flecs_modules` example](examples/flecs_modules/src/main.c) needs Flecs and SDL3.
 [Spatials](examples/flecs_modules/src/Spatials.h), [Shapes](examples/flecs_modules/src/Shapes.h)
 and [Surfaces](examples/flecs_modules/src/Surfaces.h) define the scene using Flecs alone.
-Set `Position2` relative to the parent. Spatials adds `WorldTransform3` automatically
-and computes its 3×3 matrix parent-first during `EcsPostUpdate`.
-The camera and a group of shapes are siblings under the window. Moving the group
-moves both shapes without moving the camera.
+The [Vrx module](examples/flecs_modules/src/Vrx.c) imports the scene modules and SDL.
+The camera stores its viewport in `Camera2` and its position in `Position2`.
+The group under the camera and both shapes opt in to `WorldTransform3`.
+Spatials combines their relative positions parent-first during `EcsPostUpdate`,
+so moving the camera leaves the shapes' world coordinates unchanged.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
-`SdlWindow` to that entity. The window opens without rendering the shapes.
+`SdlWindow` to that entity. Vrx marks each live SDL window with `VrxTarget`.
+On each update, `DrawRectangles` prints the path of each matching rectangle
+one group below a camera. The circle is excluded and the window stays blank.
 Closing it removes `Window` and releases its native window. Close the last window
 to quit or pass `--frames N` to exit after N updates.
 
