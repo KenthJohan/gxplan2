@@ -15,6 +15,7 @@ typedef struct {
 	const char *main_profile;
 	const char *second_profile;
 	bool        compare;
+	bool        mixed;
 } Options;
 
 static bool parse_options(int argc, char **argv, Options *options)
@@ -30,6 +31,8 @@ static bool parse_options(int argc, char **argv, Options *options)
 			options->compare        = true;
 			options->main_profile   = argv[++i];
 			options->second_profile = argv[++i];
+		} else if (!strcmp(argv[i], "--mixed") && !options->mixed) {
+			options->mixed = true;
 		} else {
 			return false;
 		}
@@ -53,11 +56,9 @@ static ecs_entity_t create_profiles(ecs_world_t *world)
 static ecs_entity_t select_profile(ecs_world_t *world, ecs_entity_t profiles, const char *name)
 {
 	ecs_entity_t profile = ecs_lookup_child(world, profiles, name);
-	if (!profile) {
+	if (!profile)
 		fprintf(stderr, "Unknown rendering profile '%s'\n", name);
-		return 0;
-	}
-	return vrx_validate_profile(world, profile) ? profile : 0;
+	return profile;
 }
 
 static ecs_entity_t create_shape(ecs_world_t *world, ecs_entity_t group, const char *name, Position2 position, Color color)
@@ -83,7 +84,7 @@ static void create_view(ecs_world_t *world, ecs_entity_t scene, ecs_entity_t pro
 	ecs_set(world, camera, Position2, {.x = 400, .y = 300});
 }
 
-static ecs_entity_t create_scene(ecs_world_t *world, const char *name)
+static ecs_entity_t create_scene(ecs_world_t *world, const char *name, ecs_entity_t column_profile, ecs_entity_t tall_profile)
 {
 	ecs_entity_t scene = ecs_entity(world, {.name = name});
 	ecs_add_pair(world, scene, Scene, scene);
@@ -95,13 +96,21 @@ static ecs_entity_t create_scene(ecs_world_t *world, const char *name)
 	ecs_entity_t rectangle = create_shape(world, group, "Rectangle", (Position2){-200, 0}, (Color){0.2f, 0.5f, 1.0f, 1.0f});
 	ecs_set(world, rectangle, Rectangle, {.width = 160, .height = 100});
 
-	ecs_entity_t wide = create_shape(world, group, "WideRectangle", (Position2){200, -180}, (Color){0.1f, 0.8f, 0.6f, 1.0f});
+	ecs_entity_t column = group;
+	if (column_profile) {
+		column = ecs_entity(world, {.name = "RightColumn", .parent = group});
+		ecs_add_pair(world, column, RenderProfile, column_profile);
+	}
+
+	ecs_entity_t wide = create_shape(world, column, "WideRectangle", (Position2){200, -180}, (Color){0.1f, 0.8f, 0.6f, 1.0f});
 	ecs_set(world, wide, Rectangle, {.width = 220, .height = 70});
 
-	ecs_entity_t tall = create_shape(world, group, "TallRectangle", (Position2){200, 180}, (Color){0.7f, 0.3f, 0.9f, 1.0f});
+	ecs_entity_t tall = create_shape(world, column, "TallRectangle", (Position2){200, 180}, (Color){0.7f, 0.3f, 0.9f, 1.0f});
 	ecs_set(world, tall, Rectangle, {.width = 90, .height = 150});
+	if (tall_profile)
+		ecs_add_pair(world, tall, RenderProfile, tall_profile);
 
-	ecs_entity_t circle = create_shape(world, group, "Circle", (Position2){200, 0}, (Color){1.0f, 0.5f, 0.2f, 1.0f});
+	ecs_entity_t circle = create_shape(world, column, "Circle", (Position2){200, 0}, (Color){1.0f, 0.5f, 0.2f, 1.0f});
 	ecs_set(world, circle, Circle, {.radius = 60});
 
 	ecs_entity_t small = create_shape(world, group, "SmallCircle", (Position2){-200, -180}, (Color){1.0f, 0.8f, 0.2f, 1.0f});
@@ -116,7 +125,7 @@ int main(int argc, char **argv)
 {
 	Options options = {.main_profile = "Standard", .second_profile = "Rounded"};
 	if (!parse_options(argc, argv, &options)) {
-		fprintf(stderr, "Usage: %s [--compare PROFILE_A PROFILE_B] [--frames N]\n", argv[0]);
+		fprintf(stderr, "Usage: %s [--mixed] [--compare PROFILE_A PROFILE_B] [--frames N]\n", argv[0]);
 		return 1;
 	}
 
@@ -126,17 +135,19 @@ int main(int argc, char **argv)
 	ecs_entity_t profiles = create_profiles(world);
 	ecs_entity_t first    = select_profile(world, profiles, options.main_profile);
 	ecs_entity_t second   = select_profile(world, profiles, options.second_profile);
-	if (!first || !second) {
+	ecs_entity_t column   = options.mixed ? select_profile(world, profiles, "Rounded") : 0;
+	ecs_entity_t tall     = options.mixed ? select_profile(world, profiles, "Standard") : 0;
+	if (!first || !second || (options.mixed && (!column || !tall))) {
 		ecs_fini(world);
 		return 1;
 	}
 
-	ecs_entity_t scene = create_scene(world, "MainScene");
+	ecs_entity_t scene = create_scene(world, "MainScene", column, tall);
 	create_view(world, scene, first, "main", 1.0f);
 	create_view(world, scene, second, options.compare ? "comparison" : "overview", options.compare ? 1.0f : 0.65f);
 
 	ecs_set_target_fps(world, 60);
-	while (ecs_progress(world, 0)) {
+	while (!ecs_should_quit(world) && ecs_progress(world, 0)) {
 		if (options.frames > 0 && --options.frames == 0)
 			break;
 	}

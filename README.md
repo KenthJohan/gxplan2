@@ -43,10 +43,26 @@ names to swap techniques or use the same name twice to compare identical views.
 | `Standard` | Solid quad | Signed distance field (SDF) |
 | `Rounded` | Rounded corners using an SDF | Inherited from `Standard` |
 
-Each camera selects one profile with `(RenderProfile, profile)`. Each
-`(DrawWith, shape)` pair on a profile names a technique entity. Flecs shares
-inherited mappings until the derived profile overrides them. The example
-checks the selected profiles for missing or incompatible techniques at startup.
+Each camera selects a default with `(RenderProfile, profile)`. The same pair
+on a shape overrides that default. If the shape has no pair, the nearest
+`ChildOf` ancestor with a profile wins, including a group or scene root.
+With no override, each camera uses its own default.
+
+Try `--mixed --compare Standard Rounded` to see all three cases at equal zoom.
+
+| Rectangle | Profile source | Main view | Comparison view |
+|---|---|---|---|
+| Blue, left | Camera default | Square corners | Rounded corners |
+| Green, upper right | `RightColumn` group selects `Rounded` | Rounded corners | Rounded corners |
+| Purple, lower right | Shape overrides its group with `Standard` | Square corners | Square corners |
+
+Use `ecs_add_pair(world, entity, RenderProfile, profile)` to set or replace
+an override. Remove it with `ecs_remove_pair(world, entity, RenderProfile, EcsWildcard)`.
+The next draw uses the current hierarchy. The selected profile's
+`(DrawWith, shape)` pair names the technique. Flecs shares these mappings
+through `IsA` until a derived profile overrides them. Define the mappings
+before assigning a profile. The Vrx module checks for missing or incompatible
+techniques when a `RenderProfile` pair is added or replaced.
 
 To try a third profile, add these lines before `return profiles` in
 [`create_profiles`](examples/flecs_modules/src/main.c). Run with
@@ -66,7 +82,9 @@ quad mesh, material and technique pipelines. Each `VrxTarget` holds its own wind
 `DrawRectangles` and `DrawCircles` each use one query.
 `Scene(up, $scene)` binds the nearest scene root and `Views($camera, $scene)`
 selects cameras viewing that root. Shapes without a scene ancestor are skipped.
-Each query reads the camera profile's `DrawWith` pair for its shape.
+The optional `RenderProfile(self|up, $override)` term finds the nearest
+override before matching cameras. Each batch uses the override's `DrawWith`
+mapping when present and the camera's mapping otherwise.
 For each camera with a valid projection and a live target on an ancestor,
 the system projects the shared world transforms and records the shapes in the
 target's pass. The [shape shaders](support/rendering/README.md) clip each shape
@@ -81,6 +99,7 @@ Close the last window to quit or pass `--frames N` to exit after N updates.
 ```sh
 bake run examples/flecs_modules
 bake run examples/flecs_modules -- --compare Standard Rounded
+bake run examples/flecs_modules -- --mixed --compare Standard Rounded
 bake run examples/flecs_modules -- --frames 12
 ```
 

@@ -9,7 +9,8 @@ typedef struct {
 
 extern ECS_COMPONENT_DECLARE(DrawWith);
 
-// (RenderProfile, profile) selects one profile on a camera.
+// (RenderProfile, profile) sets a camera default or a shape hierarchy override.
+// A shape uses its own profile, then the nearest ancestor's, then the camera's.
 extern ECS_TAG_DECLARE(RenderProfile);
 
 void RenderingImport(ecs_world_t *world);

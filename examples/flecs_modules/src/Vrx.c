@@ -46,30 +46,38 @@ static ecs_entity_t define_technique(ecs_world_t *world, const char *name, ecs_e
 	return technique;
 }
 
-bool vrx_validate_profile(const ecs_world_t *world, ecs_entity_t profile)
+static void stop_renderer(ecs_iter_t *it)
 {
+	ecs_singleton_add(it->stage, VrxFailed);
+	ecs_quit(it->world);
+	it->interrupted_by = it->system;
+}
+
+static void ValidateProfile(ecs_iter_t *it)
+{
+	const ecs_world_t *world    = it->world;
+	ecs_entity_t       profile  = ecs_pair_second(world, it->event_id);
 	const ecs_entity_t shapes[] = {ecs_id(Rectangle), ecs_id(Circle)};
 	for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
 		const DrawWith *mapping = ecs_get_pair(world, profile, DrawWith, shapes[i]);
 		if (!mapping) {
 			fprintf(stderr, "Profile '%s' lacks a DrawWith mapping for %s\n", ecs_get_name(world, profile), ecs_get_name(world, shapes[i]));
-			return false;
+			stop_renderer(it);
+			return;
 		}
 		const VrxTechnique *technique = ecs_is_valid(world, mapping->technique) ? ecs_get(world, mapping->technique, VrxTechnique) : NULL;
 		if (!technique || technique->shape != shapes[i]) {
 			fprintf(stderr, "Profile '%s' has an incompatible technique for %s\n", ecs_get_name(world, profile), ecs_get_name(world, shapes[i]));
-			return false;
+			stop_renderer(it);
+			return;
 		}
 	}
-	return true;
 }
 
 static void fail(ecs_iter_t *it, const char *reason)
 {
 	fprintf(stderr, "Flecs VRX failed: %s\n", reason);
-	ecs_singleton_add(it->stage, VrxFailed);
-	ecs_quit(it->world);
-	it->interrupted_by = it->system;
+	stop_renderer(it);
 }
 
 static void destroy_renderer(VrxRenderer *state)
@@ -237,13 +245,15 @@ typedef struct {
 
 static bool begin_quads(ecs_iter_t *it, QuadBatch *batch)
 {
-	const Camera2   *camera  = ecs_field(it, Camera2, 5);
-	const VrxTarget *target  = ecs_field(it, VrxTarget, 6);
-	const DrawWith  *mapping = ecs_field(it, DrawWith, 8);
-	VrxRenderer     *state   = ecs_field(it, VrxRenderer, 9);
+	const Camera2   *camera = ecs_field(it, Camera2, 7);
+	const VrxTarget *target = ecs_field(it, VrxTarget, 8);
+	VrxRenderer     *state  = ecs_field(it, VrxRenderer, 11);
 	if (!state->recording || !camera->has_projection || !target->width || !target->height)
 		return false;
 
+	// Flecs evaluates the first DrawWith term only when $override is bound.
+	const int8_t        override_mapping = 5, camera_mapping = 10;
+	const DrawWith     *mapping   = ecs_field(it, DrawWith, ecs_field_is_set(it, override_mapping) ? override_mapping : camera_mapping);
 	const VrxTechnique *technique = ecs_get(it->stage, mapping->technique, VrxTechnique);
 	batch->state                  = state;
 	batch->camera                 = camera;
@@ -335,6 +345,9 @@ void VrxImport(ecs_world_t *world)
 	SdfCircle     = define_technique(world, "SdfCircle", ecs_id(Circle), circle_shader);
 
 	ECS_TAG_DEFINE(world, VrxFailed);
+	ecs_observer(world, {.events     = {EcsOnAdd},
+	                    .query.terms = {{.id = ecs_pair(RenderProfile, EcsWildcard)}},
+	                    .callback    = ValidateProfile});
 	ECS_COMPONENT_DEFINE(world, VrxRenderer);
 	ecs_set_hooks(world, VrxRenderer, {.dtor = ecs_dtor(VrxRenderer)});
 	ecs_add_id(world, ecs_id(VrxRenderer), EcsSingleton);
@@ -351,11 +364,11 @@ void VrxImport(ecs_world_t *world)
 	                  {.id = ecs_id(VrxRenderer), .inout = EcsInOut}},
 	                  .run         = BeginFrame});
 
-#define SHAPE_TERMS(Shape)                                                                       \
-	[in] shapes.Shape, [in] shapes.Color, [in] spatials.WorldTransform3,                         \
-	scenes.Scene(up, $scene), surfaces.Views($camera, $scene),                                   \
-	[in] surfaces.Camera2($camera), [in] VrxTarget($camera | up),                                \
-	rendering.RenderProfile($camera, $profile), [in] rendering.DrawWith($profile, shapes.Shape), \
+#define SHAPE_TERMS(Shape)                                                                                                       \
+	[in] shapes.Shape, [in] shapes.Color, [in] spatials.WorldTransform3,                                                         \
+	scenes.Scene(up, $scene), ? rendering.RenderProfile(self | up, $override), [in] rendering.DrawWith($override, shapes.Shape), \
+	surfaces.Views($camera, $scene), [in] surfaces.Camera2($camera), [in] VrxTarget($camera | up),                               \
+	rendering.RenderProfile($camera, $profile), [in] rendering.DrawWith($profile, shapes.Shape),                                 \
 	[inout] VrxRenderer, [in] VrxTechnique()
 	ECS_SYSTEM(world, DrawRectangles, EcsOnStore, SHAPE_TERMS(Rectangle));
 	ECS_SYSTEM(world, DrawCircles, EcsOnStore, SHAPE_TERMS(Circle));
