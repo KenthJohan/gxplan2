@@ -15,6 +15,11 @@ typedef struct {
 	uint32_t               slot;       /**< Graph storage slot. */
 } vrx_output_t;
 
+/** @brief Managed window identity. Zero in a pass selects the original target. */
+typedef struct {
+	uint64_t id; /**< Opaque slot and generation. */
+} vrx_target_handle_t;
+
 /** @brief Generational buffer handle. */
 typedef struct {
 	uint64_t id; /**< Opaque slot and generation. */

@@ -44,7 +44,6 @@ typedef struct {
 	VkCommandPool      pool;
 	VkCommandBuffer    cmd;
 	VkFence            fence;
-	VkSemaphore        acquired;
 	vkx_buffer_t       staging, local, uniforms;
 	vkx_upload_stats_t uploads;
 	uint32_t           uniform_capacity, material_capacity, dispatch_capacity;
@@ -77,6 +76,14 @@ typedef struct {
 } vkx_chain_t;
 
 typedef struct {
+	SDL_Window  *window;
+	VkSurfaceKHR surface;
+	vkx_chain_t  chain;
+	bool         recreate;
+	VkSemaphore  acquired[VRX_FRAMES_IN_FLIGHT];
+} vkx_window_t;
+
+typedef struct {
 	vrx_vulkan_pipeline_t pipelines[VRX_BINDING_SLOTS];
 	vrx_vulkan_material_t materials[VRX_BINDING_SLOTS];
 } vkx_tables_t;
@@ -92,12 +99,10 @@ typedef struct {
 	VkPhysicalDeviceMemoryProperties memory;
 	VkDeviceMemory                   target_memory;
 	bool                             owns_target;
-	SDL_Window                      *window;
-	VkSurfaceKHR                     surface;
+	vkx_window_t                     windows[VRX_MAX_WINDOW_TARGETS];
 	VkSurfaceFormatKHR               format;
-	vkx_chain_t                      chain;
-	bool                             recreate;
-	VkSemaphore                      unconsumed_acquire;
+	VkSemaphore                      unconsumed[VRX_MAX_WINDOW_TARGETS];
+	uint32_t                         unconsumed_count;
 	VkDescriptorSetLayout            storage, uniform, materials[VKX_SAMPLERS + 1];
 	VkPipelineLayout                 layouts[VKX_SAMPLERS + 1];
 	uint32_t                         alignment;
@@ -123,8 +128,9 @@ void                           vkx_close(vrx_backend_state_t *);
 bool                           vkx_idle(vrx_backend_state_t *);
 bool                           vkx_target(vkx_t *);
 void                           vkx_release_target(vkx_t *);
-bool                           vkx_acquire(vkx_t *, vkx_slot_t *, uint32_t *, vkx_image_t *);
-bool                           vkx_present(vkx_t *, uint32_t);
+void                           vkx_release_window(vrx_backend_state_t *, uint32_t);
+bool                           vkx_acquire(vkx_t *, vkx_window_t *, uint32_t slot, uint32_t *, vkx_image_t *);
+bool                           vkx_present(vkx_t *, vkx_window_t *, uint32_t);
 bool                           vkx_memory(vkx_t *, VkMemoryRequirements, VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred, VkDeviceMemory *);
 bool                           vkx_buffer(vkx_t *, vkx_buffer_t *, VkDeviceSize, VkBufferUsageFlags, VkMemoryPropertyFlags);
 void                           vkx_free(vkx_t *, vkx_buffer_t *);
@@ -134,7 +140,7 @@ bool                           vkx_layouts(vkx_t *);
 void                           vkx_destroy_pipeline(void *, void *);
 void                           vkx_destroy_material(void *, void *);
 bool                           vkx_prepare(vkx_t *, vkx_slot_t *, const vrx_validated_frame_t *);
-bool                           vkx_replay(const vrx_backend_t *, const vrx_validated_frame_t *, vkx_image_t);
+bool                           vkx_replay(const vrx_backend_t *, const vrx_validated_frame_t *, const vkx_image_t *);
 void                           vkx_transfer_barrier(VkCommandBuffer);
 bool                           vkx_bind_storage(vkx_t *, vkx_slot_t *, VkPipelineLayout, VkBuffer);
 bool                           vkx_bind_material(vkx_t *, vkx_slot_t *, VkPipelineLayout, uint32_t);

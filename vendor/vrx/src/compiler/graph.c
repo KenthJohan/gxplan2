@@ -123,7 +123,8 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 				return false;
 			pass_end                  = i + span.group_count;
 			op->render.color          = span.color;
-			s->graph_passes[passes++] = (vrx_pass_t){span.color, phases, span.group_count};
+			op->render.target         = span.target;
+			s->graph_passes[passes++] = (vrx_pass_t){span.color, span.target, phases, span.group_count};
 		}
 		s->graph_phases[phases++] = (vrx_phase_desc_t){group->order};
 		uint32_t n                = input->render.group.draw_count;

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <SDL3/SDL_vulkan.h>
 #include "../../resources/transient.h"
 
 static bool color_view(vkx_t *s, VkImage image, VkImageView *view)
@@ -90,16 +91,16 @@ vrx_vulkan_output_t vrx_vulkan_output(vrx_output_t key)
 	return (vrx_vulkan_output_t){.buffer = ((vkx_buffer_t *)b->native)->handle};
 }
 
-static bool surface_format(vkx_t *s)
+static bool surface_format(vkx_t *s, const vkx_window_t *window)
 {
 	VkPhysicalDevice gpu   = s->context.gpu.physical;
 	uint32_t         count = 0;
-	if (!VKX(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, s->surface, &count, NULL)))
+	if (!VKX(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, window->surface, &count, NULL)))
 		return false;
 	VkSurfaceFormatKHR *formats = calloc(count, sizeof(*formats));
 	if (!formats)
 		return SDL_OutOfMemory();
-	bool ok    = VKX(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, s->surface, &count, formats));
+	bool ok    = VKX(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, window->surface, &count, formats));
 	bool found = false;
 	if (ok)
 		for (uint32_t i = 0; i < count; i++) {
@@ -117,10 +118,20 @@ static bool surface_format(vkx_t *s)
 	return ok && (found || SDL_SetError("VRX requires a stable RGBA8 or BGRA8 UNORM surface"));
 }
 
+static bool prepare_window(vkx_t *s, vkx_window_t *window)
+{
+	if (!surface_format(s, window))
+		return false;
+	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
+		if (!VKX(vkCreateSemaphore(s->device, &(VkSemaphoreCreateInfo){.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}, NULL, &window->acquired[i])))
+			return false;
+	return true;
+}
+
 bool vkx_target(vkx_t *s)
 {
-	if (s->window)
-		return surface_format(s);
+	if (s->windows[0].window)
+		return prepare_window(s, &s->windows[0]);
 	vrx_vulkan_target_t *t = &s->context.target;
 	s->format.format       = VK_FORMAT_R8G8B8A8_UNORM;
 	if (t->extent.width > s->limits.maxFramebufferWidth || t->extent.height > s->limits.maxFramebufferHeight)
@@ -149,10 +160,49 @@ static void release_chain(vkx_t *s, vkx_chain_t *chain)
 	*chain = (vkx_chain_t){0};
 }
 
+void vkx_release_window(vrx_backend_state_t *base, uint32_t i)
+{
+	vkx_t        *s      = (vkx_t *)base;
+	vkx_window_t *window = s->windows + i;
+	if (s->device) {
+		release_chain(s, &window->chain);
+		for (unsigned slot = 0; slot < VRX_FRAMES_IN_FLIGHT; ++slot)
+			vkDestroySemaphore(s->device, window->acquired[slot], NULL);
+	}
+	SDL_Vulkan_DestroySurface(s->instance, window->surface, NULL);
+	*window = (vkx_window_t){0};
+}
+
+bool vrx_vulkan_register_window(vrx_renderer_t *r, SDL_Window *native, vrx_target_handle_t *out)
+{
+	if (r->backend.state->ops != &vkx_ops || !native || !(SDL_GetWindowFlags(native) & SDL_WINDOW_VULKAN))
+		return SDL_SetError("Expected VRX Vulkan renderer and Vulkan window");
+	vkx_t *s = (vkx_t *)r->backend.state;
+	for (unsigned i = 0; i < VRX_MAX_WINDOW_TARGETS; ++i)
+		if (s->windows[i].window == native)
+			return SDL_SetError("VRX window already registered");
+	vrx_target_handle_t h = vrx_window_identity(r, out);
+	if (!h.id)
+		return false;
+	unsigned      i      = vrx_binding_slot(h.id);
+	vkx_window_t *window = s->windows + i;
+	if (!SDL_Vulkan_CreateSurface(native, s->instance, NULL, &window->surface))
+		return false;
+	VkBool32 supported;
+	bool     ok = VKX(vkGetPhysicalDeviceSurfaceSupportKHR(s->context.gpu.physical, s->context.gpu.family, window->surface, &supported));
+	if (ok && !supported)
+		ok = SDL_SetError("VRX queue cannot present this window");
+	if (!ok || !prepare_window(s, window)) {
+		vkx_release_window(&s->base, i);
+		return false;
+	}
+	window->window         = native;
+	r->bindings.windows[i] = *out = h;
+	return true;
+}
+
 void vkx_release_target(vkx_t *s)
 {
-	if (s->window)
-		release_chain(s, &s->chain);
 	if (s->owns_target) {
 		vkDestroyImageView(s->device, s->context.target.view, NULL);
 		vkDestroyImage(s->device, s->context.target.image, NULL);
@@ -189,16 +239,16 @@ static uint32_t clamp(uint32_t x, uint32_t min, uint32_t max)
 	                                 x;
 }
 
-static bool ensure_chain(vkx_t *s, bool *available)
+static bool ensure_chain(vkx_t *s, vkx_window_t *window, bool *available)
 {
 	*available = false;
 	int w, h;
-	if (!SDL_GetWindowSizeInPixels(s->window, &w, &h))
+	if (!SDL_GetWindowSizeInPixels(window->window, &w, &h))
 		return false;
-	if (w <= 0 || h <= 0 || (SDL_GetWindowFlags(s->window) & SDL_WINDOW_MINIMIZED))
+	if (w <= 0 || h <= 0 || (SDL_GetWindowFlags(window->window) & SDL_WINDOW_MINIMIZED))
 		return true;
 	VkSurfaceCapabilitiesKHR caps;
-	if (!VKX(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s->context.gpu.physical, s->surface, &caps)))
+	if (!VKX(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s->context.gpu.physical, window->surface, &caps)))
 		return false;
 	VkExtent2D extent = caps.currentExtent;
 	if (extent.width == UINT32_MAX) {
@@ -207,15 +257,17 @@ static bool ensure_chain(vkx_t *s, bool *available)
 	}
 	if (!extent.width || !extent.height)
 		return true;
-	if (s->recreate || extent.width != s->chain.extent.width || extent.height != s->chain.extent.height) {
-		if (!surface_format(s) || (s->chain.handle && !vkx_idle(&s->base)))
+	if (window->recreate || extent.width != window->chain.extent.width || extent.height != window->chain.extent.height) {
+		/* Drain previous presentations without consuming earlier windows'
+		 * acquire semaphores in the current submission. */
+		if (!surface_format(s, window) || (window->chain.handle && !VKX(vkQueueWaitIdle(s->queue))))
 			return false;
 		uint32_t count = caps.minImageCount + 1;
 		if (caps.maxImageCount && count > caps.maxImageCount)
 			count = caps.maxImageCount;
 		VkSwapchainCreateInfoKHR info = {
 		.sType            = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
-		.surface          = s->surface,
+		.surface          = window->surface,
 		.minImageCount    = count,
 		.imageFormat      = s->format.format,
 		.imageColorSpace  = s->format.colorSpace,
@@ -226,11 +278,11 @@ static bool ensure_chain(vkx_t *s, bool *available)
 		.compositeAlpha   = caps.supportedCompositeAlpha & (0u - caps.supportedCompositeAlpha),
 		.presentMode      = VK_PRESENT_MODE_FIFO_KHR,
 		.clipped          = VK_TRUE,
-		.oldSwapchain     = s->chain.handle};
+		.oldSwapchain     = window->chain.handle};
 		vkx_chain_t next   = {.extent = extent};
 		VkResult    result = vkCreateSwapchainKHR(s->device, &info, NULL, &next.handle);
 		/* Passing oldSwapchain retires it even if creation fails. */
-		release_chain(s, &s->chain);
+		release_chain(s, &window->chain);
 		if (result == VK_ERROR_OUT_OF_DATE_KHR)
 			return true;
 		if (!vkx_check(result, "create swapchain"))
@@ -239,49 +291,49 @@ static bool ensure_chain(vkx_t *s, bool *available)
 			release_chain(s, &next);
 			return false;
 		}
-		s->chain    = next;
-		s->recreate = false;
+		window->chain    = next;
+		window->recreate = false;
 	}
 	*available = true;
 	return true;
 }
 
-bool vkx_acquire(vkx_t *s, vkx_slot_t *slot, uint32_t *index, vkx_image_t *target)
+bool vkx_acquire(vkx_t *s, vkx_window_t *window, uint32_t slot, uint32_t *index, vkx_image_t *target)
 {
-	if (!s->window) {
+	if (!s->base.caps.presentation) {
 		*target = (vkx_image_t){.image = s->context.target.image, .view = s->context.target.view};
 		return true;
 	}
 	bool available;
-	if (!ensure_chain(s, &available))
+	if (!ensure_chain(s, window, &available))
 		return false;
 	if (!available)
 		return true;
-	VkResult result = vkAcquireNextImageKHR(s->device, s->chain.handle, UINT64_MAX, slot->acquired, VK_NULL_HANDLE, index);
+	VkResult result = vkAcquireNextImageKHR(s->device, window->chain.handle, UINT64_MAX, window->acquired[slot], VK_NULL_HANDLE, index);
 	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
-		s->recreate = true;
+		window->recreate = true;
 		if (result == VK_ERROR_OUT_OF_DATE_KHR)
 			return true;
 	} else if (!vkx_check(result, "acquire"))
 		return false;
-	s->unconsumed_acquire = slot->acquired;
-	*target               = s->chain.images[*index];
+	s->unconsumed[s->unconsumed_count++] = window->acquired[slot];
+	*target                              = window->chain.images[*index];
 	return true;
 }
 
-bool vkx_present(vkx_t *s, uint32_t index)
+bool vkx_present(vkx_t *s, vkx_window_t *window, uint32_t index)
 {
 	VkPresentInfoKHR info = {
 	.sType              = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
 	.waitSemaphoreCount = 1,
-	.pWaitSemaphores    = &s->chain.images[index].rendered,
+	.pWaitSemaphores    = &window->chain.images[index].rendered,
 	.swapchainCount     = 1,
-	.pSwapchains        = &s->chain.handle,
+	.pSwapchains        = &window->chain.handle,
 	.pImageIndices      = &index};
 	s->base.presentation_pending = true;
 	VkResult result              = vkQueuePresentKHR(s->queue, &info);
 	if (result == VK_SUCCESS)
 		return true;
-	s->recreate = true;
+	window->recreate = true;
 	return result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR || vkx_check(result, "present");
 }

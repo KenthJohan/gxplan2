@@ -222,11 +222,11 @@ static bool encode(writer_t *out, const vrx_workspace_t *w, const vrx_snapshot_t
 		if (!cursor.batch) {
 			if (plan->graph) {
 				const vrx_scheduled_render_t *render = &plan->operations[cursor.operation - 1].render;
-				vrx_t2cmd_graph_pass_t        begin  = {{VRX_T2OP_BEGIN_GRAPH_PASS, render->color}, render->work};
+				vrx_t2cmd_graph_pass_t        begin  = {{VRX_T2OP_BEGIN_GRAPH_PASS, render->target, render->color}, render->work};
 				if (!emit(out, &begin, sizeof(begin)))
 					return false;
 			} else {
-				vrx_t2cmd_render_pass_t begin = {VRX_T2OP_BEGIN_RENDER_PASS, pass->color};
+				vrx_t2cmd_render_pass_t begin = {VRX_T2OP_BEGIN_RENDER_PASS, pass->target, pass->color};
 				if (!emit(out, &begin, sizeof(begin)))
 					return false;
 			}

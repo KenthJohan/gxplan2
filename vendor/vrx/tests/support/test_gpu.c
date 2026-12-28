@@ -4,6 +4,18 @@
 
 test_gpu_t gpu;
 
+SDL_WindowFlags SDLCALL SDL_GetWindowFlags(SDL_Window *window)
+{
+	assert(window);
+	return 0;
+}
+
+SDL_GPUTextureFormat SDLCALL SDL_GetGPUSwapchainTextureFormat(SDL_GPUDevice *device, SDL_Window *window)
+{
+	assert(device && window);
+	return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+}
+
 SDL_GPUShaderFormat SDLCALL SDL_GetGPUShaderFormats(SDL_GPUDevice *device)
 {
 	assert(device);

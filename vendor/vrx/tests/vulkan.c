@@ -96,8 +96,10 @@ VkResult __real_vkQueuePresentKHR(VkQueue, const VkPresentInfoKHR *);
 VkResult __wrap_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
 {
 	++presents;
-	if (fault == PRESENT_FAIL)
+	if (fault == PRESENT_FAIL) {
+		fault = NORMAL;
 		return VK_ERROR_OUT_OF_HOST_MEMORY;
+	}
 	return __real_vkQueuePresentKHR(q, info);
 }
 
@@ -212,6 +214,34 @@ static void presentation(void)
 	fault = NORMAL;
 	assert(vrx_renderer_destroy(r) && destroyed == 4);
 	SDL_DestroyWindow(window);
+}
+
+static void window_recovery(void)
+{
+	SDL_Window *a = SDL_CreateWindow("VRX A", 128, 96, SDL_WINDOW_VULKAN);
+	SDL_Window *b = SDL_CreateWindow("VRX B", 128, 96, SDL_WINDOW_VULKAN);
+	assert(a && b);
+	vrx_renderer_t *r        = vrx_vulkan_create(&(vrx_vulkan_desc_t){.window = a, .debug = true});
+	vrx_pass_desc_t passes[] = {pass, {.id = 1}};
+	assert(r && vrx_vulkan_register_window(r, b, &passes[1].target));
+	vrx_frame_desc_t both  = {passes, 2};
+	vkx_t           *s     = (vkx_t *)r->backend.state;
+	unsigned         prior = presents;
+	// A failing first present still leaves B queued and the shared slot fenced.
+	assert(vrx_renderer_begin(r, &both) && vrx_renderer_compile(r));
+	fault = PRESENT_FAIL;
+	assert(!vrx_renderer_submit(r) && presents == prior + 2 && r->backend.state->pending[0]);
+	assert(vrx_renderer_begin(r, &both) && vrx_renderer_end(r) && presents == prior + 4);
+	assert(vrx_renderer_begin(r, &both) && vrx_renderer_compile(r));
+	fault = SUBMIT_FAIL;
+	assert(!vrx_renderer_submit(r) && s->unconsumed_count == 2);
+	assert(!vrx_renderer_destroy(r) && s->unconsumed_count == 2);
+	fault = IDLE_FAIL;
+	assert(!vrx_renderer_destroy(r) && !s->unconsumed_count);
+	fault = NORMAL;
+	assert(vrx_renderer_destroy(r));
+	SDL_DestroyWindow(b);
+	SDL_DestroyWindow(a);
 }
 
 /* Actual images share memory only inside one frame. A failed present
@@ -369,6 +399,7 @@ int main(void)
 	presentation();
 	recovery();
 	transient_recovery();
+	window_recovery();
 	printf("Vulkan lifetime and recovery passed (%u swapchains, %u present calls)\n", chains, presents);
 	SDL_Quit();
 }

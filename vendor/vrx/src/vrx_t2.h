@@ -34,8 +34,9 @@ typedef struct {
 
 /** @brief Begin one physical render pass with explicit attachment operations. */
 typedef struct {
-	uint32_t               op;    /**< VRX_T2OP_BEGIN_RENDER_PASS. */
-	vrx_color_attachment_t color; /**< Operations on the selected frame target. */
+	uint32_t               op;     /**< VRX_T2OP_BEGIN_RENDER_PASS. */
+	uint32_t               target; /**< Explicit window slot or graph transient index, according to opcode. */
+	vrx_color_attachment_t color;  /**< Operations on the selected frame target. */
 } vrx_t2cmd_render_pass_t;
 
 /* Two live groups can have identical attachment actions and draw counts. */
@@ -127,4 +128,6 @@ typedef struct {
  *  @return Command size in bytes.
  */
 size_t vrx_t2_op_size(uint32_t op);
+/* Advance past an unavailable window's validated pass, starting after BEGIN. */
+size_t vrx_skip_pass(const vrx_t2cmd_list_t *list, size_t cursor);
 _Static_assert(sizeof(vrx_instance_record_t) == 16, "shader record stride");

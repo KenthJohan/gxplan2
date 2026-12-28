@@ -11,7 +11,8 @@ typedef struct {
 	uint32_t                material_span, dispatches;
 	uint64_t                compute[VRX_PIN_WORDS];
 	uint32_t                buffers;
-	bool                    renders, frame_color;
+	bool                    renders;
+	uint32_t                targets; /* Bit per used window, bit zero for frame color. */
 	uint64_t                pipelines[VRX_PIN_WORDS], materials[VRX_PIN_WORDS];
 } vrx_validated_frame_t;
 
@@ -51,6 +52,7 @@ typedef struct {
 	/* Successful waits release their token. Failed waits retain ownership. */
 	bool (*wait)(vrx_backend_state_t *, uint32_t slot);
 	bool (*idle)(vrx_backend_state_t *);
+	void (*release_window)(vrx_backend_state_t *, uint32_t slot);
 	vrx_initial_upload_t (*initialize)(vrx_backend_state_t *, void *, const void *, uint32_t);
 	void *(*create_compute)(vrx_backend_state_t *, const vrx_compute_desc_t *, const uint32_t local[3]);
 	void (*destroy_compute)(void *, void *);
@@ -88,6 +90,9 @@ struct vrx_renderer {
 	const vrx_executor_t *executor;
 	vrx_bindings_t        bindings;
 };
+
+/* Allocate an identity between frames. Publish only after native setup. */
+vrx_target_handle_t vrx_window_identity(vrx_renderer_t *, vrx_target_handle_t *out);
 
 /* Both consume the native owner, including on failure. */
 bool            vrx_backend_open(vrx_backend_t *, vrx_backend_state_t *, const vrx_frame_limits_t *, uint32_t limit);

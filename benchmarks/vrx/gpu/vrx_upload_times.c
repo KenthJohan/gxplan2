@@ -31,7 +31,7 @@ const char *__wrap_vrx_validate_commands(const vrx_backend_t *backend, const vrx
 	return error;
 }
 
-bool __wrap_vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, const vrx_validated_frame_t *frame)
+bool __wrap_vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *const *target, const vrx_validated_frame_t *frame)
 {
 	uint64_t start = SDL_GetTicksNS();
 	bool     ok =

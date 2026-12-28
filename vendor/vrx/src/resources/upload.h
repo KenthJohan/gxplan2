@@ -52,7 +52,7 @@ typedef struct {
 } vrx_selection_t;
 _Static_assert(sizeof(vrx_selection_t) == 16, "one selection per live indexed packet");
 
-/* Independent of encoded state changes, one per emitted graph draw. */
+/* Effective draw state for graphs and explicit schedules spanning windows. */
 typedef struct {
 	vrx_geometry_t geometry;
 	uint32_t       instances;
@@ -91,7 +91,8 @@ typedef struct {
 } vrx_scheduled_copy_t;
 
 typedef struct {
-	vrx_color_attachment_t color; /* Physical actions at pass start. */
+	vrx_color_attachment_t color;  /* Physical actions at pass start. */
+	uint32_t               target; /* Graph transient index, zero for frame color. */
 	uint32_t               work, draws;
 	uint32_t               selection_end; /* Exclusive end in ordered indexed inputs, independent of draws. */
 	bool                   continuation;  /* Requires a group marker inside the preceding pass. */
@@ -111,7 +112,20 @@ typedef struct {
 	};
 } vrx_operation_t;
 
+typedef struct {
+	vrx_color_attachment_t color;
+	uint32_t               target, first_phase, phase_count;
+} vrx_pass_t;
+
+typedef struct {
+	uint32_t draws, selection_end;
+} vrx_pass_boundary_t;
+
 struct vrx_upload_plan {
+	/* The backend retains the copied schedule through sealed retries. */
+	vrx_pass_t          passes[256];
+	vrx_pass_boundary_t boundaries[256];
+	bool                check_draws;
 	vrx_storage_maps_t  storage[VRX_FRAMES_IN_FLIGHT];
 	vrx_frame_limits_t  limits;
 	vrx_buffer_handle_t buffers[VRX_FRAME_ARENAS];
@@ -127,7 +141,7 @@ struct vrx_upload_plan {
 	uint32_t              selection_count, selection_capacity;
 	vrx_frozen_draw_t    *draws;
 	uint32_t              draw_count, draw_capacity;
-	/* One recorded matrix per emitted graph array draw, including repeats. */
+	/* One recorded matrix per checked array draw, including repeats. */
 	float (*models)[16];
 	uint32_t model_count, model_capacity;
 	/* Only the producer prefix may need a stable permutation. Compiler

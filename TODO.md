@@ -6,7 +6,7 @@ Worker recording order can vary. Establish legal order before optimizing. Preser
 
 **Next → [9. Add GPU-driven rendering incrementally](#9-add-gpu-driven-rendering-incrementally).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
-The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) is verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
+The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
 ## Architecture and module boundaries
 
@@ -58,35 +58,6 @@ Run the [five-path core, threading and scaling controls](benchmarks/external/REA
 Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
 
 ## Independent follow-ups
-
-### Proposed API for out-of-order recording across windows
-
-[`flecs_modules`](examples/flecs_modules/src/Vrx.c) currently creates one
-[managed renderer](vendor/vrx/README.md#managed-renderer) per window. The proposal
-lets one renderer record interleaved draws for multiple windows in a single frame.
-Each window keeps its own swapchain and shares the device, geometry and compatible
-pipelines with the others.
-
-The proposed draw-level API uses a renderer-owned handle. Only the Flecs example
-defines `VrxTarget`.
-
-```c
-typedef struct {
-    vrx_target_handle_t handle;
-} VrxTarget;
-
-vrx_render_draw_t draw = {
-    .target = target->handle,
-    .pipeline = renderer->rectangle_pipeline,
-    .material = renderer->material,
-    .sequence = order[i].value
-};
-vrx_render_indexed(renderer->encoder, draw, &command);
-```
-
-- [ ] Decide where the target belongs. Compare the sketch above with the preferred option of binding the handle once on the [render pass](vendor/vrx/include/vrx/vrx_pass.h) and using the existing `draw.pass` to select it. Keep a single source of target identity. Preserve [ordering within each pass and phase](vendor/vrx/README.md#ordering-and-reference-execution) independently of window IDs and recording order.
-- [ ] Register and release window targets on one renderer. Reject stale or foreign handles, retain in-flight resources through completion and handle acquisition, resize and presentation independently for each window.
-- [ ] Record B30, A20, B10, A10 and B20 in one frame, where the letter identifies the window and the number is the strict draw sequence. Compare each window's image with its own single-window reference (A10 → A20 for A, B10 → B20 → B30 for B). Minimize, resize, close and recreate B while A continues presenting.
 
 ### Flecs extraction and revision costs
 

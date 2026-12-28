@@ -267,7 +267,14 @@ compare these results. Explicit frames bypass analysis.
 
 ## Current recording and ordering
 
-The [explicit frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequence of logical passes. Array position specifies order. IDs address declarations, including out-of-order IDs. A zero-initialized phase preserves painter order. The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution) defines depth, state and effect semantics.
+The [explicit frame API](../vendor/vrx/README.md#frame-lifecycle) accepts a sequence of logical passes. Array position specifies order. IDs address declarations, including out-of-order IDs. A zero-initialized phase preserves painter order. An explicit pass binds one [window handle](../vendor/vrx/README.md#recording-across-windows).
+Draws carry only the pass ID. At frame begin the renderer checks each handle
+and copies the resolved slot and attachment actions. Load history belongs
+to each destination. Before unmapping, validation compares T2 with these
+declarations and checks draw and instance boundaries per pass. Additional
+windows use the same frozen draw and matrix checks as graph groups.
+
+The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution) defines depth, state and effect semantics.
 
 ```mermaid
 flowchart TD
@@ -552,6 +559,10 @@ flowchart TD
     Borrow --> Init[Shared capability checks, registry, slots and recording arenas]
     Own --> Init
     Init --> Ready[Ready for setup or recording]
+    Ready --> Register[Check queue and format and register another window]
+    Register --> Ready
+    Ready --> Close[Drain presentation and release one target]
+    Close -->|Success or retained for retry| Ready
     Ready --> Copy[Copy persistent data with padded final word]
     Copy -->|Setup fence completes| Ready
     Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
@@ -624,26 +635,29 @@ The [Vulkan backend](../vendor/vrx/README.md#native-vulkan) keeps command pools,
 
 ```mermaid
 flowchart TD
-    Ready[Validated slot] --> Draw{Uses frame color?}
-    Draw -->|No| Render
-    Draw -->|Yes| Surface{Window?}
-    Surface -->|No| Target[Owned or borrowed RGBA8 image]
-    Surface -->|Yes| Size{Drawable extent?}
-    Size -->|No| Skip[Report entire list skipped and fence empty submission]
+    Ready[Validated slot] --> Uses{Required destinations}
+    Uses -->|Offscreen or no frame color| Render
+    Uses -->|Windows| Next{More used windows?}
+    Next -->|Yes| Size{Drawable extent?}
+    Size -->|No| Next
     Size -->|Yes| Change{Resize or stale swapchain?}
-    Change -->|Yes| Rebuild[Drain queue and replace swapchain and image semaphores]
-    Change -->|No| Acquire[Acquire with slot semaphore]
+    Change -->|Yes| Rebuild[Drain previous presents and replace this swapchain]
+    Change -->|No| Acquire[Acquire with window and slot semaphore]
     Rebuild --> Acquire
-    Acquire -->|Out of date| Skip
-    Acquire -->|Acquired| TargetImage[Use acquired image and its present semaphore]
-    Target --> Render[Publish uploads, replay ordered work and transition image outputs]
-    TargetImage --> Render
-    Render --> Submit[Submit with slot fence]
-    Submit -->|No frame color| Done[Retain slot storage]
-    Submit -->|Rendered offscreen| Read[Transfer source layout]
-    Submit -->|Window| Present[Present waits for image semaphore]
-    Present -->|Stale or failed| Dirty[Recreate on next drawable frame]
-    Submit -->|Failed| Block[Block reuse and drain at teardown]
+    Acquire -->|Out of date| Next
+    Acquire -->|Failed| Fail[Record failure and continue]
+    Fail --> Next
+    Acquire -->|Acquired| Save[Keep image and its present semaphore]
+    Save --> Next
+    Next -->|No| Any{Any acquired?}
+    Any -->|No| Skip[Fence empty submission or return acquisition failure]
+    Any -->|Yes| Render[Upload once and replay available passes in order]
+    Render --> Submit[Submit with slot fence and signal each rendered image]
+    Submit -->|Offscreen or no frame color| Done[Retain slot storage]
+    Submit -->|Windows| Present[Present each image even if another present fails]
+    Present -->|Stale or failed| Dirty[Recreate affected swapchains on next use]
+    Present --> Done
+    Submit -->|Failed| Block[Block reuse and drain all abandoned acquires at teardown]
 ```
 
 ## Current frame lifecycle
@@ -667,7 +681,7 @@ stateDiagram-v2
     Frozen --> Frozen : Validation fails while mapped
     Frozen --> Available : Cancel
     Frozen --> Validated : Check coverage and bindings then revoke writer access
-    Validated --> Available : Culled graph or failed acquisition
+    Validated --> Available : Culled graph or hard failure before submission
     Validated --> InFlight : Fence successful or partial replay and retain pins
     Validated --> InFlight : Fence empty submission and drop all skipped work pins
     InFlight --> Available : Wait for fence and retire references
@@ -677,9 +691,11 @@ stateDiagram-v2
 
 Sealing survives compilation failure. A retry preserves producer reservations
 and pins, then rebuilds the schedule and tables under a new revision.
-A missing required presentation image skips all effects and exports and fences an
-empty submission. Both paths report `VRX_FRAME_SKIPPED`. Graph submission
-returns false. Target-free work bypasses acquisition. Partial replay and
+Explicit frames execute shared uploads once and skip each unavailable
+window's passes. When every requested image is unavailable, the backend
+fences an empty submission and reports `VRX_FRAME_SKIPPED`. A graph has
+one presentation target and skips all effects and exports together in that
+case. Graph submission returns false. Target-free work bypasses acquisition. Partial replay and
 post-submit failures keep references until the fence. See the [native target
 lifecycle](#native-vulkan-target-lifecycle) for presentation completion.
 

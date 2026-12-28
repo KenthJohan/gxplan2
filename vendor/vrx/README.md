@@ -43,10 +43,10 @@ access on the same queue and finish external work before destruction.
 Window targets use FIFO, one graphics/present queue and a stable format.
 Frames without a live use of the frame color skip acquisition and presentation,
 including graphs rendering only transient images. When frame color is required,
-a minimized window, zero drawable size and out-of-date acquisition skip with a fenced empty
-submission. Resize or suboptimal presentation schedules recreation. A failed
+a minimized window, zero drawable size or out-of-date acquisition skips that target.
+Resize or suboptimal presentation schedules recreation. A failed
 present after submission retains all submitted bindings. Present semaphores belong to images,
-acquire semaphores to slots. Recreation and finalization drain the queue.
+acquire semaphores to window and frame slot pairs. Recreation and finalization drain the queue.
 If an acquired image cannot be submitted, teardown consumes its semaphore
 before draining. Retry failed teardown with the same renderer.
 
@@ -113,7 +113,7 @@ fences. For SDL GPU, pass a window to `vrx_sdlgpu_create`. A null device
 selects a new SDL device (default SPIR-V) and claims the window. A supplied
 device requires an already claimed window. VRX releases the claim and destroys
 the device only in the first case, including on partial initialization.
-Keep the window and any borrowed device and target alive through successful
+Keep each window alive until successful target release or renderer destruction. Keep borrowed devices and offscreen targets alive through successful
 `vrx_renderer_destroy`. Join workers first. Destruction cancels open work,
 waits for submissions and frees remaining registrations. A failed wait retains
 the renderer for another destroy attempt. Never use an encoder after destruction.
@@ -165,12 +165,65 @@ The explicit low-level API below also supports caller-owned recording and T2
 storage, borrowed immutable binding tables and a native target. Its raw
 indices cannot be used with managed encoders.
 
+### Recording across windows
+
+Open a windowed renderer and obtain its first handle with
+`vrx_renderer_default_target`. Between frames, register further windows using
+`vrx_sdlgpu_register_window` or `vrx_vulkan_register_window`. Each renderer
+reserves one slot for its original window and has 15 more slots. SDL claims each additional
+window, even on a borrowed device. Vulkan requires a compatible presentation
+queue. Windows must share the original swapchain format. Keep SDL swapchain
+parameters fixed. Share geometry, materials and compatible pipelines on the device.
+
+Set `vrx_pass_desc_t.target` once per explicit pass. This replaces the old
+`color.target` field and its only explicit value, `VRX_FRAME_COLOR`. Plan
+inspection reports the physical index in `vrx_plan_pass_t.target` separately.
+A zero-initialized explicit target
+selects the original target, including offscreen rendering. A named handle
+requires its live managed renderer. Declaration order sets pass order.
+`draw.pass` selects the declaration, including when producers interleave windows.
+This keeps target identity out of draw packets and gives clear-only passes
+the same routing. The compiler orders each phase independently. A later
+load can only read the same target's last store in this frame.
+
+```c
+vrx_target_handle_t b;
+if (!vrx_sdlgpu_register_window(r, second_window, &b))
+    return false;
+const vrx_phase_desc_t strict = {VRX_PHASE_STRICT};
+const vrx_pass_desc_t passes[] = {
+    {.id = 7, .target = vrx_renderer_default_target(r), .phases = &strict, .phase_count = 1},
+    {.id = 3, .target = b, .phases = &strict, .phase_count = 1}
+};
+if (!vrx_renderer_begin(r, &(vrx_frame_desc_t){passes, 2}))
+    return false;
+/* Record with draw.pass = 7 or 3 on any worker, join, then end once. */
+```
+
+Submission checks each destination, attachment action and draw boundary
+against the copied schedule before unmapping. Schedules using additional
+windows also check geometry, material, pipeline and array transforms against
+frozen draws. Acquire and present each used window once. When only some
+windows are drawable, execute the shared uploads and their available passes
+and report `VRX_FRAME_SUBMITTED`. If none are available, fence an empty
+submission. A hard acquisition or presentation error reports failure even
+when another target executes. Graphs and reusable plans keep their single
+frame color and all-or-nothing execution.
+
+Call `vrx_renderer_release_target` between frames on the window thread.
+It drains outstanding device work before releasing the swapchain and any
+owned claim. A failed drain keeps the handle live for retry. A released
+handle cannot select a replacement window. Releasing the original window
+leaves other handles usable and disables the implicit destination. No other
+window inherits it. Destroying the renderer releases remaining targets.
+
 ## Resource identity and ownership
 
 The distinct handle types in `vrx_resource.h` carry a slot and generation
 in an opaque ID. Managed recording validates full pipeline and material identities before
 storing compact indices. Pins follow the same lifetime as buffer pins.
-A zero ID is invalid. The low eight bits select a slot. The remaining 56 bits
+Zero never identifies a registration. In a pass descriptor it requests the
+original destination. The low eight bits of a handle select a slot. The remaining 56 bits
 are a nonzero process-wide generation, shared by frame begins, plan
 revisions and resource registrations. Exhaustion fails new requests permanently before wraparound.
 Copy handles by value. Never construct IDs from slot numbers.
@@ -977,8 +1030,8 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
 
 Submission validation failure leaves staging mapped for retry or cancellation. After joining
 producers, `vrx_backend_cancel` unmaps, drops recording pins and keeps the
-same slot for a new generation. Acquisition failure also drops recording pins.
-A missing swapchain texture skips the **entire** list, including uploads,
+same slot for a new generation. A failed acquisition with no submission drops recording pins.
+If every required window is unavailable, skip the entire list, including uploads,
 exports and observable effects. It releases pins immediately and reports
 `VRX_FRAME_SKIPPED` in `backend.outcome` or renderer stats. Graph submit
 and end return false for this case. Explicit frames retain their successful
@@ -1183,9 +1236,9 @@ Material samplers start at fragment slot 0 and must match the pipeline.
 ## Ordering and reference execution
 
 For explicit frames declare 1–256 passes in execution order with distinct IDs 0–255. Each
-declares one frame color target (swapchain or offscreen), load
+declares one [color target](include/vrx/vrx_pass.h) (swapchain or offscreen), load
 (clear, preserve or discard), store (store or discard) and RGBA clear value.
-Preservation requires a preceding stored result. Each explicit pass
+Preservation requires a preceding stored result on that target. Each explicit pass
 opens one physical pass, even with no draws. Phases share that pass.
 Phase numbers are zero-based within a pass, with up to 65,536 phases per
 frame. Pipeline and material indices must fit 16 bits and name valid table
@@ -1344,6 +1397,14 @@ Encoder calls copy the typed payload and fail on exhaustion, invalid
 metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
+
+Run `bash vendor/vrx/tests/run.sh --windows` to compare complete presented
+images on SDL GPU and Vulkan in both compile modes. The [window test](tests/windows.c)
+needs SDL3, Vulkan with validation, `glslc`, X11 development files and an
+X11 window manager that supports minimizing and restoring windows. Keep both
+test windows visible on a standard RGB display. The test compares interleaved
+draws with independently ordered frames and expected pixels, changes the live
+window set and injects failed acquisition and release.
 
 Run `bash vendor/vrx/tests/run.sh --portable` from the repository root to
 compile and link the common modules with a test device and no native SDK.

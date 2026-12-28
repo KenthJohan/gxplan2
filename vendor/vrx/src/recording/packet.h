@@ -52,11 +52,6 @@ typedef struct vrx_worker {
 	uint32_t              count;
 } __attribute__((aligned(64))) vrx_worker_t;
 
-typedef struct {
-	vrx_color_attachment_t color;
-	uint32_t               first_phase, phase_count;
-} vrx_pass_t;
-
 typedef struct vrx_recording {
 	vrx_bindings_t        *bindings;
 	vrx_resources_t       *resources;
@@ -71,7 +66,7 @@ typedef struct vrx_recording {
 	struct vrx_joined     *joined;
 	size_t                 graph_capacity;
 	uint16_t               lookup[256];
-	vrx_pass_t             passes[256];
+	const vrx_pass_t      *passes; /* Copied into the active submission plan. */
 	vrx_phase_desc_t      *phases;
 	uint32_t               pass_count, group_count, phase_capacity;
 } vrx_recording_t;

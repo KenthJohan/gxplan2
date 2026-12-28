@@ -26,11 +26,11 @@ static void declarations(void)
 	assert(!BEGIN());
 	passes[1].id = 256;
 	assert(!BEGIN());
-	passes[1].id           = 3;
-	passes[0].color.target = (vrx_target_t)1;
+	passes[1].id        = 3;
+	passes[0].target.id = 1;
 	assert(!BEGIN());
-	passes[0].color.target = VRX_FRAME_COLOR;
-	passes[0].color.load   = VRX_LOAD;
+	passes[0].target.id  = 0;
+	passes[0].color.load = VRX_LOAD;
 	assert(!BEGIN());
 	passes[0].color.load  = VRX_LOAD_DISCARD;
 	passes[0].color.store = VRX_STORE_DISCARD;

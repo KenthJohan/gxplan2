@@ -66,9 +66,59 @@ vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_des
 	}
 	vrx_pool_init(&r->bindings.pipelines, s->ops->destroy_pipeline, s);
 	vrx_pool_init(&r->bindings.materials, s->ops->destroy_material, s);
+	r->bindings.windowed = !s->ops->offscreen(s);
+	if (r->bindings.windowed) {
+		uint64_t generation = vrx_next_generation();
+		if (!generation) {
+			s->ops->error("VRX window identity exhausted");
+			vrx_renderer_destroy(r);
+			return NULL;
+		}
+		r->bindings.windows[0].id = generation << VRX_SLOT_BITS;
+	}
 	r->frame.recording->renderer = r;
 	r->frame.recording->bindings = s->bindings = &r->bindings;
 	return r;
+}
+
+vrx_target_handle_t vrx_renderer_default_target(const vrx_renderer_t *r)
+{
+	return r->bindings.windows[0];
+}
+
+vrx_target_handle_t vrx_window_identity(vrx_renderer_t *r, vrx_target_handle_t *out)
+{
+	vrx_backend_state_t *s = r->backend.state;
+	if (!out || !r->bindings.windowed || r->backend.ring.mapped_base || s->recovery != VRX_READY) {
+		s->ops->error("VRX window registration requires an idle windowed renderer and output handle");
+		return (vrx_target_handle_t){0};
+	}
+	/* Slot zero permanently denotes the factory destination. */
+	for (unsigned i = 1; i < VRX_MAX_WINDOW_TARGETS; ++i) {
+		if (r->bindings.windows[i].id)
+			continue;
+		uint64_t generation = vrx_next_generation();
+		if (!generation)
+			break;
+		return (vrx_target_handle_t){(generation << VRX_SLOT_BITS) | i};
+	}
+	s->ops->error("VRX window identities exhausted (%d targets)", VRX_MAX_WINDOW_TARGETS);
+	return (vrx_target_handle_t){0};
+}
+
+bool vrx_renderer_release_target(vrx_renderer_t *r, vrx_target_handle_t h)
+{
+	vrx_backend_state_t *s = r->backend.state;
+	unsigned             i = vrx_binding_slot(h.id);
+	if (!h.id || i >= VRX_MAX_WINDOW_TARGETS || r->bindings.windows[i].id != h.id ||
+	    r->backend.ring.mapped_base || s->recovery != VRX_READY)
+		return s->ops->error("Invalid VRX window handle or active frame");
+	/* Slot fences alone do not prove that the presentation engine has finished. */
+	if (!s->ops->idle(s))
+		return false;
+	s->ops->release_window(s, i);
+	r->bindings.windows[i].id = 0;
+	return true;
 }
 
 bool vrx_renderer_compute_pipeline(vrx_renderer_t *r, const vrx_compute_desc_t *desc, vrx_compute_handle_t *out)

@@ -49,6 +49,14 @@ typedef struct {
  */
 vrx_renderer_t *vrx_sdlgpu_create(const vrx_sdlgpu_desc_t *desc);
 
+/** @brief Claim an unclaimed SDL window matching the original format between frames.
+ * @param renderer Windowed renderer on this backend.
+ * @param window Borrow until successful target release or renderer destruction.
+ * @param out New target identity on success.
+ * @return False on incompatible window, active frame or exhaustion.
+ */
+bool vrx_sdlgpu_register_window(vrx_renderer_t *renderer, SDL_Window *window, vrx_target_handle_t *out);
+
 /** @brief Setup. Access the device for application assets.
  * @param renderer Live renderer.
  * @return Borrowed device.

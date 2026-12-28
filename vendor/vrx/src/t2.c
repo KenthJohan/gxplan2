@@ -1,4 +1,5 @@
 #include "vrx_t2.h"
+#include <string.h>
 
 size_t vrx_t2_op_size(uint32_t op)
 {
@@ -41,4 +42,14 @@ size_t vrx_t2_op_size(uint32_t op)
 	default:
 		return 0;
 	}
+}
+
+size_t vrx_skip_pass(const vrx_t2cmd_list_t *list, size_t cursor)
+{
+	uint32_t op;
+	do {
+		memcpy(&op, list->buffer + cursor, sizeof(op));
+		cursor += vrx_t2_op_size(op);
+	} while (op != VRX_T2OP_END_RENDER_PASS);
+	return cursor;
 }

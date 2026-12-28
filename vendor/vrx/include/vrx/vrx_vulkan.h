@@ -81,6 +81,15 @@ typedef struct {
  * @return Renderer or NULL with SDL error.
  */
 vrx_renderer_t *vrx_vulkan_create(const vrx_vulkan_desc_t *desc);
+
+/** @brief Register a compatible SDL_WINDOW_VULKAN window on the same queue between frames.
+ * @param renderer Windowed renderer on this backend.
+ * @param window Borrow until successful target release or renderer destruction.
+ * @param out New target identity on success.
+ * @return False on incompatible window, active frame or exhaustion.
+ */
+bool vrx_vulkan_register_window(vrx_renderer_t *renderer, SDL_Window *window, vrx_target_handle_t *out);
+
 /** @brief Access managed native handles.
  * @param renderer Native renderer.
  * @return Borrowed context or NULL on backend mismatch.

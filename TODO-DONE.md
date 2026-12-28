@@ -4,6 +4,14 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## Proposed API for out-of-order recording across windows
+
+Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)
+
+Explicit passes bind a renderer-owned target once. The existing draw pass ID preserves independent phase ordering, also covering clear-only passes without a second destination on draws. One renderer shares the device, geometry and compatible pipelines. Frame begin and release reject foreign and stale handles. Release drains outstanding work before slot reuse. The original slot and 15 additional windows share a format. Graphs retain one frame color.
+
+SDL GPU and Vulkan in both compile modes matched every pixel of independent A10 → A20 and B10 → B20 → B30 references after recording B30, A20, B10, A10 and B20. A kept presenting through B minimization, resize, closure and recreation. B also continued after A closed. RTX and lavapipe passed the window tests. Radeon passed offscreen placement with the default SDL driver. Target release can stall other views. The [paired controls](docs/benchmarks/windows.md#checking-slow-runs) found no sustained large slowdown on the five retested workloads.
+
 ## Incremental Flecs example
 
 Verified 2026-12-27 in the working tree following `bbdac85`. [Build and controls](examples/flecs_incremental/) · [Public element API](vendor/vrx/include/vrx/vrx_elements.h) · [Window comparisons](docs/data/vrx-flecs-incremental/views.csv) · [Shared checks](docs/data/vrx-flecs-incremental/checks.log)

@@ -3,7 +3,7 @@
 #include <string.h>
 
 static bool execute_op(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
-SDL_GPUTexture *swapchain, SDL_GPURenderPass **pass, vrx_t2op_t op,
+SDL_GPUTexture *const *targets, size_t *cursor, const vrx_validated_frame_t *frame, SDL_GPURenderPass **pass, vrx_t2op_t op,
 const uint8_t *data)
 {
 	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
@@ -15,10 +15,16 @@ const uint8_t *data)
 	case VRX_T2OP_BEGIN_RENDER_PASS: {
 		vrx_t2cmd_render_pass_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
-		SDL_GPUColorTargetInfo target = {.texture = swapchain};
-		if (cmd.color.target) {
+		SDL_GPUColorTargetInfo target = {0};
+		if (op == VRX_T2OP_BEGIN_GRAPH_PASS && cmd.target) {
 			const vrx_transient_frame_t *f = vrx_registry_transients(backend->resources, backend->ring.frame_index);
-			target.texture                 = f->bindings[cmd.color.target - 1].native;
+			target.texture                 = f->bindings[cmd.target - 1].native;
+		} else {
+			target.texture = targets[cmd.target];
+			if (!target.texture) {
+				*cursor = vrx_skip_pass(frame->list, *cursor);
+				return true;
+			}
 		}
 		target.clear_color = (SDL_FColor){cmd.color.clear[0], cmd.color.clear[1], cmd.color.clear[2], cmd.color.clear[3]};
 		target.load_op     = cmd.color.load == VRX_CLEAR ? SDL_GPU_LOADOP_CLEAR :
@@ -129,7 +135,7 @@ const uint8_t *data)
 }
 
 bool vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
-SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
+SDL_GPUTexture *const *targets, const vrx_validated_frame_t *frame)
 {
 
 	SDL_GPURenderPass      *pass   = NULL;
@@ -171,7 +177,7 @@ SDL_GPUTexture *swapchain, const vrx_validated_frame_t *frame)
 			copy = NULL;
 			break;
 		default:
-			if (!execute_op(backend, commands, swapchain, &pass, (vrx_t2op_t)op.op, data))
+			if (!execute_op(backend, commands, targets, &cursor, frame, &pass, (vrx_t2op_t)op.op, data))
 				return false;
 			break;
 		}

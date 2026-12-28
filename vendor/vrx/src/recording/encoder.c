@@ -55,19 +55,27 @@ bool vrx_frame_init(vrx_frame_t *frame, const vrx_encoder_desc_t *desc)
 	return true;
 }
 
-static bool declare_passes(vrx_recording_t *r, const vrx_frame_desc_t *desc)
+static bool declare_passes(vrx_recording_t *r, vrx_upload_plan_t *plan, const vrx_frame_desc_t *desc)
 {
 	if (!desc || !desc->passes || !desc->pass_count || desc->pass_count > 256)
 		return false;
-	bool     stored      = false;
-	uint32_t total       = 0;
-	uint16_t lookup[256] = {0};
+	bool stored[VRX_MAX_WINDOW_TARGETS] = {0};
+	plan->check_draws                   = false;
+	uint32_t total                      = 0;
+	uint16_t lookup[256]                = {0};
 	for (uint32_t i = 0; i < desc->pass_count; ++i) {
-		const vrx_pass_desc_t *pass = desc->passes + i;
-		if (pass->id > UINT8_MAX || lookup[pass->id] || !vrx_color_valid(pass->color, stored) ||
+		const vrx_pass_desc_t *pass   = desc->passes + i;
+		unsigned               target = vrx_binding_slot(pass->target.id);
+		if (pass->target.id) {
+			if (!r->bindings || target >= VRX_MAX_WINDOW_TARGETS || r->bindings->windows[target].id != pass->target.id)
+				return false;
+			plan->check_draws |= target != 0;
+		} else if (r->bindings && r->bindings->windowed && !r->bindings->windows[0].id)
+			return false;
+		if (pass->id > UINT8_MAX || lookup[pass->id] || !vrx_color_actions(pass->color, stored[target]) ||
 		    pass->phase_count > 65536u - total || (pass->phase_count && !pass->phases))
 			return false;
-		stored           = pass->color.store == VRX_STORE;
+		stored[target]   = pass->color.store == VRX_STORE;
 		lookup[pass->id] = i + 1;
 		total += pass->phase_count;
 		for (uint32_t j = 0; j < pass->phase_count; ++j)
@@ -79,11 +87,12 @@ static bool declare_passes(vrx_recording_t *r, const vrx_frame_desc_t *desc)
 		return false;
 	r->phases = phases.data;
 	memcpy(r->lookup, lookup, sizeof(lookup));
+	r->passes      = plan->passes;
 	r->pass_count  = desc->pass_count;
 	r->group_count = 0;
 	for (uint32_t i = 0; i < desc->pass_count; ++i) {
 		const vrx_pass_desc_t *pass = desc->passes + i;
-		r->passes[i]                = (vrx_pass_t){pass->color, r->group_count, pass->phase_count};
+		plan->passes[i]             = (vrx_pass_t){pass->color, vrx_binding_slot(pass->target.id), r->group_count, pass->phase_count};
 		if (pass->phase_count)
 			memcpy(r->phases + r->group_count, pass->phases, pass->phase_count * sizeof(*r->phases));
 		r->group_count += pass->phase_count;
@@ -97,11 +106,15 @@ static bool begin(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allo
 		return false;
 	vrx_recording_t *r = frame->recording;
 	if (!vrx_registry_active(resources, ring, ring->generation) || !ring->mapped_base ||
-	    ring->uploads->state != VRX_MAPPED || !(graph ? vrx_graph_reset(r, *graph) : declare_passes(r, desc)))
+	    ring->uploads->state != VRX_MAPPED || !(graph ? vrx_graph_reset(r, *graph) : declare_passes(r, ring->uploads, desc)))
 		return false;
 	if (r->plan.plan)
 		vrx_plan_frame_release(&r->plan);
-	r->graph             = graph != NULL;
+	r->graph = graph != NULL;
+	if (graph) {
+		r->passes                  = NULL;
+		ring->uploads->check_draws = true;
+	}
 	ring->uploads->state = VRX_RECORDING;
 	r->resources         = resources;
 	r->generation        = ring->generation;

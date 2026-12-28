@@ -170,8 +170,8 @@ static void reject_transient_target(vrx_renderer_t *r)
 		uint32_t op;
 		memcpy(&op, bytes + pos, sizeof(op));
 		if (op == VRX_T2OP_BEGIN_GRAPH_PASS) {
-			vrx_target_t other = (vrx_target_t)9;
-			memcpy(bytes + pos + offsetof(vrx_t2cmd_render_pass_t, color.target), &other, sizeof(other));
+			uint32_t other = 9;
+			memcpy(bytes + pos + offsetof(vrx_t2cmd_render_pass_t, target), &other, sizeof(other));
 			reject_commands(r, bytes, list->head);
 			free(bytes);
 			return;

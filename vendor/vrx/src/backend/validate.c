@@ -152,31 +152,37 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if (pass || copy || next_upload != plan->used.count || passes == plan->render_count ||
 			    (op.op == VRX_T2OP_BEGIN_GRAPH_PASS) != plan->graph ||
-			    (unsigned)cmd.color.target > snapshot.transients->count ||
-			    (!plan->graph && cmd.color.target != VRX_FRAME_COLOR) ||
-			    !vrx_color_actions(cmd.color, stored[cmd.color.target]))
+			    cmd.target > (plan->graph ? snapshot.transients->count : VRX_MAX_WINDOW_TARGETS - 1) ||
+			    !vrx_color_actions(cmd.color, stored[cmd.target]))
 				goto invalid;
+			const vrx_color_attachment_t *expected;
 			if (plan->graph) {
 				if (operation == plan->operation_count || plan->operations[operation].kind != VRX_WORK_RENDER)
 					goto invalid;
 				vrx_t2cmd_graph_pass_t graph;
 				memcpy(&graph, data, sizeof(graph));
 				const vrx_scheduled_render_t *render = &plan->operations[operation++].render;
-				if (render->continuation || graph.work != render->work)
+				if (render->continuation || graph.work != render->work || cmd.target != render->target)
 					goto invalid;
-				const vrx_color_attachment_t *expected = &render->color;
-				if (cmd.color.target != expected->target || cmd.color.load != expected->load || cmd.color.store != expected->store ||
-				    (cmd.color.load == VRX_CLEAR && memcmp(cmd.color.clear, expected->clear, sizeof(cmd.color.clear))))
+				expected = &render->color;
+			} else {
+				if (cmd.target != plan->passes[passes].target)
 					goto invalid;
+				expected = &plan->passes[passes].color;
 			}
-			draws                    = 0;
-			stored[cmd.color.target] = cmd.color.store == VRX_STORE;
-			if (cmd.color.target == VRX_FRAME_COLOR)
-				result.frame_color = true;
-			else {
-				const vrx_transient_binding_t *b = snapshot.transients->bindings + cmd.color.target - 1;
+			if (cmd.color.load != expected->load || cmd.color.store != expected->store ||
+			    (cmd.color.load == VRX_CLEAR && memcmp(cmd.color.clear, expected->clear, sizeof(cmd.color.clear))))
+				goto invalid;
+			draws              = 0;
+			stored[cmd.target] = cmd.color.store == VRX_STORE;
+			if (plan->graph && cmd.target) {
+				const vrx_transient_binding_t *b = snapshot.transients->bindings + cmd.target - 1;
 				if (!b->native || !b->storage.height)
 					goto invalid;
+			} else {
+				if (bindings && bindings->windowed && !bindings->windows[cmd.target].id)
+					goto invalid;
+				result.targets |= 1u << cmd.target;
 			}
 			pass = true;
 			++passes;
@@ -206,8 +212,10 @@ vrx_validated_frame_t *validated)
 					++operation;
 					draws = 0;
 				}
-			} else if (marker) {
-				goto invalid;
+			} else {
+				const vrx_pass_boundary_t *end = plan->boundaries + passes - 1;
+				if (marker || draws != end->draws || selection != end->selection_end || local)
+					goto invalid;
 			}
 			pass = marker;
 			break;
@@ -334,7 +342,7 @@ vrx_validated_frame_t *validated)
 			++draws;
 			if (!cmd.count || !cmd.instance_count || cmd.instance_count > snapshot.device.max_instances || cmd.count > binding.slice.byte_size / binding.element_size)
 				return "Invalid VRX draw count";
-			if (plan->graph) {
+			if (plan->check_draws) {
 				if (next_draw == plan->draw_count)
 					goto invalid;
 				const vrx_frozen_draw_t *expected = plan->draws + next_draw++;
@@ -345,11 +353,11 @@ vrx_validated_frame_t *validated)
 				}
 				if (pipeline_id != expected->pipeline || samplers.current != expected->material ||
 				    cmd.instance_count != expected->instances || !vrx_same_geometry(&actual, &expected->geometry))
-					return "Invalid VRX graph draw selection";
+					return plan->graph ? "Invalid VRX graph draw selection" : "Invalid VRX window draw selection";
 				if (op.op == VRX_T2OP_DRAW_ARRAY) {
 					/* Consume a recorded model per draw, even when T2 reuses a push. */
 					if (next_model == plan->model_count || memcmp(matrix, plan->models[next_model], sizeof(*plan->models)))
-						return "Invalid VRX graph array model matrix";
+						return plan->graph ? "Invalid VRX graph array model matrix" : "Invalid VRX window array model matrix";
 					++next_model;
 				}
 			}

@@ -22,44 +22,54 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 	if (reserved_selections.error)
 		return false;
 	plan->selections = reserved_selections.data;
-	if (!plan->graph) {
-		if (count)
-			for (uint32_t i = 0; i < w->schedule.phase_count; ++i)
-				freeze_selections(w->phases + i, plan);
-		return true;
+	if (plan->check_draws) {
+		vrx_array_result_t reserved_draws = vrx_array_reserve(plan->draws, &plan->draw_capacity, draws, 0, sizeof(*plan->draws));
+		if (reserved_draws.error)
+			return false;
+		plan->draws = reserved_draws.data;
+		/* Every emitted indexed draw owns one table, even after splitting or
+		 * combining inputs. Only the remaining draws need inline models. */
+		size_t             arrays          = draws - plan->table_count;
+		vrx_array_result_t reserved_models = vrx_array_reserve(plan->models, &plan->model_capacity, arrays, 0, sizeof(*plan->models));
+		if (reserved_models.error)
+			return false;
+		plan->models = reserved_models.data;
 	}
-	vrx_array_result_t reserved_draws = vrx_array_reserve(plan->draws, &plan->draw_capacity, draws, 0, sizeof(*plan->draws));
-	if (reserved_draws.error)
-		return false;
-	plan->draws = reserved_draws.data;
-	/* Every emitted indexed draw owns one table, even after splitting or
-	 * combining inputs. Only the remaining draws need inline models. */
-	size_t             arrays          = draws - plan->table_count;
-	vrx_array_result_t reserved_models = vrx_array_reserve(plan->models, &plan->model_capacity, arrays, 0, sizeof(*plan->models));
-	if (reserved_models.error)
-		return false;
-	plan->models = reserved_models.data;
-	/* Graph lowering assigns one ordered phase per live render group.
-	 * Publish both counts even when the group has no indexed inputs. */
-	uint32_t phase = 0;
-	for (uint32_t i = 0; i < plan->operation_count; ++i) {
-		vrx_operation_t *op = plan->operations + i;
-		if (op->kind != VRX_WORK_RENDER)
-			continue;
-		const vrx_phase_plan_t *p = w->phases + phase++;
-		if (count)
-			freeze_selections(p, plan);
-		for (size_t j = 0; j < p->used; ++j) {
-			const vrx_batch_t  *batch       = p->batches + j;
-			const vrx_packet_t *packet      = p->entries[batch->first].packet;
-			plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};
-			if (packet->tag == VRX_ARRAY) {
-				const vrx_gcmd_array_t *array = vrx_payload(packet);
-				memcpy(plan->models[plan->model_count++], array->model_matrix, sizeof(array->model_matrix));
+	/* A graph group owns one phase. An explicit pass may have any number,
+	 * including zero. Freeze the boundary even when there are no draws. */
+	uint32_t phase     = 0;
+	uint32_t count_ops = plan->graph ? plan->operation_count : plan->render_count;
+	for (uint32_t i = 0; i < count_ops; ++i) {
+		vrx_scheduled_render_t *group = NULL;
+		if (plan->graph) {
+			if (plan->operations[i].kind != VRX_WORK_RENDER)
+				continue;
+			group = &plan->operations[i].render;
+		}
+		uint32_t end     = phase + (group ? 1 : plan->passes[i].phase_count);
+		uint32_t emitted = 0;
+		for (; phase < end; ++phase) {
+			const vrx_phase_plan_t *p = w->phases + phase;
+			emitted += p->used;
+			if (count)
+				freeze_selections(p, plan);
+			if (!plan->check_draws)
+				continue;
+			for (size_t j = 0; j < p->used; ++j) {
+				const vrx_batch_t  *batch       = p->batches + j;
+				const vrx_packet_t *packet      = p->entries[batch->first].packet;
+				plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};
+				if (packet->tag == VRX_ARRAY) {
+					const vrx_gcmd_array_t *array = vrx_payload(packet);
+					memcpy(plan->models[plan->model_count++], array->model_matrix, sizeof(array->model_matrix));
+				}
 			}
 		}
-		op->render.draws         = p->used;
-		op->render.selection_end = plan->selection_count;
+		if (group) {
+			group->draws         = emitted;
+			group->selection_end = plan->selection_count;
+		} else
+			plan->boundaries[i] = (vrx_pass_boundary_t){emitted, plan->selection_count};
 	}
 	return true;
 }

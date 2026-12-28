@@ -38,6 +38,19 @@ vrx_capabilities_t vrx_renderer_capabilities(const vrx_renderer_t *renderer);
  */
 bool vrx_renderer_destroy(vrx_renderer_t *renderer);
 
+/** @brief Get the original window target.
+ * @param renderer Live renderer.
+ * @return Window handle, or zero for offscreen or a released window.
+ */
+vrx_target_handle_t vrx_renderer_default_target(const vrx_renderer_t *renderer);
+
+/** @brief Drain presentation and release a window between frames.
+ * @param renderer Window owner.
+ * @param target Live window registration, including the original window.
+ * @return False on a stale or foreign handle, active frame or failed wait.
+ */
+bool vrx_renderer_release_target(vrx_renderer_t *renderer, vrx_target_handle_t target);
+
 /** @brief Setup. Create persistent storage between frames.
  * @param renderer Live renderer.
  * @param desc Buffer description.

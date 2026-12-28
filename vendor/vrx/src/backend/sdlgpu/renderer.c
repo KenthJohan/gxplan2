@@ -7,6 +7,8 @@ vrx_renderer_t *vrx_sdlgpu_create(const vrx_sdlgpu_desc_t *desc)
 	if (!m)
 		return NULL;
 	m->views = (vrx_sdlgpu_views_t){m->tables->pipelines, VRX_BINDING_SLOTS, m->tables->materials, VRX_BINDING_SLOTS, desc->offscreen_target};
+	if (!desc->offscreen_target)
+		m->format = SDL_GetGPUSwapchainTextureFormat(m->device, desc->window);
 	return vrx_renderer_open(&m->base, &desc->renderer);
 }
 
@@ -17,6 +19,29 @@ static vrx_sdlgpu_state_t *managed(vrx_renderer_t *r)
 		return NULL;
 	}
 	return (vrx_sdlgpu_state_t *)r->backend.state;
+}
+
+bool vrx_sdlgpu_register_window(vrx_renderer_t *r, SDL_Window *window, vrx_target_handle_t *out)
+{
+	vrx_sdlgpu_state_t *s = managed(r);
+	if (!s)
+		return false;
+	if (!window)
+		return SDL_SetError("Missing VRX SDL window");
+	for (unsigned i = 0; i < VRX_MAX_WINDOW_TARGETS; ++i)
+		if (s->windows[i] == window)
+			return SDL_SetError("VRX window already registered");
+	vrx_target_handle_t h = vrx_window_identity(r, out);
+	if (!h.id || !SDL_ClaimWindowForGPUDevice(s->device, window))
+		return false;
+	if (SDL_GetGPUSwapchainTextureFormat(s->device, window) != s->format) {
+		SDL_ReleaseWindowFromGPUDevice(s->device, window);
+		return SDL_SetError("Incompatible VRX swapchain format");
+	}
+	unsigned i             = vrx_binding_slot(h.id);
+	s->windows[i]          = window;
+	r->bindings.windows[i] = *out = h;
+	return true;
 }
 
 SDL_GPUDevice *vrx_sdlgpu_device(vrx_renderer_t *r)

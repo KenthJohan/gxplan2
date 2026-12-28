@@ -17,7 +17,7 @@ const char *__wrap_vrx_validate_commands(const vrx_backend_t *b, const vrx_t2cmd
 	return error;
 }
 
-bool __wrap_vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_image_t target)
+bool __wrap_vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, const vkx_image_t *target)
 {
 	uint64_t start              = SDL_GetTicksNS();
 	bool     ok                 = __real_vkx_replay(b, frame, target);
@@ -30,7 +30,7 @@ bool __wrap_vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *fram
 	return ok;
 }
 
-bool __wrap_vrx_t2_sdlgpu_replay(const vrx_backend_t *b, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *target, const vrx_validated_frame_t *frame)
+bool __wrap_vrx_t2_sdlgpu_replay(const vrx_backend_t *b, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *const *target, const vrx_validated_frame_t *frame)
 {
 	uint64_t start    = SDL_GetTicksNS();
 	bool     ok       = __real_vrx_t2_sdlgpu_replay(b, cmd, target, frame);

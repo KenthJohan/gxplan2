@@ -30,22 +30,13 @@ static ecs_entity_t create_shape(ecs_world_t *world, ecs_entity_t group, const c
 	return entity;
 }
 
-int main(int argc, char **argv)
+static void create_scene(ecs_world_t *world, const char *title, float zoom)
 {
-	long frames = frame_limit(argc, argv);
-	if (frames < 0) {
-		fprintf(stderr, "Usage: %s [--frames N]\n", argv[0]);
-		return 1;
-	}
-
-	ecs_world_t *world = ecs_init();
-	ECS_IMPORT(world, Vrx);
-
-	ecs_entity_t window = ecs_entity(world, {.name = "Flecs modules"});
+	ecs_entity_t window = ecs_entity(world, {.name = title});
 	ecs_set(world, window, Window, {.width = 960, .height = 720});
 
 	ecs_entity_t camera = ecs_entity(world, {.name = "Camera", .parent = window});
-	ecs_set(world, camera, Camera2, {.viewport = {.x = 80, .y = 60, .width = 800, .height = 600}, .zoom = 1.0f});
+	ecs_set(world, camera, Camera2, {.viewport = {.x = 80, .y = 60, .width = 800, .height = 600}, .zoom = zoom});
 	ecs_set(world, camera, Position2, {.x = 400, .y = 300});
 
 	ecs_entity_t group = ecs_entity(world, {.name = "Group", .parent = camera});
@@ -69,6 +60,21 @@ int main(int argc, char **argv)
 
 	ecs_entity_t large = create_shape(world, group, "LargeCircle", (Position2){-200, 180}, (Color){0.9f, 0.2f, 0.3f, 1.0f});
 	ecs_set(world, large, Circle, {.radius = 80});
+}
+
+int main(int argc, char **argv)
+{
+	long frames = frame_limit(argc, argv);
+	if (frames < 0) {
+		fprintf(stderr, "Usage: %s [--frames N]\n", argv[0]);
+		return 1;
+	}
+
+	ecs_world_t *world = ecs_init();
+	ECS_IMPORT(world, Vrx);
+
+	create_scene(world, "Flecs modules", 1.0f);
+	create_scene(world, "Flecs modules - overview", 0.65f);
 
 	ecs_set_target_fps(world, 60);
 	while (ecs_progress(world, 0)) {

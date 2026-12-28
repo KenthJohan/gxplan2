@@ -202,6 +202,14 @@ static bool idle(vrx_backend_state_t *base)
 	return SDL_WaitForGPUIdle(((vrx_sdlgpu_state_t *)base)->device);
 }
 
+static void release_window(vrx_backend_state_t *base, uint32_t i)
+{
+	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
+	if (i || s->claimed)
+		SDL_ReleaseWindowFromGPUDevice(s->device, s->windows[i]);
+	s->windows[i] = NULL;
+}
+
 static void close_device(vrx_backend_state_t *base)
 {
 	vrx_sdlgpu_state_t *s = (vrx_sdlgpu_state_t *)base;
@@ -212,8 +220,9 @@ static void close_device(vrx_backend_state_t *base)
 	for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; ++i)
 		if (s->transfers[i])
 			SDL_ReleaseGPUTransferBuffer(s->device, s->transfers[i]);
-	if (s->claimed)
-		SDL_ReleaseWindowFromGPUDevice(s->device, s->window);
+	for (unsigned i = 0; i < VRX_MAX_WINDOW_TARGETS; ++i)
+		if (s->windows[i])
+			release_window(base, i);
 	if (s->owned && s->device)
 		SDL_DestroyGPUDevice(s->device);
 	free(s);
@@ -225,13 +234,29 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 	SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(s->device);
 	if (!commands)
 		return VRX_NOT_SUBMITTED;
-	SDL_GPUTexture *target = s->views.offscreen_target;
-	if (frame->frame_color && !target && !SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->window, &target, NULL, NULL)) {
+	SDL_GPUTexture *targets[VRX_MAX_WINDOW_TARGETS] = {s->views.offscreen_target};
+	bool            execute                         = !frame->targets || s->views.offscreen_target;
+	bool            ok                              = true;
+	if (!s->views.offscreen_target) {
+		for (unsigned i = 0; frame->targets >> i; ++i) {
+			if (!(frame->targets & (1u << i)) || (SDL_GetWindowFlags(s->windows[i]) & SDL_WINDOW_MINIMIZED))
+				continue;
+			SDL_GPUTexture *image;
+			if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, s->windows[i], &image, NULL, NULL)) {
+				ok = false;
+				continue;
+			}
+			targets[i] = image;
+			execute |= image != NULL;
+		}
+	}
+	/* SDL requires submission once any window supplied a texture. */
+	if (!ok && !execute) {
 		SDL_CancelGPUCommandBuffer(commands);
 		return VRX_NOT_SUBMITTED;
 	}
-	bool execute           = !frame->frame_color || target;
-	bool ok                = !execute || vrx_t2_sdlgpu_replay(b, commands, target, frame);
+	if (execute && !vrx_t2_sdlgpu_replay(b, commands, targets, frame))
+		ok = false;
 	s->fences[frame->slot] = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
 	if (!s->fences[frame->slot])
 		return execute ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
@@ -249,6 +274,7 @@ const vrx_backend_ops_t vrx_sdlgpu_ops = {
 .submit           = submit,
 .wait             = wait_slot,
 .idle             = idle,
+.release_window   = release_window,
 .initialize       = initialize_buffer,
 .create_compute   = create_compute,
 .destroy_compute  = destroy_compute,
@@ -267,12 +293,12 @@ vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
 		SDL_SetError("VRX SDL backend allocation failed");
 		return NULL;
 	}
-	s->window = d->window;
-	s->device = d->device;
-	s->owned  = !s->device;
+	s->windows[0] = d->window;
+	s->device     = d->device;
+	s->owned      = !s->device;
 	if (s->owned) {
 		s->device = SDL_CreateGPUDevice(d->formats ? d->formats : SDL_GPU_SHADERFORMAT_SPIRV, d->debug, d->driver);
-		if (!s->device || !SDL_ClaimWindowForGPUDevice(s->device, s->window)) {
+		if (!s->device || !SDL_ClaimWindowForGPUDevice(s->device, d->window)) {
 			close_device(&s->base);
 			return NULL;
 		}

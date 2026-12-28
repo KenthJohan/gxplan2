@@ -3,12 +3,11 @@
  * @brief Logical render pass declarations in execution order.
  */
 #include "vrx/vrx_phase.h"
+#include "vrx/vrx_resource.h"
 #include <stdint.h>
 
-/** @brief Color destination supplied at submission. */
-typedef enum {
-	VRX_FRAME_COLOR /**< Swapchain or the backend's offscreen target. */
-} vrx_target_t;
+/** @brief Maximum simultaneous windows per managed renderer, including the first. */
+#define VRX_MAX_WINDOW_TARGETS 16
 
 /** @brief Initial attachment contents. */
 typedef enum {
@@ -25,7 +24,6 @@ typedef enum {
 
 /** @brief Logical color attachment operations. */
 typedef struct {
-	vrx_target_t   target;   /**< Frame color for explicit passes. Plans also encode one-based transient indices. */
 	vrx_load_op_t  load;     /**< Initialization. */
 	vrx_store_op_t store;    /**< Preservation. */
 	float          clear[4]; /**< RGBA for VRX_CLEAR. */
@@ -37,4 +35,5 @@ typedef struct {
 	vrx_color_attachment_t  color;       /**< Color attachment declaration. */
 	const vrx_phase_desc_t *phases;      /**< Ordered phase array. */
 	uint32_t                phase_count; /**< Number of phases. */
+	vrx_target_handle_t     target;      /**< Live window handle or zero for the original destination. */
 } vrx_pass_desc_t;

@@ -18,7 +18,7 @@ SDL_GPUDevice *SDLCALL SDL_CreateGPUDevice(SDL_GPUShaderFormat formats, bool deb
 
 bool SDLCALL SDL_ClaimWindowForGPUDevice(SDL_GPUDevice *d, SDL_Window *w)
 {
-	assert(d == device && w == window && devices == 1);
+	assert(d == device && w && (w == window ? devices == 1 : !devices));
 	if (fail_claim)
 		return false;
 	++claims;
@@ -27,7 +27,11 @@ bool SDLCALL SDL_ClaimWindowForGPUDevice(SDL_GPUDevice *d, SDL_Window *w)
 
 void SDLCALL SDL_ReleaseWindowFromGPUDevice(SDL_GPUDevice *d, SDL_Window *w)
 {
-	assert(d == device && w == window && claims == 1 && gpu.created == gpu.released && !gpu.transfers && created == released);
+	assert(d == device && w && claims);
+	if (w == window)
+		assert(devices == 1 && claims == 1 && gpu.created == gpu.released && !gpu.transfers && created == released);
+	else
+		assert(!devices);
 	--claims;
 }
 
@@ -428,6 +432,40 @@ static void plan_pins(vrx_compile_mode_t mode)
 	assert(vrx_renderer_destroy(r));
 }
 
+static void borrowed_windows(void)
+{
+	// The caller owns the first claim. The renderer owns every other claim.
+	vrx_sdlgpu_desc_t desc = {.device = device, .window = window, .renderer.limits = test_limits(256)};
+	vrx_renderer_t   *r    = vrx_sdlgpu_create(&desc);
+	assert(r && !devices && !claims);
+	int             extra[VRX_MAX_WINDOW_TARGETS];
+	vrx_pass_desc_t passes[VRX_MAX_WINDOW_TARGETS] = {0};
+	passes[0].target                               = vrx_renderer_default_target(r);
+	assert(passes[0].target.id);
+	fail_claim = true;
+	assert(!vrx_sdlgpu_register_window(r, (SDL_Window *)extra, &passes[1].target));
+	assert(!claims && !passes[1].target.id);
+	fail_claim = false;
+	for (unsigned i = 1; i < VRX_MAX_WINDOW_TARGETS; ++i) {
+		passes[i].id = i;
+		assert(vrx_sdlgpu_register_window(r, (SDL_Window *)&extra[i], &passes[i].target));
+		assert(claims == i);
+	}
+	vrx_target_handle_t unused = {0};
+	assert(!vrx_sdlgpu_register_window(r, (SDL_Window *)extra, &unused) && !unused.id);
+	outcome = PRESENT;
+	assert(vrx_renderer_begin(r, &(vrx_frame_desc_t){passes, VRX_MAX_WINDOW_TARGETS}));
+	assert(vrx_renderer_end(r));
+	assert(vrx_renderer_release_target(r, passes[0].target) && claims == VRX_MAX_WINDOW_TARGETS - 1);
+	assert(vrx_renderer_destroy(r) && !claims && !devices);
+
+	desc.offscreen_target = (SDL_GPUTexture *)&gpu;
+	r                     = vrx_sdlgpu_create(&desc);
+	assert(r && !vrx_renderer_default_target(r).id);
+	assert(!vrx_sdlgpu_register_window(r, (SDL_Window *)extra, &unused) && !claims);
+	assert(vrx_renderer_destroy(r));
+}
+
 int main(void)
 {
 	test_lifetime();
@@ -438,5 +476,6 @@ int main(void)
 	graph_pins();
 	plan_pins(VRX_COMPILE_REFERENCE);
 	plan_pins(VRX_COMPILE_OPTIMIZED);
+	borrowed_windows();
 	assert(!gpu.mapped && !gpu.transfers && gpu.created == gpu.released && created == released);
 }

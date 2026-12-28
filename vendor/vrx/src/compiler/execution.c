@@ -254,7 +254,7 @@ static bool physical(vrx_execution_plan_t *p, uint32_t choice, const vrx_transie
 		uint32_t         target = attachment_index(p, s, group->work->render->attachments->output);
 		if (!vrx_physical_pass(p->logical, execution, i, stored + target, pass))
 			return false;
-		pass->color.target = (vrx_target_t)target;
+		pass->target = target;
 		i += pass->group_count - 1;
 	}
 	vrx_root_set_t set = p->definition.choices[choice];

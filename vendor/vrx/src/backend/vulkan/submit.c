@@ -3,7 +3,7 @@
 
 static bool offscreen(const vrx_backend_state_t *base)
 {
-	return !((const vkx_t *)base)->window;
+	return !base->caps.presentation;
 }
 
 static bool commands(vkx_t *s, vkx_slot_t *slot)
@@ -68,8 +68,6 @@ static bool create_slots(vrx_backend_t *b)
 		plan->storage[i] = (vrx_storage_maps_t){
 		writer(p.producers, slot, dst, i * capacity, plan->source_base[VRX_FRAME_STORAGE]),
 		writer(p.records, slot, dst, i * capacity, plan->source_base[VRX_FRAME_STORAGE])};
-		if (s->window && !VKX(vkCreateSemaphore(s->device, &(VkSemaphoreCreateInfo){.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO}, NULL, &slot->acquired)))
-			return false;
 	}
 	return true;
 }
@@ -129,34 +127,47 @@ static vrx_submission_t submit(const vrx_backend_t *b, const vrx_validated_frame
 	vkx_slot_t *slot = &s->slots[frame->slot];
 	if (!begin(s, slot) || ((frame->renders || frame->dispatches) && !vkx_prepare(s, slot, frame)))
 		return VRX_NOT_SUBMITTED;
-	vkx_image_t target = {0};
-	uint32_t    index  = 0;
-	if (frame->frame_color && !vkx_acquire(s, slot, &index, &target))
-		return VRX_NOT_SUBMITTED;
-	bool present = target.rendered != VK_NULL_HANDLE;
-	bool execute = !frame->frame_color || target.image;
-	if ((execute && !vkx_replay(b, frame, target)) || !VKX(vkEndCommandBuffer(slot->cmd))) {
-		/* Never reuse a signaled acquire semaphore after an abandoned recording. */
-		return present ? VRX_EMPTY_UNFENCED : VRX_NOT_SUBMITTED;
+	vkx_image_t          targets[VRX_MAX_WINDOW_TARGETS] = {0};
+	uint32_t             indices[VRX_MAX_WINDOW_TARGETS];
+	VkPipelineStageFlags stages[VRX_MAX_WINDOW_TARGETS];
+	VkSemaphore          signals[VRX_MAX_WINDOW_TARGETS];
+	bool                 ok = true, execute = !frame->targets;
+	for (unsigned i = 0; frame->targets >> i; ++i) {
+		if (!(frame->targets & (1u << i)))
+			continue;
+		if (!vkx_acquire(s, s->windows + i, frame->slot, indices + i, targets + i)) {
+			ok = false;
+			continue;
+		}
+		execute |= targets[i].image != VK_NULL_HANDLE;
+		if (targets[i].rendered) {
+			uint32_t n = s->unconsumed_count - 1;
+			stages[n]  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+			signals[n] = targets[i].rendered;
+		}
 	}
-	VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-	VkSubmitInfo         info  = {
-	         .sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-	         .commandBufferCount   = 1,
-	         .pCommandBuffers      = &slot->cmd,
-	         .waitSemaphoreCount   = present,
-	         .pWaitSemaphores      = &slot->acquired,
-	         .pWaitDstStageMask    = &stage,
-	         .signalSemaphoreCount = present,
-	         .pSignalSemaphores    = &target.rendered};
+	if (!ok && !execute)
+		return VRX_NOT_SUBMITTED;
+	if ((execute && !vkx_replay(b, frame, targets)) || !VKX(vkEndCommandBuffer(slot->cmd)))
+		return s->unconsumed_count ? VRX_EMPTY_UNFENCED : VRX_NOT_SUBMITTED;
+	VkSubmitInfo info = {
+	.sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+	.commandBufferCount   = 1,
+	.pCommandBuffers      = &slot->cmd,
+	.waitSemaphoreCount   = s->unconsumed_count,
+	.pWaitSemaphores      = s->unconsumed,
+	.pWaitDstStageMask    = stages,
+	.signalSemaphoreCount = s->unconsumed_count,
+	.pSignalSemaphores    = signals};
 	if (!VKX(vkQueueSubmit(s->queue, 1, &info, slot->fence)))
 		return execute ? VRX_UNFENCED : VRX_EMPTY_UNFENCED;
-	s->unconsumed_acquire = VK_NULL_HANDLE;
+	s->unconsumed_count = 0;
 	if (!execute)
 		return VRX_SKIPPED;
-	if (present && !vkx_present(s, index))
-		return VRX_PARTIAL;
-	return VRX_SUBMITTED;
+	for (unsigned i = 0; frame->targets >> i; ++i)
+		if (targets[i].rendered && !vkx_present(s, s->windows + i, indices[i]))
+			ok = false;
+	return ok ? VRX_SUBMITTED : VRX_PARTIAL;
 }
 
 const vrx_backend_ops_t vkx_ops = {
@@ -168,6 +179,7 @@ const vrx_backend_ops_t vkx_ops = {
 .submit           = submit,
 .wait             = wait_slot,
 .idle             = vkx_idle,
+.release_window   = vkx_release_window,
 .initialize       = initialize,
 .create_compute   = vkx_create_compute,
 .destroy_compute  = vkx_destroy_compute,

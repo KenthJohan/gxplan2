@@ -128,13 +128,12 @@ static bool upload_range(const vrx_backend_t *b, vkx_slot_t *slot, vrx_t2cmd_upl
 	return publish(slot, native, region, p.records) || copied;
 }
 
-bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_image_t target)
+bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, const vkx_image_t *targets)
 {
 	vkx_t                       *s          = (vkx_t *)b->state;
 	vkx_slot_t                  *slot       = &s->slots[frame->slot];
 	VkCommandBuffer              cmd        = slot->cmd;
 	VkPipelineLayout             layout     = VK_NULL_HANDLE;
-	VkExtent2D                   extent     = s->window ? s->chain.extent : s->context.target.extent;
 	const vrx_transient_frame_t *transients = vrx_registry_transients(b->resources, frame->slot);
 	uint32_t                     offset     = 0;
 	const vrx_t2cmd_list_t      *list       = frame->list;
@@ -183,11 +182,11 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 		case VRX_T2OP_BEGIN_RENDER_PASS: {
 			vrx_t2cmd_render_pass_t pass;
 			memcpy(&pass, data, sizeof(pass));
-			vkx_image_t   image    = target;
-			VkExtent2D    size     = extent;
+			vkx_image_t   image;
+			VkExtent2D    size;
 			VkImageLayout previous = pass.color.load == VRX_LOAD ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
-			if (pass.color.target) {
-				const vkx_color_t *c = transients->bindings[pass.color.target - 1].native;
+			if (op == VRX_T2OP_BEGIN_GRAPH_PASS && pass.target) {
+				const vkx_color_t *c = transients->bindings[pass.target - 1].native;
 				image                = c->target;
 				size                 = c->extent;
 				if (c->alias && previous == VK_IMAGE_LAYOUT_UNDEFINED) {
@@ -198,6 +197,13 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 					.dstAccessMask                   = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
 					vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 				}
+			} else {
+				image = targets[pass.target];
+				if (!image.image) {
+					cursor = vrx_skip_pass(list, cursor);
+					break;
+				}
+				size = image.rendered ? s->windows[pass.target].chain.extent : s->context.target.extent;
 			}
 			transition(cmd, image.image, previous, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 			begin_render(cmd, image, size, pass.color);
@@ -281,7 +287,8 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, vkx_
 			transition(cmd, c->target.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 		}
 	}
-	if (frame->frame_color)
-		transition(cmd, target.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, s->window ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+	for (unsigned i = 0; frame->targets >> i; ++i)
+		if (targets[i].image)
+			transition(cmd, targets[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, targets[i].rendered ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 	return true;
 }

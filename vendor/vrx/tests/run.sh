@@ -5,6 +5,21 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
 sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)
+run_validated() {
+    VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1 | tee "$build/validation.log"
+    if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$build/validation.log"; then
+        exit 1
+    fi
+}
+if [[ ${1:-} == --windows ]]; then
+    read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan x11)"
+    glslc -mfmt=c -fshader-stage=vert -DVERTEX tests/windows.glsl -o "$build/windows_vert.h"
+    glslc -mfmt=c -fshader-stage=frag tests/windows.glsl -o "$build/windows_frag.h"
+    cc "${flags[@]}" -I"$build" tests/windows.c "${sources[@]}" src/backend/{sdlgpu,vulkan}/*.c "${libs[@]}" \
+        -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,SDL_WaitForGPUIdle,vkAcquireNextImageKHR,vkQueueWaitIdle} -o "$build/windows"
+    SDL_VIDEO_DRIVER=x11 run_validated "$build/windows"
+    exit 0
+fi
 cc "${flags[@]}" tests/portable.c tests/arrays.c "${sources[@]}" -Wl,--wrap=realloc -o "$build/portable"
 "$build/portable"
 echo "portable backend, checked array growth, graph join layouts and sealed retry passed"
@@ -48,12 +63,6 @@ if [[ ${1:-} == --gpu || ${1:-} == --offscreen || ${1:-} == --placement ]]; then
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
     read -ra vk <<<"$(pkg-config --cflags --libs vulkan)"
     sources+=(src/backend/vulkan/*.c)
-    run_validated() {
-        VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1 | tee "$build/validation.log"
-        if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$build/validation.log"; then
-            exit 1
-        fi
-    }
     if [[ ${1:-} == --placement ]]; then
         cc "${flags[@]}" -DVRX_TEST_PLACEMENT -DVRX_BENCH_CHECK_GENERATION -I"$build" tests/ids.c "${sources[@]}" \
             "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkWaitForFences,vrx_gather_instances} -o "$build/placement"

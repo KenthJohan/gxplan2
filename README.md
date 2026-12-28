@@ -19,21 +19,24 @@ stays separate so the same projection works anywhere on the target.
 The camera is active while it has a `Position2`, positive viewport dimensions
 and positive zoom.
 
-The group, three rectangles and three circles opt in to `WorldTransform3`. Spatials combines their
+Each window shows the scene at a different zoom. Its group, three rectangles and three circles opt in to `WorldTransform3`. Spatials combines their
 relative positions parent-first in the same phase. Moving the camera leaves
 the shapes' world coordinates unchanged.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
-`SdlWindow` to that entity. Vrx creates one `VrxTarget` per live SDL window.
-`BeginFrame` declares a clear pass and `DrawRectangles` records centered, colored
+`SdlWindow` to that entity. The two windows [share one renderer](vendor/vrx/README.md#recording-across-windows),
+rectangle mesh, material and pipeline. Each `VrxTarget` holds its own window handle.
+`BeginFrame` gathers the windows and declares one pass per target.
+`DrawRectangles` records centered, colored
 rectangles using the nearest camera and target up the hierarchy. The
 [rectangle shaders](support/rendering/README.md) clip each shape to the
 camera's viewport. Lower Flecs entity numbers draw first, independently of
-query order. `EndFrame` compiles and presents each window. Circles remain
+query order. `EndFrame` compiles once and presents both views. Circles remain
 in the scene for a later step.
 
-Closing a window releases its renderer before SDL destroys the native window.
+Closing either window releases its target before SDL destroys the native window.
+The remaining window keeps using the same renderer.
 Close the last window to quit or pass `--frames N` to exit after N updates.
 
 ```sh

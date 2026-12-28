@@ -63,6 +63,7 @@ typedef struct {
 	uint32_t               step;        /**< First one-based live step in the graph schedule. */
 	uint32_t               group_count; /**< Consecutive render groups, each with its own ID and order. */
 	vrx_color_attachment_t color;       /**< First load and clear values, final store. */
+	uint32_t               target;      /**< Zero for frame color or a one-based transient index. */
 } vrx_plan_pass_t;
 
 /** @brief Conservative pipeline scopes for one live dependency.

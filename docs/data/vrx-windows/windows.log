@@ -1,0 +1,10 @@
+Xvfb and JWM, lavapipe
+SDL reference passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+SDL optimized passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+Vulkan reference passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+Vulkan optimized passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+X11 desktop, RTX 5080
+SDL reference passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+SDL optimized passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+Vulkan reference passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+Vulkan optimized passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery

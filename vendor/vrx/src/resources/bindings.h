@@ -18,6 +18,9 @@ typedef struct {
 
 typedef struct {
 	vrx_binding_pool_t pipelines, materials;
+	/* Window registrations are immutable from begin through submission. */
+	vrx_target_handle_t windows[VRX_MAX_WINDOW_TARGETS];
+	bool                windowed;
 } vrx_bindings_t;
 
 void vrx_pool_init(vrx_binding_pool_t *pool, void (*destroy)(void *, void *), void *context);
