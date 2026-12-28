@@ -176,7 +176,7 @@ const WorldTransform3 *world, Rectangle rectangle, Color color)
 
 static bool record_rectangle(const VrxRenderer *state, uint32_t pass, const vrx_gring_slice_t *slice, int index, ecs_entity_t entity)
 {
-	// One logical draw per live entity lets VRX restore painter order across tables.
+	// Each pass has its own sequence space, so both views can use the same entity IDs.
 	vrx_render_draw_t  draw    = {.pass = pass, .pipeline = state->pipeline, .material = state->material, .sequence = (uint32_t)ecs_strip_generation(entity)};
 	vrx_gcmd_indexed_t command = {
 	.geometry       = state->rectangle,
@@ -252,12 +252,13 @@ void VrxImport(ecs_world_t *world)
 	                  .query.terms = {{.id = ecs_id(SdlWindow), .inout = EcsIn}, {.id = ecs_id(VrxTarget), .inout = EcsInOut},
 	                  {.id = ecs_id(VrxRenderer), .inout = EcsInOut}},
 	                  .run         = BeginFrame});
+	// Match each rectangle table once for every camera with a live target.
 	ECS_SYSTEM(world, DrawRectangles, EcsOnStore,
 	[in] shapes.Rectangle,
 	[in] shapes.Color,
 	[in] spatials.WorldTransform3,
-	[in] surfaces.Camera2(up),
-	[in] VrxTarget(up),
+	[in] surfaces.Camera2($camera),
+	[in] VrxTarget($camera | up),
 	[inout] VrxRenderer);
 	ECS_SYSTEM(world, EndFrame, EcsPostFrame, [inout] VrxRenderer);
 }

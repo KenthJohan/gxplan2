@@ -19,21 +19,24 @@ stays separate so the same projection works anywhere on the target.
 The camera is active while it has a `Position2`, positive viewport dimensions
 and positive zoom.
 
-Each window shows the scene at a different zoom. Its group, three rectangles and three circles opt in to `WorldTransform3`. Spatials combines their
-relative positions parent-first in the same phase. Moving the camera leaves
-the shapes' world coordinates unchanged.
+Both windows show one shared scene at different zoom levels. The group,
+three rectangles and three circles opt in to `WorldTransform3`. Spatials
+combines their relative positions parent-first once per update. Each window
+owns one camera. Moving the group affects both views. Moving a camera
+affects only its own view.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
 `SdlWindow` to that entity. The two windows [share one renderer](vendor/vrx/README.md#recording-across-windows),
 rectangle mesh, material and pipeline. Each `VrxTarget` holds its own window handle.
 `BeginFrame` gathers the windows and declares one pass per target.
-`DrawRectangles` records centered, colored
-rectangles using the nearest camera and target up the hierarchy. The
-[rectangle shaders](support/rendering/README.md) clip each shape to the
-camera's viewport. Lower Flecs entity numbers draw first, independently of
-query order. `EndFrame` compiles once and presents both views. Circles remain
-in the scene for a later step.
+`DrawRectangles` matches each rectangle table with every camera that has
+a live target on an ancestor. For each match, it projects the shared world
+transforms through that camera and records the rectangles in the target's
+pass. The [rectangle shaders](support/rendering/README.md) clip each shape
+to the camera's viewport. Each pass draws lower Flecs entity numbers first,
+independently of query order. `EndFrame` compiles once and presents both
+views. Circles remain in the scene for a later step.
 
 Closing either window releases its target before SDL destroys the native window.
 The remaining window keeps using the same renderer.
