@@ -30,4 +30,7 @@ extern ECS_COMPONENT_DECLARE(Window);
 extern ECS_COMPONENT_DECLARE(Texture);
 extern ECS_COMPONENT_DECLARE(Camera2);
 
+// A camera can select one scene with (Views, scene).
+extern ECS_TAG_DECLARE(Views);
+
 void SurfacesImport(ecs_world_t *world);

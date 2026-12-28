@@ -1,3 +1,4 @@
+#include "Scenes.h"
 #include "Spatials.h"
 #include "Shapes.h"
 #include "Surfaces.h"
@@ -30,19 +31,23 @@ static ecs_entity_t create_shape(ecs_world_t *world, ecs_entity_t group, const c
 	return entity;
 }
 
-static void create_view(ecs_world_t *world, const char *title, float zoom)
+static void create_view(ecs_world_t *world, ecs_entity_t scene, const char *title, float zoom)
 {
 	ecs_entity_t window = ecs_entity(world, {.name = title});
 	ecs_set(world, window, Window, {.width = 960, .height = 720});
 
 	ecs_entity_t camera = ecs_entity(world, {.name = "Camera", .parent = window});
+	ecs_add_pair(world, camera, Views, scene);
 	ecs_set(world, camera, Camera2, {.viewport = {.x = 80, .y = 60, .width = 800, .height = 600}, .zoom = zoom});
 	ecs_set(world, camera, Position2, {.x = 400, .y = 300});
 }
 
-static void create_scene(ecs_world_t *world)
+static ecs_entity_t create_scene(ecs_world_t *world, const char *name)
 {
-	ecs_entity_t group = ecs_entity(world, {.name = "Group"});
+	ecs_entity_t scene = ecs_entity(world, {.name = name});
+	ecs_add_id(world, scene, Scene);
+
+	ecs_entity_t group = ecs_entity(world, {.name = "Group", .parent = scene});
 	ecs_set(world, group, Position2, {.x = 400, .y = 300});
 	ecs_add(world, group, WorldTransform3);
 
@@ -63,6 +68,7 @@ static void create_scene(ecs_world_t *world)
 
 	ecs_entity_t large = create_shape(world, group, "LargeCircle", (Position2){-200, 180}, (Color){0.9f, 0.2f, 0.3f, 1.0f});
 	ecs_set(world, large, Circle, {.radius = 80});
+	return scene;
 }
 
 int main(int argc, char **argv)
@@ -76,9 +82,9 @@ int main(int argc, char **argv)
 	ecs_world_t *world = ecs_init();
 	ECS_IMPORT(world, Vrx);
 
-	create_scene(world);
-	create_view(world, "Flecs modules", 1.0f);
-	create_view(world, "Flecs modules - overview", 0.65f);
+	ecs_entity_t scene = create_scene(world, "MainScene");
+	create_view(world, scene, "Flecs modules", 1.0f);
+	create_view(world, scene, "Flecs modules - overview", 0.65f);
 
 	ecs_set_target_fps(world, 60);
 	while (ecs_progress(world, 0)) {

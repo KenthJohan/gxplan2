@@ -8,32 +8,41 @@ compiling them in a declared order and submitting them through SDL GPU or native
 Run the examples from the repository root with Bake. The Flecs examples need Flecs available to Bake.
 The [`flecs_modules` example](examples/flecs_modules/src/main.c) uses Flecs and
 the VRX SDL GPU backend.
-[Spatials](examples/flecs_modules/src/Spatials.h), [Shapes](examples/flecs_modules/src/Shapes.h)
-and [Surfaces](examples/flecs_modules/src/Surfaces.h) define the scene using Flecs alone.
+[Scenes](examples/flecs_modules/src/Scenes.h), [Spatials](examples/flecs_modules/src/Spatials.h),
+[Shapes](examples/flecs_modules/src/Shapes.h) and [Surfaces](examples/flecs_modules/src/Surfaces.h)
+define the scene and its views using Flecs alone.
 The [Vrx module](examples/flecs_modules/src/Vrx.c) imports the scene modules and SDL.
 During `EcsPostUpdate`, [Surfaces](examples/flecs_modules/src/Surfaces.c) computes
 `Camera2.view_projection` once per camera from its `Position2`, rotation, zoom
 and viewport dimensions. The camera center maps to `(0, 0)`. World Y increases
 downward and the top-left of the viewport maps to `(-1, 1)`. The viewport offset
 stays separate so the same projection works anywhere on the target.
-The camera is active while it has a `Position2`, positive viewport dimensions
+A valid projection requires a `Position2`, positive viewport dimensions
 and positive zoom.
 
-Both windows show one shared scene at different zoom levels. The group,
-three rectangles and three circles opt in to `WorldTransform3`. Spatials
-combines their relative positions parent-first once per update. Each window
-owns one camera. Moving the group affects both views. Moving a camera
-affects only its own view.
+Each window owns one camera. Both cameras show `MainScene` at different
+zoom levels. The exclusive `Views` relationship selects one scene per camera.
+Calling `ecs_add_pair(world, camera, Views, other_scene)` switches just
+that camera. Deleting a scene removes its contents and any `Views` pairs
+pointing to it. The cameras stay with their windows.
+
+A shape belongs to its nearest `ChildOf` ancestor tagged `Scene`. A tag
+derived from `Scene` with `IsA` also qualifies. Moving a group to another
+scene moves all its shapes with it. The group, three rectangles and three
+circles opt in to `WorldTransform3`. Spatials combines their relative
+positions parent-first once per update, so moving the group affects both views.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
 `SdlWindow` to that entity. The two windows [share one renderer](vendor/vrx/README.md#recording-across-windows),
 rectangle mesh, material and pipeline. Each `VrxTarget` holds its own window handle.
 `BeginFrame` gathers the windows and declares one pass per target.
-`DrawRectangles` matches each rectangle table with every camera that has
-a live target on an ancestor. For each match, it projects the shared world
-transforms through that camera and records the rectangles in the target's
-pass. The [rectangle shaders](support/rendering/README.md) clip each shape
+The `CamerasByScene` query groups cameras by the target of `Views`.
+`DrawRectangles` uses `Scene(up)` to find each rectangle table's scene and
+visits only that group of cameras. It skips rectangles without a scene ancestor.
+For each camera with a valid projection and a live target on an ancestor,
+it projects the shared world transforms and records the rectangles in the
+target's pass. The [rectangle shaders](support/rendering/README.md) clip each shape
 to the camera's viewport. Each pass draws lower Flecs entity numbers first,
 independently of query order. `EndFrame` compiles once and presents both
 views. Circles remain in the scene for a later step.

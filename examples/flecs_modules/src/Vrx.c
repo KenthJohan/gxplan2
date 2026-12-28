@@ -1,4 +1,5 @@
 #include "Vrx.h"
+#include "Scenes.h"
 #include "Spatials.h"
 #include "Shapes.h"
 #include "Surfaces.h"
@@ -189,23 +190,18 @@ static bool record_rectangle(const VrxRenderer *state, uint32_t pass, const vrx_
 	return vrx_render_indexed(state->encoder, draw, &command);
 }
 
-static void DrawRectangles(ecs_iter_t *it)
+static bool record_rectangle_table(ecs_iter_t *it, VrxRenderer *state, const Camera2 *camera, const VrxTarget *target)
 {
 	const Rectangle       *rectangles = ecs_field(it, Rectangle, 0);
 	const Color           *colors     = ecs_field(it, Color, 1);
 	const WorldTransform3 *transforms = ecs_field(it, WorldTransform3, 2);
-	const Camera2         *camera     = ecs_field(it, Camera2, 3);
-	const VrxTarget       *target     = ecs_field(it, VrxTarget, 4);
-	VrxRenderer           *state      = ecs_field(it, VrxRenderer, 5);
-	if (!camera->has_projection || !state->recording || !target->width || !target->height)
-		return;
 
 	const rectangle_viewport_t viewport   = window_viewport(target, camera->viewport);
 	const vrx_allocation_t     allocation = {VRX_ALLOC_INSTANCE, it->count, rectangle_layout};
 	vrx_gring_slice_t          slice;
 	if (!vrx_renderer_alloc(state->renderer, &allocation, &slice)) {
 		cancel_frame(it, state, SDL_GetError());
-		return;
+		return false;
 	}
 
 	rectangle_instance_t *instances = slice.cpu_ptr;
@@ -213,7 +209,34 @@ static void DrawRectangles(ecs_iter_t *it)
 		instances[i] = rectangle_instance(camera, viewport, &transforms[i], rectangles[i], colors[i]);
 		if (!record_rectangle(state, target->pass, &slice, i, it->entities[i])) {
 			cancel_frame(it, state, vrx_encoder_error());
-			return;
+			return false;
+		}
+	}
+	return true;
+}
+
+static void DrawRectangles(ecs_iter_t *it)
+{
+	VrxRenderer *state = ecs_field(it, VrxRenderer, 4);
+	if (!state->recording)
+		return;
+
+	// Scene(up) supplies the nearest scene root for the whole rectangle table.
+	ecs_entity_t scene = ecs_field_src(it, 3);
+	ecs_iter_t   views = ecs_query_iter(it->stage, it->ctx);
+	ecs_iter_set_group(&views, scene);
+	while (ecs_query_next(&views)) {
+		const Camera2   *cameras = ecs_field(&views, Camera2, 0);
+		const VrxTarget *target  = ecs_field(&views, VrxTarget, 1);
+		if (!target->width || !target->height)
+			continue;
+		for (int i = 0; i < views.count; i++) {
+			if (!cameras[i].has_projection)
+				continue;
+			if (!record_rectangle_table(it, state, &cameras[i], target)) {
+				ecs_iter_fini(&views);
+				return;
+			}
 		}
 	}
 }
@@ -231,6 +254,7 @@ static void EndFrame(ecs_iter_t *it)
 void VrxImport(ecs_world_t *world)
 {
 	ECS_MODULE(world, Vrx);
+	ECS_IMPORT(world, Scenes);
 	ECS_IMPORT(world, Spatials);
 	ECS_IMPORT(world, Shapes);
 	ECS_IMPORT(world, Surfaces);
@@ -252,13 +276,17 @@ void VrxImport(ecs_world_t *world)
 	                  .query.terms = {{.id = ecs_id(SdlWindow), .inout = EcsIn}, {.id = ecs_id(VrxTarget), .inout = EcsInOut},
 	                  {.id = ecs_id(VrxRenderer), .inout = EcsInOut}},
 	                  .run         = BeginFrame});
-	// Match each rectangle table once for every camera with a live target.
-	ECS_SYSTEM(world, DrawRectangles, EcsOnStore,
-	[in] shapes.Rectangle,
-	[in] shapes.Color,
-	[in] spatials.WorldTransform3,
-	[in] surfaces.Camera2($camera),
-	[in] VrxTarget($camera | up),
-	[inout] VrxRenderer);
+
+	ecs_query_t *cameras_by_scene = ecs_query(world, {.entity  = ecs_entity(world, {.name = "CamerasByScene"}),
+	                                                 .expr     = "[in] surfaces.Camera2, [in] VrxTarget(up), (surfaces.Views, *)",
+	                                                 .group_by = Views});
+	// The last three terms declare the nested query's reads to the pipeline.
+	ecs_system(world, {.entity    = ecs_entity(world, {.name = "DrawRectangles"}),
+	                  .phase      = EcsOnStore,
+	                  .query.expr = "[in] shapes.Rectangle, [in] shapes.Color, [in] spatials.WorldTransform3, "
+	                                "scenes.Scene(up), [inout] VrxRenderer, "
+	                                "[in] surfaces.Camera2(), [in] VrxTarget(), [in] surfaces.Views(#0, *)",
+	                  .ctx        = cameras_by_scene,
+	                  .callback   = DrawRectangles});
 	ECS_SYSTEM(world, EndFrame, EcsPostFrame, [inout] VrxRenderer);
 }

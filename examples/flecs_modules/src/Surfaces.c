@@ -5,6 +5,7 @@
 ECS_COMPONENT_DECLARE(Window);
 ECS_COMPONENT_DECLARE(Texture);
 ECS_COMPONENT_DECLARE(Camera2);
+ECS_TAG_DECLARE(Views);
 
 static void UpdateCameras(ecs_iter_t *it)
 {
@@ -46,6 +47,9 @@ void SurfacesImport(ecs_world_t *world)
 	ECS_COMPONENT_DEFINE(world, Window);
 	ECS_COMPONENT_DEFINE(world, Texture);
 	ECS_COMPONENT_DEFINE(world, Camera2);
+	ECS_TAG_DEFINE(world, Views);
+	ecs_add_id(world, Views, EcsExclusive);
+	ecs_add_id(world, Views, EcsPairIsTag);
 
 	ECS_SYSTEM(world, UpdateCameras, EcsPostUpdate,
 	[in] ?spatials.Position2,
