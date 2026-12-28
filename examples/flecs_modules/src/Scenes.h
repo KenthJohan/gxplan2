@@ -2,7 +2,7 @@
 
 #include <flecs.h>
 
-// A shape belongs to its nearest ancestor tagged Scene.
+// Each root carries (Scene, root) so descendants can bind it with Scene(up, $scene).
 extern ECS_TAG_DECLARE(Scene);
 
 void ScenesImport(ecs_world_t *world);

@@ -45,7 +45,7 @@ static void create_view(ecs_world_t *world, ecs_entity_t scene, const char *titl
 static ecs_entity_t create_scene(ecs_world_t *world, const char *name)
 {
 	ecs_entity_t scene = ecs_entity(world, {.name = name});
-	ecs_add_id(world, scene, Scene);
+	ecs_add_pair(world, scene, Scene, scene);
 
 	ecs_entity_t group = ecs_entity(world, {.name = "Group", .parent = scene});
 	ecs_set(world, group, Position2, {.x = 400, .y = 300});

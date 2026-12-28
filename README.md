@@ -26,20 +26,21 @@ Calling `ecs_add_pair(world, camera, Views, other_scene)` switches just
 that camera. Deleting a scene removes its contents and any `Views` pairs
 pointing to it. The cameras stay with their windows.
 
-A shape belongs to its nearest `ChildOf` ancestor tagged `Scene`. A tag
-derived from `Scene` with `IsA` also qualifies. Moving a group to another
-scene moves all its shapes with it. The group, three rectangles and three
-circles opt in to `WorldTransform3`. Spatials combines their relative
-positions parent-first once per update, so moving the group affects both views.
+Each scene root points to itself with `ecs_add_pair(world, root, Scene, root)`.
+A shape belongs to the nearest `ChildOf` ancestor with this pair. Relationships
+derived from `Scene` with `IsA` also qualify. Moving a group to another scene
+moves its shapes with it. The group, three rectangles and three circles opt in
+to `WorldTransform3`. Spatials combines their relative positions parent-first
+once per update, so moving the group affects both views.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
 `SdlWindow` to that entity. The two windows [share one renderer](vendor/vrx/README.md#recording-across-windows),
 rectangle mesh, material and pipeline. Each `VrxTarget` holds its own window handle.
 `BeginFrame` gathers the windows and declares one pass per target.
-The `CamerasByScene` query groups cameras by the target of `Views`.
-`DrawRectangles` uses `Scene(up)` to find each rectangle table's scene and
-visits only that group of cameras. It skips rectangles without a scene ancestor.
+`DrawRectangles` matches rectangles and cameras in one query.
+`Scene(up, $scene)` binds the nearest scene root and `Views($camera, $scene)`
+selects cameras viewing that root. Rectangles without a scene ancestor are skipped.
 For each camera with a valid projection and a live target on an ancestor,
 it projects the shared world transforms and records the rectangles in the
 target's pass. The [rectangle shaders](support/rendering/README.md) clip each shape
