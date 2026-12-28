@@ -9,7 +9,7 @@
     "lang.c": {
         "c-standard": "gnu11",
         "defines": ["_FORTIFY_SOURCE=2"],
-        "lib": ["flecs", "SDL3"],
+        "lib": ["flecs", "SDL3", "m"],
         "cflags": [
             "-Wall",
             "-Wextra",

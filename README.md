@@ -10,16 +10,25 @@ The [`flecs_modules` example](examples/flecs_modules/src/main.c) needs Flecs and
 [Spatials](examples/flecs_modules/src/Spatials.h), [Shapes](examples/flecs_modules/src/Shapes.h)
 and [Surfaces](examples/flecs_modules/src/Surfaces.h) define the scene using Flecs alone.
 The [Vrx module](examples/flecs_modules/src/Vrx.c) imports the scene modules and SDL.
-The camera stores its viewport in `Camera2` and its position in `Position2`.
-The group under the camera and both shapes opt in to `WorldTransform3`.
-Spatials combines their relative positions parent-first during `EcsPostUpdate`,
-so moving the camera leaves the shapes' world coordinates unchanged.
+During `EcsPostUpdate`, [Surfaces](examples/flecs_modules/src/Surfaces.c) computes
+`Camera2.view_projection` once per camera from its `Position2`, rotation, zoom
+and viewport dimensions. The camera center maps to `(0, 0)`. World Y increases
+downward and the top-left of the viewport maps to `(-1, 1)`. The viewport offset
+stays separate so the same projection works anywhere on the target.
+The camera is active while it has a `Position2`, positive viewport dimensions
+and positive zoom.
+
+The group and both shapes opt in to `WorldTransform3`. Spatials combines their
+relative positions parent-first in the same phase. Moving the camera leaves
+the shapes' world coordinates unchanged.
 
 During `ecs_progress`, the [Sdl module](examples/flecs_modules/src/Sdl.c) creates
 one native window for each `Window` entity at its requested size and attaches
 `SdlWindow` to that entity. Vrx marks each live SDL window with `VrxTarget`.
-On each update, `DrawRectangles` prints the path of each matching rectangle
-one group below a camera. The circle is excluded and the window stays blank.
+During `EcsOnStore`, `DrawRectangles` finds the nearest camera and target up
+the hierarchy, including through nested groups. It prints the target, camera
+settings and view-projection matrix once per Flecs batch, followed by each
+rectangle's path, size, color and world matrix. The circle is excluded and the window stays blank.
 Closing it removes `Window` and releases its native window. Close the last window
 to quit or pass `--frames N` to exit after N updates.
 

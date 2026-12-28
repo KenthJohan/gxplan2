@@ -17,11 +17,42 @@ static void WindowTarget(ecs_iter_t *it)
 	}
 }
 
+static void print_matrix(const char *name, const float m[9])
+{
+	// Display the column-major matrix as rows.
+	printf("  %-15s  [%g %g %g] [%g %g %g] [%g %g %g]\n", name,
+	m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]);
+}
+
 static void DrawRectangles(ecs_iter_t *it)
 {
+	const Rectangle       *rectangles = ecs_field(it, Rectangle, 0);
+	const Color           *colors     = ecs_field(it, Color, 1);
+	const WorldTransform3 *transforms = ecs_field(it, WorldTransform3, 2);
+
+	// All rectangles in this result share one camera and target.
+	const Camera2 *camera = ecs_field(it, Camera2, 3);
+	if (!camera->has_projection)
+		return;
+
+	const Viewport *viewport    = &camera->viewport;
+	ecs_entity_t    target      = ecs_field_src(it, 4);
+	char           *target_path = ecs_get_path(it->world, target);
+
+	puts("DrawRectangles");
+	printf("  VrxTarget        %s\n", target_path);
+	printf("  Camera2          viewport=(%g, %g, %g, %g) zoom=%g rotation=%g rad\n",
+	viewport->x, viewport->y, viewport->width, viewport->height, camera->zoom, camera->rotation);
+	print_matrix("view_projection", camera->view_projection);
+	ecs_os_free(target_path);
+
 	for (int i = 0; i < it->count; i++) {
 		char *path = ecs_get_path(it->world, it->entities[i]);
-		printf("DrawRectangles  %s\n", path);
+
+		printf("  Entity           %s\n", path);
+		printf("  Rectangle        width=%g height=%g\n", rectangles[i].width, rectangles[i].height);
+		printf("  Color            rgba=(%g, %g, %g, %g)\n", colors[i].r, colors[i].g, colors[i].b, colors[i].a);
+		print_matrix("WorldTransform3", transforms[i].matrix);
 		ecs_os_free(path);
 	}
 }
@@ -44,8 +75,6 @@ void VrxImport(ecs_world_t *world)
 	[in] shapes.Rectangle,
 	[in] shapes.Color,
 	[in] spatials.WorldTransform3,
-	[in] surfaces.Camera2($camera),
-	[in] spatials.Position2($camera),
-	[in] VrxTarget(up),
-	ChildOf($this, $group, $camera));
+	[in] surfaces.Camera2(up),
+	[in] VrxTarget(up));
 }

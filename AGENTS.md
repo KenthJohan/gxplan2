@@ -29,7 +29,13 @@ Before proposing any edit, state your reasoning explicitly in this order:
 2. **Propose the Ground-Up Design:** Briefly outline the clean target architecture/spec and list every file/caller that will be updated.
 3. **Update the Spec & Types First:** Modify the core schemas, interfaces, and API contracts before touching implementation details.
 4. **Refactor Callers & Tests:** Update all consumers cleanly—do not leave deprecated shims or backward-compatibility wrappers unless explicitly requested for an external public API.
-5. **Verify:** Run the full test suite, linter, and typechecker to prove the new design holds end-to-end.
+5. **Verify only affected behavior.** Follow the [verification scope](#verification-scope) below.
+
+### Verification scope
+
+- For a local change, run only the builds, tests, lint and type checks needed to verify the changed behavior and affected callers. Skip unrelated examples, backends, GPU suites, benchmarks and repository-wide checks.
+- For example, after changing console output in `examples/flecs_modules`, run `bake run examples/flecs_modules -- --frames 1` and check the output. For documentation-only edits, check the changed text and any affected links.
+- Expand coverage only when a shared dependency or a failure points to a wider impact, the user requests it, or an applicable milestone closure criterion requires it. State the reason before running broader checks. Run the full suite only when that scope warrants it.
 
 ## 4. When to Ask Before Breaking
 - **Proceed autonomously** on internal modules, private APIs, internal specs, and unshipped features.
@@ -47,16 +53,7 @@ Before proposing any edit, state your reasoning explicitly in this order:
 bake
 ```
 
-- Rebuild recursively from the repository root with `bake rebuild -r`. Bake skips `examples/` during recursive discovery, so rebuild all four example projects explicitly for integration checks.
-- Example:
-
-```sh
-bake rebuild -r
-bake rebuild examples/triangle
-bake rebuild examples/flecs_instancing
-bake rebuild examples/flecs_render_graph
-bake rebuild examples/flecs_incremental
-```
+- For a recursive rebuild, use `bake rebuild -r`. Bake skips `examples/` during recursive discovery. Build affected examples individually.
 
 - For package/library compile checks only, use `bake rebuild` to quickly verify the library code builds.
 - To rebuild a specific app or package, pass its bake project path: `bake rebuild <bake_project_path>`.
@@ -84,13 +81,13 @@ bake run
 bake run examples/triangle
 ```
 
-- Run `bash examples/smoke.sh` to rebuild all four examples and run each for 12 frames on SDL GPU and native Vulkan, including both extraction modes of `flecs_incremental`.
+- When all examples need verification, `bash examples/smoke.sh` runs `flecs_modules` for 12 updates and the rendering examples for 12 frames on each backend, including both extraction modes of `flecs_incremental`.
 
 
 ## Repository ownership
 
 - Keep `examples/` focused on examples using public APIs. Shared SDL pipelines and shaders live in `support/rendering/`.
-- Keep library correctness checks in `vendor/vrx/tests/`. Run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
+- Keep library correctness checks in `vendor/vrx/tests/`. When the library suite is in scope, run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
 - Keep performance workloads and probes in `benchmarks/`. Follow the [runner instructions](benchmarks/README.md) and [Flecs controls](benchmarks/flecs/README.md). Run `bake rebuild benchmarks/flecs` explicitly when verifying that target.
 - Keep historical reports and raw data under `docs/`. Reproduction commands run from the repository root unless specified.
 
