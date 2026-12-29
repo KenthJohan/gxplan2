@@ -79,12 +79,12 @@ static void create_view(ecs_world_t *world, ecs_entity_t scene, ecs_entity_t pro
 
 	ecs_entity_t camera = ecs_entity(world, {.name = "Camera", .parent = window});
 	ecs_add_pair(world, camera, Views, scene);
-	ecs_add_pair(world, camera, RenderProfile, profile);
+	ecs_add_pair(world, camera, EcsIsA, profile);
 	ecs_set(world, camera, Camera2, {.viewport = {.x = 80, .y = 60, .width = 800, .height = 600}, .zoom = zoom});
 	ecs_set(world, camera, Position2, {.x = 400, .y = 300});
 }
 
-static ecs_entity_t create_scene(ecs_world_t *world, const char *name, ecs_entity_t column_profile, ecs_entity_t tall_profile)
+static ecs_entity_t create_scene(ecs_world_t *world, const char *name, bool mixed)
 {
 	ecs_entity_t scene = ecs_entity(world, {.name = name});
 	ecs_add_pair(world, scene, Scene, scene);
@@ -97,9 +97,9 @@ static ecs_entity_t create_scene(ecs_world_t *world, const char *name, ecs_entit
 	ecs_set(world, rectangle, Rectangle, {.width = 160, .height = 100});
 
 	ecs_entity_t column = group;
-	if (column_profile) {
+	if (mixed) {
 		column = ecs_entity(world, {.name = "RightColumn", .parent = group});
-		ecs_add_pair(world, column, RenderProfile, column_profile);
+		ecs_set_pair(world, column, DrawWith, ecs_id(Rectangle), {.technique = SdfRectangle});
 	}
 
 	ecs_entity_t wide = create_shape(world, column, "WideRectangle", (Position2){200, -180}, (Color){0.1f, 0.8f, 0.6f, 1.0f});
@@ -107,8 +107,8 @@ static ecs_entity_t create_scene(ecs_world_t *world, const char *name, ecs_entit
 
 	ecs_entity_t tall = create_shape(world, column, "TallRectangle", (Position2){200, 180}, (Color){0.7f, 0.3f, 0.9f, 1.0f});
 	ecs_set(world, tall, Rectangle, {.width = 90, .height = 150});
-	if (tall_profile)
-		ecs_add_pair(world, tall, RenderProfile, tall_profile);
+	if (mixed)
+		ecs_set_pair(world, tall, DrawWith, ecs_id(Rectangle), {.technique = QuadRectangle});
 
 	ecs_entity_t circle = create_shape(world, column, "Circle", (Position2){200, 0}, (Color){1.0f, 0.5f, 0.2f, 1.0f});
 	ecs_set(world, circle, Circle, {.radius = 60});
@@ -135,14 +135,12 @@ int main(int argc, char **argv)
 	ecs_entity_t profiles = create_profiles(world);
 	ecs_entity_t first    = select_profile(world, profiles, options.main_profile);
 	ecs_entity_t second   = select_profile(world, profiles, options.second_profile);
-	ecs_entity_t column   = options.mixed ? select_profile(world, profiles, "Rounded") : 0;
-	ecs_entity_t tall     = options.mixed ? select_profile(world, profiles, "Standard") : 0;
-	if (!first || !second || (options.mixed && (!column || !tall))) {
+	if (!first || !second) {
 		ecs_fini(world);
 		return 1;
 	}
 
-	ecs_entity_t scene = create_scene(world, "MainScene", column, tall);
+	ecs_entity_t scene = create_scene(world, "MainScene", options.mixed);
 	create_view(world, scene, first, "main", 1.0f);
 	create_view(world, scene, second, options.compare ? "comparison" : "overview", options.compare ? 1.0f : 0.65f);
 

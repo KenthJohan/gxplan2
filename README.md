@@ -43,26 +43,37 @@ names to swap techniques or use the same name twice to compare identical views.
 | `Standard` | Solid quad | Signed distance field (SDF) |
 | `Rounded` | Rounded corners using an SDF | Inherited from `Standard` |
 
-Each camera selects a default with `(RenderProfile, profile)`. The same pair
-on a shape overrides that default. If the shape has no pair, the nearest
-`ChildOf` ancestor with a profile wins, including a group or scene root.
-With no override, each camera uses its own default.
+Each profile is an entity with a `(DrawWith, shape)` mapping for each shape type.
+`Rounded` inherits from `Standard` and overrides only its rectangle mapping.
+A camera inherits its defaults with `ecs_add_pair(world, camera, EcsIsA, profile)`.
+Flecs allows multiple `IsA` bases. To switch profiles, remove the old base
+with `ecs_remove_pair(world, camera, EcsIsA, old_profile)` before adding the new one.
+
+A shape uses its own mapping first, then the nearest `ChildOf` ancestor with
+a mapping for that shape type, then the camera default. A group can change
+how rectangles look while its circles still follow the camera.
 
 Try `--mixed --compare Standard Rounded` to see all three cases at equal zoom.
 
-| Rectangle | Profile source | Main view | Comparison view |
+| Rectangle | Technique source | Main view | Comparison view |
 |---|---|---|---|
 | Blue, left | Camera default | Square corners | Rounded corners |
-| Green, upper right | `RightColumn` group selects `Rounded` | Rounded corners | Rounded corners |
-| Purple, lower right | Shape overrides its group with `Standard` | Square corners | Square corners |
+| Green, upper right | `RightColumn` group selects `SdfRectangle` | Rounded corners | Rounded corners |
+| Purple, lower right | Shape overrides its group with `QuadRectangle` | Square corners | Square corners |
 
-Use `ecs_add_pair(world, entity, RenderProfile, profile)` to set or replace
-an override. Remove it with `ecs_remove_pair(world, entity, RenderProfile, EcsWildcard)`.
-The next draw uses the current hierarchy. The selected profile's
-`(DrawWith, shape)` pair names the technique. Flecs shares these mappings
-through `IsA` until a derived profile overrides them. Define the mappings
-before assigning a profile. The Vrx module checks for missing or incompatible
-techniques when a `RenderProfile` pair is added or replaced.
+Use the same calls on a shape, group or scene root.
+
+```c
+// Set or replace a rectangle override.
+ecs_set_pair(world, entity, DrawWith, ecs_id(Rectangle), {.technique = SdfRectangle});
+
+// Remove the override to use the next available mapping.
+ecs_remove_pair(world, entity, ecs_id(DrawWith), ecs_id(Rectangle));
+```
+
+The next draw uses the current hierarchy. The Vrx module checks technique
+compatibility when a mapping is set and checks that cameras have defaults
+for both shapes when they inherit a profile.
 
 To try a third profile, add these lines before `return profiles` in
 [`create_profiles`](examples/flecs_modules/src/main.c). Run with
@@ -82,9 +93,10 @@ quad mesh, material and technique pipelines. Each `VrxTarget` holds its own wind
 `DrawRectangles` and `DrawCircles` each use one query.
 `Scene(up, $scene)` binds the nearest scene root and `Views($camera, $scene)`
 selects cameras viewing that root. Shapes without a scene ancestor are skipped.
-The optional `RenderProfile(self|up, $override)` term finds the nearest
-override before matching cameras. Each batch uses the override's `DrawWith`
-mapping when present and the camera's mapping otherwise.
+For rectangles, the optional `DrawWith(self|up, Rectangle)` term finds the
+nearest override. `DrawWith($camera, Rectangle)` supplies the default.
+Circles use the same query structure with `Circle`. Entities in the same
+Flecs table can select different techniques through their own mappings.
 For each camera with a valid projection and a live target on an ancestor,
 the system projects the shared world transforms and records the shapes in the
 target's pass. The [shape shaders](support/rendering/README.md) clip each shape

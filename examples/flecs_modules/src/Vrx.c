@@ -53,23 +53,37 @@ static void stop_renderer(ecs_iter_t *it)
 	it->interrupted_by = it->system;
 }
 
-static void ValidateProfile(ecs_iter_t *it)
+static void ValidateDrawWith(ecs_iter_t *it)
 {
 	const ecs_world_t *world    = it->world;
-	ecs_entity_t       profile  = ecs_pair_second(world, it->event_id);
-	const ecs_entity_t shapes[] = {ecs_id(Rectangle), ecs_id(Circle)};
-	for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
-		const DrawWith *mapping = ecs_get_pair(world, profile, DrawWith, shapes[i]);
-		if (!mapping) {
-			fprintf(stderr, "Profile '%s' lacks a DrawWith mapping for %s\n", ecs_get_name(world, profile), ecs_get_name(world, shapes[i]));
+	ecs_entity_t       shape    = ecs_pair_second(world, it->event_id);
+	const DrawWith    *mappings = ecs_field(it, DrawWith, 0);
+	for (int i = 0; i < it->count; i++) {
+		ecs_entity_t        id        = mappings[i].technique;
+		const VrxTechnique *technique = ecs_is_valid(world, id) ? ecs_get(world, id, VrxTechnique) : NULL;
+		if (!technique || technique->shape != shape) {
+			char *path = ecs_get_path(world, it->entities[i]);
+			fprintf(stderr, "DrawWith on '%s' has an incompatible technique for %s\n", path, ecs_get_name(world, shape));
+			ecs_os_free(path);
 			stop_renderer(it);
 			return;
 		}
-		const VrxTechnique *technique = ecs_is_valid(world, mapping->technique) ? ecs_get(world, mapping->technique, VrxTechnique) : NULL;
-		if (!technique || technique->shape != shapes[i]) {
-			fprintf(stderr, "Profile '%s' has an incompatible technique for %s\n", ecs_get_name(world, profile), ecs_get_name(world, shapes[i]));
-			stop_renderer(it);
-			return;
+	}
+}
+
+static void ValidateCameraDefaults(ecs_iter_t *it)
+{
+	const ecs_entity_t shapes[] = {ecs_id(Rectangle), ecs_id(Circle)};
+	for (int i = 0; i < it->count; i++) {
+		ecs_entity_t camera = it->entities[i];
+		for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); s++) {
+			if (!ecs_has_pair(it->world, camera, ecs_id(DrawWith), shapes[s])) {
+				char *path = ecs_get_path(it->world, camera);
+				fprintf(stderr, "Camera '%s' lacks a DrawWith mapping for %s\n", path, ecs_get_name(it->world, shapes[s]));
+				ecs_os_free(path);
+				stop_renderer(it);
+				return;
+			}
 		}
 	}
 }
@@ -232,12 +246,28 @@ const WorldTransform3 *world, Rectangle rectangle, Color color)
 	.viewport = viewport};
 }
 
-// One allocation and technique lookup per matched table and camera.
+enum {
+	ShapeData,
+	ShapeColor,
+	ShapeTransform,
+	ShapeScene,
+	ShapeOverride,
+	ShapeView,
+	ShapeCamera,
+	ShapeTarget,
+	ShapeDefault,
+	ShapeRenderer,
+	ShapeTechnique
+};
+
+// One allocation per matched table and camera.
 typedef struct {
 	VrxRenderer           *state;
 	const Camera2         *camera;
 	const Color           *colors;
 	const WorldTransform3 *transforms;
+	const DrawWith        *mappings;
+	bool                   per_entity;
 	rectangle_viewport_t   viewport;
 	vrx_render_draw_t      draw;
 	vrx_gring_slice_t      slice;
@@ -245,22 +275,21 @@ typedef struct {
 
 static bool begin_quads(ecs_iter_t *it, QuadBatch *batch)
 {
-	const Camera2   *camera = ecs_field(it, Camera2, 7);
-	const VrxTarget *target = ecs_field(it, VrxTarget, 8);
-	VrxRenderer     *state  = ecs_field(it, VrxRenderer, 11);
+	const Camera2   *camera = ecs_field(it, Camera2, ShapeCamera);
+	const VrxTarget *target = ecs_field(it, VrxTarget, ShapeTarget);
+	VrxRenderer     *state  = ecs_field(it, VrxRenderer, ShapeRenderer);
 	if (!state->recording || !camera->has_projection || !target->width || !target->height)
 		return false;
 
-	// Flecs evaluates the first DrawWith term only when $override is bound.
-	const int8_t        override_mapping = 5, camera_mapping = 10;
-	const DrawWith     *mapping   = ecs_field(it, DrawWith, ecs_field_is_set(it, override_mapping) ? override_mapping : camera_mapping);
-	const VrxTechnique *technique = ecs_get(it->stage, mapping->technique, VrxTechnique);
-	batch->state                  = state;
-	batch->camera                 = camera;
-	batch->colors                 = ecs_field(it, Color, 1);
-	batch->transforms             = ecs_field(it, WorldTransform3, 2);
-	batch->viewport               = window_viewport(target, camera->viewport);
-	batch->draw                   = (vrx_render_draw_t){.pass = target->pass, .pipeline = technique->pipeline, .material = state->material};
+	const int8_t mapping = ecs_field_is_set(it, ShapeOverride) ? ShapeOverride : ShapeDefault;
+	batch->mappings      = ecs_field(it, DrawWith, mapping);
+	batch->per_entity    = ecs_field_is_self(it, mapping);
+	batch->state         = state;
+	batch->camera        = camera;
+	batch->colors        = ecs_field(it, Color, ShapeColor);
+	batch->transforms    = ecs_field(it, WorldTransform3, ShapeTransform);
+	batch->viewport      = window_viewport(target, camera->viewport);
+	batch->draw          = (vrx_render_draw_t){.pass = target->pass, .material = state->material};
 
 	const vrx_allocation_t allocation = {VRX_ALLOC_INSTANCE, it->count, rectangle_layout};
 	if (!vrx_renderer_alloc(state->renderer, &allocation, &batch->slice)) {
@@ -274,6 +303,11 @@ static bool record_quad(ecs_iter_t *it, QuadBatch *batch, int i, Rectangle bound
 {
 	rectangle_instance_t *instances = batch->slice.cpu_ptr;
 	instances[i]                    = rectangle_instance(batch->camera, batch->viewport, &batch->transforms[i], bounds, batch->colors[i]);
+
+	// Camera and ancestor mappings are shared. Owned mappings can vary by row.
+	const DrawWith *mappings = batch->mappings;
+	if (i == 0 || (batch->per_entity && mappings[i].technique != mappings[i - 1].technique))
+		batch->draw.pipeline = ecs_get(it->stage, mappings[i].technique, VrxTechnique)->pipeline;
 
 	// All shape systems share the entity order within each pass.
 	batch->draw.sequence       = (uint32_t)ecs_strip_generation(it->entities[i]);
@@ -298,7 +332,7 @@ static void DrawRectangles(ecs_iter_t *it)
 	if (!begin_quads(it, &batch))
 		return;
 
-	const Rectangle *rectangles = ecs_field(it, Rectangle, 0);
+	const Rectangle *rectangles = ecs_field(it, Rectangle, ShapeData);
 	for (int i = 0; i < it->count; i++) {
 		if (!record_quad(it, &batch, i, rectangles[i]))
 			return;
@@ -311,7 +345,7 @@ static void DrawCircles(ecs_iter_t *it)
 	if (!begin_quads(it, &batch))
 		return;
 
-	const Circle *circles = ecs_field(it, Circle, 0);
+	const Circle *circles = ecs_field(it, Circle, ShapeData);
 	for (int i = 0; i < it->count; i++) {
 		float diameter = 2 * circles[i].radius;
 		if (!record_quad(it, &batch, i, (Rectangle){diameter, diameter}))
@@ -334,23 +368,21 @@ static ecs_query_desc_t shape_query(ecs_entity_t shape)
 	const ecs_id_t mapping = ecs_pair(ecs_id(DrawWith), shape);
 	return (ecs_query_desc_t){
 	.terms = {
-	{.id = shape, .inout = EcsIn},
-	{.id = ecs_id(Color), .inout = EcsIn},
-	{.id = ecs_id(WorldTransform3), .inout = EcsIn},
+	[ShapeData]      = {.id = shape, .inout = EcsIn},
+	[ShapeColor]     = {.id = ecs_id(Color), .inout = EcsIn},
+	[ShapeTransform] = {.id = ecs_id(WorldTransform3), .inout = EcsIn},
 
-	{.first.id = Scene, .src.id = EcsUp, .second.name = "$scene"},
-	{.first.id = RenderProfile, .src.id = EcsSelf | EcsUp, .second.name = "$override", .oper = EcsOptional},
-	{.id = mapping, .src.name = "$override", .inout = EcsIn},
+	[ShapeScene]    = {.first.id = Scene, .src.id = EcsUp, .second.name = "$scene"},
+	[ShapeOverride] = {.id = mapping, .src.id = EcsSelf | EcsUp, .oper = EcsOptional, .inout = EcsIn},
 
-	{.first.id = Views, .src.name = "$camera", .second.name = "$scene"},
-	{.id = ecs_id(Camera2), .src.name = "$camera", .inout = EcsIn},
-	{.id = ecs_id(VrxTarget), .src.name = "$camera", .src.id = EcsUp, .inout = EcsIn},
-	{.first.id = RenderProfile, .src.name = "$camera", .second.name = "$profile"},
-	{.id = mapping, .src.name = "$profile", .inout = EcsIn},
+	[ShapeView]    = {.first.id = Views, .src.name = "$camera", .second.name = "$scene"},
+	[ShapeCamera]  = {.id = ecs_id(Camera2), .src.name = "$camera", .inout = EcsIn},
+	[ShapeTarget]  = {.id = ecs_id(VrxTarget), .src.name = "$camera", .src.id = EcsUp, .inout = EcsIn},
+	[ShapeDefault] = {.id = mapping, .src.name = "$camera", .inout = EcsIn},
 
-	{.id = ecs_id(VrxRenderer), .inout = EcsInOut},
+	[ShapeRenderer] = {.id = ecs_id(VrxRenderer), .inout = EcsInOut},
 	// An empty source declares access to techniques looked up by the callback.
-	{.id = ecs_id(VrxTechnique), .src.id = EcsIsEntity, .inout = EcsIn},
+	[ShapeTechnique] = {.id = ecs_id(VrxTechnique), .src.id = EcsIsEntity, .inout = EcsIn},
 	}};
 }
 
@@ -371,9 +403,13 @@ void VrxImport(ecs_world_t *world)
 
 	ECS_TAG_DEFINE(world, VrxFailed);
 	ecs_observer_init(world, &(ecs_observer_desc_t){
+	                         .events      = {EcsOnSet},
+	                         .query.terms = {{.id = ecs_pair(ecs_id(DrawWith), EcsWildcard), .src.id = EcsSelf}},
+	                         .callback    = ValidateDrawWith});
+	ecs_observer_init(world, &(ecs_observer_desc_t){
 	                         .events      = {EcsOnAdd},
-	                         .query.terms = {{.id = ecs_pair(RenderProfile, EcsWildcard)}},
-	                         .callback    = ValidateProfile});
+	                         .query.terms = {{.id = ecs_id(Camera2)}, {.id = ecs_pair(EcsIsA, EcsWildcard)}},
+	                         .callback    = ValidateCameraDefaults});
 	ECS_COMPONENT_DEFINE(world, VrxRenderer);
 	ecs_set_hooks(world, VrxRenderer, {.dtor = ecs_dtor(VrxRenderer)});
 	ecs_add_id(world, ecs_id(VrxRenderer), EcsSingleton);
