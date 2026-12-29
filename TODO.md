@@ -4,9 +4,9 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9. Add GPU-driven rendering incrementally](#9-add-gpu-driven-rendering-incrementally).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After 9, [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9.1 Persistent GPU tables and resident instance addressing](#91-persistent-gpu-tables-and-resident-instance-addressing).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
-The highest performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
+The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
 ## Architecture and module boundaries
 
@@ -14,13 +14,61 @@ Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ord
 
 ## 9. Add GPU-driven rendering incrementally
 
-Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B persistent descriptions](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates) optional and temporal scheduling disabled. Keep indirect capabilities in backend, strategy in compiler and persistent GPU tables in resources.
+Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B persistent descriptions](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates) optional and temporal scheduling disabled. Resources own persistent GPU tables and retirement. Backends report capabilities and limits. The compiler selects strategies. Preserve direct rendering on SDL GPU and native Vulkan.
 
-- [ ] Maintain geometry, material, object and transform tables. Replay the [8B update patterns](docs/benchmarks/elements.md#flecs-updates) against a full repack and upload. Compare exact ranges, several page sizes and supported compute scatter on persistent GPU storage. Verify unchanged records and full images through slot reuse. Choose granularity from measured CPU and GPU time, useful and transferred bytes, copy count, scratch and completed frame time. Keep CPU extraction thresholds separate.
-- [ ] Compile dependencies from compute writes to indirect and shader reads. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Verify CPU-generated indirect T2 against direct and instanced draws before compute frustum culling and argument generation, then evaluate occlusion. Vary GPU draw counts on one plan. Check [empty, partial, full and overflowing outputs](vendor/vrx/tests/support/variable_work.h) for stale records.
-- [ ] Extend [direct Vulkan](TODO-DONE.md#6k1-direct-vulkan-reference) and permanent comparisons with supported multi-draw indirect and GPU counts. Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse). Evaluate bindless resources and meshlets separately.
+**Done when** 9.1–9.6 and the [shared checks](#implementation-and-verification-checklist) pass. Generated work must match the reference scenes. Adopt a strategy for a given device and workload only when it repeatedly reduces completed frame time enough to justify CPU, memory and latency costs. Document measured deferrals and unsupported cases separately. Keep the best verified compute and indirect controls for 9A, 10 and 11.
 
-**Done when** generated work matches reference scenes and improves measured frame time. Select strategies by capability and workload. Keep the best verified compute and indirect controls for 10 and 11.
+### 9.1 Persistent GPU tables and resident instance addressing
+
+- [ ] Define geometry, material, object and transform table layouts, occupant generations and versioned reads. Keep visibility and ordering per view. Let direct indexed draws select resident payloads while preserving [ownership checks for frame uploads](vendor/vrx/README.md#draw-contract). Start with full table uploads.
+- [ ] Freeze the selected bindings, layouts and ranges independently of T2. Reject stale generations and substituted bindings before unmap. Exercise sealed retries, cancellation, skipped frames, replacement with earlier readers in flight and failed fence waits. Retire each allocation after its last use.
+
+**Done when** direct and instanced draws match full frame repacking for shader-visible IDs, order, effects, selected records and full images across all three slots on both backends in both compile modes. Record setup cost, retained bytes and steady frame time. Leave incremental updates and indirect draws to later subsections.
+
+### 9.2 Incremental GPU table updates
+
+Requires 9.1. Hold CPU extraction, grouping, draw order and shaders fixed.
+
+- [ ] Replay all [8B clustered and scattered rates](docs/benchmarks/elements.md#flecs-updates) at 100k slots. Compare full repacking and full table uploads with exact ranges, several page sizes and supported compute scatter. Time [graph coverage and overlap checks](vendor/vrx/src/graph/dependencies.c) separately from recording and executing copies, including the 7,919 runs at 10% scattered.
+- [ ] Track changes since each destination's last valid revision, including [transform-only changes](examples/flecs_incremental/README.md#what-to-watch), removal and reuse. Accumulate missed edits or rebuild. With the [1% trace](benchmarks/flecs/tools/patterns.py), advancing a table from step 2 to 5 touches 1,274 slots. Applying step 5 alone misses 274. Test skipped and failed updates with older readers still in flight.
+
+**Done when** changed and unchanged records and full images match a rebuild through slot reuse on both backends. Report useful and transferred bytes, copy counts, scratch, CPU and GPU times and completed frame time by pattern and rate. Choose update granularity independently of CPU extraction thresholds.
+
+### 9.3 CPU-generated indirect draws
+
+Requires 9.1. Use full uploads to isolate command generation and replay.
+
+- [ ] Describe indirect buffer usage, supported commands, limits and addressing rules per backend. Emit T2 draws referencing CPU-generated arguments. Validate argument ranges, CPU-written bytes, bindings and group boundaries against frozen selections before unmap. Cover upload and copy writes, indirect reads and subsequent overwrites.
+- [ ] Extend the independent [direct Vulkan reference](TODO-DONE.md#6k1-direct-vulkan-reference). Compare direct, instanced and indirect draws at fixed visibility, packed geometry, state and shaders. Check unsupported requests, corrupted commands, retries and retirement.
+
+**Done when** supported paths agree on geometry, shader-visible IDs, order, effects and full images, and invalid streams fail before replay. Record native command counts, CPU generation and replay, GPU time and completed frame time before moving visibility to compute.
+
+### 9.4 Compute visibility and argument generation
+
+Requires 9.3. Start with frustum culling and a fixed number of indirect commands. Vary the visible instance count on one reused plan.
+
+- [ ] Extend [bounded output analysis](vendor/vrx/tests/support/variable_work.h) to execution. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Compile compute writes, indirect fetches, shader reads and later overwrites into the live schedule. Check actual backend synchronization and fence retirement.
+- [ ] Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse) per view and the CPU-generated arguments from 9.3. Validate bindings and bounds before replay. Audit generated records after completion outside timing. Exercise full, empty, partial and overflowing outputs in succession through slot reuse.
+
+**Done when** counts clamp to capacity, overflow remains observable, no reader consumes stale records and visible IDs, order, effects and images match the bounded reference without rebuilding the plan.
+
+### 9.5 Multi-draw indirect, GPU counts and occlusion
+
+Requires 9.4.
+
+- [ ] Extend direct Vulkan and VRX with supported [multi-draw indirect](docs/research.md#gpu-generated-work) and GPU-supplied draw counts. Vary draw counts on one plan. Compare single draws, fixed command counts and device counts at equal visibility. Repeat the bounded output and overwrite checks at device limits.
+- [ ] Evaluate occlusion separately against frustum culling with identical cameras and scenes. Verify full images and required effects against a reference with culling disabled. Isolate bindless resources and meshlets in separate comparisons.
+
+**Done when** matched repeats establish the cost and benefit of each supported strategy by workload. Report submitted commands, executed draws, visible instances, generation and replay costs, GPU time, scratch and completed frame time.
+
+### 9.6 Integrated verification and strategy selection
+
+Requires 9.1–9.5.
+
+- [ ] Run the [permanent comparisons](#permanent-external-comparisons) in both orders. Include repeated, mixed and unique geometry. Compare direct, instanced, CPU-generated indirect and compute-generated work on the same device. Measure the direct path with GPU-driven strategies disabled against unchanged controls.
+- [ ] Verify outputs, ordering, effects, rejection and retirement on both backends. Separate cold setup from steady execution. Report completed FPS, P50/P95/P99 latency, process CPU, GPU time, transfers and peak retained memory. Link raw results and unresolved regressions.
+
+**Done when** the integrated report records adoption or deferral by workload and capability, identifies unsupported cases and provides reproducible baselines for subsequent milestones.
 
 ## 9A. Evaluate GPU-bound temporal scheduling
 
@@ -55,7 +103,7 @@ Requires 9. Include 10 where supported. Compare [GPU Work Graphs](docs/research.
 
 Run the [five-path core, threading and scaling controls](benchmarks/external/README.md#integrated-controls) at 8, 8B, 8C and 9 and after replay, synchronization or strategy changes. Keep temporal scheduling off. Use [6K.4](docs/benchmarks/backends.md), [6L](docs/benchmarks/placement.md) and direct Vulkan throughout. From 9, match useful work to compute and indirect controls on the same device.
 
-Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
+Report explicit VRX, frame-local graphs and reused plans separately against [bgfx sequential views](benchmarks/external/bgfx.c). Match physical work, images and upload bytes when isolating backend costs. When a strategy changes work or transfers, match logical inputs, images and effects and report the physical differences. Separate ordinary and producer-grouped inputs, cold compilation and steady execution.
 
 ## Independent follow-ups
 
