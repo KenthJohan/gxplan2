@@ -241,6 +241,18 @@ GPU suite, both placement devices, examples and the two GPU smoke images.
 [Additional offscreen checks](../data/vrx-9/updates/vacancy.log)
 exercise a vacant generation followed by replacement and a partial patch.
 
+### Independent review of 9.2
+
+At `23b318a`, both summaries reproduced exactly and the independent
+traffic check agreed on 53,568 frames across the two sweeps, including
+the extra region from step 58. A fresh graph test rerun passed. The
+adjacent test applies only after sorting buffer updates. Siblings and
+conditional writes still see inherited readers. Submission counts
+logical copies within a combined transfer and invalidates history on
+partial replay. No blocker for 9.3. Keep its full uploads fixed because
+page policy alone changed completed FPS more than the expected cost of
+encoding one argument. Do not infer indirect benefit from traffic savings.
+
 ### Reproduce the sweep
 
 Build as below. Run the first command for both inspection and measurements.

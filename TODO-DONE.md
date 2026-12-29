@@ -12,7 +12,7 @@ Required versioned GPU tables and independently validated direct and instanced p
 
 ## 9.2 Incremental GPU table updates
 
-Verified 2026-12-29 following `1518f0a` ([original criteria](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#92-incremental-gpu-table-updates)). [Contract](vendor/vrx/README.md#incremental-gpu-table-updates) · [Results and verification](docs/benchmarks/driven.md#incremental-updates) · [Raw evidence](docs/data/vrx-9/updates/)
+Verified 2026-12-29 at `23b318a` ([original criteria](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#92-incremental-gpu-table-updates)). [Contract](vendor/vrx/README.md#incremental-gpu-table-updates) · [Results and verification](docs/benchmarks/driven.md#incremental-updates) · [Raw evidence](docs/data/vrx-9/updates/)
 
 Required per-destination changes, unchanged bytes and full images through skipped and failed updates and reuse on both backends. Checked all 8B rates at 100k transforms, including 1,274 edits from step 2 to 5. Rebuild on occupancy change or unknown contents. Sorted disjoint writers cut the 7,919-run compile from 327–339 ms to about 2.6 ms. Keep 64-record pages for the measured sparse clustered workloads. Scattered changes favored repacking on RTX even when scatter reduced device time. Retain both full controls and separate CPU extraction policy.
 
