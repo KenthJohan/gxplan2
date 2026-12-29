@@ -143,6 +143,10 @@ indirect calls are counted separately. Native instance counts in
 the layer cover only direct calls. For indirect draws the actual
 population comes from the untimed audits. The second series disables
 draw counting while keeping timestamps, dispatch and copy counters.
+Each timed case must identify the same device within its series.
+[Negative tests](../../benchmarks/vrx/gpu/driven/test_visibility.py) reject
+missing, ambiguous and inconsistent labels and mixed counter settings.
+Run `python3 -B benchmarks/vrx/gpu/driven/test_visibility.py` from the root.
 Short windows make P99 sensitive to individual stalls. Never sum
 independent percentiles.
 

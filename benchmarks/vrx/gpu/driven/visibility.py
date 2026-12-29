@@ -35,10 +35,16 @@ def series() -> list[tuple[int, int, int, int]]:
 
 def summary(data: bytes, light: bool) -> bytes:
     rows: list[dict[str, int | float]] = []
+    adapter = ""
     for case, group in zip(series(), data.decode().split("case=")[1:], strict=True):
         name, *lines = group.splitlines()
         scene, api, strategy, repeat = case
         check(name == ",".join(map(str, case)), name)
+        labels = [line.removeprefix("timestamp_device=").strip()
+                  for line in lines if line.startswith("timestamp_device=")]
+        check(len(labels) == 1 and bool(labels[0]), f"missing or ambiguous device in {name}")
+        adapter = adapter or labels[0]
+        check(labels[0] == adapter, f"device changed in {name}")
         row: dict[str, int | float] = dict(scene=scene, api=api, strategy=strategy, repeat=repeat)
         base, = numbers(lines, "base")
         memory, = numbers(lines, "rss")
@@ -61,10 +67,11 @@ def summary(data: bytes, light: bool) -> bytes:
             calls = draws if strategy >= 2 else 0
             tables = 16*visible if strategy != 3 else 0
             transferred = 1280224 + tables + (20*draws if strategy == 2 else 0)
-            check(("native_draws" not in d) == light, name)
-            if not light:
-                check(d["native_draws"] == draws and d.get("indirect_calls", 0) == calls
-                      and d["native_instances"] == (visible if strategy < 2 else 0), name)
+            if light:
+                check(not {"native_draws", "native_instances", "indirect_calls"}.intersection(d), name)
+            else:
+                check(d.get("native_draws") == draws and d.get("indirect_calls", 0) == calls
+                      and d.get("native_instances") == (visible if strategy < 2 else 0), name)
             check(f["draws"] == draws and d["passes"] == 2
                   and f["dispatch"] == d["dispatches"] == (4 if strategy == 3 else 0)
                   and f["tables"] == tables and f["bytes"] == d["bytes"] == transferred
