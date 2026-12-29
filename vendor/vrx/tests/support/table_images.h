@@ -72,8 +72,9 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 	for (unsigned frame = 0; frame < 10; frame++) {
 		bool packed  = frame == 0;
 		bool split   = frame >= 2 && frame <= 4;
-		bool invalid = frame == 1;
+		bool invalid = frame == 1 || frame == 5;
 		if (frame == 5) {
+			generations[0] = 0; /* Vacancy rejects both old and future occupants. */
 			generations[1] = 8;
 			assert(vrx_renderer_table(r, &desc, models, &a) && a.id != stale.id);
 
@@ -85,6 +86,12 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			s->ops                           = &failure;
 			assert(!vrx_graph_begin(r, color).worker && s->pending[slot] && s->slot == slot);
 			s->ops = ops;
+		}
+		if (frame == 6) {
+			assert(vrx_renderer_release_buffer(r, a));
+			generations[0] = 8;
+			assert(vrx_renderer_table(r, &desc, models, &a) && a.id != stale.id);
+			models[12] = 12;
 		}
 		vrx_encoder_t e = vrx_graph_begin(r, color);
 		assert(e.worker);
@@ -105,7 +112,10 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			assert(data);
 			memcpy(data, models, sizeof models);
 		} else {
-			assert(vrx_graph_table(e, 3, a, VRX_IMPORTED_INITIALIZED));
+			if (frame == 6)
+				assert(vrx_graph_update_table(e, &(vrx_table_update_t){.table = a, .output = 3, .prior = 8, .staging = 9, .first = 3, .count = 4, .page = 1, .revision = 5, .edited = (uint64_t[]){4, 0, 0, 0}, .records = models}));
+			else
+				assert(vrx_graph_table(e, 3, a, VRX_IMPORTED_INITIALIZED));
 			assert(vrx_graph_table(e, 6, b, VRX_IMPORTED_INITIALIZED));
 		}
 		for (int i = 1; i >= 0; i--) {

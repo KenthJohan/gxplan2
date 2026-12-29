@@ -10,6 +10,12 @@ Verified 2026-12-29 at `0991518` and `ff7a2b0` with a [binding proof correction]
 
 Required versioned GPU tables and independently validated direct and instanced payload selection with the same IDs, ordering, effects, full images and records as frame repacking. Both modes and both RTX backends passed through three slots, cancellation, release during sealed retry, replacement, acquisition skips and failed waits. Stale occupants and binding swaps were rejected. Layouts are application-defined. Retaining three 100k-transform copies cost 20.4 MB and 4.2–5.8 ms of setup. After the correction static reuse exceeded 3,400 FPS versus about 1,680 repacked and below 1,580 for full uploads with one draw. Keep the direct path. The paired Vulkan validation loss remains under investigation at 9.6. Incremental uploads and indirect work remain separate.
 
+## 9.2 Incremental GPU table updates
+
+Verified 2026-12-29 following `1518f0a` ([original criteria](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#92-incremental-gpu-table-updates)). [Contract](vendor/vrx/README.md#incremental-gpu-table-updates) · [Results and verification](docs/benchmarks/driven.md#incremental-updates) · [Raw evidence](docs/data/vrx-9/updates/)
+
+Required per-destination changes, unchanged bytes and full images through skipped and failed updates and reuse on both backends. Checked all 8B rates at 100k transforms, including 1,274 edits from step 2 to 5. Rebuild on occupancy change or unknown contents. Sorted disjoint writers cut the 7,919-run compile from 327–339 ms to about 2.6 ms. Keep 64-record pages for the measured sparse clustered workloads. Scattered changes favored repacking on RTX even when scatter reduced device time. Retain both full controls and separate CPU extraction policy.
+
 ## Proposed API for out-of-order recording across windows
 
 Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)

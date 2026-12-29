@@ -18,7 +18,10 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 
 Use the [matched table controls](../docs/benchmarks/driven.md#reproduction).
 The [runner](vrx/gpu/driven/run.py) separates image and buffer inspection
-from CPU and GPU timing.
+from CPU and GPU timing. Use the [incremental sweep](../docs/benchmarks/driven.md#incremental-updates)
+to compare exact, rounded and scatter uploads. Replay its samples with
+[audit_updates.py](vrx/gpu/driven/audit_updates.py) to check transferred
+bytes and copy counts independently.
 
 ## CPU baseline
 

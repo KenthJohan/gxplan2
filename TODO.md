@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9.2 Incremental GPU table updates](#92-incremental-gpu-table-updates).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9.3 CPU-generated indirect draws](#93-cpu-generated-indirect-draws).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -20,16 +20,7 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 **Verified [9.1 Persistent GPU tables and resident instance addressing](TODO-DONE.md#91-persistent-gpu-tables-and-resident-instance-addressing).**
 
-**Checkpoint 2026-12-29.** 9.2 starts from reviewed `ff7a2b0`. Preserve the 9.1 corrected controls. Capture unchanged GPU benchmarks in /tmp/vrx9-537d503/control92 before changing the upload path.
-
-### 9.2 Incremental GPU table updates
-
-Requires 9.1. Hold CPU extraction, grouping, draw order and shaders fixed.
-
-- [ ] Replay all [8B clustered and scattered rates](docs/benchmarks/elements.md#flecs-updates) at 100k slots. Compare full repacking and full table uploads with exact ranges, several page sizes and supported compute scatter. Time [graph coverage and overlap checks](vendor/vrx/src/graph/dependencies.c) separately from recording and executing copies, including the 7,919 runs at 10% scattered.
-- [ ] Track changes since each destination's last valid revision, including [transform-only changes](examples/flecs_incremental/README.md#what-to-watch), removal and reuse. Accumulate missed edits or rebuild. With the [1% trace](benchmarks/flecs/tools/patterns.py), advancing a table from step 2 to 5 touches 1,274 slots. Applying step 5 alone misses 274. Test skipped and failed updates with older readers still in flight.
-
-**Done when** changed and unchanged records and full images match a rebuild through slot reuse on both backends. Report useful and transferred bytes, copy counts, scratch, CPU and GPU times and completed frame time by pattern and rate. Choose update granularity independently of CPU extraction thresholds.
+**Verified [9.2 Incremental GPU table updates](TODO-DONE.md#92-incremental-gpu-table-updates).**
 
 ### 9.3 CPU-generated indirect draws
 

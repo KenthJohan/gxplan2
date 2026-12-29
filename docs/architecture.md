@@ -694,7 +694,7 @@ stateDiagram-v2
     Validated --> Available : Culled graph or hard failure before submission
     Validated --> InFlight : Fence successful or partial replay and retain pins
     Validated --> InFlight : Fence empty submission and drop all skipped work pins
-    InFlight --> Available : Wait for fence and retire references
+    InFlight --> Available : Wait for fence and retire references including table readers
     Validated --> Blocked : No completion token after submission
     Blocked --> [*] : Finalize after device idle
 ```
@@ -727,6 +727,16 @@ stateDiagram-v2
 ```
 
 The validator collects both copy endpoints, compute pipeline and buffer bindings, and actual graphics bindings from T2. Naming resident operands pins the buffers. Compilation checks the selected copy and compute ranges and pins compute pipelines. Only validated live bindings move to the submission fence. A culled graph releases all recording pins without target acquisition or slot rotation. The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
+
+The [incremental update path](../vendor/vrx/README.md#incremental-gpu-table-updates)
+uses the same lifecycle for each destination. Encoder zero packs changed
+pages or scatter records without a worker-side run list. The registry
+associates the proposed revision with the recording. Only complete submission
+of all declared writes preserves that revision. The next update needs an
+exclusive allocation after retirement. Other writes invalidate the baseline.
+The graph orders partial writes by address before projecting gaps. Only
+guaranteed writes of a sole child can exclude the inherited reads that
+were projected through that child.
 
 ## Dependency and header rules
 

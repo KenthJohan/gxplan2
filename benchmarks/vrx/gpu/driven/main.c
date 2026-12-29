@@ -35,8 +35,26 @@ static vrx_pipeline_handle_t  pipeline;
 static vrx_material_handle_t  paint;
 static vrx_texture_view_t     color, sample;
 static vrx_buffer_handle_t    tables[3], vertices, indices;
-static bool                   audit;
+static bool                   audit, updates;
 static unsigned               strategy, span;
+static vrx_compute_handle_t   scatter;
+static uint64_t               edited[N];
+static unsigned               rate, pattern, step, useful;
+uint64_t                      vrx_graph_ns[3];
+
+static void advance(void)
+{
+	++step;
+	useful = 0;
+	for (unsigned i = 0; i < N; ++i) {
+		if ((i * (pattern ? 7919 : 1) + step * 137) % N < rate * 1000) {
+			edited[i]      = step;
+			scene[i].m[4]  = (1 + (step % 127)) / 128.f;
+			scene[i].m[12] = (((i % 400) * 2 + 1.f + (step % 2) * .125f) / SIDE - 1);
+		}
+		useful += edited[i] > (step > 3 ? step - 3 : 0);
+	}
+}
 
 static uint64_t cpu(void)
 {
@@ -55,7 +73,7 @@ static void drain(void)
 
 static void open_scene(bool native)
 {
-	vrx_renderer_desc_t config = {.limits = {8 * 1024 * 1024 + 512, 256, 256, 8 * 1024 * 1024, 100004}, .encoders = {1, N, 32 * 1024 * 1024}};
+	vrx_renderer_desc_t config = {.limits = {10 * 1024 * 1024 + 512, 256, 256, 10 * 1024 * 1024, 100004}, .encoders = {1, N, 32 * 1024 * 1024}};
 	if (native) {
 		r = vrx_vulkan_create(&(vrx_vulkan_desc_t){.renderer = config, .context.target.extent = {SIDE, SIDE}, .debug = audit});
 		assert(r);
@@ -73,6 +91,12 @@ static void open_scene(bool native)
 		assert(target && download && sampler);
 		r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.renderer = config, .device = device, .window = window, .offscreen_target = target});
 		assert(r);
+	}
+	if (strategy == 6) {
+		static const uint32_t shader_code[] =
+#include "scatter.h"
+		;
+		assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){shader_code, sizeof shader_code, 1, 1}, &scatter));
 	}
 	pipeline = make_pipeline(r, native, shader, sizeof shader, layout);
 	paint    = material(r, native, false, (vrx_texture_handle_t[]){vrx_texture_identity(), vrx_texture_identity()});
@@ -109,6 +133,8 @@ static void close_scene(void)
 
 typedef struct {
 	uint64_t             record, submit, wall;
+	uint64_t             index, coverage, overlap;
+	unsigned             useful;
 	vrx_renderer_stats_t stats;
 } Frame;
 
@@ -127,6 +153,9 @@ static void inspect(FILE *file, vrx_buffer_slice_t payload)
 
 static Frame frame(FILE *file)
 {
+	if (updates)
+		advance();
+	memset(vrx_graph_ns, 0, sizeof vrx_graph_ns);
 	uint64_t      start = SDL_GetTicksNS();
 	vrx_encoder_t e     = vrx_graph_begin(r, color);
 	assert(e.worker);
@@ -146,6 +175,18 @@ static Frame frame(FILE *file)
 		assert(data);
 		memcpy(data, scene, BYTES);
 		assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 2, .source = 6, .destination = 3}));
+	} else if (strategy >= 3) {
+		if (!vrx_graph_update_table(e, &(vrx_table_update_t){.table = tables[slot], .output = 3, .prior = 7, .staging = 6, .first = 2, .count = N, .page = strategy == 4 ? 8 : strategy == 5 ? 64 :
+		                                                                                                                                                                                       1,
+		                               .revision = step,
+		                               .edited   = edited,
+		                               .records  = scene,
+		                               .scatter  = scatter})) {
+			fprintf(stderr, "update %s %s\n", SDL_GetError(), vrx_logical_error());
+			abort();
+		}
+		if (step == 5 && rate == 1)
+			assert(useful == 1274);
 	} else {
 		assert(vrx_graph_table(e, 3, tables[slot], VRX_IMPORTED_INITIALIZED));
 	}
@@ -166,12 +207,17 @@ static Frame frame(FILE *file)
 	uint64_t submitted = SDL_GetTicksNS();
 	if (audit)
 		inspect(file, strategy ? (vrx_buffer_slice_t){tables[slot], 0, BYTES} : v.extent.buffer);
-	return (Frame){recorded - start, submitted - compiled, submitted - start, vrx_renderer_stats(r)};
+	return (Frame){recorded - start, submitted - compiled, submitted - start, vrx_graph_ns[0], vrx_graph_ns[1], vrx_graph_ns[2], useful * 64, vrx_renderer_stats(r)};
 }
 
 int main(int argc, char **argv)
 {
-	assert(argc == 6);
+	assert(argc == 6 || argc == 8);
+	if (argc == 8) {
+		updates = true;
+		pattern = atoi(argv[6]);
+		rate    = atoi(argv[7]);
+	}
 	strategy       = atoi(argv[2]);
 	span           = atoi(argv[3]);
 	unsigned count = atoi(argv[4]);
@@ -211,7 +257,7 @@ int main(int argc, char **argv)
 			for (unsigned i = 0; i < count; i++) {
 				Frame               f = samples[i];
 				vrx_compile_stats_t c = f.stats.compile;
-				printf("frame=%u wall=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " instance=%" PRIu64 " submit=%" PRIu64 " peak=%" PRIu64 " draws=%u bytes=%" PRIu64 " copies=%u\n", i, f.wall, f.record, c.compile_ns, c.instance_ns, f.submit, c.peak_bytes, c.emitted_draws, c.transferred_bytes, c.emitted_copies);
+				printf("frame=%u wall=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " instance=%" PRIu64 " submit=%" PRIu64 " peak=%" PRIu64 " draws=%u bytes=%" PRIu64 " copies=%u useful=%u index=%" PRIu64 " coverage=%" PRIu64 " overlap=%" PRIu64 "\n", i, f.wall, f.record, c.compile_ns, c.instance_ns, f.submit, c.peak_bytes, c.emitted_draws, c.transferred_bytes, c.emitted_copies, f.useful, f.index, f.coverage, f.overlap);
 			}
 		}
 	close_scene();

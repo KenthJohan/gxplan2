@@ -191,6 +191,28 @@ bool vrx_graph_buffer(vrx_encoder_t encoder, vrx_version_id_t id, vrx_buffer_sli
  * @return True when the table declaration was recorded.
  */
 bool vrx_graph_table(vrx_encoder_t encoder, vrx_version_id_t id, vrx_buffer_handle_t table, vrx_origin_t origin);
+
+/** @brief A current snapshot with one modification stamp per table record. */
+typedef struct {
+	vrx_buffer_handle_t  table;    /**< Destination with no outstanding readers. */
+	vrx_version_id_t     output;   /**< New version selected by readers. */
+	vrx_version_id_t     prior;    /**< Unique name for a partial update's old contents. */
+	vrx_version_id_t     staging;  /**< Unique name for the packed source. */
+	vrx_work_id_t        first;    /**< First reserved work name, consecutive per merged range. */
+	uint32_t             count;    /**< Snapshot length, equal to table capacity. */
+	uint32_t             page;     /**< Records per page. One for exact or scatter. */
+	uint64_t             revision; /**< Current source revision in [1, UINT64_MAX). */
+	const uint64_t      *edited;   /**< Latest edit per record, zero for initial contents. */
+	const void          *records;  /**< Full current contents in registered layout. */
+	vrx_compute_handle_t scatter;  /**< Optional 64-lane packed scatter pipeline. */
+} vrx_table_update_t;
+
+/** @brief Record all edits since the destination's last successful update.
+ * @param encoder Dynamic graph encoder zero.
+ * @param update Snapshot and reserved graph names.
+ * @return True on success. Cancel recording on failure.
+ */
+bool vrx_graph_update_table(vrx_encoder_t encoder, const vrx_table_update_t *update);
 /** @brief Hot path. Name a resident vertex range.
  * @param encoder Exclusive encoder of the recording generation.
  * @param id Unique nonzero version ID.

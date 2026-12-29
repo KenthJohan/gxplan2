@@ -11,6 +11,7 @@ typedef struct {
 	uint32_t                material_span, dispatches;
 	uint64_t                compute[VRX_PIN_WORDS];
 	uint32_t                buffers;
+	uint32_t                writes[VRX_BUFFER_SLOTS];
 	bool                    renders;
 	uint32_t                targets; /* Bit per used window, bit zero for frame color. */
 	uint64_t                pipelines[VRX_PIN_WORDS], materials[VRX_PIN_WORDS];
@@ -20,7 +21,7 @@ typedef struct {
 	uint32_t first[VRX_COMPUTE_BINDINGS], count[VRX_COMPUTE_BINDINGS];
 } vrx_compute_ranges_t;
 
-bool                 vrx_check_dispatch(const vrx_snapshot_t *, const vrx_t2cmd_dispatch_t *, const vrx_scheduled_dispatch_t *, uint32_t *buffers);
+bool                 vrx_check_dispatch(const vrx_snapshot_t *, const vrx_t2cmd_dispatch_t *, const vrx_scheduled_dispatch_t *, uint32_t *buffers, uint32_t *writes);
 vrx_compute_ranges_t vrx_compute_ranges(const vrx_t2cmd_dispatch_t *cmd);
 
 typedef struct vrx_backend_state vrx_backend_state_t;

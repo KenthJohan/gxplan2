@@ -153,6 +153,93 @@ bool vrx_graph_table(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_handle_t t
 	(vrx_allocation_t){VRX_ALLOC_INSTANCE, t->count, t->layout});
 }
 
+/* Count and pack with the same page predicate. No dirty list or
+ * per-page storage on the recording worker. */
+static uint32_t dirty_page(const vrx_table_update_t *u, uint64_t baseline, uint32_t first, bool *dirty)
+{
+	uint32_t n = u->count - first;
+	if (n > u->page)
+		n = u->page;
+	*dirty = baseline == UINT64_MAX;
+	for (uint32_t i = first; i < first + n; ++i) {
+		if (u->edited[i] > u->revision)
+			return 0;
+		*dirty |= u->edited[i] > baseline;
+	}
+	return n;
+}
+
+bool vrx_graph_update_table(vrx_encoder_t e, const vrx_table_update_t *u)
+{
+	vrx_worker_t *w = declaration(e);
+	if (!w || w != w->owner->workers || !u || !u->page || !u->first || !u->output || !u->records || !u->edited ||
+	    !u->revision || u->revision == UINT64_MAX || (u->scatter.id && u->page != 1))
+		return reject_input("invalid table update", 0);
+	vrx_resources_t           *r = w->owner->resources;
+	const vrx_table_binding_t *t = vrx_registry_table(r, u->table, false);
+	uint64_t                   baseline;
+	if (!t || t->count != u->count || !vrx_registry_baseline(r, u->table, &baseline) ||
+	    (baseline != UINT64_MAX && baseline >= u->revision))
+		return reject_input("busy or stale table update", u->output);
+	uint32_t count = 0, runs = 0;
+	bool     previous = false;
+	for (uint32_t i = 0; i < u->count;) {
+		bool     dirty;
+		uint32_t n = dirty_page(u, baseline, i, &dirty);
+		if (!n)
+			return reject_input("future table edit", u->output);
+		runs += dirty && !previous;
+		count += dirty ? n : 0;
+		previous = dirty;
+		i += n;
+	}
+	if (!count)
+		return vrx_graph_table(e, u->output, u->table, VRX_IMPORTED_INITIALIZED);
+	bool     full   = count == u->count;
+	uint32_t stride = t->layout.stride, packed = stride + (u->scatter.id ? 4u : 0u);
+	if (packed < stride || (!u->scatter.id && runs - 1 > UINT32_MAX - u->first))
+		return reject_input("table update overflow", u->output);
+	if (full ? !vrx_graph_table(e, u->output, u->table, VRX_PRODUCED) :
+	           (!vrx_graph_table(e, u->prior, u->table, VRX_IMPORTED_INITIALIZED) || !vrx_graph_replace(e, u->output, u->prior)))
+		return false;
+	uint8_t *dst = vrx_graph_alloc(e, u->staging, &(vrx_allocation_t){VRX_ALLOC_STORAGE, count, {0, packed, 4}});
+	if (!dst)
+		return false;
+	uint32_t start = 0, offset = 0, written = 0;
+	for (uint32_t i = 0; i < u->count;) {
+		bool     dirty;
+		uint32_t n = dirty_page(u, baseline, i, &dirty);
+		if (dirty) {
+			if (u->scatter.id) {
+				memcpy(dst, &i, 4);
+				memcpy(dst + 4, (const uint8_t *)u->records + i * stride, stride);
+				dst += packed;
+			}
+			i += n;
+			if (i < u->count)
+				continue;
+		}
+		if (!u->scatter.id && i > start) {
+			uint32_t bytes = (i - start) * stride;
+			memcpy(dst + offset, (const uint8_t *)u->records + start * stride, bytes);
+			if (!vrx_graph_copy(e, &(vrx_graph_copy_t){.id = u->first + written, .source = u->staging, .destination = u->output, .read = {offset, bytes}, .write = {start * stride, bytes}, .observable = true}))
+				return false;
+			offset += bytes;
+			++written;
+		}
+		if (!dirty)
+			i += n;
+		start = i;
+	}
+	if (u->scatter.id) {
+		if (!vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = u->first, .pipeline = u->scatter, .groups = {(count + 63) / 64, 1, 1}, .reads = {u->staging}, .writes = {u->output}, .prior = {full ? 0 : u->prior}, .observable = true}))
+			return false;
+		written = 1;
+	}
+	vrx_registry_update(r, u->table, u->revision, written);
+	return true;
+}
+
 bool vrx_graph_vertices(vrx_encoder_t e, vrx_version_id_t id, const vrx_vertex_range_t *v)
 {
 	if (!v || !v->stride || !v->count || v->count > UINT32_MAX / v->stride)

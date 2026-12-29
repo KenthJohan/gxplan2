@@ -1081,6 +1081,32 @@ These are tuning choices for
 the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Use the
 serial call if pool latency or contention makes those choices unsuitable.
 
+## Incremental GPU table updates
+
+Use `vrx_graph_update_table` on encoder zero of a dynamic graph. Reserve
+one physical table per outstanding revision. Initial data represents
+revision zero. Supply the entire current record array and the last
+modification revision of each record. Include transform-only changes.
+Use strictly increasing nonzero 64-bit revisions below UINT64_MAX.
+Recreate the allocation with a new occupancy map for removal and reuse.
+A table without initial data or with unknown contents needs a full rebuild.
+
+Only an allocation with no outstanding slot references can be patched.
+The registry associates submitted updates with that allocation and permits
+reuse only after all corresponding waits succeed. Skips, cancellation and
+failed validation never commit an edit. Partial submissions and independent
+writes invalidate history. Observable copies or one observable dispatch
+publish the entire change even if the view uses fewer records. Do not mix
+other writes into an update. Discard a failed recording.
+
+A page is a consecutive record range starting at a multiple of the page
+size. Merge adjacent dirty pages. Size one produces exact runs. A supplied
+scatter pipeline instead consumes one packed storage input of uint32 slot
+then record words, one in-place table output and 64 lanes per group.
+Guard by input word count. Slots occur once each. The caller owns shader
+semantics. No change emits only an import. No path requires a persistent
+CPU graph or allocates worker scratch.
+
 ## Resident GPU tables
 
 A table is a persistent storage allocation with one immutable application

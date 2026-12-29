@@ -1,0 +1,69 @@
+scene,workers,mode,result,input,draws,batches,instances,pipelines,materials,buffers,requests,copies,useful_B,transfer_B,peak_B,t2_B,sort_ns,batch_ns,compile_ns,cpu_ns,gpu_ns,sample,startup_ns,record_ns,sync_ns,gather_ns,partition_ns,serial_ns,t1_B,resolve_ns,validate_ns,instance_ns,allocate_ns,copy_ns,emit_ns,other_ns,t1_B_per_draw,t2_B_per_input,t1_B_per_emitted,t2_B_per_emitted,t1_B_per_batch,t2_B_per_batch
+empty,1,reference,ok,0,0,0,0,0,0,0,0,0,0,0,108,36,30,40,441,671,NA,3,0,30,0,31,30,501,0,50,40,30,30,30,50,140,NA,NA,NA,NA,NA,NA
+empty,1,optimized,ok,0,0,0,0,0,0,0,0,0,0,0,108,36,30,30,430,661,NA,2,0,30,0,30,30,490,0,50,40,20,40,40,40,140,NA,NA,NA,NA,NA,NA
+tiny,1,reference,ok,1,1,0,1,1,1,4,2,2,80,80,644,224,30,40,511,872,NA,1,0,60,60,30,30,571,80,50,50,30,40,50,70,151,80.000000,224.000000,80.000000,224.000000,NA,NA
+tiny,1,optimized,ok,1,1,0,1,1,1,4,2,1,80,80,580,192,30,30,501,852,NA,4,0,50,50,40,30,561,80,50,50,30,40,40,80,141,80.000000,192.000000,80.000000,192.000000,NA,NA
+sorted,1,reference,ok,100000,100000,0,100000,1,1,4,100001,100001,8000000,8000000,32800316,5200172,62728,269455,2595155,3990000,NA,1,0,1394274,110,130515,40,2595376,8000000,110,432450,86332,226134,642264,744896,452,80.000000,52.001720,80.000000,52.001720,NA,NA
+sorted,1,optimized,ok,100000,1,1,100000,1,1,4,2,1,8000000,8000000,20800372,192,66535,41017,917210,2346910,NA,2,0,1428949,80,128320,40,917340,8000000,80,431579,90871,158036,180,361,321,80.000000,0.001920,8000000.000000,192.000000,8000000.000000,192.000000
+identical,1,reference,ok,100000,100000,0,100000,1,1,4,100001,100001,8000000,8000000,32800316,5200172,135935,282299,2631062,4016169,NA,0,0,1384034,121,134522,90,2631282,8000000,90,445205,91912,242004,599995,698800,430,80.000000,52.001720,80.000000,52.001720,NA,NA
+identical,1,optimized,ok,100000,1,1,100000,1,1,4,2,1,8000000,8000000,20800372,192,134953,40435,959599,2399758,NA,2,0,1439779,70,129112,61,959699,8000000,60,427110,90450,137117,60,120,221,80.000000,0.001920,8000000.000000,192.000000,8000000.000000,192.000000
+identical,2,reference,ok,100000,100000,0,100000,1,1,4,100001,100001,8000000,8000000,32800316,5200172,150762,320181,2719248,3695668,NA,1,0,942697,33142,177863,80,2719518,8000000,90,427422,139301,243576,573646,686106,491,80.000000,52.001720,80.000000,52.001720,NA,NA
+identical,2,optimized,ok,100000,1,1,100000,1,1,4,2,1,8000000,8000000,20800372,192,167554,50544,1044067,2010739,NA,0,0,930474,35668,134342,71,1044267,8000000,80,420458,102152,168386,180,170,330,80.000000,0.001920,8000000.000000,192.000000,8000000.000000,192.000000
+identical,4,reference,ok,100000,100000,0,100000,1,1,4,100001,100001,8000000,8000000,32800316,5200172,161253,280896,2666839,3229504,NA,0,0,496110,65483,160962,40,2667150,8000000,90,462146,102162,239088,567163,692809,541,80.000000,52.001720,80.000000,52.001720,NA,NA
+identical,4,optimized,ok,100000,1,1,100000,1,1,4,2,1,8000000,8000000,20800372,192,166593,40235,1010855,1552189,NA,2,0,488035,52869,129703,80,1010995,8000000,51,438151,98515,137137,80,160,290,80.000000,0.001920,8000000.000000,192.000000,8000000.000000,192.000000
+unique,1,reference,ok,100000,100000,0,100000,1,1,200002,100001,100001,8000000,8000000,37600268,10000124,134753,269535,3519869,4967893,NA,1,0,1447083,140,148939,70,3520179,8000000,150,756328,87304,223679,585939,1312971,511,80.000000,100.001240,80.000000,100.001240,NA,NA
+unique,1,optimized,ok,100000,100000,0,100000,1,1,200002,100001,1,8000000,8000000,31200268,6800124,137989,482845,3058604,4468217,NA,0,0,1408741,100,133240,70,3058834,8000000,220,689583,94487,251261,201,1268488,450,80.000000,68.001240,80.000000,68.001240,NA,NA
+materials,1,reference,ok,100000,100000,0,100000,1,256,4,100001,100001,8000000,8000000,32802356,5202212,269125,385823,3482659,4897852,NA,2,0,1414261,100,151604,80,3482870,8000000,80,426279,99487,338765,575098,1236158,371,80.000000,52.022120,80.000000,52.022120,NA,NA
+materials,1,optimized,ok,100000,256,256,100000,1,256,4,257,1,8000000,8000000,20816692,7332,253475,45866,1229305,2656079,NA,4,0,1426113,70,134252,40,1229435,8000000,80,420568,133400,238067,90,3346,251,80.000000,0.073320,31250.000000,28.640625,31250.000000,28.640625
+transparent,4,reference,ok,64,64,0,64,64,64,256,65,65,5120,5120,27356,9548,391,200,3246,55474,NA,2,0,972,50925,180,30,3356,5120,40,321,61,230,390,1303,210,80.000000,149.187500,80.000000,149.187500,NA,NA
+transparent,4,optimized,ok,64,64,0,64,64,64,256,65,1,5120,5120,23260,7500,380,231,2795,49263,NA,3,0,712,45364,170,30,2886,5120,50,301,70,170,40,1243,201,80.000000,117.187500,80.000000,117.187500,NA,NA
+painter,4,reference,ok,64,64,0,64,64,64,256,65,65,5120,5120,27356,9548,170,190,2885,49433,NA,1,0,681,45525,170,20,2986,5120,50,311,70,171,381,1252,201,80.000000,149.187500,80.000000,149.187500,NA,NA
+painter,4,optimized,ok,64,64,0,64,64,64,256,65,1,5120,5120,23260,7500,180,220,3065,52989,NA,1,0,872,48370,581,20,3176,5120,50,321,70,271,30,1232,201,80.000000,117.187500,80.000000,117.187500,NA,NA
+uploads,1,reference,ok,0,0,0,0,0,0,0,8192,8192,40960,65536,721012,262188,31,30,51988,110488,NA,0,0,58279,0,30,20,52048,0,50,40,20,30,45635,6032,130,NA,NA,NA,NA,NA,NA
+uploads,1,optimized,ok,0,0,0,0,0,0,0,8192,1,40960,65536,196788,76,20,30,12714,79550,NA,4,0,66675,0,30,30,12754,0,40,30,20,30,12363,40,121,NA,NA,NA,NA,NA,NA
+mixed_16MiB,1,reference,ok,0,0,0,0,0,0,0,3,3,16777216,16777216,16777572,140,20,30,471,135083,NA,1,0,134312,0,30,30,571,0,60,40,20,41,60,60,180,NA,NA,NA,NA,NA,NA
+mixed_16MiB,1,optimized,ok,0,0,0,0,0,0,0,3,3,16777216,16777216,16777584,140,51,110,831,141756,NA,0,0,140394,0,40,20,1102,0,160,40,20,30,150,120,361,NA,NA,NA,NA,NA,NA
+fragmented,1,reference,ok,0,0,0,0,0,0,0,8192,8192,40960,65536,786540,262188,30,30,52198,116178,NA,0,0,63729,0,60,20,52268,0,51,30,30,20,45646,6211,140,NA,NA,NA,NA,NA,NA
+fragmented,1,optimized,ok,0,0,0,0,0,0,0,8192,8192,40960,65536,786540,262188,30,30,53610,118612,NA,2,0,64801,0,20,20,53660,0,60,40,30,20,47339,5951,120,NA,NA,NA,NA,NA,NA
+interleaved,1,reference,ok,0,0,0,0,0,0,0,8192,8192,40960,65536,721012,262188,30,20,52469,118763,NA,2,0,66104,0,20,20,52529,0,61,40,20,30,46106,6062,120,NA,NA,NA,NA,NA,NA
+interleaved,1,optimized,ok,0,0,0,0,0,0,0,8192,8192,40960,65536,721012,262188,20,30,54512,112772,NA,1,0,58068,0,30,30,54583,0,50,30,20,30,48160,6052,131,NA,NA,NA,NA,NA,NA
+pair_direct,1,reference,ok,2,2,0,2,1,1,4,3,3,160,160,972,276,40,30,451,751,NA,6,0,50,50,30,20,501,160,40,61,30,30,40,60,120,80.000000,138.000000,80.000000,138.000000,NA,NA
+pair_direct,1,optimized,ok,2,2,0,2,1,1,4,3,1,160,160,844,212,30,30,421,732,NA,18,0,51,50,30,30,481,160,40,40,20,40,40,60,121,80.000000,106.000000,80.000000,106.000000,NA,NA
+pair,1,reference,ok,2,2,0,2,1,1,4,3,3,160,160,972,276,40,30,451,751,NA,4,0,60,40,20,20,501,160,40,50,30,31,40,80,120,80.000000,138.000000,80.000000,138.000000,NA,NA
+pair,1,optimized,ok,2,1,1,2,1,1,4,2,1,160,160,788,192,40,30,431,722,NA,56,0,60,41,20,20,471,160,50,50,30,30,30,61,110,80.000000,96.000000,160.000000,192.000000,160.000000,192.000000
+[0;32m[[0;49mrun[0;32m] package[0;49m vrx => 'vendor/vrx'[0;49m
+[0;32m[[0;49mrun[0;32m] application[0;49m vrx_gpu_smoke => 'benchmarks/vrx/gpu/smoke'[0;49m
+$ [0;36m"/home/johan/Documents/FlecsProjects/gxplan2/benchmarks/vrx/gpu/smoke/.bake/x64-Linux-debug/vrx_gpu_smoke"[0;49m [0;36m"--verify"[0;49m
+[bake] started vrx_gpu_smoke (pid [0;32m83034[0;49m, env global) - run [0;36m'bake3 ps'[0;49m to see running processes
+frame=1 input=3 draws=3 batches=0 instances=34 pipelines=2 materials=2 buffers=5 requests=5 copies=5 useful_B=226 transfer_B=228 peak_B=1592 t2_B=460 t1_B=296 gather_ns=381 partition_ns=130 sort_ns=541 batch_ns=722 resolve_ns=241 validate_ns=1352 allocate_ns=1222 instance_ns=401 copy_ns=4819 emit_ns=3556 samplers=0 compile_ns=13916 cpu_ns=1285439
+frame=2 input=3 draws=2 batches=1 instances=34 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=226 transfer_B=228 peak_B=1420 t2_B=376 t1_B=296 gather_ns=170 partition_ns=100 sort_ns=451 batch_ns=210 resolve_ns=151 validate_ns=601 allocate_ns=371 instance_ns=251 copy_ns=501 emit_ns=751 samplers=0 compile_ns=3877 cpu_ns=1271204
+images=equal pixels=480000
+[0;32m[[0;49mrun[0;32m] package[0;49m vrx => 'vendor/vrx'[0;49m
+[0;32m[[0;49mrun[0;32m] application[0;49m vrx_gpu_smoke => 'benchmarks/vrx/gpu/smoke'[0;49m
+$ [0;36m"/home/johan/Documents/FlecsProjects/gxplan2/benchmarks/vrx/gpu/smoke/.bake/x64-Linux-debug/vrx_gpu_smoke"[0;49m [0;36m"--frames"[0;49m [0;36m"12"[0;49m
+[bake] started vrx_gpu_smoke (pid [0;32m83050[0;49m, env global) - run [0;36m'bake3 ps'[0;49m to see running processes
+timestamp_device=NVIDIA GeForce RTX 5080
+frame=1 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=350 partition_ns=130 sort_ns=501 batch_ns=641 resolve_ns=241 validate_ns=1313 allocate_ns=1252 instance_ns=401 copy_ns=4038 emit_ns=2054 samplers=0 compile_ns=11492 cpu_ns=1658520
+frame=2 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=150 partition_ns=101 sort_ns=270 batch_ns=220 resolve_ns=140 validate_ns=511 allocate_ns=351 instance_ns=241 copy_ns=491 emit_ns=741 samplers=0 compile_ns=3557 cpu_ns=1669079
+frame=3 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=140 partition_ns=110 sort_ns=241 batch_ns=200 resolve_ns=151 validate_ns=511 allocate_ns=351 instance_ns=220 copy_ns=511 emit_ns=711 samplers=0 compile_ns=3477 cpu_ns=433182
+frame=4 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=150 partition_ns=110 sort_ns=231 batch_ns=210 resolve_ns=141 validate_ns=511 allocate_ns=351 instance_ns=200 copy_ns=501 emit_ns=711 samplers=0 compile_ns=3416 cpu_ns=180950
+frame=5 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=161 partition_ns=110 sort_ns=240 batch_ns=211 resolve_ns=140 validate_ns=501 allocate_ns=340 instance_ns=191 copy_ns=501 emit_ns=711 samplers=0 compile_ns=3426 cpu_ns=170279
+frame=6 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=150 partition_ns=110 sort_ns=241 batch_ns=190 resolve_ns=131 validate_ns=481 allocate_ns=351 instance_ns=190 copy_ns=511 emit_ns=731 samplers=0 compile_ns=3407 cpu_ns=11297710
+frame=7 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=210 partition_ns=130 sort_ns=310 batch_ns=301 resolve_ns=190 validate_ns=662 allocate_ns=471 instance_ns=270 copy_ns=611 emit_ns=942 samplers=0 compile_ns=4508 cpu_ns=17572874
+frame=8 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=181 partition_ns=110 sort_ns=281 batch_ns=230 resolve_ns=150 validate_ns=541 allocate_ns=371 instance_ns=210 copy_ns=541 emit_ns=802 samplers=0 compile_ns=3747 cpu_ns=15113263
+frame=9 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=221 partition_ns=120 sort_ns=301 batch_ns=280 resolve_ns=190 validate_ns=651 allocate_ns=461 instance_ns=260 copy_ns=571 emit_ns=932 samplers=0 compile_ns=4378 cpu_ns=16762675
+frame=10 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=150 partition_ns=110 sort_ns=281 batch_ns=230 resolve_ns=151 validate_ns=531 allocate_ns=371 instance_ns=210 copy_ns=531 emit_ns=802 samplers=0 compile_ns=3717 cpu_ns=16680751
+frame=11 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=180 partition_ns=120 sort_ns=281 batch_ns=230 resolve_ns=150 validate_ns=531 allocate_ns=361 instance_ns=210 copy_ns=491 emit_ns=802 samplers=0 compile_ns=3697 cpu_ns=16635798
+frame=12 input=2 draws=2 batches=0 instances=33 pipelines=2 materials=2 buffers=5 requests=4 copies=3 useful_B=146 transfer_B=148 peak_B=1212 t2_B=376 t1_B=216 gather_ns=160 partition_ns=110 sort_ns=281 batch_ns=230 resolve_ns=151 validate_ns=541 allocate_ns=371 instance_ns=200 copy_ns=541 emit_ns=802 samplers=0 compile_ns=3727 cpu_ns=16652960
+gpu_frame=1 gpu_ns=10432 regions=3 bytes=148
+gpu_frame=2 gpu_ns=8608 regions=3 bytes=148
+gpu_frame=3 gpu_ns=10368 regions=3 bytes=148
+gpu_frame=4 gpu_ns=6848 regions=3 bytes=148
+gpu_frame=5 gpu_ns=6816 regions=3 bytes=148
+gpu_frame=6 gpu_ns=7552 regions=3 bytes=148
+gpu_frame=7 gpu_ns=7360 regions=3 bytes=148
+gpu_frame=8 gpu_ns=6912 regions=3 bytes=148
+gpu_frame=9 gpu_ns=6880 regions=3 bytes=148
+gpu_frame=10 gpu_ns=6944 regions=3 bytes=148
+gpu_frame=11 gpu_ns=6880 regions=3 bytes=148
+gpu_frame=12 gpu_ns=7136 regions=3 bytes=148

@@ -32,7 +32,7 @@ bool             vrx_registry_import(vrx_resources_t *resources, void *native, v
 /* One recording at a time, multiple independent submitted frame slots. */
 uint64_t                    vrx_next_generation(void);
 void                        vrx_registry_begin(vrx_resources_t *resources, vrx_device_t device);
-void                        vrx_registry_end(vrx_resources_t *resources, uint32_t submitted, bool retain, bool publish);
+void                        vrx_registry_end(vrx_resources_t *resources, uint32_t submitted, const uint32_t *writes, bool retain, bool publish);
 struct vrx_transient_frame *vrx_registry_transients(vrx_resources_t *resources, uint32_t slot);
 const vrx_buffer_ops_t     *vrx_registry_ops(const vrx_resources_t *resources);
 
@@ -46,8 +46,10 @@ void vrx_registry_complete(vrx_resources_t *resources, uint32_t slot);
 bool vrx_registry_active(const vrx_resources_t *resources, const vrx_gring_allocator_t *ring, uint64_t generation);
 
 /* Pin only live identities. Validation and replay use the pinned snapshot. */
-bool                       vrx_registry_set_table(vrx_resources_t *, vrx_buffer_handle_t, vrx_layout_t, uint32_t, const uint32_t *);
+bool                       vrx_registry_set_table(vrx_resources_t *, vrx_buffer_handle_t, vrx_layout_t, uint32_t, const uint32_t *, bool initialized);
 const vrx_table_binding_t *vrx_registry_table(const vrx_resources_t *, vrx_buffer_handle_t, bool pinned);
+bool                       vrx_registry_baseline(vrx_resources_t *, vrx_buffer_handle_t, uint64_t *revision);
+void                       vrx_registry_update(vrx_resources_t *, vrx_buffer_handle_t, uint64_t revision, uint32_t writes);
 bool                       vrx_registry_pin_resident(vrx_resources_t *resources, const vrx_buffer_handle_t *handles, unsigned count);
 bool                       vrx_registry_pin(vrx_resources_t *resources, uint64_t generation, const vrx_geometry_t *geometry,
                       const vrx_buffer_slice_t *instances);

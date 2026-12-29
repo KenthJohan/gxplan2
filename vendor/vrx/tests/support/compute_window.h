@@ -24,6 +24,76 @@ VkResult __wrap_vkAcquireNextImageKHR(VkDevice device, VkSwapchainKHR chain, uin
 	return no_image ? VK_ERROR_OUT_OF_DATE_KHR : __real_vkAcquireNextImageKHR(device, chain, timeout, semaphore, fence, index);
 }
 
+/* Change acquisition and submission outcomes without bypassing the
+ * actual copy, its GPU fence or retirement. */
+static const vrx_backend_ops_t *table_ops;
+static vrx_submission_t         report_partial(const vrx_backend_t *b, const vrx_validated_frame_t *frame)
+{
+	assert(table_ops->submit(b, frame) == VRX_SUBMITTED);
+	return VRX_PARTIAL;
+}
+
+static void update_window(vrx_renderer_t *r, vrx_texture_view_t color, SDL_GPUDevice *device, SDL_GPUTransferBuffer *download)
+{
+	uint32_t            values[7] = {0}, generation[7] = {1, 1, 1, 1, 1, 1, 1};
+	uint64_t            stamps[7] = {0};
+	vrx_table_desc_t    desc      = {{7, 4, 4}, 7, generation};
+	vrx_buffer_handle_t tables[3];
+	for (unsigned i = 0; i < 3; ++i)
+		assert(vrx_renderer_table(r, &desc, i == 2 ? NULL : values, &tables[i]));
+	vrx_backend_state_t *s    = r->backend.state;
+	table_ops                 = s->ops;
+	vrx_backend_ops_t partial = *table_ops;
+	partial.submit            = report_partial;
+	for (unsigned step = 1; step <= 10; ++step) {
+		unsigned i      = (step * 3) % 7;
+		stamps[i]       = step;
+		values[i]       = step * 11;
+		vrx_encoder_t e = vrx_graph_begin(r, color);
+		assert(e.worker);
+		unsigned           slot = s->slot;
+		vrx_table_update_t u    = {.table = tables[slot], .output = 1, .prior = 2, .staging = 3, .first = 2, .count = 7, .page = step == 8 ? 4 : 1, .revision = step, .edited = stamps, .records = values};
+		if (step == 2) {
+			vrx_table_update_t busy = u;
+			busy.table              = tables[0];
+			assert(slot == 1 && s->pending[0] && !vrx_graph_update_table(e, &busy));
+			assert(vrx_graph_cancel(e));
+			e = vrx_graph_begin(r, color);
+		}
+		uint64_t baseline;
+		assert(vrx_registry_baseline(r->backend.resources, u.table, &baseline));
+		if (step == 5)
+			assert(baseline == 1);
+		if (step == 6)
+			assert(baseline == 0);
+		if (step == 7)
+			assert(baseline == UINT64_MAX);
+		assert(vrx_graph_update_table(e, &u));
+		if (step == 2) {
+			no_image = true;
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 1, .color = {.output = 5, .clear = {0, 0, 1, 1}}}));
+			assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 5));
+			assert(!vrx_renderer_end(r) && vrx_renderer_stats(r).outcome == VRX_FRAME_SKIPPED);
+			no_image = false;
+			continue;
+		}
+		if (step == 3) {
+			assert(vrx_renderer_compile(r));
+			assert(vrx_graph_cancel(e));
+			continue;
+		}
+		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
+		if (step == 4)
+			s->ops = &partial;
+		assert(vrx_renderer_submit(r) == (step != 4));
+		s->ops = table_ops;
+		if (step >= 5)
+			check_bytes(r, device, download, (vrx_buffer_slice_t){u.table, 0, sizeof values}, values);
+	}
+	for (unsigned i = 0; i < 3; ++i)
+		assert(vrx_renderer_release_buffer(r, tables[i]));
+}
+
 static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode)
 {
 	static const uint32_t increment[] =
@@ -45,6 +115,7 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 	vrx_texture_view_t   color          = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_buffer_slice_t   exported_bytes = {dst, 0, 4}, counter_bytes = {effect, 0, 4};
 	vrx_backend_state_t *state = r->backend.state;
+	update_window(r, color, device, download);
 	for (unsigned i = 0; i < 8; ++i) {
 		bool compute_only = i % 4 == 2, copy_only = i % 4 == 3, windowed = !compute_only && !copy_only;
 		no_image           = i % 4 != 1;

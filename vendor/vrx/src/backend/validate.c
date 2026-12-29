@@ -121,9 +121,12 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_COPY_BUFFER: {
 			vrx_t2cmd_copy_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
+			uint32_t first = operation;
 			if (copy != COPYING || !device_copy(&snapshot, cmd, &operation))
 				goto invalid;
 			result.buffers |= vrx_buffer_pin(cmd.source) | vrx_buffer_pin(cmd.destination.buffer);
+			if (vrx_buffer_pin(cmd.destination.buffer))
+				result.writes[cmd.destination.buffer.id & 255u] += operation - first;
 			copy = COPIED;
 			break;
 		}
@@ -137,7 +140,7 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if (pass || copy || next_upload != plan->used.count || operation == plan->operation_count ||
 			    plan->operations[operation].kind != VRX_WORK_COMPUTE ||
-			    !vrx_check_dispatch(&snapshot, &cmd, &plan->operations[operation].dispatch, &result.buffers))
+			    !vrx_check_dispatch(&snapshot, &cmd, &plan->operations[operation].dispatch, &result.buffers, result.writes))
 				goto invalid;
 			unsigned i = vrx_binding_slot(cmd.pipeline.id);
 			result.compute[i / 64] |= UINT64_C(1) << (i % 64);

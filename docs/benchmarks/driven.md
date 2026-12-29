@@ -142,6 +142,117 @@ the fixed paired summary and the 24 table windows reproduced the saved
 CSVs byte for byte. Proceed to revision tracking. Keep the 10k unique
 validation cost in the integration comparison with counters on and off.
 
+## Incremental updates
+
+The [update contract](../../vendor/vrx/README.md#incremental-gpu-table-updates)
+uses the last successful revision of each physical allocation. Three copies
+rotate. A transform edit marks a slot even if geometry and membership stay
+fixed. Changes in occupancy start a new allocation and generation map.
+[Window checks](../../vendor/vrx/tests/support/compute_window.h) leave a
+reader pending, reject patching its allocation, skip a different destination,
+cancel after sealing, inject partial submission and then compare every byte
+after reuse. Unknown contents require a rebuild. The [sibling test](../../vendor/vrx/tests/graph.c)
+checks inherited and direct reads and conflicting patches.
+
+### Matched workloads
+
+Use the resident setup, hardware and timing definitions above. Replay
+the [8B inputs](elements.md#flecs-updates) at one draw, changing only
+matrix contents. Update the same CPU arrays in all cases. Computing the
+edits is inside completed FPS and process CPU and precedes frame recording.
+Every measured frame updates a slot last used three steps earlier. At 1%
+this requires 1,274 current records, including 274 missed by a single-step
+delta. At 10% scattered it requires 10,274 in 7,919 runs during continuous measurement.
+At step 58 one run crosses the physical end, giving 7,920 runs for the
+rest of the drained window. In addition to
+the resident cost above, the shared source stamps use 800,000 bytes.
+Exact and rounded paths pack one source allocation and transfer the
+selected matrix bytes twice. Scatter transfers a four-byte destination
+and 64 payload bytes once per dirty slot. All issue the same 1.6 MB
+instance-index upload. The scratch column `peak` excludes driver memory,
+transient graph analysis allocations and process-wide reservations.
+
+API, strategy and timer units follow the resident table controls.
+Pattern 0 is clustered, 1 scattered. Strategy 3 uses exact runs, 4 and 5
+round to pages of 8 and 64 records, 6 uses [scatter](../../benchmarks/vrx/gpu/driven/scatter.comp).
+`useful` counts changed matrix bytes. `index`, `coverage` and `overlap`
+measure use indexing, coverage including ambiguous writes and storage
+conflict analysis inside compilation. Only this benchmark build adds
+these clocks. The [initial probe](../data/vrx-9/updates/probe.log)
+runs both APIs (Vulkan first) on the same updates before the graph change.
+Two continuous and two drained samples after six warm-ups revealed three
+quadratic scans. Sorted insertion, all-pairs coverage and checking inherited
+gaps against the very writes they excluded took 50, 91–94 and 183–193 ms
+respectively. Sorting once, comparing adjacent intervals and distinguishing
+direct readers for a single child preserves each conflict test.
+
+### Results and limitations
+
+[Initial audit](../data/vrx-9/updates/first/audit.txt) covers 216 cases.
+Each checked 6 × 6.4 MB against current CPU contents and 6 full images
+against the repacked SDL control. The shader independently checks logical
+identity. The first run's [summary](../data/vrx-9/updates/first/summary.csv)
+and [raw samples](../data/vrx-9/updates/first/samples.log.gz) include
+windows overlapping the end of shared verification. Both directions use
+six warm-ups and 31 continuous plus 31 drained frames. P99 is a maximum.
+Use [isolated results](../data/vrx-9/updates/isolated/summary.csv)
+and [raw samples](../data/vrx-9/updates/isolated/samples.log.gz) for
+strategy selection. Between builds, validation started counting logical
+writes in merged copies and verifying the live table identity at lookup.
+Disjoint update runs have no eligible merges.
+
+For 10% edits, isolated forward and reverse medians span the following
+ranges over both APIs. The 657,536 useful matrix bytes are constant.
+Latency covers begin through drain and excludes building the shared edits.
+
+| Pattern and policy | Transfer B | Copies | Peak B | CPU record µs | GPU µs | FPS |
+|---|---:|---:|---:|---:|---:|---:|
+| Clustered, page 64 | 2,923,008 | 3 | 2,267,056 | 83–86 | 141–146 | 2,102–2,146 |
+| Scattered, repack | 8,000,000 | 1 | 8,003,320 | 105–117 | 338–345 | 1,513–1,539 |
+| Scattered, exact | 2,915,072 | 7,920 | 8,375,012 | 368–374 | 6,053–6,067 | 113–148 |
+| Scattered, scatter | 2,298,632 | 2 | 2,304,276 | 319–323 | 157–162 | 1,323–1,347 |
+
+In the exact case, indexing took 315–319 µs, coverage 257–264 µs
+and overlap 66–69 µs. Total compilation fell to 2.59–2.63 ms, but
+submission still took 3.49–3.50 ms Vulkan and 5.49–5.57 ms SDL.
+Use the sorted graph checks. Defer thousands of independent range copies.
+Scatter reduces GPU time but CPU packing outweighed it for every nonempty
+scattered rate. Keep repacking there. Revisit with compact producer-side
+dirty lists or heavier GPU contention.
+
+Use page 64 as an explicit clustered option through 25% on this scene.
+At 1–25% it improved completed FPS by 11–49% across both runs, both
+orders and APIs. It reduced process CPU per frame and drained median
+latency. Page 8 is competitive. At 50% the gain fell to 2–8% with
+peak latency moving in both directions. At 100% it lost 12–16%.
+Prefer repacking for those dense cases. Refresh a stale table from its
+own revision when switching back. No general density threshold follows
+for other sizes, hardware or change patterns.
+
+The [unchanged control](../data/vrx-9/updates/control.log),
+[shared checks](../data/vrx-9/updates/checks.log.gz) and
+[isolated benchmark](../data/vrx-9/updates/bench.log) agree on the
+32 CPU workloads' inputs, draws, transferred bytes, T1, T2 and peak.
+The isolated median CPU ratio was 1.006 versus the preceding build and
+0.733 over the 22 comparable M1 rows with the same limitations as above.
+The largest per-case regressions moved between workloads on repeat.
+Checks included recursive and Flecs builds, the 75-case Flecs check,
+GPU suite, both placement devices, examples and the two GPU smoke images.
+[Additional offscreen checks](../data/vrx-9/updates/vacancy.log)
+exercise a vacant generation followed by replacement and a partial patch.
+
+### Reproduce the sweep
+
+Build as below. Run the first command for both inspection and measurements.
+The second command repeats only timing with the specified completed audit.
+The last check derives transfer volumes from the inverse permutation.
+
+```sh
+python3 -B "$src/run.py" --updates "$out/build" "$out/updates"
+python3 -B "$src/run.py" --updates "$out/build" "$out/repeat" "$out/updates/audit.txt"
+python3 -B "$src/audit_updates.py" "$out/repeat/samples.log.gz"
+```
+
 ## Reproduction
 
 Use the [shared check commands](windows.md#reproduction) and pinned

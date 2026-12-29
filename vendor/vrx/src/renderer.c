@@ -179,7 +179,7 @@ bool vrx_renderer_table(vrx_renderer_t *r, const vrx_table_desc_t *d, const void
 	vrx_buffer_handle_t h;
 	if (!vrx_renderer_buffer(r, &desc, data, &h))
 		return false;
-	if (!vrx_registry_set_table(r->backend.resources, h, d->layout, d->count, d->generations)) {
+	if (!vrx_registry_set_table(r->backend.resources, h, d->layout, d->count, d->generations, data != NULL)) {
 		vrx_renderer_release_buffer(r, h);
 		return false;
 	}

@@ -42,7 +42,7 @@ fail:
 
 static void end_recording(vrx_backend_t *b, const vrx_validated_frame_t *submitted, bool publish)
 {
-	vrx_registry_end(b->resources, submitted ? submitted->buffers : 0, submitted != NULL, publish);
+	vrx_registry_end(b->resources, submitted ? submitted->buffers : 0, submitted ? submitted->writes : NULL, submitted != NULL, publish);
 	vrx_backend_state_t *s = b->state;
 	vrx_pool_end(&s->compute.pool, s->slot, submitted ? submitted->compute : NULL);
 	if (s->bindings) {

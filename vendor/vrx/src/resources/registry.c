@@ -16,6 +16,8 @@ typedef struct {
 	void                   *native;
 	void (*forget)(void *); /* Imported handle metadata only. */
 	vrx_table_binding_t table;
+	uint64_t            revision, proposed, recording;
+	uint32_t            writes;
 	unsigned            references;
 	char                name[];
 } allocation_t;
@@ -206,14 +208,36 @@ bool vrx_buffer_create(vrx_resources_t *r, const vrx_buffer_desc_t *desc, vrx_bu
 	return register_buffer(r, desc, VRX_LIFETIME_PERSISTENT, NULL, out);
 }
 
-bool vrx_registry_set_table(vrx_resources_t *r, vrx_buffer_handle_t h, vrx_layout_t layout, uint32_t count, const uint32_t *generations)
+bool vrx_registry_set_table(vrx_resources_t *r, vrx_buffer_handle_t h, vrx_layout_t layout, uint32_t count, const uint32_t *generations, bool initialized)
 {
 	size_t    bytes = count * sizeof(*generations);
 	uint32_t *copy  = malloc(bytes);
 	if (!copy)
 		return false;
-	r->slots[slot_of(h)]->table = (vrx_table_binding_t){h, layout, count, memcpy(copy, generations, bytes)};
+	r->slots[slot_of(h)]->revision = initialized ? 0 : UINT64_MAX;
+	r->slots[slot_of(h)]->table    = (vrx_table_binding_t){h, layout, count, memcpy(copy, generations, bytes)};
 	return true;
+}
+
+/* Encoder zero is the sole proposer. Submission and fence waits happen
+ * outside recording. A pending reader owns an additional reference. */
+bool vrx_registry_baseline(vrx_resources_t *r, vrx_buffer_handle_t h, uint64_t *revision)
+{
+	if (!vrx_registry_table(r, h, false))
+		return false;
+	allocation_t *a = r->slots[slot_of(h)];
+	if (a->references != 1 || a->recording == r->generation)
+		return false;
+	*revision = a->revision;
+	return true;
+}
+
+void vrx_registry_update(vrx_resources_t *r, vrx_buffer_handle_t h, uint64_t revision, uint32_t writes)
+{
+	allocation_t *a = r->slots[slot_of(h)];
+	a->recording    = r->generation;
+	a->proposed     = revision;
+	a->writes       = writes;
 }
 
 const vrx_table_binding_t *vrx_registry_table(const vrx_resources_t *r, vrx_buffer_handle_t h, bool pinned)
@@ -253,7 +277,7 @@ void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 		r->live[i] = r->slots[i]->handle = r->ring->uploads->buffers[i];
 }
 
-void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, bool retain, bool publish)
+void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, const uint32_t *writes, bool retain, bool publish)
 {
 	vrx_transient_frame_t *f = &r->transients[r->ring->frame_index];
 	if (!retain)
@@ -269,6 +293,8 @@ void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, bool retain, bool 
 		pins &= ~bit;
 		allocation_t *a = r->slots[i];
 		if (submitted & bit) {
+			if (a->table.handle.id && writes[i])
+				a->revision = publish && a->recording == r->generation && writes[i] == a->writes ? a->proposed : UINT64_MAX;
 			++a->references;
 			frame->buffers[frame->count++] = a;
 		}

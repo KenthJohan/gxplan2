@@ -297,6 +297,33 @@ static void partial_updates(void)
 	assert(!vrx_logical_build(&d));
 }
 
+/* Projected reads of a sibling and direct reads of the parent still
+ * require WAR edges. Shuffle the three disjoint producers of version 3. */
+static void patch_siblings(void)
+{
+	vrx_region_t  dst = bytes(42, 0, 20);
+	vrx_version_t v[] = {
+	{.id = 1, .origin = VRX_IMPORTED_INITIALIZED, .extent = bytes(41, 0, 20)},
+	{.id = 2, .origin = VRX_IMPORTED_INITIALIZED, .extent = dst},
+	{.id = 3, .previous = 2, .extent = dst},
+	{.id = 4, .previous = 2, .extent = dst}};
+	vrx_access_t uses[] = {
+	transfer(1, VRX_READ, 0, 4), transfer(3, VRX_WRITE, 8, 4),
+	transfer(1, VRX_READ, 4, 4), transfer(3, VRX_WRITE, 16, 4),
+	transfer(1, VRX_READ, 8, 4), transfer(3, VRX_WRITE, 0, 4),
+	transfer(1, VRX_READ, 12, 4), transfer(4, VRX_WRITE, 4, 4),
+	storage(3, VRX_READ, dst), storage(2, VRX_READ, bytes(42, 8, 4))};
+	vrx_work_t work[]         = {copy_work(1, uses + 6), copy_work(3, uses), copy_work(4, uses + 2), copy_work(5, uses + 4),
+	        {.id = 6, .kind = VRX_WORK_COMPUTE, .accesses = uses + 8, .access_count = 1, .observable = true},
+	        {.id = 2, .kind = VRX_WORK_COMPUTE, .accesses = uses + 9, .access_count = 1, .observable = true}};
+	work[0].observable        = true;
+	vrx_logical_desc_t d      = {.versions = v, .version_count = COUNT(v), .work = work, .work_count = COUNT(work)};
+	vrx_dependency_t   deps[] = {{2, 3, VRX_DEP_WAR}, {3, 6, VRX_DEP_RAW}, {4, 6, VRX_DEP_RAW}, {5, 6, VRX_DEP_RAW}, {6, 1, VRX_DEP_WAR}};
+	verify(&d, (vrx_work_id_t[]){2, 3, 4, 5, 6, 1}, 6, deps, COUNT(deps));
+	uses[5].range = bytes(42, 8, 4);
+	reject(&d, "ambiguous writes", "#3", "#5");
+}
+
 /* Exhaust every combination of three nonempty updates to three words.
  * The reader selects one word after update two. Replay the scheduled
  * writers against an independent per-word model in declaration order. */
@@ -600,6 +627,7 @@ int main(void)
 	branches();
 	coverage();
 	partial_updates();
+	patch_siblings();
 	partial_ranges();
 	reuse();
 	linked_reuse();
