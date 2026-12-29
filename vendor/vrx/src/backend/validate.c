@@ -90,7 +90,6 @@ vrx_validated_frame_t *validated)
 		COPIED } copy                                     = OUTSIDE;
 	uint32_t                passes = 0, operation = 0;
 	uint32_t                next_upload = 0, next_table = plan->producers.count;
-	vrx_buffer_handle_t     payload       = {0};
 	bool                    payload_table = false, index_table = false, instance_index_offset = false;
 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
 	uint32_t                instance_index_base = 0;
@@ -308,9 +307,9 @@ vrx_validated_frame_t *validated)
 				index_table = true;
 			else {
 				payload_table = true;
-				payload       = cmd.buffer;
+				owner         = (vrx_owner_cache_t){.binding = cmd.buffer};
 				if (!frame)
-					result.buffers |= vrx_buffer_pin(payload);
+					result.buffers |= vrx_buffer_pin(cmd.buffer);
 			}
 			break;
 		}
@@ -384,7 +383,7 @@ vrx_validated_frame_t *validated)
 						goto invalid;
 					const vrx_selection_t       *input  = plan->selections + selection;
 					const vrx_instance_record_t *record = records + i;
-					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner) || vrx_payload_buffer(plan, input->owner).id != payload.id)
+					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner))
 						return "Invalid VRX instance ownership or layout";
 					/* The compiler proved this entire progression fits in one
 					 * request. Reconstruct it from the frozen input, even when

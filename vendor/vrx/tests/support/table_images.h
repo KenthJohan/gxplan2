@@ -26,6 +26,31 @@ static void reject_payload(vrx_renderer_t *r, vrx_buffer_handle_t other)
 	abort();
 }
 
+/* Warm the proof on draw one, then substitute another live payload
+ * with no pipeline transition to invalidate it on draw two. */
+static void reject_inherited_payload(vrx_renderer_t *r, vrx_buffer_handle_t other)
+{
+	const vrx_t2cmd_list_t *list = &r->commands;
+	unsigned                seen = 0;
+	for (size_t pos = 0; pos < list->head;) {
+		uint32_t op;
+		memcpy(&op, list->buffer + pos, sizeof op);
+		if (op == VRX_T2OP_DRAW_INDEXED && ++seen == 2) {
+			vrx_t2cmd_bind_storage_t bind = {VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, other};
+			uint8_t                 *copy = malloc(list->head + sizeof bind);
+			assert(copy);
+			memcpy(copy, list->buffer, pos);
+			memcpy(copy + pos, &bind, sizeof bind);
+			memcpy(copy + pos + sizeof bind, list->buffer + pos, list->head - pos);
+			reject_commands(r, copy, list->head + sizeof bind);
+			free(copy);
+			return;
+		}
+		pos += vrx_t2_op_size(op);
+	}
+	abort();
+}
+
 /* Same geometry and pipeline throughout. Only payload backing, occupancy
  * and per-view selections distinguish the draws. Retire the first table
  * with two pending readers, then reuse its registry index. */
@@ -68,8 +93,8 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 		assert(vrx_graph_texture(e, 4, m.views[0]));
 		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 1, .observable = true, .color = {.output = 5, .clear = {0, 0, 1, 1}}}));
 		if (frame == 6)
-            assert(vrx_graph_render(e,&(vrx_graph_render_t){.id=2,.observable=true,.color={.load=VRX_LOAD,.input=5,.output=7}}));
-        assert(vrx_graph_root(e, VRX_ROOT_EXPORT, frame == 6 ? 7 : 5));
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 2, .observable = true, .color = {.load = VRX_LOAD, .input = 5, .output = 7}}));
+		assert(vrx_graph_root(e, VRX_ROOT_EXPORT, frame == 6 ? 7 : 5));
 		float    *v   = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});
 		uint16_t *idx = vrx_graph_alloc(e, 2, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}});
 		assert(v && idx);
@@ -100,13 +125,15 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			assert(!vrx_renderer_compile(r) && !vrx_renderer_compile(r) && vrx_graph_cancel(e));
 			continue;
 		}
-        if (!vrx_renderer_compile(r)) {
-            SDL_Log("Table frame %u: %s %s",frame,SDL_GetError(),vrx_logical_error());
-            abort();
-        }
+		if (!vrx_renderer_compile(r)) {
+			SDL_Log("Table frame %u: %s %s", frame, SDL_GetError(), vrx_logical_error());
+			abort();
+		}
 		assert(r->commands.stats.emitted_draws == (mode == VRX_COMPILE_REFERENCE || split || frame == 6 ? 2u : 1u));
 		if (!packed)
 			reject_payload(r, b);
+		if (mode == VRX_COMPILE_REFERENCE && frame == 7)
+			reject_inherited_payload(r, b);
 		if (frame == 4)
 			assert(vrx_renderer_release_buffer(r, a));
 		assert(vrx_renderer_compile(r));

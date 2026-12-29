@@ -89,6 +89,49 @@ were 0.977 / 0.982 for VRX SDL / Vulkan, 0.987 / 0.990 for direct SDL /
 Vulkan and 1.004 for bgfx. Median validation P50 ratios rose to
 1.101 / 1.104. These historical comparisons include run variation.
 
+### Independent review and correction
+
+At `0991518`, recalculating FPS, GPU P50 and drained P99 from all
+24 raw runs reproduced the summaries. Replaying the core checker
+reproduced 142 rows. A fresh offscreen run passed. The draw loop in
+`backend/validate.c` checked binding identity even when the owner, pipeline
+and payload binding had not changed. The [four paired rounds](../data/vrx-9/tables/pairs/)
+compared `537d503` (old) with `0991518` (ext91) on resident 10k repeated
+and unique scenes using both normal and light native counters.
+Both backends lost unique FPS in every pair. Median losses were
+3.2% / 2.8% SDL / Vulkan. Validation P50 rose 9.3% / 12.5%.
+
+The [correction](../../vendor/vrx/src/resources/upload.h) caches identity and
+layout across a single owner's records. Each pipeline or payload bind
+resets the proof. Compilation reserves its global state-only proof for
+frame payloads. Complete comparisons remain available locally. Every record
+still has its own bounds, alignment, offset and ID checks. The new
+[inherited binding test](../../vendor/vrx/tests/support/table_images.h)
+warms the proof before inserting another valid table on draw two. The
+[GPU suite](../data/vrx-9/tables/recheck/checks.log) passed again.
+The x86-64 upload plan grew 11,640 → 12,664 B against graph, Vulkan slots
+160 → 408 B each and stack owner cache 12 → 24 B. Graph draw input stayed
+112 B, T1 payload 64 B and frozen selection 16 B. These exclude driver
+descriptor allocation and each allocation's table metadata.
+
+[Rechecking against a fresh original](../data/vrx-9/tables/recheck/) gave
+median FPS ratios of 1.004 / 1.016 repeated and 0.990 / 0.983 unique.
+Unique compile P50 rose 1.9% / 2.0% and validation P50 changed by
+−1.1% / +9.0%. Unique P99 ratios were 1.056 / 1.093. The Vulkan validation
+loss persisted in eight of eight trials. Preserve the controls for
+integration. On the [corrected table runs](../data/vrx-9/tables/recheck/tables/summary.csv)
+static one-draw FPS rose to 3,411–3,542, full copy to 1,534–1,578
+and repacking to 1,657–1,698. Keep the cached proof for this repeated
+benefit. No automatic strategy selection follows from these simple shaders.
+
+Build both source revisions with the [external instructions](../../benchmarks/external/README.md#reproduction),
+using `--vulkan --controls` into separate directories named old and ext91
+or old and fixed under one parent. Use
+`python3 -B benchmarks/external/paired_tables.py PARENT DEST old fixed`.
+To verify any one saved build, pass only its result directory and compare
+stdout with its summary. The table runner below reproduces the corrected
+case with the same options.
+
 ## Reproduction
 
 Use the [shared check commands](windows.md#reproduction) and pinned

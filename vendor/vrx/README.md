@@ -1183,6 +1183,10 @@ base is not divisible by the stride. Initialize every selected record.
 Submission checks each actual byte address against the original owner
 and bound pipeline while the writer mapping is still live.
 
+One cached range proof covers one owner, pipeline and effective payload
+binding. A new binding invalidates the proof even if the offset stays the
+same. Every record still needs a complete, aligned, selected address.
+
 Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
 slot 0. Indexed shaders bind storage in vertex slots 0 (frame or resident application payloads) and 1
