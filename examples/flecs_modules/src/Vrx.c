@@ -329,6 +329,31 @@ static void EndFrame(ecs_iter_t *it)
 		fail(it, SDL_GetError());
 }
 
+static ecs_query_desc_t shape_query(ecs_entity_t shape)
+{
+	const ecs_id_t mapping = ecs_pair(ecs_id(DrawWith), shape);
+	return (ecs_query_desc_t){
+	.terms = {
+	{.id = shape, .inout = EcsIn},
+	{.id = ecs_id(Color), .inout = EcsIn},
+	{.id = ecs_id(WorldTransform3), .inout = EcsIn},
+
+	{.first.id = Scene, .src.id = EcsUp, .second.name = "$scene"},
+	{.first.id = RenderProfile, .src.id = EcsSelf | EcsUp, .second.name = "$override", .oper = EcsOptional},
+	{.id = mapping, .src.name = "$override", .inout = EcsIn},
+
+	{.first.id = Views, .src.name = "$camera", .second.name = "$scene"},
+	{.id = ecs_id(Camera2), .src.name = "$camera", .inout = EcsIn},
+	{.id = ecs_id(VrxTarget), .src.name = "$camera", .src.id = EcsUp, .inout = EcsIn},
+	{.first.id = RenderProfile, .src.name = "$camera", .second.name = "$profile"},
+	{.id = mapping, .src.name = "$profile", .inout = EcsIn},
+
+	{.id = ecs_id(VrxRenderer), .inout = EcsInOut},
+	// An empty source declares access to techniques looked up by the callback.
+	{.id = ecs_id(VrxTechnique), .src.id = EcsIsEntity, .inout = EcsIn},
+	}};
+}
+
 void VrxImport(ecs_world_t *world)
 {
 	ECS_MODULE(world, Vrx);
@@ -345,33 +370,56 @@ void VrxImport(ecs_world_t *world)
 	SdfCircle     = define_technique(world, "SdfCircle", ecs_id(Circle), circle_shader);
 
 	ECS_TAG_DEFINE(world, VrxFailed);
-	ecs_observer(world, {.events     = {EcsOnAdd},
-	                    .query.terms = {{.id = ecs_pair(RenderProfile, EcsWildcard)}},
-	                    .callback    = ValidateProfile});
+	ecs_observer_init(world, &(ecs_observer_desc_t){
+	                         .events      = {EcsOnAdd},
+	                         .query.terms = {{.id = ecs_pair(RenderProfile, EcsWildcard)}},
+	                         .callback    = ValidateProfile});
 	ECS_COMPONENT_DEFINE(world, VrxRenderer);
 	ecs_set_hooks(world, VrxRenderer, {.dtor = ecs_dtor(VrxRenderer)});
 	ecs_add_id(world, ecs_id(VrxRenderer), EcsSingleton);
 	ecs_singleton_set(world, VrxRenderer, {0});
 	ECS_COMPONENT_DEFINE(world, VrxTarget);
 	ecs_set_hooks(world, VrxTarget, {.flags = ECS_TYPE_HOOK_COPY_ILLEGAL | ECS_TYPE_HOOK_COPY_CTOR_ILLEGAL});
-	ecs_observer(world, {.events     = {EcsOnRemove},
-	                    .query.terms = {{.id = ecs_id(VrxTarget)}, {.id = ecs_id(SdlWindow)}},
-	                    .callback    = DestroyTargets});
+	ecs_observer_init(world, &(ecs_observer_desc_t){
+	                         .events      = {EcsOnRemove},
+	                         .query.terms = {{.id = ecs_id(VrxTarget)}, {.id = ecs_id(SdlWindow)}},
+	                         .callback    = DestroyTargets});
 
-	ECS_SYSTEM(world, CreateTargets, EcsPostLoad, [in] sdl.SdlWindow, [out] !VrxTarget, [inout] VrxRenderer, [out] VrxTechnique());
-	ecs_system(world, {.phase      = EcsPreStore,
-	                  .query.terms = {{.id = ecs_id(SdlWindow), .inout = EcsIn}, {.id = ecs_id(VrxTarget), .inout = EcsInOut},
-	                  {.id = ecs_id(VrxRenderer), .inout = EcsInOut}},
-	                  .run         = BeginFrame});
+	ecs_system_init(world, &(ecs_system_desc_t){
+	                       .entity      = ecs_entity(world, {.name = "CreateTargets"}),
+	                       .phase       = EcsPostLoad,
+	                       .query.terms = {
+	                       {.id = ecs_id(SdlWindow), .inout = EcsIn},
+	                       {.id = ecs_id(VrxTarget), .oper = EcsNot, .inout = EcsOut},
+	                       {.id = ecs_id(VrxRenderer), .inout = EcsInOut},
+	                       {.id = ecs_id(VrxTechnique), .src.id = EcsIsEntity, .inout = EcsOut},
+	                       },
+	                       .callback = CreateTargets});
 
-#define SHAPE_TERMS(Shape)                                                                                                       \
-	[in] shapes.Shape, [in] shapes.Color, [in] spatials.WorldTransform3,                                                         \
-	scenes.Scene(up, $scene), ? rendering.RenderProfile(self | up, $override), [in] rendering.DrawWith($override, shapes.Shape), \
-	surfaces.Views($camera, $scene), [in] surfaces.Camera2($camera), [in] VrxTarget($camera | up),                               \
-	rendering.RenderProfile($camera, $profile), [in] rendering.DrawWith($profile, shapes.Shape),                                 \
-	[inout] VrxRenderer, [in] VrxTechnique()
-	ECS_SYSTEM(world, DrawRectangles, EcsOnStore, SHAPE_TERMS(Rectangle));
-	ECS_SYSTEM(world, DrawCircles, EcsOnStore, SHAPE_TERMS(Circle));
-#undef SHAPE_TERMS
-	ECS_SYSTEM(world, EndFrame, EcsPostFrame, [inout] VrxRenderer);
+	ecs_system_init(world, &(ecs_system_desc_t){
+	                       .phase       = EcsPreStore,
+	                       .query.terms = {
+	                       {.id = ecs_id(SdlWindow), .inout = EcsIn},
+	                       {.id = ecs_id(VrxTarget), .inout = EcsInOut},
+	                       {.id = ecs_id(VrxRenderer), .inout = EcsInOut},
+	                       },
+	                       .run = BeginFrame});
+
+	ecs_system_init(world, &(ecs_system_desc_t){
+	                       .entity   = ecs_entity(world, {.name = "DrawRectangles"}),
+	                       .phase    = EcsOnStore,
+	                       .query    = shape_query(ecs_id(Rectangle)),
+	                       .callback = DrawRectangles});
+
+	ecs_system_init(world, &(ecs_system_desc_t){
+	                       .entity   = ecs_entity(world, {.name = "DrawCircles"}),
+	                       .phase    = EcsOnStore,
+	                       .query    = shape_query(ecs_id(Circle)),
+	                       .callback = DrawCircles});
+
+	ecs_system_init(world, &(ecs_system_desc_t){
+	                       .entity      = ecs_entity(world, {.name = "EndFrame"}),
+	                       .phase       = EcsPostFrame,
+	                       .query.terms = {{.id = ecs_id(VrxRenderer), .inout = EcsInOut}},
+	                       .callback    = EndFrame});
 }
