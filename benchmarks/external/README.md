@@ -190,6 +190,13 @@ instanced batches and CPU-generated indirect draws using the same packed
 resident meshes, bound slices and shaders. Vulkan validation and image
 inspection run in separate processes from timing.
 
+Every frame must report the recording and submission costs. VRX must
+report nonzero T1, T2 and peak bytes, emission within compile, and
+validation plus replay within submission. Independent Vulkan reports
+explicit zeros for these VRX-only fields. Only indirect runs time the
+argument fill inside packing. The light layer omits native draw counters
+and keeps device timestamps and transfer counters.
+
 ```sh
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
 out=$(mktemp -d)

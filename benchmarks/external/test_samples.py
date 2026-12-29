@@ -189,6 +189,17 @@ class Comparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image mismatch"):
             indirect_summary(re.sub(rb"crc=\w+", b"crc=00000000", log, count=1), "audit")
 
+    def test_indirect_measurements(self) -> None:
+        log = gzip.decompress((DATA / "vrx-9/indirect/final/audit/audit.log.gz").read_bytes())
+        for field, replacement in ((b"replay_ns", b""), (b"validation_ns", b"validation_ns=0 "),
+                                   (b"peak_B", b""), (b"emit_ns", b"emit_ns=99999999999 "),
+                                   (b"replay_ns", b"replay_ns=99999999999 "),
+                                   (b"argument_ns", b"argument_ns=0 ")):
+            damaged = re.sub(rb"\b" + field + rb"=\d+ ", replacement, log, count=1)
+            self.assertNotEqual(damaged, log)
+            with self.subTest(field=field, replacement=replacement), self.assertRaises(ValueError):
+                indirect_summary(damaged, "audit")
+
     def test_graph_recorders(self) -> None:
         self.check_plan("vrx-85/graphs", [Trial(2, 10000, api, variant=path)
                                           for api in (0, NATIVE) for path in ("fresh", "plan")])

@@ -12,6 +12,7 @@ from native import MATCHED, VRX, VULKAN
 from samples import N, TOTAL, WARM, numbers, pair_frames, require
 
 SCENES = (0, 5, 1)
+VRX_FIELDS = ("compile_ns", "emit_ns", "validation_ns", "replay_ns", "t1_B", "t2_B", "peak_B")
 TRIALS = [Trial(scene, 10000, api, variant=v)
           for scene, api, v in itertools.product(SCENES, (VULKAN, VRX, NATIVE), ("single", "instanced", "indirect"))]
 
@@ -55,8 +56,15 @@ def summary(data: bytes, phase: str = "time") -> str:
         for f in frames:
             require(f["draws"] == n and f["passes"] == 1, f"draws {name}")
             require((f["regions"], f["bytes"]) == (regions, size), f"uploads {name}")
-            require(("argument_ns" in f) == indirect and f.get("argument_ns", 0) <= f["pack_ns"],
-                    f"generation {name}")
+            require(f["record_ns"] > 0 and f["submit_ns"] > 0, f"CPU stages {name}")
+            if t.api == VULKAN:
+                require(all(f.get(key) == 0 for key in VRX_FIELDS), f"reference stages {name}")
+            else:
+                require(all(key in f and f[key] > 0 for key in VRX_FIELDS) and
+                        f["emit_ns"] <= f["compile_ns"] and
+                        f["validation_ns"] + f["replay_ns"] <= f["submit_ns"], f"VRX stages {name}")
+            require(("argument_ns" in f) == indirect and
+                    (not indirect or 0 < f["argument_ns"] <= f["pack_ns"]), f"generation {name}")
             if phase == "light":
                 require(not {"native_draws", "native_instances", "indirect_calls"}.intersection(f), name)
             else:
@@ -72,9 +80,12 @@ def summary(data: bytes, phase: str = "time") -> str:
         for field in ("draws", "indirect_calls", "bytes", "regions", "t1_B", "t2_B", "peak_B",
                       "argument_ns", "pack_ns", "record_ns", "compile_ns", "emit_ns",
                       "validation_ns", "replay_ns", "submit_ns", "wall_ns", "gpu_ns"):
-            row[field] = sorted(f.get(field, 0) for f in frames[WARM:WARM+N])[N//2]
-        if phase == "light":
-            row["indirect_calls"] = "NA"
+            if field == "indirect_calls" and phase == "light":
+                row[field] = "NA"
+            elif field in ("argument_ns", "indirect_calls") and not indirect:
+                row[field] = 0
+            else:
+                row[field] = sorted(f[field] for f in frames[WARM:WARM+N])[N//2]
         percentiles(row, "latency_ns", [f["latency_ns"] for f in frames[WARM+N:]])
         rows.append(row)
     require(next(lines, None) is None, "extra records")

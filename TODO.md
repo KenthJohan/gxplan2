@@ -28,6 +28,7 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 Requires [9.3](TODO-DONE.md#93-cpu-generated-indirect-draws). Start with frustum culling and a fixed number of indirect commands. Vary the visible instance count on one reused plan.
 
+- [ ] Keep [instanced and CPU indirect controls](docs/benchmarks/driven.md#final-indirect-comparison) with full input uploads. Match visibility and order. Compare equal command counts when every batch is populated. Report how empty batches suppress work and affect the counts relative to the 9.3 CPU path, which requires positive instance counts. Isolate multi-draw in 9.5.
 - [ ] Extend [bounded output analysis](vendor/vrx/tests/support/variable_work.h) to execution. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Compile compute writes, indirect fetches, shader reads and later overwrites into the live schedule. Check actual backend synchronization and fence retirement.
 - [ ] Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse) per view and the CPU-generated arguments from 9.3. Validate bindings and bounds before replay. Audit generated records after completion outside timing. Exercise full, empty, partial and overflowing outputs in succession through slot reuse.
 

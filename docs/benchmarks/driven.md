@@ -619,6 +619,49 @@ graph comparisons in the paired series. Recheck historical summaries
 by omitting the build argument. Reproduce the unchanged table comparison
 below on `56a0bcb` and the selected tree in separate output directories.
 
+### Independent review of 9.3
+
+The [review of `76a9887`](../data/vrx-9/indirect/final/review.log) found
+one evidence issue. Removing replay times from a copy of the counted log
+produced a plausible zero. The [reader](../../benchmarks/external/indirect.py)
+used one default for unavailable counters and missing measurements.
+After review, require the VRX stages and byte counts, enforce timer
+nesting, and check the independent path's explicit zeros. Six mutated
+samples passed the old reader and fail the corrected one. All three
+audits and six timing summaries survived unchanged. Strict typing and
+all 20 external tests passed. No renderer or timing binary changed.
+
+The fresh offscreen run passed on SDL GPU and Vulkan with merged and
+separate passes. The [join](../../vendor/vrx/src/recording/graph.c) proves
+that a whole CPU record reaches the selected range. [Frozen inputs](../../vendor/vrx/src/compiler/instances.c)
+keep its source and ordinal separate from the emitted fetch. The
+[validator](../../vendor/vrx/src/backend/validate.c) checks those words,
+the bindings, index records and group ends before [unmap](../../vendor/vrx/src/backend/submit.c).
+The [image and buffer tests](../../vendor/vrx/tests/support/table_images.h)
+exercise replacement, direct substitution and release during retry.
+Window recovery and placement use the shared results above.
+
+A separate calculation from raw records matched both image digests
+within each scene across 30 processes and paired CPU and GPU ordinals
+for 33,534 timing frames.
+It recomputed 101-frame host rates, continuous medians and drained ranks
+51, 96 and 100. The host clock starts immediately after warm-up with
+possible work outstanding and stops after the continuous drain. The
+three series each lost all six mixed and all six unique comparisons
+against instancing. Light FPS ratios were 0.791–0.847 and 0.711–0.814.
+The slow counted window remained visible in contiguous 20-frame blocks.
+The direct pairs confirmed the losses above. Each paired row at the end
+of the log gives the trial count, number of FPS losses and median ratios
+in the [direct cost table](#direct-costs-after-93) column order. Each
+variant compares every pixel against its reference inside the process.
+
+The 9.3 criteria pass. Keep instancing as the performance control in
+9.4 and compare CPU and GPU generation with fixed command counts.
+The current CPU path requires positive counts and readable source bytes.
+GPU output needs a distinct empty case, bounds before replay and an
+oracle after completion. Direct validation and packet traversal remain
+open performance questions for 9.6.
+
 ## Reproduction
 
 Use the [shared check commands](windows.md#reproduction) and pinned

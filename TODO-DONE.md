@@ -18,7 +18,7 @@ Required per-destination changes, unchanged bytes and full images through skippe
 
 ## 9.3 CPU-generated indirect draws
 
-Verified 2026-12-29 in the working tree following `56a0bcb` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/56a0bcb/TODO.md#93-cpu-generated-indirect-draws)). [Contract](vendor/vrx/README.md#cpu-generated-indexed-indirect-draws) · [Verification and measurements](docs/benchmarks/driven.md#cpu-generated-indirect-draws) · [Raw evidence](docs/data/vrx-9/indirect/)
+Verified 2026-12-29 at `76a9887` with an [independent review and measurement check](docs/benchmarks/driven.md#independent-review-of-93) ([original checklist](https://github.com/KenthJohan/gxplan2/blob/56a0bcb/TODO.md#93-cpu-generated-indirect-draws)). [Contract](vendor/vrx/README.md#cpu-generated-indexed-indirect-draws) · [Verification and measurements](docs/benchmarks/driven.md#cpu-generated-indirect-draws) · [Raw evidence](docs/data/vrx-9/indirect/)
 
 Required full uploads, independent validation before unmap and equivalent geometry, IDs, order, effects, images and buffer contents through retry and retirement. Frame-local graphs on SDL GPU and Vulkan fetch one indexed argument per call from an upload or a covering copy. Both compile modes passed including overwrites, invalid commands and sealed release. All 30 reference checks passed. At fixed visibility the 2,001 mixed and 10k unique draws lost 15–21% and 19–29% completed FPS against instancing with counters off. Keep direct instancing and the measured CPU indirect control. GPU generation, reusable indirect plans and multi-draw remain open. Track the [direct costs](docs/benchmarks/driven.md#direct-costs-after-93) in 9.6.
 

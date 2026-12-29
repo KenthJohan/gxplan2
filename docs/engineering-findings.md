@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9.3 CPU-generated indirect draws**, reviewed 2026-12-29 in the working tree following `56a0bcb`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.3 CPU-generated indirect draws**, independently reviewed 2026-12-29 at `76a9887`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -159,6 +159,15 @@ fewer calls. Keep full uploads and a CPU oracle. A transfer-backed
 argument needs its exact source, destination and group frozen through
 validation. GPU-written arguments will need independent bounds and
 post-completion checks.
+
+**Measure the direct path after adding command variants.** Passing whole
+access records by value raised [fresh graph compile time](benchmarks/driven.md#implied-requirements-and-expansion-cost)
+by 28–29% on 10k unique draws. Writing in place and sharing requirement
+inference recovered that cost. [Paired direct validation](benchmarks/driven.md#direct-costs-after-93)
+still took 5–10% longer with similar device time. Completed FPS fell in
+all eight 10k explicit Vulkan pairs and seven of eight 50k SDL pairs
+with competing simulation. Vary packet traversal and validation separately
+at fixed work before changing layout or selection.
 
 **Separate backend costs.** [Direct SDL](benchmarks/replay.md#direct-sdl-recording)
 explained most of the replay increase from 1k to 100k unique draws. At
