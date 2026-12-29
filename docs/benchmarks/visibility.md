@@ -492,3 +492,59 @@ for name in names:
     assert report("scale", raw, iter(trials)) == (p / "summary.csv").read_bytes()
 PY
 ```
+
+## Independent review of 9.4
+
+**Pass after one measurement correction.** On 2026-12-29 the read-only
+review of `da63781` reproduced a reader defect. Removing or changing the
+first `timestamp_device` line still produced the same CSV. The archived
+runs each contained one consistent RTX 5080 label per timed case.
+`b687378` requires a single matching device name and consistent counter
+fields. A second clean export rejected changes at the end of both series
+and reproduced all three archived summaries byte for byte. The renderer,
+workload and samples are unchanged. [Review log](../data/vrx-9/visibility/review.log.gz)
+
+| Criterion from [the checklist](https://github.com/KenthJohan/gxplan2/blob/a3c5b97/TODO.md#94-compute-visibility-and-argument-generation) | Independent check |
+|---|---|
+| Equivalent full uploads and command counts | [Frame producer, line 191](../../benchmarks/vrx/gpu/driven/visibility.c) and raw CPU and GPU ordinals. Two calls per populated frame for each grouped strategy. Zero-count commands persist only on the GPU path. |
+| Bounded writes, ordering and strict effects | [Expansion, line 469](../../vendor/vrx/src/recording/logical.c), [frame checks, line 141](../../vendor/vrx/src/compiler/instantiate.c) and [live dependencies, line 29](../../vendor/vrx/tests/support/visibility_images.h). One draw in the observable group. Reversing producer order still leaves the expected final overlapping pixel. |
+| Submit, retry and lifetime | [Effective bindings, line 300](../../vendor/vrx/src/backend/validate.c), [generated selection, line 414](../../vendor/vrx/src/backend/validate.c), [Vulkan synchronization, line 108](../../vendor/vrx/src/backend/vulkan/compute.c), [slot completion, line 65](../../vendor/vrx/src/backend/submit.c) and [released objects, line 179](../../vendor/vrx/tests/support/visibility_images.h). Corruption, release and failed waits passed again under both pass policies. |
+| Stable visibility, capacity and stale records | The [kernel, line 25](../../vendor/vrx/tests/visibility.comp) writes complete guards and scatters only live ranks below capacity. The [oracle, line 154](../../benchmarks/vrx/gpu/driven/visibility.c) checks after drain. Full, empty, partial and overflowing states reached all three slots in both views. |
+
+**Fresh observations.** From a clean export run
+`bash vendor/vrx/tests/run.sh --offscreen`. Build the visibility benchmark
+as above. For each scene, run `visibility API STRATEGY SCENE FILE` with
+`VK_LAYER_VALIDATE_SYNC=1`. All 24 RTX processes loaded the validation
+device layer. Six additional native Radeon runs used the RADV ICD with
+strategies 0 and 3. All 30 twelve-frame files matched byte for byte
+within each scene, including across devices. The fresh hashes matched
+the stored audits. Only RTX supplies timings.
+
+**Recalculation.** An independent pass over the raw lines checked
+9,984 frames per series including warm-ups and both windows. It
+reconstructed populations, calls, passes, dispatches, transfers, CPU
+stages, GPU intervals, throughput and drained tails. Matched populated
+GPU / CPU indirect rate ratios with counters disabled were 1.284 and
+1.436 on SDL and 1.265 and 1.344 on Vulkan. The corresponding sparse
+SDL ratios were 0.998 and 0.954. Recalculating the 50k direct pairs
+gave 0.965 / 0.969 with simulation and 1.007 / 1.008 without it.
+The full external matrix, desktop failure and shared builds use the
+implementation session's logs. The review did not rerun those workloads.
+
+**Architecture verdict.** The fixed-call path is ready as a control
+for [9.5](../../TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion).
+Its host savings accompany more device work. Vary empty batches at
+fixed visible work before varying occlusion. Separate plan reuse from
+visibility generation and repeat disabled-path controls in 9.6.
+A 79-block scan and one-pixel diagnostic objects cannot establish
+large-scene scaling, a GPU-bound scheduling benefit or the value of
+dynamic state and work expansion.
+
+Keep the dependency order. [9A](../../TODO.md#9a-evaluate-gpu-bound-temporal-scheduling)
+still needs GPU-bound scenes because generation increased device time
+here. Test retained views with different update ages, including all
+generated buffers. [10](../../TODO.md#10-evaluate-gpu-generated-commands-and-dynamic-state-selection)
+needs matched visibility to isolate the additional value of selecting
+state on the device. [11](../../TODO.md#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion)
+needs a compute comparison that scales to the same expansion workload.
+Otherwise the cost of summing previous blocks could dominate that comparison.

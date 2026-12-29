@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9.4 Compute visibility and argument generation**, verified 2026-12-29. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.4 Compute visibility and argument generation**, [independently reviewed](benchmarks/visibility.md#independent-review-of-94) 2026-12-29 at `da63781` and `b687378`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -165,8 +165,10 @@ counters off. Host scans, table generation and validation fell. The
 GPU did more work and three slots retained another 1.03 MB of outputs.
 Sparse SDL lost up to 4.6% and sparse drained medians increased on both
 backends. Keep the CPU path for known ranges and sparse comparisons.
-The two-dispatch scan sums preceding block totals separately per block.
-Check scaling before using it as a large-scene control.
+The [Radeon audit](benchmarks/visibility.md#independent-review-of-94)
+matched RTX pixels on these scenes. Performance evidence remains RTX-only.
+Keep per-view records, guard and overflow from the same update when
+retaining results across frames.
 
 **Measure the direct path after adding command variants.** Passing whole
 access records by value raised [fresh graph compile time](benchmarks/driven.md#implied-requirements-and-expansion-cost)
@@ -351,7 +353,10 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   being tested. [Overlapping materials and camera translation](benchmarks/temporal.md#retained-views)
   made reversed depth and stale camera change 40 and 176 pixels on both devices.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
-  still need matched compute and grouped indirect baselines. The current
-  CPU-generated control issues one native call per draw.
+  still need grouped indirect controls. Both [CPU](benchmarks/driven.md#final-indirect-comparison)
+  and [compute](benchmarks/visibility.md#what-one-plan-guarantees) paths
+  issue one call per draw. Hold visibility fixed to measure state selection.
+  The two-dispatch scan sums all preceding blocks per block. Compare a
+  hierarchical scan at the intended scale before measuring work expansion.
 
 Use [one host clock](benchmarks/contracts.md#verification-and-reproduction) for nested intervals. Combining two monotonic sources made a measured frame exceed its enclosing interval. For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.
