@@ -232,7 +232,7 @@ A `vrx_buffer_desc_t` describes bytes, usage, memory class and an optional
 debug name (copied on creation). Lifetime is separate. Use
 `vrx_buffer_create` for persistent owned buffers. GPU memory supports vertex,
 index or graphics storage usage. Add `VRX_BUFFER_COMPUTE` for compute storage,
-or use it alone. Frame storage supports graphics and compute. Upload and readback memory use
+or use it alone. Add `VRX_BUFFER_INDIRECT` for command fetch. Frame storage supports graphics, indirect and compute. Upload and readback memory use
 copy-source and copy-destination usage respectively and cannot be drawn.
 `vrx_sdlgpu_backend_import_buffer` borrows an existing GPU buffer. Supply its true
 size and usage and retain it until every referencing submission completes.
@@ -518,7 +518,7 @@ the vertex stride or index width for geometry, and the pipeline layout
 for vertex-stage instance reads. Raw copy and compute buffers may omit the
 rule when their lengths are fixed. Use fragment-stage sampled reads for
 borrowed image subresources. Render storage writes, explicit scratch,
-indirect commands and bounded compute outputs remain analysis-only.
+indirect commands in reusable plans and bounded compute outputs remain analysis-only.
 Copy and compute operands use word-aligned byte ranges. Export and readback
 roots for execution select produced versions.
 
@@ -735,7 +735,7 @@ includes order preserved through culled groups. An edge ending in dead
 work alone does not split a copy interval. Lowering consumes this temporary
 schedule before releasing the logical groups.
 
-A draw selects vertex, index, sampled and instance versions once. VRX
+A draw selects vertex, index, sampled, instance and optional argument versions once. VRX
 derives concrete reads from the recorded selections, pipeline layout and
 material views. The standalone logical API remains available for analysis.
 Generated tables belong to one compiled revision and cannot be graph inputs.
@@ -841,7 +841,7 @@ Set 2 binding 0 is a std140 block of two uvec4 values giving absolute
 offsets and lengths in 32-bit words in binding order. Access only those
 words. Each slice must be four-byte aligned, backed and within the useful
 producer ranges for frame storage. Imported buffers need the declared
-native usages. Bounded outputs, indirect execution, images and scratch
+native usages. Bounded outputs, indirect dispatch, images and scratch
 remain analysis-only.
 
 Keep compute pipelines live until compilation pins them. The compiler
@@ -1080,6 +1080,37 @@ Smaller lists use one sequential pass with checked incremental growth.
 These are tuning choices for
 the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Use the
 serial call if pool latency or contention makes those choices unsuitable.
+
+## CPU-generated indexed indirect draws
+
+A frame-local graph indexed draw can select one `vrx_indexed_arguments_t` in
+a named storage upload, or in a produced indirect buffer copied from that
+upload. Set `arguments` and the relative `argument_offset`. Reserve 20 bytes
+per command, aligned to four bytes. Declare GPU allocations and imports
+with `VRX_BUFFER_INDIRECT` for argument reads. Frame storage supports that
+role. Vulkan uses `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT` and SDL GPU uses
+`SDL_GPU_BUFFERUSAGE_INDIRECT`. Both expose one indexed command per call.
+Check `max_indirect_draws` for availability. Zero rejects indirect commands
+before unmap and leaves direct submission available.
+Each indirect selection adds 40 bytes to the 64-byte indexed payload
+on x86-64. Budget these in the worker's `payload_bytes` before recording.
+
+Each physical draw consumes one complete record. The first two words
+equal the selected index and instance counts. First index, signed vertex
+offset and first instance are zero. Packed slices carry geometry offsets,
+and the same base uniform selects the per-view index records. Preserve
+shader-visible IDs. Set explicit runs, without batch permission. Splits,
+unproven CPU sources, indirect array draws and unaligned or unsupported
+ranges are rejected. Zero argument version and offset select direct replay.
+
+The expanded group requires `VRX_REQUIRE_INDIRECT` for each indirect
+read. The graph orders that exact 20-byte range against writes and later overwrites.
+Compilation freezes provenance independently of T2 operands. Submission
+checks the actual address and all five mapped words against the expected
+draw and its bindings before unmap, including on sealed retry. Copies
+must cover the entire record in one region directly from a named frame
+storage upload. The normal fence owns all actual buffers. No CPU readback
+is needed to submit. Explicit frames and reusable plans keep direct draws.
 
 ## Incremental GPU table updates
 
@@ -1472,6 +1503,9 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 The GPU suite also checks resident tables against frame repacking, swaps
 pinned payload bindings, and exercises failed waits and skipped writes.
+The [indirect cases](tests/support/table_images.h) compare uploaded and
+copied arguments, logical IDs, direct and indirect commands, and full
+images. They check rejection while mapped and read back a later overwrite.
 
 Run `bash vendor/vrx/tests/run.sh --windows` to compare complete presented
 images on SDL GPU and Vulkan in both compile modes. The [window test](tests/windows.c)

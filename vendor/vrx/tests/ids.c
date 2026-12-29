@@ -225,7 +225,8 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	element_layouts(r, device, download, draw.material, alternate);
 	temporal_images(r, device, download, draw.material);
 	instance_images(r, draw, device, target, download);
-	table_images(r, draw, device, target, download, mode);
+	table_images(r, draw, device, target, download, mode, false);
+	table_images(r, draw, device, target, download, mode, true);
 #endif
 	assert(vrx_renderer_destroy(r));
 }

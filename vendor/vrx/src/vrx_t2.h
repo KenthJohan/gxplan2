@@ -22,10 +22,16 @@ typedef enum {
 	VRX_T2OP_PUSH_MODEL_MATRIX,
 	VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET,
 	VRX_T2OP_PUSH_LOGICAL_ID_OFFSET,
+	VRX_T2OP_DRAW_INDEXED_INDIRECT,
 	VRX_T2OP_DRAW_INDEXED,
 	VRX_T2OP_DRAW_ARRAY,
 	VRX_T2OP_NEXT_GRAPH_GROUP,
 } vrx_t2op_t;
+
+typedef struct {
+	uint32_t            op, offset;
+	vrx_buffer_handle_t buffer;
+} vrx_t2cmd_indirect_t;
 
 /** @brief Command header without operands. */
 typedef struct {

@@ -30,6 +30,7 @@ typedef struct {
 		REUSED_PLAN } recording;
 	Addressing addressing;
 	Staging    staging;
+	bool       indirect, single;
 	bool       multipass, reference, threaded, audit;
 	unsigned   workers;
 	bool       material_order, cache_material, cache_frame, push, shader, slots, broad, host_uniform;
@@ -49,11 +50,32 @@ typedef struct {
 	uint16_t          *indices;
 } SceneInput;
 
+/* Uniform and argument allocations follow physical work. Residency alone
+ * says nothing about whether repeated geometry becomes one instanced draw. */
+static inline unsigned draw_capacity(const SceneInput *s)
+{
+	if (!s->resident || !s->batch)
+		return s->count;
+	switch (s->kind) {
+	case REPEATED:
+		return 1;
+	case MIXED:
+		return s->count / 5 + 1;
+	case ROCKS:
+		return MESHES;
+	case VARIED:
+		return MATERIALS;
+	default:
+		return s->count;
+	}
+}
+
 typedef struct {
 	unsigned mesh, material, first, count;
 } Draw;
 
 typedef struct {
+	uint64_t argument_ns;
 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;

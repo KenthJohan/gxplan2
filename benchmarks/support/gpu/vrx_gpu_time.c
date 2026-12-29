@@ -81,6 +81,16 @@ static PFN_vkCmdDrawIndexed next_draw;
 static uint32_t             draws[MAX_RECORDINGS];
 static uint64_t             instances[MAX_RECORDINGS];
 
+static PFN_vkCmdDrawIndexedIndirect next_indirect;
+static uint32_t                     indirect_calls[MAX_RECORDINGS];
+static void VKAPI_CALL              draw_indirect(VkCommandBuffer cmd, VkBuffer args, VkDeviceSize offset, uint32_t count, uint32_t stride)
+{
+	assert(cmd == active && !(offset % 4) && count && (count == 1 || stride == 20));
+	++indirect_calls[recordings];
+	draws[recordings] += count;
+	next_indirect(cmd, args, offset, count, stride);
+}
+
 static void VKAPI_CALL draw_indexed(VkCommandBuffer cmd, uint32_t indices, uint32_t count,
 uint32_t first, int32_t base, uint32_t instance_base)
 {
@@ -181,7 +191,8 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 		return result;
 	device = *out;
 #if defined(VRX_BENCH_SCALING) && !defined(VRX_BENCH_NO_DRAW_COUNTER)
-	next_draw = DEVICE_FN(CmdDrawIndexed);
+	next_draw     = DEVICE_FN(CmdDrawIndexed);
+	next_indirect = DEVICE_FN(CmdDrawIndexedIndirect);
 	assert(next_draw);
 #endif
 	VkPhysicalDeviceProperties props;
@@ -484,6 +495,8 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		printf(" passes=%u", rendered[i]);
 #endif
 #ifndef VRX_BENCH_NO_DRAW_COUNTER
+		if (indirect_calls[i])
+			printf(" indirect_calls=%u", indirect_calls[i]);
 		printf(" native_draws=%u native_instances=%" PRIu64 " end_interval_ns=%" PRIu64, draws[i], instances[i], interval);
 #else
 		printf(" end_interval_ns=%" PRIu64, interval);
@@ -528,6 +541,7 @@ static PFN_vkVoidFunction intercept(const char *name)
 #ifdef VRX_BENCH_SCALING
 #ifndef VRX_BENCH_NO_DRAW_COUNTER
 	HOOK(CmdDrawIndexed, draw_indexed);
+	HOOK(CmdDrawIndexedIndirect, draw_indirect);
 #endif
 #ifdef VRX_BENCH_AUDIT
 #ifdef EXTERNAL_AUDIT

@@ -376,8 +376,9 @@ flowchart TD
 ```text
 Worker arena, repeated per draw
   16 B header   sequence:u32 depth:u32 group:u16 pipeline:u16 material:u16 tag:u8 flags:u8
-  payload       indexed:64 B or array:120 B
+  payload       indexed:64 B with optional 40 B argument selection, or array:120 B
   indexed       geometry:48 B | offset, bytes, count:u32 | owner:30 bits + flags:2 bits
+  arguments     version:u64 | relative offset:u32 + padding | resolved CPU source and GPU slice
 Compiler reference on x86-64
   16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
                 live key for state/depth, interval end and state proof in idle scratch
@@ -385,6 +386,7 @@ Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
   56 B per emitted graph draw   geometry | instance count | pipeline | material
+  24 B per indirect draw        argument slice | mapped source offset | draw ordinal
   64 B per graph array draw     model matrix in emitted array order
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
@@ -471,7 +473,7 @@ flowchart TD
     Writers --> Mode{Upload policy}
     Mode -->|Reference or shared source| Original[Keep reservation order]
     Mode -->|Optimized with partitions| Group[Stable producer order by buffer then generated tables]
-    Original --> Freeze[Freeze upload log, operations, draw selections and revision]
+    Original --> Freeze[Freeze upload log, operations, draw selections, indirect sources and revision]
     Group --> Freeze
     Freeze -->|Reference| Separate[One copy per request]
     Freeze -->|Optimized| Merge[Join contiguous producer ranges including initialized tails]
@@ -482,7 +484,7 @@ flowchart TD
     Device --> T2
     Plan --> T2[Emit upload prefix then ordered copies, dispatches and renders]
     T2 --> Check[Validate commands, stored references and complete inputs at group ends]
-    Inputs -->|Independent selections and group boundaries| Check
+    Inputs -->|Independent selections, argument words and group boundaries| Check
     Freeze -->|Exact required coverage| Check
     Check -->|Valid| Unmap[End writer access and acquire a target only for frame color]
     Unmap -->|Prefix| Resolve[Resolve each upload by physical source]
@@ -505,7 +507,7 @@ flowchart TD
 | `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads and the live schedule, merge within intervals and emit T2 |
 | `backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |
 | `backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
-| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfers with vertex, index and shader reads |
+| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfers with vertex, index, indirect and shader reads |
 | `resources/compute.c`, `backend/compute.c`, `backend/vulkan/compute.c` | Check and pin dispatch operands, register compute pipelines, validate commands and record Vulkan descriptors and queue barriers |
 
 The public backends use one transfer buffer per slot and one slot partition in each vertex, index and storage buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
@@ -552,10 +554,23 @@ the wrong transform.
 [Compute checks](../vendor/vrx/README.md#compute-and-synchronization)
 cover pipeline generation, group counts and storage slices.
 
+For [CPU-generated indirect draws](../vendor/vrx/README.md#cpu-generated-indexed-indirect-draws)
+an indexed packet carries an optional argument range. The graph records
+an indirect read and orders it between producing and replacing writes.
+The join resolves all workers' copies before resolving draw arguments.
+The expanded group requires indirect fetch. The compiler freezes the CPU
+source offset, destination slice and physical ordinal of each indirect draw.
+Submission verifies T2's effective address and reconstructs the draw from
+mapped words, including when a device copy separates source and output.
+An indirect command cannot be silently merged, split or replaced by a
+direct draw. Native replay consumes the validated buffer and offset.
+
 SDL records separate copy, compute and render passes without destination
-cycling. Vulkan orders transfers, shader writes and subsequent readers
-with queue barriers. Both use a single queue. Cross-queue overlap and
-native indirect draws remain future work.
+cycling. Vulkan makes transfer writes visible to indirect command reads
+at the draw-indirect stage. A later transfer waits for prior indirect
+fetches. Compute barriers already include that stage. Both backends use
+a single queue. Cross-queue overlap and
+asynchronous compute queues remain future work.
 
 ## Current renderer ownership
 

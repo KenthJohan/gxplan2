@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9.2 incremental GPU table updates**, reviewed 2026-12-29 in the working tree following `1518f0a`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.3 CPU-generated indirect draws**, reviewed 2026-12-29 in the working tree following `56a0bcb`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -146,6 +146,19 @@ fixed upload volume. Unique geometry and strict UI kept every draw.
 [Managed and explicit paths](benchmarks/ownership.md#execution) performed
 similarly after setup on five single-producer scenes. Keep shared execution
 and explicit retry.
+
+**Keep instanced draws for fixed CPU visibility.** At 10k visible inputs,
+[one indirect call per physical draw](benchmarks/driven.md#final-indirect-comparison)
+lost 15–21% completed FPS for 2,001 mixed draws and 19–29% for 10k
+unique draws on RTX across both VRX backends and independent Vulkan
+with draw counters off. Filling 10k commands took 6–7 µs. Native VRX
+replay rose from 575 to 677 µs and GPU time from 201 to 246 µs. Extra
+transfers and driver costs remain coupled. One-draw gains varied. Test
+GPU visibility at fixed command count before attributing any gains to
+fewer calls. Keep full uploads and a CPU oracle. A transfer-backed
+argument needs its exact source, destination and group frozen through
+validation. GPU-written arguments will need independent bounds and
+post-completion checks.
 
 **Separate backend costs.** [Direct SDL](benchmarks/replay.md#direct-sdl-recording)
 explained most of the replay increase from 1k to 100k unique draws. At
@@ -316,6 +329,7 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   being tested. [Overlapping materials and camera translation](benchmarks/temporal.md#retained-views)
   made reversed depth and stale camera change 40 and 176 pixels on both devices.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
-  need matched compute and indirect baselines. Current scaling covers CPU-issued draws.
+  still need matched compute and grouped indirect baselines. The current
+  CPU-generated control issues one native call per draw.
 
 Use [one host clock](benchmarks/contracts.md#verification-and-reproduction) for nested intervals. Combining two monotonic sources made a measured frame exceed its enclosing interval. For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.

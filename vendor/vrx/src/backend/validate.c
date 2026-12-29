@@ -79,7 +79,7 @@ vrx_validated_frame_t *validated)
 	const vrx_device_t   *device   = &snapshot.device;
 	const vrx_bindings_t *bindings = backend->state->bindings;
 	sampler_state_t       samplers = {0};
-	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0, next_model = 0;
+	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0, next_model = 0, next_indirect = 0;
 	const uint8_t        *matrix = NULL;
 	bool                  pass = false, pipeline = false, material = false, vertex = false, index = false;
 	bool                  stored[VRX_TRANSIENT_LIMIT + 1] = {0};
@@ -335,16 +335,36 @@ vrx_validated_frame_t *validated)
 			instance_index_base   = cmd.index;
 			break;
 		}
+		case VRX_T2OP_DRAW_INDEXED_INDIRECT:
 		case VRX_T2OP_DRAW_INDEXED:
 		case VRX_T2OP_DRAW_ARRAY: {
+			bool indexed  = op.op != VRX_T2OP_DRAW_ARRAY;
+			bool indirect = op.op == VRX_T2OP_DRAW_INDEXED_INDIRECT;
+			if (indirect != (next_indirect < plan->indirect_count && plan->indirect[next_indirect].draw == next_draw))
+				return "Invalid VRX draw strategy";
 			vrx_t2cmd_draw_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			if ((!!inputs.instances.id != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
-			    (op.op == VRX_T2OP_DRAW_INDEXED ?
+			if (indirect) {
+				vrx_t2cmd_indirect_t fetch;
+				memcpy(&fetch, data, sizeof fetch);
+				const vrx_indirect_source_t *src = &plan->indirect[next_indirect++];
+				vrx_buffer_slice_t           b   = src->arguments;
+				if (!backend->state->caps.max_indirect_draws || b.buffer.id != fetch.buffer.id || b.byte_offset != fetch.offset ||
+				    b.byte_size != sizeof(vrx_indexed_arguments_t) || !vrx_registry_indirect(&snapshot, b))
+					return "Invalid VRX indirect binding";
+				result.buffers |= vrx_buffer_pin(b.buffer);
+				vrx_indexed_arguments_t args;
+				memcpy(&args, plan->writers[VRX_FRAME_STORAGE] + (src->source - plan->source_base[VRX_FRAME_STORAGE]), sizeof args);
+				if (args.first_index || args.vertex_offset || args.first_instance)
+					return "Invalid VRX indirect address";
+				cmd = (vrx_t2cmd_draw_t){op.op, args.index_count, args.instance_count};
+			} else
+				memcpy(&cmd, data, sizeof(cmd));
+			if ((!!inputs.instances.id != (indexed)) || !pass || !pipeline || !material || !vertex ||
+			    (indexed ?
 			     (!index || !payload_table || !index_table || !instance_index_offset) :
 			     !matrix))
 				goto invalid;
-			vrx_t2cmd_bind_buffer_t binding = op.op == VRX_T2OP_DRAW_INDEXED ? index_binding : vertex_binding;
+			vrx_t2cmd_bind_buffer_t binding = indexed ? index_binding : vertex_binding;
 			if (!inherited(device, &samplers, samplers.count))
 				goto invalid;
 			samplers.next = samplers.count;
@@ -356,7 +376,7 @@ vrx_validated_frame_t *validated)
 					goto invalid;
 				const vrx_frozen_draw_t *expected = plan->draws + next_draw++;
 				vrx_geometry_t           actual   = {.vertices = vertex_binding.slice, .vertex_stride = vertex_binding.element_size, .count = cmd.count};
-				if (op.op == VRX_T2OP_DRAW_INDEXED) {
+				if (indexed) {
 					actual.indices      = index_binding.slice;
 					actual.index_format = index_binding.element_size;
 				}
@@ -370,7 +390,7 @@ vrx_validated_frame_t *validated)
 					++next_model;
 				}
 			}
-			if (op.op == VRX_T2OP_DRAW_INDEXED) {
+			if (indexed) {
 				/* Each indexed draw consumes its own compiler reservation.
 				 * Storage offsets cannot address the independent CPU mapping. */
 				if (next_table == plan->used.count)
@@ -410,7 +430,7 @@ vrx_validated_frame_t *validated)
 		}
 	}
 	if (pass || copy || passes != plan->render_count || selection != plan->selection_count ||
-	    next_draw != plan->draw_count || next_model != plan->model_count || operation != plan->operation_count ||
+	    next_indirect != plan->indirect_count || next_draw != plan->draw_count || next_model != plan->model_count || operation != plan->operation_count ||
 	    next_upload != plan->used.count || next_table != plan->used.count)
 		goto invalid;
 	result.renders = passes != 0;

@@ -51,11 +51,60 @@ static void reject_inherited_payload(vrx_renderer_t *r, vrx_buffer_handle_t othe
 	abort();
 }
 
+/* Exercise both CPU provenance paths with two valid neighboring commands.
+ * Every rejection must precede unmapping or calling the backend. */
+static void corrupt_arguments(vrx_renderer_t *r, vrx_indexed_arguments_t *mapped)
+{
+	const vrx_t2cmd_list_t *list = &r->commands;
+	uint8_t                *copy = malloc(list->head);
+	assert(copy);
+	memcpy(copy, list->buffer, list->head);
+	for (size_t pos = 0; pos < list->head;) {
+		uint32_t op;
+		memcpy(&op, copy + pos, 4);
+		if (op == VRX_T2OP_DRAW_INDEXED_INDIRECT) {
+			for (unsigned word = 0; word < 5; word++) {
+				uint8_t *byte = (uint8_t *)mapped + word * 4;
+				*byte ^= 4;
+				reject_commands(r, copy, list->head);
+				*byte ^= 4;
+			}
+			vrx_backend_state_t *s     = r->backend.state;
+			uint32_t             max   = s->caps.max_indirect_draws;
+			s->caps.max_indirect_draws = 0;
+			reject_commands(r, copy, list->head);
+			s->caps.max_indirect_draws = max;
+			vrx_t2cmd_indirect_t fetch;
+			memcpy(&fetch, copy + pos, sizeof fetch);
+			for (unsigned i = 0; i < 3; i++) {
+				vrx_t2cmd_indirect_t bad = fetch;
+				if (i == 0)
+					bad.offset -= 20;
+				if (i == 1)
+					bad.offset++;
+				if (i == 2)
+					bad.buffer.id++;
+				memcpy(copy + pos, &bad, sizeof bad);
+				reject_commands(r, copy, list->head);
+			}
+			/* Substitute a well-formed direct command with identical counts. */
+			vrx_t2cmd_draw_t direct = {VRX_T2OP_DRAW_INDEXED, mapped->index_count, mapped->instance_count};
+			memcpy(copy + pos, &direct, sizeof direct);
+			memmove(copy + pos + sizeof direct, copy + pos + sizeof fetch, list->head - pos - sizeof fetch);
+			reject_commands(r, copy, list->head - sizeof fetch + sizeof direct);
+			free(copy);
+			return;
+		}
+		pos += vrx_t2_op_size(op);
+	}
+	abort();
+}
+
 /* Same geometry and pipeline throughout. Only payload backing, occupancy
  * and per-view selections distinguish the draws. Retire the first table
  * with two pending readers, then reuse its registry index. */
 static void table_images(vrx_renderer_t *r, vrx_render_draw_t draw, SDL_GPUDevice *device,
-SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode)
+SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode, bool use_arguments)
 {
 	vrx_texture_view_t   color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_material_views_t m;
@@ -65,11 +114,16 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 	vrx_table_desc_t    desc          = {{1, 64, 64}, 4, generations};
 	vrx_buffer_handle_t a, b, stale;
 	assert(vrx_renderer_table(r, &desc, models, &a) && vrx_renderer_table(r, &desc, models, &b));
-	stale          = a;
+	stale                               = a;
+	vrx_buffer_handle_t argument_buffer = {0};
+	if (use_arguments) {
+		assert(vrx_renderer_capabilities(r).max_indirect_draws >= 1);
+		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){40, VRX_BUFFER_INDIRECT, VRX_MEMORY_GPU, NULL}, NULL, &argument_buffer));
+	}
 	generations[0] = 8;
 	uint8_t  reference[BYTES];
 	unsigned slots = 0;
-	for (unsigned frame = 0; frame < 10; frame++) {
+	for (unsigned frame = 0; frame < (use_arguments ? 11u : 10u); frame++) {
 		bool packed  = frame == 0;
 		bool split   = frame >= 2 && frame <= 4;
 		bool invalid = frame == 1 || frame == 5;
@@ -118,18 +172,45 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 				assert(vrx_graph_table(e, 3, a, VRX_IMPORTED_INITIALIZED));
 			assert(vrx_graph_table(e, 6, b, VRX_IMPORTED_INITIALIZED));
 		}
-		for (int i = 1; i >= 0; i--) {
-			bool second = i && split;
+		/* Keep the original direct series. In the second series use a
+		 * two-instance command, then copies and finally mixed strategies. */
+		bool                    indirect = use_arguments && frame >= 6, copied = indirect && frame >= 8;
+		bool                    run = indirect && frame == 7, mixed = frame == 10;
+		unsigned                count       = run ? 2 : 1;
+		vrx_indexed_arguments_t expected[2] = {{3, count, 0, 0, 0}, {3, count, 0, 0, 0}}, *args = NULL;
+		if (indirect) {
+			args = vrx_graph_alloc(e, 10, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 2, {0, 20, 4}});
+			assert(args);
+			memcpy(args, expected, sizeof expected);
+		}
+		if (copied) {
+			assert(vrx_graph_buffer(e, 11, (vrx_buffer_slice_t){argument_buffer, 0, 40}, VRX_PRODUCED));
+			assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 5, .source = 10, .destination = 11}));
+			if (frame == 8) {
+				void *clear = vrx_graph_alloc(e, 13, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 2, {0, 20, 4}});
+				assert(clear);
+				memset(clear, 0, 40);
+				memset(expected, 0, 40);
+				assert(vrx_graph_replace(e, 12, 11));
+				assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 6, .source = 13, .destination = 12, .observable = true}));
+			}
+		}
+		for (int i = run ? 0 : 1; i >= 0; i--) {
+			bool     second   = i && split;
+			bool     fetch    = indirect && (!mixed || i);
+			uint32_t argument = fetch ? (mixed ? 1 : 1 - i) : 0;
 			assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){
-			                                 .bindings       = {.pipeline = draw.pipeline, .material = draw.material, .sequence = 42 + i, .flags = frame == 6 && i ? VRX_SIDE_EFFECT : 0, .samples = (vrx_version_id_t[]){4, 4}, .sample_count = 2},
-			                                 .id             = frame == 6 && i ? 2 : 1,
-			                                 .mesh           = {1, 2},
-			                                 .instances      = second ? 6 : 3,
-			                                 .instance_range = {second ? 3u : (unsigned)i, 1},
-			                                 .generation     = packed ? 0 : second                ? 9 :
-			                                                                frame >= 5 || invalid ? 8 :
-			                                                                                        7,
-			                                 .flags          = VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE}));
+			                                 .bindings        = {.pipeline = draw.pipeline, .material = draw.material, .sequence = run ? 41 : 42 + i, .flags = frame == 6 && i ? VRX_SIDE_EFFECT : 0, .samples = (vrx_version_id_t[]){4, 4}, .sample_count = 2},
+			                                 .id              = frame == 6 && i ? 2 : 1,
+			                                 .mesh            = {1, 2},
+			                                 .instances       = second ? 6 : 3,
+			                                 .instance_range  = {second ? 3u : (unsigned)i, count},
+			                                 .arguments       = fetch ? (copied ? 11 : 10) : 0,
+			                                 .argument_offset = argument * sizeof(*args),
+			                                 .generation      = packed ? 0 : second                ? 9 :
+			                                                                 frame >= 5 || invalid ? 8 :
+			                                                                                         7,
+			                                 .flags           = VRX_GCMD_INDEXED_LOGICAL_IDS | (fetch ? 0 : VRX_GCMD_INDEXED_BATCHABLE)}));
 		}
 		if (invalid) {
 			assert(!vrx_renderer_compile(r) && !vrx_renderer_compile(r) && vrx_graph_cancel(e));
@@ -139,16 +220,23 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			SDL_Log("Table frame %u: %s %s", frame, SDL_GetError(), vrx_logical_error());
 			abort();
 		}
-		assert(r->commands.stats.emitted_draws == (mode == VRX_COMPILE_REFERENCE || split || frame == 6 ? 2u : 1u));
+		bool separate = !run && (mode == VRX_COMPILE_REFERENCE || split || frame == 6 || indirect);
+		assert(r->commands.stats.emitted_draws == (separate ? 2u : 1u));
 		if (!packed)
 			reject_payload(r, b);
-		if (mode == VRX_COMPILE_REFERENCE && frame == 7)
+		if (!indirect && mode == VRX_COMPILE_REFERENCE && frame == 7)
 			reject_inherited_payload(r, b);
+		if (indirect)
+			corrupt_arguments(r, args + 1);
+		if (mixed)
+			assert(vrx_renderer_release_buffer(r, argument_buffer));
 		if (frame == 4)
 			assert(vrx_renderer_release_buffer(r, a));
 		assert(vrx_renderer_compile(r));
 		slots |= 1u << r->backend.ring.frame_index;
 		assert(vrx_renderer_submit(r));
+		if (copied && !mixed)
+			check_bytes(r, device, download, (vrx_buffer_slice_t){argument_buffer, 0, 40}, expected);
 		if (frame == 2 || frame == 3)
 			continue;
 		uint8_t pixels[BYTES];

@@ -20,6 +20,7 @@ typedef struct {
 	bool                 offscreen;              /**< Rendering to a borrowed target. */
 	uint32_t             max_instances_per_draw; /**< Positive device ceiling before application limits. */
 	vrx_compute_limits_t compute;                /**< Single-queue compute limits. */
+	uint32_t             max_indirect_draws;     /**< Maximum indexed commands per indirect call. Zero disables it. */
 } vrx_capabilities_t;
 
 /** @brief Caller-owned explicit backend. Keep at a stable address until finalization.

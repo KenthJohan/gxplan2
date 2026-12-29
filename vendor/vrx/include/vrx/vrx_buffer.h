@@ -13,7 +13,7 @@ typedef enum {
 	VRX_MEMORY_READBACK, /**< GPU-to-CPU transfer destination. */
 } vrx_memory_class_t;
 
-/** @brief Supported buffer roles. Select one graphics role at most. Compute may combine with it. */
+/** @brief Supported buffer roles. Select one graphics role at most. Compute and indirect may combine with it. */
 typedef enum {
 	VRX_BUFFER_VERTEX   = 1u << 0, /**< Vertex input. */
 	VRX_BUFFER_INDEX    = 1u << 1, /**< Index input. */
@@ -21,7 +21,17 @@ typedef enum {
 	VRX_BUFFER_COPY_SRC = 1u << 3, /**< Upload source. */
 	VRX_BUFFER_COPY_DST = 1u << 4, /**< Readback destination. */
 	VRX_BUFFER_COMPUTE  = 1u << 5, /**< GPU compute storage read and write. */
+	VRX_BUFFER_INDIRECT = 1u << 6, /**< Indexed argument or count fetch. */
 } vrx_buffer_usage_t;
+
+/** @brief Packed 20-byte indexed draw command for both native APIs. */
+typedef struct {
+	uint32_t index_count;    /**< Indices in the selected mesh. */
+	uint32_t instance_count; /**< Instances in this draw. */
+	uint32_t first_index;    /**< Zero for bound slices. */
+	int32_t  vertex_offset;  /**< Zero for bound slices. */
+	uint32_t first_instance; /**< Zero for local instance IDs. */
+} vrx_indexed_arguments_t;
 
 /** @brief Allocation-independent buffer description. */
 typedef struct {

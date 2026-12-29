@@ -291,6 +291,15 @@ typedef struct {
 	size_t            used;
 } expansion_t;
 
+/* Both declared and pre-resolved packet reads imply capabilities. */
+static inline void record_requirements(expansion_t *e, const vrx_access_t *a)
+{
+	if (a->role == VRX_ACCESS_STORAGE && a->range.kind == VRX_TEXTURE_RANGE)
+		e->group->requirements |= VRX_REQUIRE_STORAGE_IMAGE;
+	if (a->role == VRX_ACCESS_INDIRECT)
+		e->group->requirements |= VRX_REQUIRE_INDIRECT;
+}
+
 static bool add(expansion_t *e, vrx_access_t a)
 {
 	const builder_t     *b    = e->builder;
@@ -306,10 +315,7 @@ static bool add(expansion_t *e, vrx_access_t a)
 			return vrx_logical_fail("invalid bounded access", e->group->work, a.version, writer, a.count);
 	} else if (a.count || a.intent == VRX_READ_PREFIX || a.intent == VRX_WRITE_PREFIX)
 		return vrx_logical_fail("undeclared prefix", e->group->work, a.version, NULL, a.count);
-	if (a.role == VRX_ACCESS_STORAGE && a.range.kind == VRX_TEXTURE_RANGE)
-		e->group->requirements |= VRX_REQUIRE_STORAGE_IMAGE;
-	if (a.role == VRX_ACCESS_INDIRECT)
-		e->group->requirements |= VRX_REQUIRE_INDIRECT;
+	record_requirements(e, &a);
 	e->items[e->used++] = a;
 	return true;
 }
@@ -385,6 +391,12 @@ static bool packet_reads(expansion_t *e, const vrx_draw_input_t *in)
 	if (indexed) {
 		e->items[e->used++] = (vrx_access_t){.version = in->mesh.indices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_INDEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}};
 		e->items[e->used++] = (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = {in->instance_buffer, indexed->instance_offset, indexed->instance_bytes}}};
+	}
+	if (p->flags & VRX_PACKET_INDIRECT) {
+		const vrx_argument_input_t *arg  = vrx_argument_input(p);
+		vrx_access_t               *read = e->items + e->used++;
+		*read                            = (vrx_access_t){.version = arg->version, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT, .range = {.kind = VRX_BUFFER_RANGE, .buffer = arg->resolved.arguments}};
+		record_requirements(e, read);
 	}
 	return samples(e, in->material, in->samples);
 }

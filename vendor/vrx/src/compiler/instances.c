@@ -56,8 +56,17 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 			if (!plan->check_draws)
 				continue;
 			for (size_t j = 0; j < p->used; ++j) {
-				const vrx_batch_t  *batch       = p->batches + j;
-				const vrx_packet_t *packet      = p->entries[batch->first].packet;
+				const vrx_batch_t  *batch  = p->batches + j;
+				const vrx_packet_t *packet = p->entries[batch->first].packet;
+				if (packet->flags & VRX_PACKET_INDIRECT) {
+					vrx_array_result_t a = vrx_array_grow(plan->indirect, &plan->indirect_capacity, plan->indirect_count, 8, sizeof(*plan->indirect));
+					if (a.error)
+						return false;
+					plan->indirect                = a.data;
+					vrx_indirect_source_t *source = plan->indirect + plan->indirect_count++;
+					*source                       = vrx_argument_input(packet)->resolved;
+					source->draw                  = plan->draw_count;
+				}
 				plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};
 				if (packet->tag == VRX_ARRAY) {
 					const vrx_gcmd_array_t *array = vrx_payload(packet);

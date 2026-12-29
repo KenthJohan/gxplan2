@@ -97,7 +97,7 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
 			uint32_t            state  = ((uint32_t)packet->pipeline << 16) | packet->material;
 			*out++                     = (vrx_entry_t){.packet = packet, .key = ((uint64_t)state << 32) | packet->sequence};
-			flags |= packet->flags;
+			flags |= packet->flags & (VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE);
 			if (packet->tag == VRX_INDEXED) {
 				const vrx_indexed_packet_t *draw = vrx_payload(packet);
 				common_flags &= draw->flags;
@@ -113,6 +113,8 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 				++s->offsets[packet->group];
 			}
 			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
+			if (packet->flags & VRX_PACKET_INDIRECT)
+				cursor += sizeof(vrx_argument_input_t);
 		}
 	}
 	/* Validation checks counts and identifies all-indexed frames. Equal AND/OR proves every indexed layout agrees. */

@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9.3 CPU-generated indirect draws](#93-cpu-generated-indirect-draws).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9.4 Compute visibility and argument generation](#94-compute-visibility-and-argument-generation).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -22,18 +22,11 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 **Verified [9.2 Incremental GPU table updates](TODO-DONE.md#92-incremental-gpu-table-updates).**
 
-### 9.3 CPU-generated indirect draws
-
-Requires 9.1. Use full uploads to isolate command generation and replay.
-
-- [ ] Describe indirect buffer usage, supported commands, limits and addressing rules per backend. Emit T2 draws referencing CPU-generated arguments. Validate argument ranges, CPU-written bytes, bindings and group boundaries against frozen selections before unmap. Cover upload and copy writes, indirect reads and subsequent overwrites.
-- [ ] Extend the independent [direct Vulkan reference](TODO-DONE.md#6k1-direct-vulkan-reference). Compare direct, instanced and indirect draws at fixed visibility, packed geometry, state and shaders. Check unsupported requests, corrupted commands, retries and retirement.
-
-**Done when** supported paths agree on geometry, shader-visible IDs, order, effects and full images, and invalid streams fail before replay. Record native command counts, CPU generation and replay, GPU time and completed frame time before moving visibility to compute.
+**Verified [9.3 CPU-generated indirect draws](TODO-DONE.md#93-cpu-generated-indirect-draws).**
 
 ### 9.4 Compute visibility and argument generation
 
-Requires 9.3. Start with frustum culling and a fixed number of indirect commands. Vary the visible instance count on one reused plan.
+Requires [9.3](TODO-DONE.md#93-cpu-generated-indirect-draws). Start with frustum culling and a fixed number of indirect commands. Vary the visible instance count on one reused plan.
 
 - [ ] Extend [bounded output analysis](vendor/vrx/tests/support/variable_work.h) to execution. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Compile compute writes, indirect fetches, shader reads and later overwrites into the live schedule. Check actual backend synchronization and fence retirement.
 - [ ] Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse) per view and the CPU-generated arguments from 9.3. Validate bindings and bounds before replay. Audit generated records after completion outside timing. Exercise full, empty, partial and overflowing outputs in succession through slot reuse.
@@ -53,7 +46,7 @@ Requires 9.4.
 
 Requires 9.1–9.5.
 
-- [ ] Run the [permanent comparisons](#permanent-external-comparisons) in both orders. Include repeated, mixed and unique geometry. Compare direct, instanced, CPU-generated indirect and compute-generated work on the same device. Measure the direct path with GPU-driven strategies disabled against unchanged controls. Repeat the [9.1 paired controls](docs/benchmarks/driven.md#independent-review-and-correction) and isolate the 10k unique Vulkan validation and latency cost with both counter settings.
+- [ ] Run the [permanent comparisons](#permanent-external-comparisons) in both orders. Include repeated, mixed and unique geometry. Compare direct, instanced, CPU-generated indirect and compute-generated work on the same device. Measure the direct path with GPU-driven strategies disabled against unchanged controls. Repeat the [9.1 paired controls](docs/benchmarks/driven.md#independent-review-and-correction) and isolate the 10k unique Vulkan validation and latency cost with both counter settings. Repeat the [9.3 direct controls](docs/benchmarks/driven.md#direct-costs-after-93), including SDL with competing simulation, and isolate [packet traversal](docs/benchmarks/driven.md#cpu-baselines-and-packet-traversal) on 100k inputs with four workers.
 - [ ] Verify outputs, ordering, effects, rejection and retirement on both backends. Separate cold setup from steady execution. Report completed FPS, P50/P95/P99 latency, process CPU, GPU time, transfers and peak retained memory. Link raw results and unresolved regressions.
 
 **Done when** the integrated report records adoption or deferral by workload and capability, identifies unsupported cases and provides reproducible baselines for subsequent milestones.

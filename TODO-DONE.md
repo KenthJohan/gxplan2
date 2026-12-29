@@ -16,6 +16,12 @@ Verified 2026-12-29 at `23b318a` ([original criteria](https://github.com/KenthJo
 
 Required per-destination changes, unchanged bytes and full images through skipped and failed updates and reuse on both backends. Checked all 8B rates at 100k transforms, including 1,274 edits from step 2 to 5. Rebuild on occupancy change or unknown contents. Sorted disjoint writers cut the 7,919-run compile from 327–339 ms to about 2.6 ms. Keep 64-record pages for the measured sparse clustered workloads. Scattered changes favored repacking on RTX even when scatter reduced device time. Retain both full controls and separate CPU extraction policy.
 
+## 9.3 CPU-generated indirect draws
+
+Verified 2026-12-29 in the working tree following `56a0bcb` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/56a0bcb/TODO.md#93-cpu-generated-indirect-draws)). [Contract](vendor/vrx/README.md#cpu-generated-indexed-indirect-draws) · [Verification and measurements](docs/benchmarks/driven.md#cpu-generated-indirect-draws) · [Raw evidence](docs/data/vrx-9/indirect/)
+
+Required full uploads, independent validation before unmap and equivalent geometry, IDs, order, effects, images and buffer contents through retry and retirement. Frame-local graphs on SDL GPU and Vulkan fetch one indexed argument per call from an upload or a covering copy. Both compile modes passed including overwrites, invalid commands and sealed release. All 30 reference checks passed. At fixed visibility the 2,001 mixed and 10k unique draws lost 15–21% and 19–29% completed FPS against instancing with counters off. Keep direct instancing and the measured CPU indirect control. GPU generation, reusable indirect plans and multi-draw remain open. Track the [direct costs](docs/benchmarks/driven.md#direct-costs-after-93) in 9.6.
+
 ## Proposed API for out-of-order recording across windows
 
 Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)

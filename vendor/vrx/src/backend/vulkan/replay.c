@@ -7,12 +7,12 @@ void vkx_transfer_barrier(VkCommandBuffer cmd)
 	VkMemoryBarrier memory = {
 	.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
 	.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-	.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT};
-	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+	.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT};
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 }
 
 /* Scheduled copies can read earlier transfer results or replace data
- * after transfer, vertex/index fetch and vertex shader reads on this queue.
+ * after transfer, indirect fetch, vertex/index fetch and vertex shader reads on this queue.
  * The execution dependency covers WAR. Transfer writes also need availability
  * and visibility for RAW and WAW, including across command buffers. */
 static void before_copy(VkCommandBuffer cmd)
@@ -21,7 +21,7 @@ static void before_copy(VkCommandBuffer cmd)
 	.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
 	.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
 	.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
-	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 }
 
 static void transition(VkCommandBuffer cmd, VkImage image, VkImageLayout old, VkImageLayout next)
@@ -266,6 +266,12 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 			}
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &slot->uniform_set, 1, &offset);
 			offset += s->alignment;
+			break;
+		}
+		case VRX_T2OP_DRAW_INDEXED_INDIRECT: {
+			vrx_t2cmd_indirect_t fetch;
+			memcpy(&fetch, data, sizeof fetch);
+			vkCmdDrawIndexedIndirect(cmd, buffer(b, fetch.buffer), fetch.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
 			break;
 		}
 		case VRX_T2OP_DRAW_ARRAY:

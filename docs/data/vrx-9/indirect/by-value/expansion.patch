@@ -1,0 +1,32 @@
+--- a/vendor/vrx/src/recording/logical.c
++++ b/vendor/vrx/src/recording/logical.c
+@@ -295 +295 @@
+-static inline void record_requirements(expansion_t *e, const vrx_access_t *a)
++static inline void append_access(expansion_t *e, vrx_access_t a)
+@@ -297 +297 @@
+-	if (a->role == VRX_ACCESS_STORAGE && a->range.kind == VRX_TEXTURE_RANGE)
++	if (a.role == VRX_ACCESS_STORAGE && a.range.kind == VRX_TEXTURE_RANGE)
+@@ -299 +299 @@
+-	if (a->role == VRX_ACCESS_INDIRECT)
++	if (a.role == VRX_ACCESS_INDIRECT)
+@@ -300,0 +301 @@
++	e->items[e->used++] = a;
+@@ -318,2 +319 @@
+-	record_requirements(e, &a);
+-	e->items[e->used++] = a;
++	append_access(e, a);
+@@ -390 +390 @@
+-	e->items[e->used++]                 = (vrx_access_t){.version = in->mesh.vertices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_VERTEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->vertices}};
++	append_access(e, (vrx_access_t){.version = in->mesh.vertices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_VERTEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->vertices}});
+@@ -392,2 +392,2 @@
+-		e->items[e->used++] = (vrx_access_t){.version = in->mesh.indices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_INDEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}};
+-		e->items[e->used++] = (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = {in->instance_buffer, indexed->instance_offset, indexed->instance_bytes}}};
++		append_access(e, (vrx_access_t){.version = in->mesh.indices, .stage = VRX_STAGE_INPUT, .role = VRX_ACCESS_INDEX, .range = {.kind = VRX_BUFFER_RANGE, .buffer = g->indices}});
++		append_access(e, (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = {in->instance_buffer, indexed->instance_offset, indexed->instance_bytes}}});
+@@ -396,4 +396,2 @@
+-		const vrx_argument_input_t *arg  = vrx_argument_input(p);
+-		vrx_access_t               *read = e->items + e->used++;
+-		*read                            = (vrx_access_t){.version = arg->version, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT, .range = {.kind = VRX_BUFFER_RANGE, .buffer = arg->resolved.arguments}};
+-		record_requirements(e, read);
++		const vrx_argument_input_t *arg = vrx_argument_input(p);
++		append_access(e, (vrx_access_t){.version = arg->version, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT, .range = {.kind = VRX_BUFFER_RANGE, .buffer = arg->resolved.arguments}});

@@ -96,16 +96,18 @@ typedef struct {
 
 /** @brief One indexed draw with separate geometry and instance selections. */
 typedef struct {
-	vrx_work_id_t        id;             /**< Render group ID. */
-	vrx_graph_bindings_t bindings;       /**< Pipeline, material and ordering. */
-	vrx_mesh_t           mesh;           /**< Selected vertex and index versions. */
-	vrx_version_id_t     instances;      /**< Instance array version, including results of overwrites. */
-	vrx_elements_t       vertex_range;   /**< Selected vertices. */
-	vrx_elements_t       index_range;    /**< Selected indices. */
-	vrx_elements_t       instance_range; /**< Selected instance records. */
-	uint32_t             flags;          /**< Indexed batching and logical ID flags. */
-	vrx_graph_color_t    color;          /**< Inline strict group action, or zero to join a named group. */
-	uint32_t             generation;     /**< Expected occupant generation across a resident run. Zero for frame arrays. */
+	vrx_work_id_t        id;              /**< Render group ID. */
+	vrx_graph_bindings_t bindings;        /**< Pipeline, material and ordering. */
+	vrx_mesh_t           mesh;            /**< Selected vertex and index versions. */
+	vrx_version_id_t     instances;       /**< Instance array version, including results of overwrites. */
+	vrx_elements_t       vertex_range;    /**< Selected vertices. */
+	vrx_elements_t       index_range;     /**< Selected indices. */
+	vrx_elements_t       instance_range;  /**< Selected instance records. */
+	uint32_t             flags;           /**< Indexed batching and logical ID flags. */
+	vrx_graph_color_t    color;           /**< Inline strict group action, or zero to join a named group. */
+	uint32_t             generation;      /**< Expected occupant generation across a resident run. Zero for frame arrays. */
+	vrx_version_id_t     arguments;       /**< CPU argument buffer version, zero for direct. */
+	uint32_t             argument_offset; /**< Byte offset relative to the version. */
 } vrx_graph_indexed_t;
 
 /** @brief One complete device copy. */

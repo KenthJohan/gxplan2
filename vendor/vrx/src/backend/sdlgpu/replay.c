@@ -88,6 +88,12 @@ const uint8_t *data)
 		SDL_PushGPUVertexUniformData(commands, 0, &cmd.index, sizeof(cmd.index));
 		break;
 	}
+	case VRX_T2OP_DRAW_INDEXED_INDIRECT: {
+		vrx_t2cmd_indirect_t fetch;
+		memcpy(&fetch, data, sizeof fetch);
+		SDL_DrawGPUIndexedPrimitivesIndirect(*pass, vrx_registry_native(backend->resources, fetch.buffer), fetch.offset, 1);
+		break;
+	}
 	case VRX_T2OP_DRAW_INDEXED: {
 		vrx_t2cmd_draw_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));

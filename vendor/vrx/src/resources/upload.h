@@ -72,6 +72,11 @@ typedef struct {
 } vrx_frozen_draw_t;
 
 typedef struct {
+	vrx_buffer_slice_t arguments;
+	uint32_t           source, draw;
+} vrx_indirect_source_t;
+
+typedef struct {
 	uint32_t owners;
 	uint32_t staging;
 	uint32_t destination[VRX_FRAME_ARENAS];
@@ -142,18 +147,21 @@ struct vrx_upload_plan {
 	vrx_frame_limits_t  limits;
 	vrx_buffer_handle_t buffers[VRX_FRAME_ARENAS];
 	/* Quotas bound slot-relative offsets. GPU slot strides stay immutable. */
-	bool                  partitioned;
-	uint32_t              source_base[VRX_FRAME_ARENAS];
-	uint32_t              capacity[VRX_FRAME_ARENAS];
-	atomic_bool           busy;
-	vrx_frame_usage_t     used, producers;
-	vrx_upload_request_t *requests;
-	vrx_instance_owner_t *owners;
-	vrx_table_binding_t   tables[VRX_BUFFER_SLOTS];
-	vrx_selection_t      *selections;
-	uint32_t              selection_count, selection_capacity;
-	vrx_frozen_draw_t    *draws;
-	uint32_t              draw_count, draw_capacity;
+	bool                   partitioned;
+	uint32_t               source_base[VRX_FRAME_ARENAS];
+	uint32_t               capacity[VRX_FRAME_ARENAS];
+	atomic_bool            busy;
+	vrx_frame_usage_t      used, producers;
+	vrx_upload_request_t  *requests;
+	vrx_instance_owner_t  *owners;
+	vrx_table_binding_t    tables[VRX_BUFFER_SLOTS];
+	vrx_selection_t       *selections;
+	uint32_t               selection_count, selection_capacity;
+	vrx_frozen_draw_t     *draws;
+	uint32_t               draw_count, draw_capacity;
+	vrx_indirect_source_t *indirect;
+	uint32_t               indirect_count;
+	size_t                 indirect_capacity;
 	/* One recorded matrix per checked array draw, including repeats. */
 	float (*models)[16];
 	uint32_t model_count, model_capacity;
@@ -176,7 +184,7 @@ struct vrx_upload_plan {
 
 static inline size_t vrx_frozen_draw_capacity_bytes(const vrx_upload_plan_t *plan)
 {
-	return plan->draw_capacity * sizeof(*plan->draws) + plan->model_capacity * sizeof(*plan->models);
+	return plan->indirect_capacity * sizeof(*plan->indirect) + plan->draw_capacity * sizeof(*plan->draws) + plan->model_capacity * sizeof(*plan->models);
 }
 
 static inline bool vrx_uploads_empty(const vrx_upload_plan_t *plan)

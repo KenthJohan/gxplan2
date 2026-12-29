@@ -72,7 +72,7 @@ vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t aren
 
 static bool gpu_usage(vrx_buffer_usage_t usage)
 {
-	unsigned graphics = usage & ~VRX_BUFFER_COMPUTE;
+	unsigned graphics = usage & ~(VRX_BUFFER_COMPUTE | VRX_BUFFER_INDIRECT);
 	return usage && (!graphics || graphics == VRX_BUFFER_VERTEX || graphics == VRX_BUFFER_INDEX || graphics == VRX_BUFFER_STORAGE);
 }
 
@@ -140,7 +140,7 @@ vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_alloc
 	const vrx_buffer_desc_t   dynamic[VRX_FRAME_ARENAS] = {
     [VRX_FRAME_VERTEX]  = {limits->vertex_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "Frame vertices"},
     [VRX_FRAME_INDEX]   = {limits->index_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, "Frame indices"},
-    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, "Frame storage"},
+    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE | VRX_BUFFER_INDIRECT, VRX_MEMORY_GPU, "Frame storage"},
     };
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
 		r->slots[i] = allocate(r, &dynamic[i], VRX_LIFETIME_FRAME, NULL);
@@ -445,6 +445,13 @@ bool vrx_registry_compute(const vrx_snapshot_t *s, vrx_buffer_slice_t slice, uin
 		return false;
 	const vrx_resolved_buffer_t *a = resolve(s, slot_of(slice.buffer));
 	return compute_usage(a->usage, a->bytes, limit);
+}
+
+bool vrx_registry_indirect(const vrx_snapshot_t *s, vrx_buffer_slice_t slice)
+{
+	if (!vrx_registry_transfer(s, slice))
+		return false;
+	return (resolve(s, slot_of(slice.buffer))->usage & VRX_BUFFER_INDIRECT) != 0;
 }
 
 bool vrx_registry_transfer(const vrx_snapshot_t *r, vrx_buffer_slice_t slice)

@@ -22,6 +22,9 @@ from CPU and GPU timing. Use the [incremental sweep](../docs/benchmarks/driven.m
 to compare exact, rounded and scatter uploads. Replay its samples with
 [audit_updates.py](vrx/gpu/driven/audit_updates.py) to check transferred
 bytes and copy counts independently.
+The [indexed indirect controls](external/README.md#indexed-indirect-controls)
+keep full uploads and visibility fixed across direct, instanced and
+indirect draws on VRX and the independent Vulkan reference.
 
 ## CPU baseline
 

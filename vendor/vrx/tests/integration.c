@@ -265,6 +265,12 @@ static void declarations(void)
 		LOAD,
 		UNKNOWN,
 		MISSING,
+		ARG_EXTENT,
+		ARG_ALIGNMENT,
+		ARG_IMPORT,
+		ARG_USAGE,
+		ARG_PARTIAL,
+		ARG_COPY,
 		CULLED,
 		VALID };
 	vrx_backend_t b;
@@ -278,7 +284,9 @@ static void declarations(void)
 	vrx_sdlgpu_material_t        material = {&pair, 1, &sample};
 	vrx_sdlgpu_views(&b)->materials       = &material;
 	vrx_sdlgpu_views(&b)->material_count  = 1;
-	vrx_encoder_t old                     = {0};
+	vrx_encoder_t       old               = {0};
+	vrx_buffer_handle_t imported          = test_buffer(&b, VRX_BUFFER_INDIRECT, 24);
+	vrx_buffer_handle_t storage           = test_buffer(&b, VRX_BUFFER_STORAGE, 24);
 	for (unsigned test = COUNT; test <= VALID; ++test) {
 		assert(vrx_backend_begin(&b) && vrx_frame_begin_graph(&f, b.resources, &b.ring, color));
 		vrx_encoder_t       e = vrx_frame_encoder(&f, 0), other = vrx_frame_encoder(&f, 1);
@@ -296,9 +304,35 @@ static void declarations(void)
 			draw.bindings.flags = VRX_SIDE_EFFECT;
 		if (test == UNKNOWN)
 			draw.id = 17;
+		if (test >= ARG_EXTENT && test <= ARG_COPY) {
+			draw.argument_offset = 4;
+			assert(!vrx_graph_draw_indexed(e, &draw)); /* An offset needs a version. */
+			draw.arguments = 7;
+			assert(!vrx_graph_draw_indexed(e, &draw)); /* Cannot batch an explicit command. */
+			draw.flags = 0;
+			if (test == ARG_IMPORT) {
+				assert(vrx_graph_buffer(other, 7, (vrx_buffer_slice_t){imported, 0, 24}, VRX_IMPORTED_INITIALIZED));
+			} else {
+				bool  copy = test >= ARG_USAGE;
+				void *args = vrx_graph_alloc(other, copy ? 8 : 7, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 6, {0, 4, 4}});
+				assert(args);
+				memset(args, 0, 24);
+				if (test == ARG_EXTENT)
+					draw.argument_offset = UINT32_MAX - 3;
+				if (test == ARG_ALIGNMENT)
+					draw.argument_offset = 2;
+				if (copy) {
+					vrx_buffer_handle_t dst  = test == ARG_USAGE ? storage : imported;
+					uint32_t            size = test == ARG_PARTIAL ? 16 : 20;
+					memcpy(args, &(vrx_indexed_arguments_t){3, 1, 0, 0, 0}, 20);
+					assert(vrx_graph_buffer(other, 7, (vrx_buffer_slice_t){dst, 0, 24}, VRX_PRODUCED));
+					assert(vrx_graph_copy(other, &(vrx_graph_copy_t){.id = 2, .source = 8, .destination = 7, .read = {0, size}, .write = {4, size}}));
+				}
+			}
+		}
 		assert(vrx_graph_draw_indexed(e, &draw));
 		texture                   = 0; // The sample ID was copied, including on a dead branch.
-		vrx_graph_render_t render = {.id = UINT32_MAX, .name = "test", .color.output = 5, .observable = test == VALID || test == LOAD};
+		vrx_graph_render_t render = {.id = UINT32_MAX, .name = "test", .color.output = 5, .observable = test == VALID || test == LOAD || test == ARG_COPY};
 		if (test == LOAD)
 			render.color = (vrx_graph_color_t){.load = VRX_LOAD, .input = 6, .output = 5};
 		assert(vrx_graph_render(other, &render));
@@ -347,6 +381,16 @@ static void declarations(void)
 			assert(!gpu.mapped && b.outcome == VRX_FRAME_EMPTY && list.stats.declared_groups == 1 && !list.stats.live_groups);
 			vrx_t2cmd_list_free(&empty);
 			continue;
+		} else if (test == ARG_COPY) {
+			/* The second worker supplies a copy at a different offset. */
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			vrx_logical_t *l = vrx_expand_recording(f.recording->joined);
+			assert(l);
+			const vrx_work_group_t *group = l->groups + vrx_work_index(l, draw.id);
+			assert(group->requirements == VRX_REQUIRE_INDIRECT);
+			vrx_logical_free(l);
+			vrx_validated_frame_t checked;
+			assert(!vrx_validate_commands(&b, &list, &checked) && gpu.mapped);
 		} else if (test == VALID) {
 			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
 			assert(list.stats.emitted_draws == 1 && !list.stats.batches);

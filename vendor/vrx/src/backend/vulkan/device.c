@@ -174,6 +174,7 @@ vkx_t *vkx_open(const vrx_vulkan_desc_t *d, bool managed)
 	s->base.caps.presentation           = s->windows[0].window != NULL;
 	s->base.caps.offscreen              = true;
 	s->base.caps.max_instances_per_draw = UINT32_MAX;
+	s->base.caps.max_indirect_draws     = 1;
 	s->base.device                      = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
 	s->base.buffers                     = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer, vkx_create_color, vkx_alias_color, vkx_destroy_color};
 	return s;
@@ -293,6 +294,8 @@ void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d, vrx_resource_
 		flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 	if (d->usage & VRX_BUFFER_INDEX)
 		flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+	if (d->usage & VRX_BUFFER_INDIRECT)
+		flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
 	if (d->usage & (VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE)) {
 		if ((((uint64_t)d->byte_size + 3u) & ~UINT64_C(3)) > s->limits.maxStorageBufferRange) {
 			SDL_SetError("VRX storage exceeds maxStorageBufferRange");
