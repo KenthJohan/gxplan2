@@ -46,11 +46,17 @@ static inline const vrx_geometry_t *vrx_packet_geometry(const vrx_packet_t *pack
 
 /* An indirect draw appends a producer selection after its indexed payload.
  * The header flag is private and has no ordering semantics. */
-enum { VRX_PACKET_INDIRECT = 1u << 7 };
+enum { VRX_PACKET_INDIRECT = 1u << 7,
+	VRX_PACKET_GENERATED   = 1u << 6 };
 typedef struct {
-	vrx_version_id_t      version;
-	uint32_t              offset;
-	vrx_indirect_source_t resolved;
+	vrx_version_id_t   version;
+	vrx_buffer_slice_t arguments;
+	union {
+		struct {
+			uint32_t offset, source;
+		}; /* Frame-local CPU upload. */
+		vrx_buffer_slice_t records; /* Whole generated prefix in a plan. */
+	};
 } vrx_argument_input_t;
 _Static_assert(sizeof(vrx_indexed_arguments_t) == 20, "indexed ABI");
 static inline const vrx_argument_input_t *vrx_argument_input(const vrx_packet_t *p)

@@ -57,6 +57,7 @@ bool                       vrx_registry_gpu_range(const vrx_resources_t *resourc
 bool                       vrx_registry_pin_compute(vrx_resources_t *, vrx_buffer_slice_t, uint32_t limit);
 bool                       vrx_registry_compute(const vrx_snapshot_t *, vrx_buffer_slice_t, uint32_t limit);
 bool                       vrx_registry_pin_copy(vrx_resources_t *resources, vrx_buffer_slice_t source, vrx_buffer_slice_t destination);
+bool                       vrx_registry_records(const vrx_snapshot_t *, vrx_buffer_slice_t);
 bool                       vrx_registry_indirect(const vrx_snapshot_t *, vrx_buffer_slice_t);
 bool                       vrx_registry_transfer(const vrx_snapshot_t *snapshot, vrx_buffer_slice_t slice);
 bool                       vrx_registry_binding(const vrx_snapshot_t *snapshot, vrx_buffer_slice_t slice,

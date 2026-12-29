@@ -28,7 +28,7 @@ const vrx_work_group_t *group, vrx_scheduled_dispatch_t *cmd)
 		const vrx_access_t *a     = group->accesses + i;
 		bool                write = i >= reads && i < count;
 		if (a->role != VRX_ACCESS_STORAGE || a->stage != VRX_STAGE_COMPUTE ||
-		    a->intent != (write ? VRX_WRITE : VRX_READ) || a->range.kind != VRX_BUFFER_RANGE)
+		    (write ? (a->intent != VRX_WRITE && a->intent != VRX_WRITE_PREFIX) : a->intent != VRX_READ) || a->range.kind != VRX_BUFFER_RANGE)
 			return false;
 		vrx_buffer_slice_t slice = a->range.buffer;
 		if (i >= count) {

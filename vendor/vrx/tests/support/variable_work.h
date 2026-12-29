@@ -14,7 +14,7 @@ enum {
 	RECORD_BYTES  = 16
 };
 
-static const vrx_prefix_t visibility      = {VISIBLE, VISIBLE_COUNT, OVERFLOW, CAPACITY, RECORD_BYTES};
+static const vrx_prefix_t visibility      = {.records = VISIBLE, .count = VISIBLE_COUNT, .overflow = OVERFLOW, .capacity = CAPACITY, .stride = RECORD_BYTES};
 static const vrx_access_t visible_reads[] = {
 {.version = VISIBLE_COUNT, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT},
 {.version = VISIBLE, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ_PREFIX, .count = VISIBLE_COUNT}};

@@ -28,7 +28,7 @@ static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 	const uint32_t limit = inputs->snapshot->device.max_instances;
 	uint32_t       i = 0, skip = 0;
 	vrx_interval_t interval = {0};
-	phase->used = phase->combined = phase->tables = phase->table_bytes = 0;
+	phase->used = phase->generated = phase->combined = phase->tables = phase->table_bytes = 0;
 	while (i < phase->count) {
 		if (i == interval.end)
 			interval = phase->scratch[i].interval;
@@ -39,6 +39,12 @@ static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 			batch.request                 = UINT32_MAX;
 			batch.instances               = array->instance_count;
 			batch.end                     = ++i;
+		} else if (first->packet->flags & VRX_PACKET_GENERATED) {
+			const vrx_indexed_packet_t *draw = vrx_payload(first->packet);
+			batch.request                    = UINT32_MAX;
+			batch.instances                  = draw->instance_count;
+			batch.end                        = ++i;
+			++phase->generated;
 		} else {
 			if (interval.state_batches) {
 				/* One instance per packet, one geometry and layout, no

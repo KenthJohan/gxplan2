@@ -106,8 +106,8 @@ typedef struct {
 	uint32_t             flags;           /**< Indexed batching and logical ID flags. */
 	vrx_graph_color_t    color;           /**< Inline strict group action, or zero to join a named group. */
 	uint32_t             generation;      /**< Expected occupant generation across a resident run. Zero for frame arrays. */
-	vrx_version_id_t     arguments;       /**< CPU argument buffer version, zero for direct. */
-	uint32_t             argument_offset; /**< Byte offset relative to the version. */
+	vrx_version_id_t     arguments;       /**< CPU argument or plan indexed prefix command, zero for direct. */
+	uint32_t             argument_offset; /**< Byte offset relative to the version. Zero for indexed prefixes. */
 } vrx_graph_indexed_t;
 
 /** @brief One complete device copy. */

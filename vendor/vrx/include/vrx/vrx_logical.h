@@ -101,13 +101,15 @@ typedef struct {
 	vrx_version_id_t  count;   /**< Guard for prefix reads and writes only. */
 } vrx_access_t;
 
-/** @brief Automatically declares a bounded compute output and two always-written words. */
+/** @brief Automatically declares a bounded compute output, its guard and overflow. */
 typedef struct {
-	vrx_version_id_t records;  /**< Capacity times stride bytes. */
-	vrx_version_id_t count;    /**< Saturated uint32 record count. */
-	vrx_version_id_t overflow; /**< Observable uint32 flag. */
-	uint32_t         capacity; /**< Maximum valid records. */
-	uint32_t         stride;   /**< Positive bytes per record. */
+	vrx_version_id_t records;     /**< Capacity times stride bytes. */
+	vrx_version_id_t count;       /**< Saturated uint32 count or complete indexed command. */
+	vrx_version_id_t overflow;    /**< Observable uint32 flag. */
+	uint32_t         capacity;    /**< Maximum valid records. */
+	uint32_t         stride;      /**< Positive bytes per record. */
+	uint32_t         index_count; /**< Positive for an indexed command with the second word as guard. */
+	vrx_version_id_t instances;   /**< Whole candidate payload version for indexed output. */
 } vrx_prefix_t;
 
 /** @brief Standalone render analysis inputs. Execution derives these reads from recorded draws. */

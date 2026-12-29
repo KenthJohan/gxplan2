@@ -446,7 +446,8 @@ static vrx_draw_input_t *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_
 
 bool vrx_graph_draw_indexed(vrx_encoder_t e, const vrx_graph_indexed_t *d)
 {
-	if (!d || (!d->arguments && d->argument_offset) || (d->arguments && (d->flags & VRX_GCMD_INDEXED_BATCHABLE)) || (d->flags & ~(VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE)))
+	vrx_worker_t *worker = e.worker;
+	if (!d || (d->argument_offset && (!d->arguments || !worker || worker->owner->plan.plan)) || (d->arguments && (d->flags & VRX_GCMD_INDEXED_BATCHABLE)) || (d->flags & ~(VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE)))
 		return false;
 	vrx_draw_input_t *in = draw(e, VRX_INDEXED, &d->bindings, &d->color, d->id, d->arguments != 0);
 	if (!in)
@@ -461,6 +462,8 @@ bool vrx_graph_draw_indexed(vrx_encoder_t e, const vrx_graph_indexed_t *d)
 	out->flags                = d->flags;
 	if (d->arguments) {
 		in->packet->flags |= VRX_PACKET_INDIRECT;
+		if (worker->owner->plan.plan)
+			in->packet->flags |= VRX_PACKET_GENERATED;
 		vrx_argument_input_t *args = (void *)(out + 1);
 		*args                      = (vrx_argument_input_t){.version = d->arguments, .offset = d->argument_offset};
 	}
@@ -538,19 +541,31 @@ static bool host_source(const join_t *j, vrx_version_id_t id, vrx_buffer_slice_t
 	return true;
 }
 
-static bool resolve_argument(const join_t *j, vrx_argument_input_t *input)
+static bool resolve_argument(const join_t *j, vrx_argument_input_t *input, const vrx_draw_input_t *d)
 {
 	uint32_t k = lookup(j, input->version);
-	if (k == UINT32_MAX || j->definition || j->versions[k].extent.kind != VRX_BUFFER_RANGE)
+	if (k == UINT32_MAX || j->versions[k].extent.kind != VRX_BUFFER_RANGE)
 		return false;
 	vrx_buffer_slice_t b = j->versions[k].extent.buffer;
+	if (j->definition) {
+		const vrx_prefix_t   *p    = vrx_indexed_prefix(j->definition, k);
+		vrx_indexed_packet_t *draw = (void *)(d->packet + 1);
+		if (!p || p->instances != d->instances || d->records.first || d->records.count ||
+		    p->index_count != draw->geometry.count || p->capacity > draw->instance_count || b.byte_size != sizeof(vrx_indexed_arguments_t))
+			return false;
+		input->arguments = b;
+		input->records   = j->versions[lookup(j, p->records)].extent.buffer;
+		if (input->records.byte_size != (uint64_t)p->capacity * p->stride)
+			return false;
+		draw->instance_count = p->capacity;
+		return true;
+	}
 	if (input->offset > b.byte_size || sizeof(vrx_indexed_arguments_t) > b.byte_size - input->offset)
 		return false;
 	b.byte_offset += input->offset;
-	b.byte_size                = sizeof(vrx_indexed_arguments_t);
-	vrx_indirect_source_t *out = &input->resolved;
-	out->arguments             = b;
-	if (host_source(j, input->version, b, &out->source))
+	b.byte_size      = sizeof(vrx_indexed_arguments_t);
+	input->arguments = b;
+	if (host_source(j, input->version, b, &input->source))
 		return true;
 	for (uint32_t i = 0; i < j->r->group_count; i++) {
 		const vrx_work_t *op = j->work + i;
@@ -562,7 +577,7 @@ static bool resolve_argument(const join_t *j, vrx_argument_input_t *input)
 			continue;
 		src.byte_offset += delta;
 		src.byte_size = b.byte_size;
-		return host_source(j, op->accesses[0].version, src, &out->source);
+		return host_source(j, op->accesses[0].version, src, &input->source);
 	}
 	return false;
 }
@@ -632,7 +647,7 @@ static bool resolve_draw(const join_t *j, vrx_draw_input_t *d, const vrx_device_
 	}
 	if (p->flags & VRX_PACKET_INDIRECT) {
 		vrx_argument_input_t *input = (void *)((vrx_indexed_packet_t *)(p + 1) + 1);
-		if (!resolve_argument(j, input))
+		if (!resolve_argument(j, input, d))
 			return vrx_logical_fail("unproven indirect argument", w, input->version, NULL, 0);
 		++render->reads;
 	}

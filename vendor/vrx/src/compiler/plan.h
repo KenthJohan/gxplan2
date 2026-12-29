@@ -6,7 +6,7 @@
 
 /* [first,end) is phase-local. The first immutable packet supplies all
  * bindings. skip and instances select a contiguous span in expanded order.
- * Only ordered allocation fills request. Arrays use UINT32_MAX. */
+ * Only ordered allocation fills request. Arrays and GPU tables use UINT32_MAX. */
 typedef struct {
 	uint32_t first, end, skip, instances, request;
 } vrx_batch_t;
@@ -16,7 +16,7 @@ typedef struct {
 	vrx_phase_order_t order;
 	vrx_batch_t      *batches;
 	size_t            used, capacity;
-	uint32_t          combined;
+	uint32_t          combined, generated;
 	uint32_t          table_bytes, tables;
 } vrx_phase_plan_t;
 

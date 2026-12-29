@@ -38,7 +38,8 @@ typedef struct {
 
 /** @brief Borrowed setup data. Use abstract slots and handle-free ranges.
  * Render accesses bound a variable draw list. Leave concrete draws, frame
- * writes, dispatch commands and analysis-only prefix outputs absent.
+ * writes and dispatch commands absent. Compute prefixes require indexed
+ * output, a typed candidate version and one read input.
  */
 typedef struct {
 	const vrx_version_t      *versions;        /**< Produced and initialized versions. */

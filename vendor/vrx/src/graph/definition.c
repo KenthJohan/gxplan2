@@ -85,9 +85,13 @@ static bool storage_rules(const vrx_graph_definition_t *d, const vrx_logical_t *
 				u->usage |= VRX_BUFFER_INDEX;
 			else if (a->role == VRX_ACCESS_STORAGE && a->stage == VRX_STAGE_COMPUTE)
 				u->usage |= VRX_BUFFER_COMPUTE;
+			else if (a->role == VRX_ACCESS_INDIRECT)
+				u->usage |= VRX_BUFFER_INDIRECT;
+			else if (a->intent == VRX_READ_PREFIX)
+				u->usage |= VRX_BUFFER_STORAGE;
 			else if (a->role != VRX_ACCESS_TRANSFER && a->role != VRX_ACCESS_ATTACHMENT)
 				return vrx_logical_fail("unsupported transient role", g->work, v->id, NULL, 0);
-			if ((u->usage & VRX_BUFFER_VERTEX) && (u->usage & VRX_BUFFER_INDEX))
+			if (((u->usage & VRX_BUFFER_VERTEX) && (u->usage & VRX_BUFFER_INDEX)) || ((u->usage & VRX_BUFFER_STORAGE) && (u->usage & (VRX_BUFFER_VERTEX | VRX_BUFFER_INDEX))))
 				return vrx_logical_fail("incompatible transient graphics usages", g->work, v->id, NULL, 0);
 		}
 	}
@@ -125,8 +129,12 @@ static bool color_slot(const vrx_logical_t *l, uint32_t *target, vrx_transient_u
 
 static bool draw_input(const vrx_access_t *a, vrx_layout_t layout, const vrx_version_t *v, uint32_t target)
 {
+	if (a->intent == VRX_READ_PREFIX)
+		return a->role == VRX_ACCESS_STORAGE && a->stage == VRX_STAGE_VERTEX;
 	if (a->intent != VRX_READ)
 		return false;
+	if (a->role == VRX_ACCESS_INDIRECT)
+		return true;
 	if (a->role == VRX_ACCESS_SAMPLED)
 		return v->slot != target && a->stage == VRX_STAGE_FRAGMENT;
 	vrx_buffer_slice_t b = a->range.buffer;
@@ -155,12 +163,14 @@ static bool device_operation(const vrx_logical_t *l, const vrx_work_group_t *gro
 		uint32_t            index = vrx_version_index(l, use->version);
 		uint32_t            slot  = l->desc->versions[index].slot;
 		vrx_buffer_slice_t  b     = use->range.buffer;
+		if (w->prefix && (i == 0 ? use->intent != VRX_READ : rules[index].length_parameter != 0))
+			return vrx_logical_fail("invalid indexed prefix operand", w, use->version, NULL, 0);
 		if (use->range.kind != VRX_BUFFER_RANGE || (b.byte_offset | b.byte_size) % 4 ||
-		    (!copy && (use->role != VRX_ACCESS_STORAGE || (use->intent != VRX_READ && use->intent != VRX_WRITE))))
+		    (!copy && (use->role != VRX_ACCESS_STORAGE || (use->intent != VRX_READ && use->intent != VRX_WRITE && use->intent != VRX_WRITE_PREFIX))))
 			return vrx_logical_fail("invalid device operand", w, use->version, NULL, 0);
 		/* Copy expansion canonicalizes the read before the write. */
 		size_t   original  = copy && w->accesses[0].intent != VRX_READ ? 1 - i : i;
-		uint32_t parameter = w->accesses[original].range.kind == VRX_WHOLE_VERSION ? rules[index].length_parameter : 0;
+		uint32_t parameter = original < w->access_count && w->accesses[original].range.kind == VRX_WHOLE_VERSION ? rules[index].length_parameter : 0;
 		if (copy && i && parameters[0] != parameter)
 			return vrx_logical_fail("different copy lengths", w, a->version, NULL, use->version);
 		if (!copy && use->intent == VRX_READ && bound > reads) {
@@ -175,7 +185,7 @@ static bool device_operation(const vrx_logical_t *l, const vrx_work_group_t *gro
 		}
 		if (prior || bound == VRX_COMPUTE_BINDINGS)
 			return vrx_logical_fail("invalid binding order or count", w, use->version, NULL, 0);
-		if (!copy && use->intent == VRX_WRITE)
+		if (!copy && use->intent != VRX_READ)
 			for (unsigned j = 0; j < bound; ++j)
 				if (slots[j] == slot)
 					return vrx_logical_fail("shared writable binding", w, use->version, NULL, a[j].version);
@@ -194,9 +204,16 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules, v
 	for (uint32_t i = 0; i < l->desc->work_count; ++i) {
 		const vrx_work_group_t *group = l->groups + i;
 		const vrx_work_t       *w     = group->work;
-		if (group->requirements != (w->kind == VRX_WORK_COMPUTE ? VRX_REQUIRE_COMPUTE : 0))
+		if (group->requirements & ~(w->kind == VRX_WORK_COMPUTE ? VRX_REQUIRE_COMPUTE : w->render ? VRX_REQUIRE_INDIRECT :
+		                                                                                            0))
 			return vrx_logical_fail("unsupported requirements", w, 0, NULL, 0);
 		if (!w->render) {
+			if (w->prefix) {
+				uint32_t     n      = vrx_version_index(l, w->prefix->instances);
+				vrx_layout_t layout = rules[n].layout;
+				if (!layout.id || (uint64_t)w->prefix->capacity * layout.stride > l->desc->versions[n].extent.buffer.byte_size)
+					return vrx_logical_fail("invalid indexed candidate range", w, w->prefix->instances, NULL, 0);
+			}
 			if (!device_operation(l, group, rules))
 				return false;
 			continue;
@@ -204,6 +221,12 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules, v
 		for (uint32_t j = 0; j < w->access_count; ++j) {
 			const vrx_access_t *a = group->accesses + j;
 			uint32_t            n = vrx_version_index(l, a->version);
+			if (a->role == VRX_ACCESS_INDIRECT || a->intent == VRX_READ_PREFIX) {
+				uint32_t            k      = a->role == VRX_ACCESS_INDIRECT ? n : vrx_version_index(l, a->count);
+				const vrx_prefix_t *prefix = vrx_indexed_prefix(l, k);
+				if (!prefix || w->accesses[j].range.kind != VRX_WHOLE_VERSION || (a->intent == VRX_READ_PREFIX && a->version != prefix->records))
+					return vrx_logical_fail("invalid indexed prefix read", w, a->version, NULL, 0);
+			}
 			if (!draw_input(a, rules[n].layout, l->desc->versions + n, target))
 				return vrx_logical_fail("invalid draw access", w, a->version, NULL, 0);
 		}

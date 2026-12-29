@@ -1,18 +1,18 @@
 #include "internal.h"
 #include <string.h>
 
-static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span, uint32_t dispatches)
+static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span, uint32_t dispatches, uint32_t generated)
 {
 	/* Every material index has one immutable pair array for this submission.
 	 * Forget all sets before a different generation can reuse an index. */
-	if (slot->descriptors && span <= slot->material_capacity && dispatches <= slot->dispatch_capacity) {
+	if (slot->descriptors && span <= slot->material_capacity && dispatches <= slot->dispatch_capacity && generated <= slot->generated_capacity) {
 		if (span)
 			memset(slot->materials, 0, span * sizeof(*slot->materials));
 		return VKX(vkResetDescriptorPool(s->device, slot->descriptors, 0));
 	}
-	VkDescriptorPoolSize       sizes[]   = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * VRX_BUFFER_SLOTS + dispatches * VRX_COMPUTE_BINDINGS}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1 + dispatches},
+	VkDescriptorPoolSize       sizes[]   = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * (VRX_BUFFER_SLOTS + generated) + dispatches * VRX_COMPUTE_BINDINGS}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1 + dispatches},
 	        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, span * VKX_SAMPLERS}};
-	VkDescriptorPoolCreateInfo info      = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1 + VRX_BUFFER_SLOTS + span + 3 * dispatches, .poolSizeCount = span ? 3 : 2, .pPoolSizes = sizes};
+	VkDescriptorPoolCreateInfo info      = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1 + VRX_BUFFER_SLOTS + generated + span + 3 * dispatches, .poolSizeCount = span ? 3 : 2, .pPoolSizes = sizes};
 	VkDescriptorSet           *materials = span ? calloc(span, sizeof(*materials)) : NULL;
 	if (span && !materials)
 		return SDL_OutOfMemory();
@@ -23,10 +23,11 @@ static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span, uint32_t dispatches)
 	}
 	vkDestroyDescriptorPool(s->device, slot->descriptors, NULL);
 	free(slot->materials);
-	slot->descriptors       = next;
-	slot->materials         = materials;
-	slot->material_capacity = span;
-	slot->dispatch_capacity = dispatches;
+	slot->descriptors        = next;
+	slot->materials          = materials;
+	slot->material_capacity  = span;
+	slot->dispatch_capacity  = dispatches;
+	slot->generated_capacity = generated;
 	return true;
 }
 
@@ -42,7 +43,7 @@ bool vkx_allocate_set(vkx_t *s, vkx_slot_t *slot, VkDescriptorSetLayout layout, 
 
 bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 {
-	if (!pool(s, slot, frame->material_span, frame->dispatches))
+	if (!pool(s, slot, frame->material_span, frame->dispatches, frame->generated_bindings))
 		return false;
 	memset(slot->storage_sets, 0, sizeof(slot->storage_sets));
 	if (!frame->uniform_count)
@@ -72,7 +73,9 @@ bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 
 bool vkx_bind_storage(vkx_t *s, vkx_slot_t *slot, VkPipelineLayout layout, uint32_t index, VkBuffer payload, VkBuffer records)
 {
-	VkDescriptorSet *set = &slot->storage_sets[index];
+	/* Only the fixed frame index stream is keyed by payload alone. */
+	VkDescriptorSet  current = VK_NULL_HANDLE;
+	VkDescriptorSet *set     = index == VRX_BUFFER_SLOTS ? &current : &slot->storage_sets[index];
 	if (!*set) {
 		if (!vkx_allocate_set(s, slot, s->storage, set))
 			return false;

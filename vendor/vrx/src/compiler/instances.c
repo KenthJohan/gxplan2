@@ -15,9 +15,9 @@ static void freeze_selections(const vrx_phase_plan_t *phase, vrx_upload_plan_t *
 	}
 }
 
-static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, size_t draws)
+static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, size_t draws, size_t generated)
 {
-	size_t             count               = plan->table_count ? w->schedule.count : 0;
+	size_t             count               = (plan->table_count || generated) ? w->schedule.count : 0;
 	vrx_array_result_t reserved_selections = vrx_array_reserve(plan->selections, &plan->selection_capacity, count, 0, sizeof(*plan->selections));
 	if (reserved_selections.error)
 		return false;
@@ -27,9 +27,9 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 		if (reserved_draws.error)
 			return false;
 		plan->draws = reserved_draws.data;
-		/* Every emitted indexed draw owns one table, even after splitting or
+		/* Every CPU indexed draw owns one table, even after splitting or
 		 * combining inputs. Only the remaining draws need inline models. */
-		size_t             arrays          = draws - plan->table_count;
+		size_t             arrays          = draws - plan->table_count - generated;
 		vrx_array_result_t reserved_models = vrx_array_reserve(plan->models, &plan->model_capacity, arrays, 0, sizeof(*plan->models));
 		if (reserved_models.error)
 			return false;
@@ -62,10 +62,14 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 					vrx_array_result_t a = vrx_array_grow(plan->indirect, &plan->indirect_capacity, plan->indirect_count, 8, sizeof(*plan->indirect));
 					if (a.error)
 						return false;
-					plan->indirect                = a.data;
-					vrx_indirect_source_t *source = plan->indirect + plan->indirect_count++;
-					*source                       = vrx_argument_input(packet)->resolved;
-					source->draw                  = plan->draw_count;
+					plan->indirect                     = a.data;
+					vrx_indirect_source_t      *source = plan->indirect + plan->indirect_count++;
+					const vrx_argument_input_t *arg    = vrx_argument_input(packet);
+					*source                            = (vrx_indirect_source_t){.arguments = arg->arguments, .draw = plan->draw_count};
+					if (packet->flags & VRX_PACKET_GENERATED)
+						source->records = arg->records;
+					else
+						source->source = arg->source;
 				}
 				plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};
 				if (packet->tag == VRX_ARRAY) {
@@ -87,12 +91,13 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
  * The request is both the destination assignment and the source mapping. */
 bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats)
 {
-	uint64_t tables = 0, bytes = 0, draws = 0;
+	uint64_t tables = 0, bytes = 0, draws = 0, generated = 0;
 	for (uint32_t i = 0; i < w->schedule.phase_count; ++i) {
 		const vrx_phase_plan_t *phase = w->phases + i;
 		stats->batches += phase->combined;
 		draws += phase->used;
 		tables += phase->tables;
+		generated += phase->generated;
 		bytes += phase->table_bytes;
 	}
 	if (draws > UINT32_MAX || bytes > UINT32_MAX)
@@ -102,7 +107,9 @@ bool vrx_allocate_tables(vrx_workspace_t *w, vrx_gring_allocator_t *ring, vrx_co
 	vrx_reservation_t base;
 	if (tables && !vrx_reserve_instances(ring, tables, bytes, &base))
 		return false;
-	if (!freeze_inputs(w, ring->uploads, draws))
+	if (generated)
+		w->schedule.single_indexed = false;
+	if (!freeze_inputs(w, ring->uploads, draws, generated))
 		return false;
 	if (!tables)
 		return true;

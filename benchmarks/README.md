@@ -25,6 +25,9 @@ bytes and copy counts independently.
 The [indexed indirect controls](external/README.md#indexed-indirect-controls)
 keep full uploads and visibility fixed across direct, instanced and
 indirect draws on VRX and the independent Vulkan reference.
+The [two-view comparison](../docs/benchmarks/visibility.md#reproduction)
+adds fixed-count GPU generation, separate post-completion audits, and
+a [runner](vrx/gpu/driven/visibility.py) for both orders and counter settings.
 
 ## CPU baseline
 

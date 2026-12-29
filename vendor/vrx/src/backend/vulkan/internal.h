@@ -46,7 +46,7 @@ typedef struct {
 	VkFence            fence;
 	vkx_buffer_t       staging, local, uniforms;
 	vkx_upload_stats_t uploads;
-	uint32_t           uniform_capacity, material_capacity, dispatch_capacity;
+	uint32_t           uniform_capacity, material_capacity, dispatch_capacity, generated_capacity;
 	VkDescriptorPool   descriptors;
 	VkDescriptorSet    storage_sets[VRX_BUFFER_SLOTS], uniform_set, *materials;
 } vkx_slot_t;

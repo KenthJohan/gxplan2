@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9.3 CPU-generated indirect draws**, independently reviewed 2026-12-29 at `76a9887`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.4 Compute visibility and argument generation**, verified 2026-12-29. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -153,12 +153,20 @@ lost 15–21% completed FPS for 2,001 mixed draws and 19–29% for 10k
 unique draws on RTX across both VRX backends and independent Vulkan
 with draw counters off. Filling 10k commands took 6–7 µs. Native VRX
 replay rose from 575 to 677 µs and GPU time from 201 to 246 µs. Extra
-transfers and driver costs remain coupled. One-draw gains varied. Test
-GPU visibility at fixed command count before attributing any gains to
-fewer calls. Keep full uploads and a CPU oracle. A transfer-backed
-argument needs its exact source, destination and group frozen through
-validation. GPU-written arguments will need independent bounds and
-post-completion checks.
+transfers and driver costs remain coupled. One-draw gains varied.
+Freeze transfer sources and destinations through validation. For GPU
+writes freeze the command, bounded record slice and candidate selection
+and audit the actual records after completion.
+
+**Use compute selectively for changing visibility.** At 10k candidates
+per view on RTX, [two populated frusta](benchmarks/visibility.md#results-at-fixed-command-count)
+gained 26–44% completed FPS against two CPU indirect calls with draw
+counters off. Host scans, table generation and validation fell. The
+GPU did more work and three slots retained another 1.03 MB of outputs.
+Sparse SDL lost up to 4.6% and sparse drained medians increased on both
+backends. Keep the CPU path for known ranges and sparse comparisons.
+The two-dispatch scan sums preceding block totals separately per block.
+Check scaling before using it as a large-scene control.
 
 **Measure the direct path after adding command variants.** Passing whole
 access records by value raised [fresh graph compile time](benchmarks/driven.md#implied-requirements-and-expansion-cost)
@@ -166,8 +174,13 @@ by 28–29% on 10k unique draws. Writing in place and sharing requirement
 inference recovered that cost. [Paired direct validation](benchmarks/driven.md#direct-costs-after-93)
 still took 5–10% longer with similar device time. Completed FPS fell in
 all eight 10k explicit Vulkan pairs and seven of eight 50k SDL pairs
-with competing simulation. Vary packet traversal and validation separately
-at fixed work before changing layout or selection.
+with competing simulation. A [second owner lookup caller](benchmarks/visibility.md#validation-regression-and-correction)
+moved the per-record check out of line under GCC 15.3. Separating owner
+resolution recovered most of the one-draw regression. At 50k unique
+inputs the [paired loss](benchmarks/visibility.md#direct-rendering-with-compute-disabled)
+with simulation disappeared in idle repeats, while Vulkan validation
+still cost more. Vary packet traversal and validation separately at
+fixed work before changing layout or selection.
 
 **Separate backend costs.** [Direct SDL](benchmarks/replay.md#direct-sdl-recording)
 explained most of the replay increase from 1k to 100k unique draws. At

@@ -54,6 +54,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 8D.3 | [Joined operation payloads](benchmarks/payloads.md) | Separate columns versus one union per declaration, device traversal, retained capacity and completed frame time |
 | 8D.4 | [Atomic reference counting](benchmarks/refcount.md) | Saturation, rollback, concurrent destruction, memory with two earlier readers and paired recording times |
 | 9 | [GPU-driven rendering](benchmarks/driven.md) | Resident tables, incremental transfers and [CPU-generated indirect draws](benchmarks/driven.md#cpu-generated-indirect-draws) |
+| 9.4 | [Compute visibility](benchmarks/visibility.md) | Two-view frustum culling, bounded indexed arguments, slot reuse and direct controls |
 | Follow-up | [Recording across windows](benchmarks/windows.md) | Per-window order and presentation, lifetime, single-target controls and five-path comparisons |
 
 ## Using saved samples

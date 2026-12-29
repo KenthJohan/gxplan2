@@ -495,6 +495,11 @@ static bool available(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buf
 	return descriptor_fits(r, slice, usage) && (slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(r->uploads, slot, slice));
 }
 
+bool vrx_registry_records(const vrx_snapshot_t *s, vrx_buffer_slice_t records)
+{
+	return !(records.byte_offset % 16) && available(s, records, VRX_BUFFER_STORAGE);
+}
+
 bool vrx_registry_binding(const vrx_snapshot_t *r, vrx_buffer_slice_t slice,
 uint32_t element_size, vrx_buffer_usage_t usage)
 {

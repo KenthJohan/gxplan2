@@ -333,9 +333,10 @@ flowchart TD
     Batch -->|Otherwise| Full[Check compatibility and plan individual or split draws]
     Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     Full --> JoinPlans
-    JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
+    JoinPlans --> Allocate[Reserve a CPU suffix only for host-generated tables]
     Allocate --> Snapshot[Save indexed selections, emitted geometry, array matrices and group counts]
-    Snapshot --> Instances[Gather into disjoint table ranges]
+    Snapshot -->|CPU| Instances[Gather into disjoint table ranges]
+    Snapshot -->|GPU| Copies
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
     PolicyT2 -->|Small| Inline[Encode once with checked growth]
@@ -364,7 +365,7 @@ flowchart TD
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
-| `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per indexed draw and fill disjoint records |
+| `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per CPU table and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
 | `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
@@ -378,7 +379,7 @@ Worker arena, repeated per draw
   16 B header   sequence:u32 depth:u32 group:u16 pipeline:u16 material:u16 tag:u8 flags:u8
   payload       indexed:64 B with optional 40 B argument selection, or array:120 B
   indexed       geometry:48 B | offset, bytes, count:u32 | owner:30 bits + flags:2 bits
-  arguments     version:u64 | relative offset:u32 + padding | resolved CPU source and GPU slice
+  arguments     version:u64 | argument slice | CPU offsets or generated records slice
 Compiler reference on x86-64
   16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
                 live key for state/depth, interval end and state proof in idle scratch
@@ -386,7 +387,7 @@ Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
   56 B per emitted graph draw   geometry | instance count | pipeline | material
-  24 B per indirect draw        argument slice | mapped source offset | draw ordinal
+  40 B per indirect draw        argument and record slices | CPU source offset | draw ordinal
   64 B per graph array draw     model matrix in emitted array order
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
@@ -397,8 +398,8 @@ Phase plan on x86-64
 pinned registry snapshot. The lower half addresses the original frame
 reservations. The compiler checks payload identity in global and local
 batch proofs. Each submission keeps the selected allocation alive.
-Vulkan caches the two storage descriptors per payload within a fenced
-slot. SDL binds the two allocations independently.
+Vulkan caches CPU table pairs by payload within a fenced slot. Each GPU
+record binding gets an independent descriptor pair. SDL binds the two allocations independently.
 
 **Scheduling.** After the producer join, seal packets and reservations. Check
 references in arena order against a pinned snapshot. [Graph compilation](../vendor/vrx/README.md#graph-compilation)
@@ -564,6 +565,13 @@ Submission verifies T2's effective address and reconstructs the draw from
 mapped words, including when a device copy separates source and output.
 An indirect command cannot be silently merged, split or replaced by a
 direct draw. Native replay consumes the validated buffer and offset.
+
+For [GPU-generated draws](../vendor/vrx/README.md#compute-generated-indexed-draws)
+the plan pairs the indirect command with its bounded record stream.
+The vertex shader consumes only the prefix selected by the instance count.
+Both reads constrain later writes. The compiler snapshots the candidate
+selection and generated bindings independently of the emitted commands.
+The device determines the actual count.
 
 SDL records separate copy, compute and render passes without destination
 cycling. Vulkan makes transfer writes visible to indirect command reads

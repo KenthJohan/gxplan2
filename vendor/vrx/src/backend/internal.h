@@ -8,7 +8,7 @@ typedef struct {
 	const vrx_t2cmd_list_t *list;
 	uint32_t                slot;
 	size_t                  uniform_count;
-	uint32_t                material_span, dispatches;
+	uint32_t                material_span, dispatches, generated_bindings;
 	uint64_t                compute[VRX_PIN_WORDS];
 	uint32_t                buffers;
 	uint32_t                writes[VRX_BUFFER_SLOTS];

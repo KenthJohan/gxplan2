@@ -22,6 +22,12 @@ Verified 2026-12-29 at `76a9887` with an [independent review and measurement che
 
 Required full uploads, independent validation before unmap and equivalent geometry, IDs, order, effects, images and buffer contents through retry and retirement. Frame-local graphs on SDL GPU and Vulkan fetch one indexed argument per call from an upload or a covering copy. Both compile modes passed including overwrites, invalid commands and sealed release. All 30 reference checks passed. At fixed visibility the 2,001 mixed and 10k unique draws lost 15–21% and 19–29% completed FPS against instancing with counters off. Keep direct instancing and the measured CPU indirect control. GPU generation, reusable indirect plans and multi-draw remain open. Track the [direct costs](docs/benchmarks/driven.md#direct-costs-after-93) in 9.6.
 
+## 9.4 Compute visibility and argument generation
+
+Verified 2026-12-29 against `a3c5b97` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/a3c5b97/TODO.md#94-compute-visibility-and-argument-generation)). [Contract](vendor/vrx/README.md#compute-generated-indexed-draws) · [Verification and measurements](docs/benchmarks/visibility.md) · [Raw evidence](docs/data/vrx-9/visibility/)
+
+Required two independently culled views on one reusable plan, fixed calls, bounded variable counts, observable overflow, stable IDs, order, effects, full images and defined buffer contents. SDL GPU and Vulkan matched CPU references across full, empty, partial and overflowing frames in every slot. Guarded reads prevented stale consumption through overwrites. Binding rejection, retry, failed waits and fence retirement passed. With full uploads and two populated batches, compute gained 26–44% completed FPS over CPU indirect without draw counters on RTX, at higher GPU time. Keep it optional. Sparse results varied and larger block counts need a different scaling test. The [direct validation costs](docs/benchmarks/visibility.md#direct-rendering-with-compute-disabled) remain open for 9.6. Desktop minimization timed out. Isolated virtual window checks passed.
+
 ## Proposed API for out-of-order recording across windows
 
 Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)

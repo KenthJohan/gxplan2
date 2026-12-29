@@ -72,7 +72,7 @@ typedef struct {
 } vrx_frozen_draw_t;
 
 typedef struct {
-	vrx_buffer_slice_t arguments;
+	vrx_buffer_slice_t arguments, records; /* Zero records for CPU-generated arguments. */
 	uint32_t           source, draw;
 } vrx_indirect_source_t;
 
@@ -215,35 +215,41 @@ static inline bool vrx_same_payload(uint32_t a, uint32_t b)
 	return !((a | b) & VRX_RESIDENT_OWNER) || a == b;
 }
 
-/* The index locates the candidate. A hit saves only layout and original
- * request resolution. Every address still has to start a complete record. */
+/* Resolve the whole typed owner. A generated draw authorizes this
+ * range once. Host records additionally validate each address below. */
+static inline bool vrx_resolve_owner(const vrx_upload_plan_t *plan, vrx_layout_t layout,
+uint32_t id, vrx_owner_cache_t *cache)
+{
+	if (id & VRX_RESIDENT_OWNER) {
+		uint32_t slot = id - VRX_RESIDENT_OWNER;
+		if (slot >= VRX_BUFFER_SLOTS)
+			return false;
+		const vrx_table_binding_t *t = &plan->tables[slot];
+		if (!t->handle.id || t->layout.id != layout.id || t->layout.stride != layout.stride || t->layout.alignment != layout.alignment)
+			return false;
+		*cache = (vrx_owner_cache_t){id, 0, t->count * layout.stride, cache->binding};
+	} else {
+		if (id - 1 >= plan->used.owners)
+			return false;
+		const vrx_instance_owner_t *owner  = plan->owners + (id - 1);
+		vrx_layout_t                actual = owner->layout;
+		if (actual.id != layout.id || actual.stride != layout.stride || actual.alignment != layout.alignment)
+			return false;
+		const vrx_upload_request_t *r = plan->requests + owner->request;
+		*cache                        = (vrx_owner_cache_t){id, r->destination_offset, r->destination_offset + r->bytes, cache->binding};
+	}
+	if (cache->binding.id && cache->binding.id != vrx_payload_buffer(plan, id).id) {
+		cache->id = 0;
+		return false;
+	}
+	return true;
+}
+
 static inline bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout,
 uint32_t id, uint32_t offset, vrx_owner_cache_t *cache)
 {
-	if (cache->id != id) {
-		if (id & VRX_RESIDENT_OWNER) {
-			uint32_t slot = id - VRX_RESIDENT_OWNER;
-			if (slot >= VRX_BUFFER_SLOTS)
-				return false;
-			const vrx_table_binding_t *t = &plan->tables[slot];
-			if (!t->handle.id || t->layout.id != layout.id || t->layout.stride != layout.stride || t->layout.alignment != layout.alignment)
-				return false;
-			*cache = (vrx_owner_cache_t){id, 0, t->count * layout.stride, cache->binding};
-		} else {
-			if (id - 1 >= plan->used.owners)
-				return false;
-			const vrx_instance_owner_t *owner  = plan->owners + (id - 1);
-			vrx_layout_t                actual = owner->layout;
-			if (actual.id != layout.id || actual.stride != layout.stride || actual.alignment != layout.alignment)
-				return false;
-			const vrx_upload_request_t *r = plan->requests + owner->request;
-			*cache                        = (vrx_owner_cache_t){id, r->destination_offset, r->destination_offset + r->bytes, cache->binding};
-		}
-		if (cache->binding.id && cache->binding.id != vrx_payload_buffer(plan, id).id) {
-			cache->id = 0;
-			return false;
-		}
-	}
+	if (cache->id != id && !vrx_resolve_owner(plan, layout, id, cache))
+		return false;
 	return offset >= cache->start && offset < cache->end && (offset - cache->start) % layout.stride == 0;
 }
 

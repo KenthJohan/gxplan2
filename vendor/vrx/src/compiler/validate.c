@@ -31,7 +31,9 @@ const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t coun
 		} else {
 			const vrx_indexed_packet_t *draw = vrx_payload(packet);
 
-			if ((packet->flags & VRX_PACKET_INDIRECT) && !vrx_registry_indirect(snapshot, vrx_argument_input(packet)->resolved.arguments))
+			if ((packet->flags & VRX_PACKET_INDIRECT) && !vrx_registry_indirect(snapshot, vrx_argument_input(packet)->arguments))
+				return packet;
+			if ((packet->flags & VRX_PACKET_GENERATED) && !vrx_registry_records(snapshot, vrx_argument_input(packet)->records))
 				return packet;
 			owners |= draw->instance_owner;
 			if (pipeline != packet->pipeline) {

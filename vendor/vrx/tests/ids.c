@@ -33,6 +33,7 @@ static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native
 #ifndef VRX_TEST_PLACEMENT
 #include "instance_images.h"
 #include "table_images.h"
+#include "visibility_images.h"
 #include "transient_images.h"
 #include "element_images.h"
 #include "temporal_images.h"
@@ -227,6 +228,8 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	instance_images(r, draw, device, target, download);
 	table_images(r, draw, device, target, download, mode, false);
 	table_images(r, draw, device, target, download, mode, true);
+	visibility_images(r, draw.material, device, target, download, false);
+	visibility_images(r, draw.material, device, target, download, true);
 #endif
 	assert(vrx_renderer_destroy(r));
 }

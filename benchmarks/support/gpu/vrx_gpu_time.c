@@ -18,7 +18,10 @@ static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 #error The timestamp test requires assertions
 #endif
 
-#ifdef VRX_BENCH_SPLIT
+#ifdef VRX_BENCH_VISIBILITY
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 4 };
+#elif defined(VRX_BENCH_SPLIT)
 enum { MAX_RECORDINGS = 4096,
 	QUERIES           = 3 };
 #elif defined(VRX_BENCH_STAGING)
@@ -360,6 +363,21 @@ static void copy_stamp(VkCommandBuffer cmd, unsigned offset)
 }
 #endif
 
+#ifdef VRX_BENCH_VISIBILITY
+static unsigned dispatches[MAX_RECORDINGS];
+
+static void VKAPI_CALL visibility_dispatch(VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t z)
+{
+	assert(cmd == active && !rendered[recordings]);
+	if (!dispatches[recordings]++) {
+		DEVICE_FN(CmdWriteTimestamp)
+		(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 3);
+	}
+	DEVICE_FN(CmdDispatch)
+	(cmd, x, y, z);
+}
+#endif
+
 static void mark_render(VkCommandBuffer cmd)
 {
 	assert(cmd == active);
@@ -470,6 +488,12 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		uint64_t before    = (uint64_t)(((middle - ticks[0]) & mask) * ns_per_tick);
 		uint64_t render_ns = (uint64_t)(((ticks[1] - middle) & mask) * ns_per_tick);
 		printf(" pre_ns=%" PRIu64 " render_ns=%" PRIu64, before, render_ns);
+#ifdef VRX_BENCH_VISIBILITY
+		uint64_t start = middle;
+		if (dispatches[i])
+			assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 3, 1, sizeof(start), &start, sizeof(start), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+		printf(" generation_ns=%" PRIu64 " dispatches=%u", (uint64_t)(((middle - start) & mask) * ns_per_tick), dispatches[i]);
+#endif
 #endif
 #ifdef VRX_BENCH_STAGING
 		printf(" gpu_copy_ns=%" PRIu64, copy_ns);
@@ -533,6 +557,9 @@ static PFN_vkVoidFunction intercept(const char *name)
 #endif
 	HOOK(BeginCommandBuffer, begin);
 	HOOK(CmdCopyBuffer, copy_buffer);
+#ifdef VRX_BENCH_VISIBILITY
+	HOOK(CmdDispatch, visibility_dispatch);
+#endif
 	HOOK(CmdBeginRenderPass, render);
 	HOOK(CmdBeginRendering, dynamic_render);
 #ifdef VRX_BENCH_EFFECT

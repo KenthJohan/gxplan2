@@ -1,0 +1,89 @@
+9.4 measured 2026-12-29 against a3c5b97fff6ec948a450133cfc74490892fb86dc
+Linux 7.3.0-23-generic x86_64 GNU/Linux
+Model name:                              AMD Ryzen 7 7800X3D 8-Core Processor
+cc (Ubuntu 15.3.0-4ubuntu1) 15.3.0
+Ubuntu clang version 19.1.7 (20ubuntu8)
+3.5.0
+1.4.357
+shaderc 2026.3-1
+spirv-tools
+NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.73.04  Release Build  (dvs-builder@U22-I3-C08-04-1)  Sat Nov 14 00:32:02 UTC 2026
+Flecs distribution
+98cec3e472e3e262a3391cd7297cbfbc1b45629e3f49186cc2b7ffcbd95f9335  flecs.c
+Earlier attempts and recovery
+Sandbox Bake install could not update ~/bake3. Host rebuilds passed.
+Corrected formatting, mypy path, Clang executable, Doxygen anchor and the mixed test oracle (B is the upper half).
+Stopped the initial scale queue before execution to correct the repeated-instance validation regression.
+Desktop window test (exit 134), followed by successful Xvfb/JWM/lavapipe in checks.log.gz
++ bash vendor/vrx/tests/run.sh --windows
+SDL reference passed B30 A20 B10 A10 B20, full window references, minimize, resize, release, recreate and failure recovery
+windows: tests/windows.c:97: minimize: Assertion `SDL_GetTicks() < deadline' failed.
+vendor/vrx/tests/run.sh: line 8: 178025 Aborted                    (core dumped) VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1
+     178026 Done                       | tee "$build/validation.log"
+Verified exit statuses
+baseline 0
+external 0
+core 0
+graphs 0
+threads 0
+visibility 0
+suite 0
+shared 0
+after 0
+audit93 0
+paired 0
+mixed2 0
+selectedbuild 0
+resolution 0
+selectedlight 0
+selectedaudit 0
+results-build 0
+results 0
+nocounter-build 0
+nocounter 0
+cpupairs 0
+finalgpu 0
+virtual 0
+sharedfinal 0
+pairsfinal 0
+core-final 0
+graphs-final 0
+threads-final 0
+scale-final 0
+idle 0
+style 0
+diagrams 0
+recalculated 0
+Build identities and validation call sites
+bbde0a90d56e1867fade3a51c4b3b364cdbffb5a24d13c20897c13cd69756d55  previous/compare
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  previous/simulation
+bdea6a99735d58a62908a4e8672e2cd987577f5e11a9992a3742de9c1b845217  previous/timing.so
+fc52afe557b1bb1f5d5b6a5b5a7980fc1c4b29a82abc87415070d764a4805c13  previous/audit/timing.so
+125048feeaffe8c862866f69b0bf623831f0f68d1a6de0260f72ea8147a9f6f7  previous/light/timing.so
+fc2841cccc3c7563df602f85226e82ceb200a7cfb047614cb69572f40a29a2b1  current/compare
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  current/simulation
+bdea6a99735d58a62908a4e8672e2cd987577f5e11a9992a3742de9c1b845217  current/timing.so
+fc52afe557b1bb1f5d5b6a5b5a7980fc1c4b29a82abc87415070d764a4805c13  current/audit/timing.so
+125048feeaffe8c862866f69b0bf623831f0f68d1a6de0260f72ea8147a9f6f7  current/light/timing.so
+   55d56:	e8 95 e7 ff ff       	call   544f0 <vrx_instance_range>
+   56493:	e8 58 e0 ff ff       	call   544f0 <vrx_instance_range>
+772577acd52873ad30bdbb90207bc4453e009c534b07dad806e9d1d5e58eaee3  selected/compare
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  selected/simulation
+40ca342ba93a13c24bcb6b2fcb2b71bf5dbdfecd71c36dd163dcf0fd9b84975a  selected/timing.so
+0fc19e88dc111c8f8236a85f73572e239372ad8df4748fc7aee7a31561729606  selected/audit/timing.so
+89b8c06f696c6507e13b5e17407c1bbbc07ec2f630fc32b50c1db4a431386807  selected/light/timing.so
+   55cf3:	e8 e8 e7 ff ff       	call   544e0 <vrx_resolve_owner>
+   56464:	e8 77 e0 ff ff       	call   544e0 <vrx_resolve_owner>
+73e0724a5fbc4936247618969f0e9db57386e6db6e5a2c520bf7ab6796333af4  selected/affine_vert.h
+4912c698b2cf2709981c69f129365613fd31bd97f61f03b735d97fd3ca0ecf0e  selected/bgfx_fragment.h
+c0c982928a6f03217ffc3f171d7c0145429799b5dc87f332d3d8c1bafa7a5df8  selected/bgfx_vertex.h
+63ba780f1e52ae649e3472fec77285bd2ab8b3dbe61d36f3c457d617b0f9c622  selected/native_vert.h
+51a1e2d8e3e4b149cceed584ca4bcc194853f35c398f5872a1db6e7081244024  selected/push_vert.h
+dc2c3fced5544f18ca03d48ed632ec63378c83d2860be6c811f4f56c4beb34ef  results-bin/visibility
+afd2b1a47c05ec000b5119a284fc602a0d4d6a02481525ea21cee218a3c9e9a7  results-bin/timing.so
+4fce86cc10c5685f89112124c0fb37671f3f435b1d2ff59853a3a813d0e3ed1d  results-bin/compact_spv.h
+2207b1246398a412cb57f535c1182289b5dfef2900a5bfda502abbd54ca670ac  results-bin/fragment_spv.h
+c597f688c2e6c626eb24449a0ec9c5883f369d9103a78eaff5310208511f7e99  results-bin/visibility_spv.h
+64ff9aa10ffcab95ba0e1609f4e1854817819df7432cb856a6dc7b8fd72d9d3a  results-bin/visibility_vert.h
+dc2c3fced5544f18ca03d48ed632ec63378c83d2860be6c811f4f56c4beb34ef  nocounter-bin/visibility
+7b2e02c274d7c78f9281af2144adc3a3e80ad3ad96670b42a7ed2a5e953c8bcf  nocounter-bin/timing.so

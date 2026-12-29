@@ -70,9 +70,12 @@ static bool capture(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 	}
 	for (uint32_t i = 0; i < d->work_count; ++i) {
 		vrx_work_t *w = work + i;
-		if (w->access_count > p->max_operands)
-			p->max_operands = w->access_count;
-		if (w->dispatch || w->prefix || w->scratch_bytes || w->scratch_alignment ||
+		if (w->prefix && (w->access_count != 1 || !w->prefix->index_count || !(w->prefix = COPY(w->prefix, 1))))
+			return vrx_logical_fail("expected one input for indexed prefix", w, 0, NULL, 0);
+		uint32_t operands = w->access_count + (w->prefix ? 3 : 0);
+		if (operands > p->max_operands)
+			p->max_operands = operands;
+		if (w->dispatch || w->scratch_bytes || w->scratch_alignment ||
 		    (w->render && (w->render->draws || w->render->draw_count || w->render->attachment_count != 1)))
 			return vrx_logical_fail("invalid plan operation", w, 0, NULL, 0);
 		if (w->name && !(w->name = COPY(w->name, strlen(w->name) + 1)))
@@ -137,7 +140,7 @@ static bool synchronization(const vrx_execution_plan_t *p, vrx_plan_schedule_t *
 		stages_t               *scope = stages + (group - p->logical->groups);
 		for (size_t j = 0; j < group->access_count; ++j) {
 			const vrx_access_t *a = group->accesses + j;
-			if (a->intent == VRX_READ)
+			if (a->intent == VRX_READ || a->intent == VRX_READ_PREFIX)
 				scope->reads |= 1u << a->stage;
 			else
 				scope->writes |= 1u << a->stage;
@@ -344,7 +347,7 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vr
 {
 	if (!capture(p, d))
 		return false;
-	p->logical = vrx_logical_build(&p->desc);
+	p->logical = vrx_expand_plan(&p->desc, p->definition.choices, d->choice_count);
 	p->rules   = calloc(d->version_count, sizeof(*p->rules));
 	if (d->version_count && !p->rules)
 		return exhausted();

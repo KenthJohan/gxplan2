@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9.4 Compute visibility and argument generation](#94-compute-visibility-and-argument-generation).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9.5 Multi-draw indirect, GPU counts and occlusion](#95-multi-draw-indirect-gpu-counts-and-occlusion).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -24,19 +24,11 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 **Verified [9.3 CPU-generated indirect draws](TODO-DONE.md#93-cpu-generated-indirect-draws).**
 
-### 9.4 Compute visibility and argument generation
-
-Requires [9.3](TODO-DONE.md#93-cpu-generated-indirect-draws). Start with frustum culling and a fixed number of indirect commands. Vary the visible instance count on one reused plan.
-
-- [ ] Keep [instanced and CPU indirect controls](docs/benchmarks/driven.md#final-indirect-comparison) with full input uploads. Match visibility and order. Compare equal command counts when every batch is populated. Report how empty batches suppress work and affect the counts relative to the 9.3 CPU path, which requires positive instance counts. Isolate multi-draw in 9.5.
-- [ ] Extend [bounded output analysis](vendor/vrx/tests/support/variable_work.h) to execution. Bind visibility, instance-index, draw-parameter and argument buffers per frame. Compile compute writes, indirect fetches, shader reads and later overwrites into the live schedule. Check actual backend synchronization and fence retirement.
-- [ ] Match [CPU visibility](docs/benchmarks/flecs.md#visibility-and-reuse) per view and the CPU-generated arguments from 9.3. Validate bindings and bounds before replay. Audit generated records after completion outside timing. Exercise full, empty, partial and overflowing outputs in succession through slot reuse.
-
-**Done when** counts clamp to capacity, overflow remains observable, no reader consumes stale records and visible IDs, order, effects and images match the bounded reference without rebuilding the plan.
+**Verified [9.4 Compute visibility and argument generation](TODO-DONE.md#94-compute-visibility-and-argument-generation).**
 
 ### 9.5 Multi-draw indirect, GPU counts and occlusion
 
-Requires 9.4.
+Requires [9.4](TODO-DONE.md#94-compute-visibility-and-argument-generation).
 
 - [ ] Extend direct Vulkan and VRX with supported [multi-draw indirect](docs/research.md#gpu-generated-work) and GPU-supplied draw counts. Vary draw counts on one plan. Compare single draws, fixed command counts and device counts at equal visibility. Repeat the bounded output and overwrite checks at device limits.
 - [ ] Evaluate occlusion separately against frustum culling with identical cameras and scenes. Verify full images and required effects against a reference with culling disabled. Isolate bindless resources and meshlets in separate comparisons.

@@ -150,6 +150,16 @@ static bool render(const vrx_read_index_t *index, const vrx_access_t *declared, 
 		if (packet->tag == VRX_INDEXED) {
 			const vrx_indexed_packet_t *draw    = vrx_payload(packet);
 			vrx_buffer_slice_t          records = {in->instance_buffer, draw->instance_offset, draw->instance_bytes};
+			if (packet->flags & VRX_PACKET_GENERATED) {
+				const vrx_argument_input_t *arg = vrx_argument_input(packet);
+				if (!permitted(index, declared, w, arg->version, VRX_ACCESS_INDIRECT, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = arg->arguments}))
+					return false;
+				uint32_t i = 0;
+				while (i < w->access_count && !(w->accesses[i].intent == VRX_READ_PREFIX && w->accesses[i].count == arg->version))
+					++i;
+				if (i == w->access_count)
+					return vrx_logical_fail("missing guarded index read", w, arg->version, NULL, 0);
+			}
 			if (!permitted(index, declared, w, in->mesh.indices, VRX_ACCESS_INDEX, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = g->indices}) ||
 			    !permitted(index, declared, w, in->instances, VRX_ACCESS_STORAGE, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = records}))
 				return false;
@@ -176,10 +186,19 @@ bool vrx_instantiate(const vrx_recording_t *r, const vrx_snapshot_t *snapshot)
 	 * the draw list into the dependency builder or modify the plan. */
 	vrx_access_t *uses = s->operands;
 	for (uint32_t i = 0; i < p->desc.work_count; ++i) {
-		vrx_work_group_t group = p->logical->groups[i];
-		vrx_work_t       w     = *group.work;
+		vrx_work_group_t    group    = p->logical->groups[i];
+		vrx_work_t          w        = *group.work;
+		const vrx_access_t *declared = w.accesses;
+		if (w.prefix)
+			w.access_count = group.access_count;
 		for (uint32_t j = 0; j < w.access_count; ++j) {
-			uses[j] = w.accesses[j];
+			/* The three derived writes always cover whole fixed versions. */
+			if (j < group.work->access_count)
+				uses[j] = declared[j];
+			else {
+				uses[j]       = group.accesses[j];
+				uses[j].range = (vrx_region_t){0};
+			}
 			if (!operand(p, s, &w, uses + j))
 				return false;
 			vrx_access_t a = uses[j];

@@ -399,8 +399,9 @@ Shader behavior is a caller contract.
 Each access specifies a stage, role and read or write intent. Separate
 the old-version read from the new-version write for read-modify-write.
 A potential write establishes no valid bytes. A complete write guarantees
-the declared range. A compute prefix output guarantees two distinct
-32-bit words even on empty input. Count is min(requested, capacity).
+the declared range. A compute prefix output guarantees a count and a
+distinct overflow flag even on empty input. For an indexed prefix, write
+the entire command containing that count. Count is min(requested, capacity).
 Overflow is one exactly when requested exceeds capacity and is an
 observable result. Declare a readback or export root for the flag.
 Only the first count records are valid. No reader may
@@ -518,7 +519,8 @@ the vertex stride or index width for geometry, and the pipeline layout
 for vertex-stage instance reads. Raw copy and compute buffers may omit the
 rule when their lengths are fixed. Use fragment-stage sampled reads for
 borrowed image subresources. Render storage writes, explicit scratch,
-indirect commands in reusable plans and bounded compute outputs remain analysis-only.
+device draw counts and standalone count words remain analysis-only.
+Plans support indexed prefixes as described under Compute-generated indexed draws.
 Copy and compute operands use word-aligned byte ranges. Export and readback
 roots for execution select produced versions.
 
@@ -841,8 +843,8 @@ Set 2 binding 0 is a std140 block of two uvec4 values giving absolute
 offsets and lengths in 32-bit words in binding order. Access only those
 words. Each slice must be four-byte aligned, backed and within the useful
 producer ranges for frame storage. Imported buffers need the declared
-native usages. Bounded outputs, indirect dispatch, images and scratch
-remain analysis-only.
+native usages. For a bounded dispatch follow the indexed prefix contract below.
+Indirect dispatch, images and scratch remain analysis-only.
 
 Keep compute pipelines live until compilation pins them. The compiler
 freezes one sequence of render groups, dispatches and copy requests
@@ -1110,7 +1112,37 @@ checks the actual address and all five mapped words against the expected
 draw and its bindings before unmap, including on sealed retry. Copies
 must cover the entire record in one region directly from a named frame
 storage upload. The normal fence owns all actual buffers. No CPU readback
-is needed to submit. Explicit frames and reusable plans keep direct draws.
+is needed to submit. Explicit frames keep direct draws.
+
+## Compute-generated indexed draws
+
+An execution plan can declare one indexed command per bounded compute
+producer. Set the prefix's positive `index_count`, whole typed `instances`
+version, capacity and 16-byte stride. The `count` version holds one complete
+20-byte indexed argument. Its second word guards the records. The compute
+bindings after exactly one read input are the command, overflow word and index
+records in that order. Supply distinct writable buffers and fixed output
+sizes. Include overflow in every root choice. Bind the input, outputs and
+dispatch per frame. Use compute plus indirect usage for the command and
+compute plus graphics storage for the 16-byte aligned records.
+
+Declare whole indirect and guarded vertex storage reads of the corresponding
+command and records. Select that command at relative offset zero on a
+non-batchable draw of the whole named payload. Set `instance_range` to
+zero for that whole version. The selected index count
+must match. The capacity fits both the candidate range and device limit.
+The compiler freezes the bound ranges and payload selection. Submission
+checks these and the scheduled dispatch before unmap. Counts reported
+by compilation are upper bounds. One call still executes at zero visibility.
+
+As with other compute pipelines the application guarantees shader semantics.
+Write all five words and overflow on every invocation of the operation,
+including empty results. Keep slice-relative geometry and zero base values.
+Emit only the first min(visible, capacity) selections in required order with
+absolute payload offsets, logical sequence and local IDs or zero according
+to the pipeline, and a zero reserved word. Do not fetch the unused tail.
+Verify device contents after completion. No GPU words are mapped at submit.
+Keep allocations alive until the last reader or writer retires.
 
 ## Incremental GPU table updates
 
@@ -1197,7 +1229,7 @@ First vertex, base vertex and first instance are zero. Vertex IDs are
 relative to the bound vertex slice. Index values are local to it. No current flag permits a base vertex,
 first vertex or first instance that changes shader-visible IDs. The batching
 permission below covers record-preserving splits and combinations only.
-Counts and instance counts must be positive. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
+Recorded counts and capacities must be positive. A generated instance count may be zero. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
 
 Set `instances` to a buffer slice within one current instance reservation.
 Copy its one-based `instance_owner` unchanged even for a subrange.
@@ -1506,6 +1538,10 @@ pinned payload bindings, and exercises failed waits and skipped writes.
 The [indirect cases](tests/support/table_images.h) compare uploaded and
 copied arguments, logical IDs, direct and indirect commands, and full
 images. They check rejection while mapped and read back a later overwrite.
+The [visibility cases](tests/support/visibility_images.h) run two frusta
+through one plan with distinct or overwritten outputs. They compare
+stable IDs, every defined output word and full images against CPU controls,
+including empty draws and overflow through all three frame slots.
 
 Run `bash vendor/vrx/tests/run.sh --windows` to compare complete presented
 images on SDL GPU and Vulkan in both compile modes. The [window test](tests/windows.c)

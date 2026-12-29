@@ -138,6 +138,7 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 	uint32_t                     offset     = 0;
 	const vrx_t2cmd_list_t      *list       = frame->list;
 	bool                         copied     = false;
+	vrx_buffer_handle_t          payload    = {0};
 	slot->uploads                           = (vkx_upload_stats_t){0};
 	for (size_t cursor = 0; cursor < list->head;) {
 		const uint8_t *data = list->buffer + cursor;
@@ -234,9 +235,13 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 		case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
 			vrx_t2cmd_bind_storage_t bind;
 			memcpy(&bind, data, sizeof(bind));
-			/* Index records are frame-local even with a resident payload. */
-			if (!bind.slot && !vkx_bind_storage(s, slot, layout, bind.buffer.id & 255u, buffer(b, bind.buffer), buffer(b, b->ring.uploads->buffers[VRX_FRAME_STORAGE])))
-				return false;
+			if (!bind.slot)
+				payload = bind.buffer;
+			else {
+				uint32_t key = bind.buffer.id == b->ring.uploads->buffers[VRX_FRAME_STORAGE].id ? payload.id & 255u : VRX_BUFFER_SLOTS;
+				if (!vkx_bind_storage(s, slot, layout, key, buffer(b, payload), buffer(b, bind.buffer)))
+					return false;
+			}
 			break;
 		}
 		case VRX_T2OP_BIND_VERTEX_BUFFER:
