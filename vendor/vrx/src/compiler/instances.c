@@ -164,7 +164,9 @@ static bool fill(const vrx_phase_plan_t *phase, const vrx_gring_allocator_t *rin
 			uint32_t                    count  = draw->instance_count - local;
 			if (count > remaining)
 				count = remaining;
-			uint32_t stride = ring->uploads->owners[draw->instance_owner - 1].layout.stride;
+			uint32_t stride = draw->instance_owner & VRX_RESIDENT_OWNER ?
+			                  ring->uploads->tables[draw->instance_owner - VRX_RESIDENT_OWNER].layout.stride :
+			                  ring->uploads->owners[draw->instance_owner - 1].layout.stride;
 			for (uint32_t k = 0; k < count; ++k) {
 				vrx_instance_record_t record = {.byte_offset = draw->instance_offset + (local + k) * stride};
 				if (draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS) {

@@ -14,8 +14,8 @@ typedef struct {
 	uint8_t  tag, flags;
 } vrx_packet_t;
 
-/* The encoder authenticates the only legal storage handle before dropping
- * it. All other slices retain their complete generational identity. */
+/* Explicit recording authenticates frame storage. Graph joins can also
+ * select a pinned typed table by its owner ID. */
 typedef struct {
 	vrx_geometry_t geometry;
 	uint32_t       instance_offset, instance_bytes, instance_count;

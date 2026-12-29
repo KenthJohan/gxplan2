@@ -4,6 +4,12 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9.1 Persistent GPU tables and resident instance addressing
+
+Verified 2026-12-29 following `537d503` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#91-persistent-gpu-tables-and-resident-instance-addressing)). [Contracts](vendor/vrx/README.md#resident-gpu-tables) · [Verification and measurements](docs/benchmarks/driven.md#resident-tables) · [Evidence](docs/data/vrx-9/tables/)
+
+Required versioned GPU tables and independently validated direct and instanced payload selection with the same IDs, ordering, effects, full images and records as frame repacking. Both modes and both RTX backends passed through three slots, cancellation, release during sealed retry, replacement, acquisition skips and failed waits. Stale occupants and binding swaps were rejected. Layouts are application-defined. Retaining three 100k-transform copies cost 20.4 MB and 4.2–5.8 ms of setup. Static reuse reached about 2,600 FPS versus 1,600 repacked and 1,370 for full uploads with one draw. Keep the direct path. Check the observed validation cost with paired builds. Incremental uploads and indirect work remain separate.
+
 ## Proposed API for out-of-order recording across windows
 
 Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)

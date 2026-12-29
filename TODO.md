@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9.1 Persistent GPU tables and resident instance addressing](#91-persistent-gpu-tables-and-resident-instance-addressing).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9.2 Incremental GPU table updates](#92-incremental-gpu-table-updates).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -18,12 +18,7 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 **Done when** 9.1–9.6 and the [shared checks](#implementation-and-verification-checklist) pass. Generated work must match the reference scenes. Adopt a strategy for a given device and workload only when it repeatedly reduces completed frame time enough to justify CPU, memory and latency costs. Document measured deferrals and unsupported cases separately. Keep the best verified compute and indirect controls for 9A, 10 and 11.
 
-### 9.1 Persistent GPU tables and resident instance addressing
-
-- [ ] Define geometry, material, object and transform table layouts, occupant generations and versioned reads. Keep visibility and ordering per view. Let direct indexed draws select resident payloads while preserving [ownership checks for frame uploads](vendor/vrx/README.md#draw-contract). Start with full table uploads.
-- [ ] Freeze the selected bindings, layouts and ranges independently of T2. Reject stale generations and substituted bindings before unmap. Exercise sealed retries, cancellation, skipped frames, replacement with earlier readers in flight and failed fence waits. Retire each allocation after its last use.
-
-**Done when** direct and instanced draws match full frame repacking for shader-visible IDs, order, effects, selected records and full images across all three slots on both backends in both compile modes. Record setup cost, retained bytes and steady frame time. Leave incremental updates and indirect draws to later subsections.
+**Verified [9.1 Persistent GPU tables and resident instance addressing](TODO-DONE.md#91-persistent-gpu-tables-and-resident-instance-addressing).**
 
 ### 9.2 Incremental GPU table updates
 

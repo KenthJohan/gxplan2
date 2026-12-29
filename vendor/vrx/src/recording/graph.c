@@ -143,6 +143,16 @@ bool vrx_graph_buffer(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_slice_t s
 	return resident(active(e), id, slice, origin, (vrx_allocation_t){VRX_ALLOC_STORAGE, slice.byte_size, {0, 1, 1}});
 }
 
+bool vrx_graph_table(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_handle_t table, vrx_origin_t origin)
+{
+	vrx_worker_t              *w = active(e);
+	const vrx_table_binding_t *t = w ? vrx_registry_table(w->owner->resources, table, false) : NULL;
+	if (!t)
+		return reject_input("invalid resident table", id);
+	return resident(w, id, (vrx_buffer_slice_t){table, 0, t->layout.stride * t->count}, origin,
+	(vrx_allocation_t){VRX_ALLOC_INSTANCE, t->count, t->layout});
+}
+
 bool vrx_graph_vertices(vrx_encoder_t e, vrx_version_id_t id, const vrx_vertex_range_t *v)
 {
 	if (!v || !v->stride || !v->count || v->count > UINT32_MAX / v->stride)
@@ -357,6 +367,7 @@ bool vrx_graph_draw_indexed(vrx_encoder_t e, const vrx_graph_indexed_t *d)
 	in->vertices              = d->vertex_range;
 	in->indices               = d->index_range;
 	in->records               = d->instance_range;
+	in->generation            = d->generation;
 	vrx_indexed_packet_t *out = (void *)(in->packet + 1);
 	out->flags                = d->flags;
 	return true;
@@ -466,7 +477,14 @@ static bool resolve_draw(const join_t *j, vrx_draw_input_t *d, const vrx_device_
 		draw->instance_count       = selected.byte_size / a->array.layout.stride;
 		draw->instance_offset      = selected.byte_offset;
 		draw->instance_bytes       = selected.byte_size;
-		draw->instance_owner       = a->owner;
+		if (a->owner & VRX_RESIDENT_OWNER) {
+			const vrx_table_binding_t *t = &j->r->ring->uploads->tables[a->owner - VRX_RESIDENT_OWNER];
+			for (uint32_t n = 0; n < draw->instance_count; n++)
+				if (!d->generation || t->generations[d->records.first + n] != d->generation)
+					return vrx_logical_fail("stale table occupant", w, d->instances, NULL, 0);
+		} else if (d->generation)
+			return vrx_logical_fail("unexpected frame occupant", w, d->instances, NULL, 0);
+		draw->instance_owner = a->owner;
 	} else {
 		g.count                                 = g.vertices.byte_size / g.vertex_stride;
 		((vrx_gcmd_array_t *)(p + 1))->geometry = g;
@@ -613,6 +631,14 @@ static bool publish(join_t *j, uint32_t k, vrx_input_t *in)
 		in->extent = v->extent;
 	} else
 		*v = (vrx_version_t){.id = in->id, .extent = in->extent, .origin = in->origin, .previous = in->previous};
+	if (in->array.kind == VRX_ALLOC_INSTANCE && in->origin != VRX_HOST_WRITE) {
+		const vrx_table_binding_t *t = vrx_registry_table(j->r->resources, in->extent.buffer.buffer, true);
+		if (!t)
+			return vrx_logical_fail("unavailable resident table", NULL, in->id, NULL, 0);
+		uint32_t slot                     = t->handle.id & 255u;
+		j->r->ring->uploads->tables[slot] = *t;
+		in->owner                         = VRX_RESIDENT_OWNER | slot;
+	}
 	if (!in->previous)
 		j->arrays[k] = in;
 	return true;

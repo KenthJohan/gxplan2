@@ -14,6 +14,12 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 | `support/` | Vulkan measurement layer, shared grid, simulation and shaders |
 | `tools/` | Sample checks and summaries |
 
+## GPU-driven rendering
+
+Use the [matched table controls](../docs/benchmarks/driven.md#reproduction).
+The [runner](vrx/gpu/driven/run.py) separates image and buffer inspection
+from CPU and GPU timing.
+
 ## CPU baseline
 
 ```sh

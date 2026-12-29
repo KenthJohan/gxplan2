@@ -224,7 +224,7 @@ static inline __attribute__((always_inline)) bool record_indexed(vrx_encoder_t e
 		draw_error = "Missing VRX draw payload";
 		return false;
 	}
-	if (cmd->instance_owner >= (1u << 30) || (cmd->flags & ~(VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS))) {
+	if (cmd->instance_owner >= VRX_RESIDENT_OWNER || (cmd->flags & ~(VRX_GCMD_INDEXED_BATCHABLE | VRX_GCMD_INDEXED_LOGICAL_IDS))) {
 		draw_error = "Invalid VRX instance owner or indexed flags";
 		return false;
 	}

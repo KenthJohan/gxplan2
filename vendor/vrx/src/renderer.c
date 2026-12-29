@@ -170,6 +170,23 @@ bool vrx_renderer_buffer(vrx_renderer_t *r, const vrx_buffer_desc_t *desc, const
 	return true;
 }
 
+bool vrx_renderer_table(vrx_renderer_t *r, const vrx_table_desc_t *d, const void *data, vrx_buffer_handle_t *out)
+{
+	if (!d || !out || !d->count || !d->generations || !d->layout.id || !vrx_pipeline_layout(d->layout) ||
+	    d->layout.stride % 4 || d->count > UINT32_MAX / d->layout.stride)
+		return false;
+	vrx_buffer_desc_t   desc = {d->count * d->layout.stride, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, "Resident table"};
+	vrx_buffer_handle_t h;
+	if (!vrx_renderer_buffer(r, &desc, data, &h))
+		return false;
+	if (!vrx_registry_set_table(r->backend.resources, h, d->layout, d->count, d->generations)) {
+		vrx_renderer_release_buffer(r, h);
+		return false;
+	}
+	*out = h;
+	return true;
+}
+
 static bool begin(vrx_renderer_t *r)
 {
 	if (!vrx_backend_begin(&r->backend))

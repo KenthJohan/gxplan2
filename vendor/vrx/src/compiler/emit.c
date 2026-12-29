@@ -144,9 +144,12 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 		++out->buffer_changes;
 	}
 	if (indexed) {
-		if (!old) {
+		const vrx_indexed_packet_t *input = vrx_payload(packet);
+		const vrx_indexed_packet_t *prior = old ? vrx_payload(state->packet) : NULL;
+		if (!prior || !vrx_same_payload(prior->instance_owner, input->instance_owner)) {
+			vrx_buffer_handle_t      payload  = vrx_payload_buffer(snapshot->uploads, input->instance_owner);
 			vrx_buffer_handle_t      storage  = snapshot->uploads->buffers[VRX_FRAME_STORAGE];
-			vrx_t2cmd_bind_storage_t tables[] = {{VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, storage}, {VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}};
+			vrx_t2cmd_bind_storage_t tables[] = {{VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, payload}, {VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}};
 			if (!emit(out, tables, sizeof(tables)))
 				return false;
 			out->buffer_changes += 2;

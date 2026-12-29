@@ -10,7 +10,7 @@ static bool compatible(const vrx_entry_t *first, const vrx_entry_t *next)
 	    a->pipeline != b->pipeline || a->material != b->material)
 		return false;
 	const vrx_indexed_packet_t *x = vrx_payload(a), *y = vrx_payload(b);
-	return x->flags == y->flags && vrx_divisible(b, y) && vrx_same_geometry(&x->geometry, &y->geometry);
+	return vrx_same_payload(x->instance_owner, y->instance_owner) && x->flags == y->flags && vrx_divisible(b, y) && vrx_same_geometry(&x->geometry, &y->geometry);
 }
 
 static bool append(vrx_phase_plan_t *phase, vrx_batch_t batch)

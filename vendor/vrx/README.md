@@ -1081,6 +1081,48 @@ These are tuning choices for
 the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Use the
 serial call if pool latency or contention makes those choices unsuitable.
 
+## Resident GPU tables
+
+A table is a persistent storage allocation with one immutable application
+layout and one copied uint32 occupant generation per record. Zero denotes a
+vacancy. Use separate tables for independent revisions. Geometry records
+select packed vertex and index ranges, materials select pipeline and sampled
+bindings, objects name geometry, material and transform occupants, and
+transforms can be column-major mat4 values. Applications choose layout IDs
+and strides. References are slots and generations within a table. Geometry
+still uses vertex and index bindings and materials use native registrations.
+
+One portable layout convention for packed scenes follows. Fields are
+32-bit words. Store keys as slot followed by generation. Readers must
+resolve keys against the same published revision before issuing work.
+
+| Table | Stride | Fields in order |
+|---|---:|---|
+| Geometry | 16 | First vertex, vertex count, first index, index count |
+| Material | 16 | Pipeline key, material binding key |
+| Object | 32 | Geometry key, material key, transform key, flags, zero |
+| Transform | 64 | Four columns of four floats |
+
+
+Create with `vrx_renderer_table` between frames. Initial data covers every
+record. With no data, produce all selected bytes before reading. Name the
+allocation with `vrx_graph_table` as initialized or produced. Use
+`vrx_graph_replace` for subsequent versions. Each indexed selection from
+that table supplies a nonzero `generation` shared by the selected run.
+Split runs at changes of occupant generation. A different occupant requires
+a new generation and publication. Releasing the buffer retires its metadata
+and device allocation together after the last submission fence. CPU
+element descriptions are independent and optional.
+
+The join verifies occupant generations and the pipeline layout even for
+dead draws. Slot 0 addresses the selected payload allocation from byte
+zero. Slot 1 addresses the per-view ordered records in frame storage.
+Batches require identical payload backing. Submission compares the actual
+payload binding and each offset with the frozen typed selection before
+unmapping. Frame allocations keep their original reservation proofs.
+Cancellation drops pins, sealed retries keep them, and a skipped graph
+publishes no writes.
+
 ## Draw contract
 
 Both draw payloads carry a `vrx_geometry_t` by value. Each buffer slice
@@ -1143,7 +1185,7 @@ and bound pipeline while the writer mapping is still live.
 
 Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
-slot 0. Indexed shaders bind frame storage in vertex slots 0 (application payloads) and 1
+slot 0. Indexed shaders bind storage in vertex slots 0 (frame or resident application payloads) and 1
 (instance records). Vertex uniform 0 supplies the uint32 base record. Fetch
 record `base + gl_InstanceIndex`. Each record has four uint32 words.
 
@@ -1397,6 +1439,9 @@ Encoder calls copy the typed payload and fail on exhaustion, invalid
 metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
+
+The GPU suite also checks resident tables against frame repacking, swaps
+pinned payload bindings, and exercises failed waits and skipped writes.
 
 Run `bash vendor/vrx/tests/run.sh --windows` to compare complete presented
 images on SDL GPU and Vulkan in both compile modes. The [window test](tests/windows.c)

@@ -105,6 +105,7 @@ typedef struct {
 	vrx_elements_t       instance_range; /**< Selected instance records. */
 	uint32_t             flags;          /**< Indexed batching and logical ID flags. */
 	vrx_graph_color_t    color;          /**< Inline strict group action, or zero to join a named group. */
+	uint32_t             generation;     /**< Expected occupant generation across a resident run. Zero for frame arrays. */
 } vrx_graph_indexed_t;
 
 /** @brief One complete device copy. */
@@ -182,6 +183,14 @@ void *vrx_graph_alloc(vrx_encoder_t encoder, vrx_version_id_t id, const vrx_allo
  * @return True if recorded. Cross-encoder references are checked at compilation.
  */
 bool vrx_graph_buffer(vrx_encoder_t encoder, vrx_version_id_t id, vrx_buffer_slice_t slice, vrx_origin_t origin);
+/** @brief Hot path. Pin a typed GPU table as a version for this graph or plan.
+ * @param encoder Exclusive encoder.
+ * @param id Unique version ID.
+ * @param table Live allocation from vrx_renderer_table.
+ * @param origin VRX_IMPORTED_INITIALIZED or VRX_PRODUCED.
+ * @return True when the table declaration was recorded.
+ */
+bool vrx_graph_table(vrx_encoder_t encoder, vrx_version_id_t id, vrx_buffer_handle_t table, vrx_origin_t origin);
 /** @brief Hot path. Name a resident vertex range.
  * @param encoder Exclusive encoder of the recording generation.
  * @param id Unique nonzero version ID.

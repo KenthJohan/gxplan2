@@ -10,9 +10,9 @@ static bool pool(vkx_t *s, vkx_slot_t *slot, uint32_t span, uint32_t dispatches)
 			memset(slot->materials, 0, span * sizeof(*slot->materials));
 		return VKX(vkResetDescriptorPool(s->device, slot->descriptors, 0));
 	}
-	VkDescriptorPoolSize       sizes[]   = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 + dispatches * VRX_COMPUTE_BINDINGS}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1 + dispatches},
+	VkDescriptorPoolSize       sizes[]   = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * VRX_BUFFER_SLOTS + dispatches * VRX_COMPUTE_BINDINGS}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1 + dispatches},
 	        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, span * VKX_SAMPLERS}};
-	VkDescriptorPoolCreateInfo info      = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 2 + span + 3 * dispatches, .poolSizeCount = span ? 3 : 2, .pPoolSizes = sizes};
+	VkDescriptorPoolCreateInfo info      = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1 + VRX_BUFFER_SLOTS + span + 3 * dispatches, .poolSizeCount = span ? 3 : 2, .pPoolSizes = sizes};
 	VkDescriptorSet           *materials = span ? calloc(span, sizeof(*materials)) : NULL;
 	if (span && !materials)
 		return SDL_OutOfMemory();
@@ -44,7 +44,7 @@ bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 {
 	if (!pool(s, slot, frame->material_span, frame->dispatches))
 		return false;
-	slot->storage_set = VK_NULL_HANDLE;
+	memset(slot->storage_sets, 0, sizeof(slot->storage_sets));
 	if (!frame->uniform_count)
 		return true;
 	if (frame->uniform_count > UINT32_MAX / s->alignment)
@@ -70,24 +70,25 @@ bool vkx_prepare(vkx_t *s, vkx_slot_t *slot, const vrx_validated_frame_t *frame)
 	return true;
 }
 
-bool vkx_bind_storage(vkx_t *s, vkx_slot_t *slot, VkPipelineLayout layout, VkBuffer buffer)
+bool vkx_bind_storage(vkx_t *s, vkx_slot_t *slot, VkPipelineLayout layout, uint32_t index, VkBuffer payload, VkBuffer records)
 {
-	if (!slot->storage_set) {
-		if (!vkx_allocate_set(s, slot, s->storage, &slot->storage_set))
+	VkDescriptorSet *set = &slot->storage_sets[index];
+	if (!*set) {
+		if (!vkx_allocate_set(s, slot, s->storage, set))
 			return false;
-		VkDescriptorBufferInfo info = {buffer, 0, VK_WHOLE_SIZE};
+		VkDescriptorBufferInfo info[] = {{payload, 0, VK_WHOLE_SIZE}, {records, 0, VK_WHOLE_SIZE}};
 		VkWriteDescriptorSet   writes[2];
 		for (unsigned i = 0; i < 2; ++i)
 			writes[i] = (VkWriteDescriptorSet){
 			.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-			.dstSet          = slot->storage_set,
+			.dstSet          = *set,
 			.dstBinding      = i,
 			.descriptorCount = 1,
 			.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-			.pBufferInfo     = &info};
+			.pBufferInfo     = info + i};
 		vkUpdateDescriptorSets(s->device, 2, writes, 0, NULL);
 	}
-	vkCmdBindDescriptorSets(slot->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &slot->storage_set, 0, NULL);
+	vkCmdBindDescriptorSets(slot->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, set, 0, NULL);
 	return true;
 }
 

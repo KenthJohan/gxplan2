@@ -15,8 +15,9 @@ typedef struct {
 	vrx_resource_lifetime_t lifetime;
 	void                   *native;
 	void (*forget)(void *); /* Imported handle metadata only. */
-	unsigned references;
-	char     name[];
+	vrx_table_binding_t table;
+	unsigned            references;
+	char                name[];
 } allocation_t;
 
 typedef struct {
@@ -121,6 +122,7 @@ static void drop(vrx_resources_t *r, allocation_t *a)
 		r->ops.destroy(r->ops.context, a->desc.memory, a->native);
 	else if (a->forget)
 		a->forget(a->native);
+	free((void *)a->table.generations);
 	free(a);
 }
 
@@ -202,6 +204,26 @@ bool vrx_registry_import(vrx_resources_t *r, void *native, void (*forget)(void *
 bool vrx_buffer_create(vrx_resources_t *r, const vrx_buffer_desc_t *desc, vrx_buffer_handle_t *out)
 {
 	return register_buffer(r, desc, VRX_LIFETIME_PERSISTENT, NULL, out);
+}
+
+bool vrx_registry_set_table(vrx_resources_t *r, vrx_buffer_handle_t h, vrx_layout_t layout, uint32_t count, const uint32_t *generations)
+{
+	size_t    bytes = count * sizeof(*generations);
+	uint32_t *copy  = malloc(bytes);
+	if (!copy)
+		return false;
+	r->slots[slot_of(h)]->table = (vrx_table_binding_t){h, layout, count, memcpy(copy, generations, bytes)};
+	return true;
+}
+
+const vrx_table_binding_t *vrx_registry_table(const vrx_resources_t *r, vrx_buffer_handle_t h, bool pinned)
+{
+	uint32_t i = slot_of(h);
+	if (!h.id || i >= SLOT_COUNT || !r->slots[i] || r->slots[i]->table.handle.id != h.id)
+		return NULL;
+	if (pinned ? !(atomic_load_explicit(&r->recording, memory_order_relaxed) & (1u << i)) : r->live[i].id != h.id)
+		return NULL;
+	return &r->slots[i]->table;
 }
 
 bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)

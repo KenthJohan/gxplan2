@@ -234,8 +234,8 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 		case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
 			vrx_t2cmd_bind_storage_t bind;
 			memcpy(&bind, data, sizeof(bind));
-			/* Both validated slots always refer to the same full frame buffer. */
-			if (!bind.slot && !vkx_bind_storage(s, slot, layout, buffer(b, bind.buffer)))
+			/* Index records are frame-local even with a resident payload. */
+			if (!bind.slot && !vkx_bind_storage(s, slot, layout, bind.buffer.id & 255u, buffer(b, bind.buffer), buffer(b, b->ring.uploads->buffers[VRX_FRAME_STORAGE])))
 				return false;
 			break;
 		}

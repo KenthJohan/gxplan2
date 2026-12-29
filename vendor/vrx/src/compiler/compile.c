@@ -111,7 +111,7 @@ static bool validate_all(jobs_t *jobs, const vrx_executor_t *executor, uint32_t 
 	for (uint32_t i = 1; *shared && i < jobs->count; ++i) {
 		const vrx_indexed_packet_t *first = vrx_payload(s->entries[0].packet);
 		const vrx_indexed_packet_t *other = vrx_payload(s->entries[cut(s->count, i, jobs->count)].packet);
-		*shared                           = jobs->shared[i] && vrx_same_geometry(&first->geometry, &other->geometry);
+		*shared                           = jobs->shared[i] && vrx_same_payload(first->instance_owner, other->instance_owner) && vrx_same_geometry(&first->geometry, &other->geometry);
 	}
 	return true;
 }

@@ -287,6 +287,8 @@ flowchart TD
     Join --> Seal[Seal reservations and snapshot resources and device limits]
     Seal -->|Owned plan slots| Bind[Match active sizes to disjoint storage in this frame slot]
     Bind --> Resolve
+    Seal -->|Pinned GPU tables| Occupants[Verify occupant generations and freeze typed payload owners]
+    Occupants --> Resolve
     Seal -->|Graphs without owned slots| Resolve[Resolve unique names, layouts and slices with fresh or retained indices]
     Resolve --> Gather[Gather packet references in worker order]
     Seal -->|Explicit| Gather
@@ -387,6 +389,14 @@ Phase plan on x86-64
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
 ```
+
+**Resident payloads.** The upper half of the 30-bit owner space identifies
+[resident GPU tables](../vendor/vrx/README.md#resident-gpu-tables) in the
+pinned registry snapshot. The lower half addresses the original frame
+reservations. The compiler checks payload identity in global and local
+batch proofs. Each submission keeps the selected allocation alive.
+Vulkan caches the two storage descriptors per payload within a fenced
+slot. SDL binds the two allocations independently.
 
 **Scheduling.** After the producer join, seal packets and reservations. Check
 references in arena order against a pinned snapshot. [Graph compilation](../vendor/vrx/README.md#graph-compilation)

@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **8D.4 atomic reference counting** and the **window recording follow-up**, reviewed 2026-12-28 in the working tree following `1e695ee`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.1 resident GPU tables**, reviewed 2026-12-29 in the working tree following `537d503`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -200,6 +200,7 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 | Decision | Evidence and limits |
 |---|---|
 | Keep reusable geometry resident when memory allows. | [100k uploads](benchmarks/staging.md#resident-geometry-and-dynamic-updates) fell from 14.6 to 8.0 MB. Identical GPU time dropped from 588 to 340 µs. Unique CPU time barely moved. Include initial setup and resident bytes. |
+| Reuse unchanged transforms when their lifetime justifies storage. | With [100k transforms in one draw](benchmarks/driven.md#full-uploads-and-unchanged-records) on RTX, keeping three copies plus generations cost 20.4 MB and cut uploads from 8 to 1.6 MB. Completed FPS rose from about 1,600 to 2,600 on both APIs. A full table copy moved 14.4 MB including the extra device copy and fell to 1,370 FPS. Separate the per-view index stream, validate every selection and measure updates against repacking. |
 | Mirror when all destinations fit. Share staging for unknown demand. | [Another 256 B](benchmarks/staging.md#placement-boundary-and-small-writes) at the 851,968 B threshold cut 8,192 interleaved copies to two. [Known producer bounds](benchmarks/upload-budgets.md#scheduled-quotas) let adaptive quotas lower median and P99 latency on both devices and backends. At 3 MiB fixed thirds rejected 300/500 manifests, then failed 50 live suffix allocations. [Combined execution](benchmarks/integration-8.md#cost-of-each-choice) saved three regions only with coalescing. Keep quotas private. Retain all entry writes if any work survives. Size records after scheduling. [Repacking](benchmarks/staging.md#repacking-crossover) at 8 MiB and 128 writes helped Radeon and hurt RTX. |
 | Cache CPU-read records. Restrict direct placement to write-only experiments. | [Reading mapped local records](benchmarks/placement.md#fixed-asteroids) cost 125–152 ms on RTX and about 18 ms on Radeon. [Fixed bins with recorded inputs](benchmarks/upload-budgets.md#native-placement) isolate packing and submission from Flecs. Direct matrices kept peak Vulkan allocation flat and cut physical transfers from 4 to 0.8 MB. Recorded throughput rose 19% on RTX and 16% on Radeon. RTX completion P99 increased in both orders. Direct entry stores cannot replace scheduled overwrites. |
 | Reserve in bulk while retaining logical requests. | [Sealed suffix planning](benchmarks/staging.md#planning-the-sealed-suffix) fell from about 142 to under 1 µs for 100k unique draws. Only the last claim certifies a contiguous suffix. For [8,192 ordinary writes](benchmarks/upload-budgets.md#small-writes), dropping descriptor checks saved 2.55–4.38 µs with one worker. Moving entry points did not explain the [historical gap](benchmarks/frame-allocation.md#ordinary-write-descriptors). At eight workers blocks of 128 cut producer time from 955–1,462 to 36–37 µs. Keep validation. |
@@ -231,8 +232,8 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   rotated one tile with zero incremental description writes. Both modes
   still [uploaded 15,840 B](data/vrx-flecs-incremental/views.csv) for 198 instances.
   At 1% scattered, pages of 64 fetched about 62 times the requested records.
-  Keep exact destinations and a full rebuild control. Every matrix still
-  uploads, so GPU table granularity remains open.
+  Keep exact destinations and a full rebuild control. That CPU comparison still uploads every matrix.
+  [GPU residency](benchmarks/driven.md#resident-tables) is independent of CPU persistence.
 - [Compact 2D bodies](benchmarks/compact-asteroids.md#paired-frame-cost)
   cut 96-body uploads from 8,456 to 3,848 B. Paused offscreen FPS varied at
   96 and gained 5–8% at 512 on RTX. Projection updates add a synchronous

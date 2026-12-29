@@ -36,6 +36,7 @@ void vrx_uploads_prepare(vrx_upload_plan_t *plan, bool index_ranges)
 
 void vrx_uploads_rollback(vrx_upload_plan_t *plan)
 {
+	memset(plan->tables, 0, sizeof(plan->tables));
 	plan->draw_count = plan->model_count = plan->selection_count = 0;
 	plan->operation_count = plan->render_count = 0;
 	plan->table_count = plan->table_bytes = 0;

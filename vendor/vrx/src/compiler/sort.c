@@ -127,7 +127,7 @@ static bool state_run(const vrx_entry_t *a, size_t n)
 		if (p->tag != VRX_INDEXED || p->depth || (p->flags & VRX_SIDE_EFFECT))
 			return false;
 		const vrx_indexed_packet_t *d = vrx_payload(p);
-		if (d->instance_count != 1 || d->flags != first->flags || !vrx_same_geometry(&first->geometry, &d->geometry))
+		if (d->instance_count != 1 || d->flags != first->flags || !vrx_same_payload(first->instance_owner, d->instance_owner) || !vrx_same_geometry(&first->geometry, &d->geometry))
 			return false;
 	}
 	return true;

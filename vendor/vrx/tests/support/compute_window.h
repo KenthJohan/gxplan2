@@ -40,7 +40,7 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 	uint32_t            exported = 17, counter = 31;
 	vrx_buffer_handle_t src, dst, effect;
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){sizeof(seed), VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, seed, &src));
-	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){4, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, &exported, &dst));
+	assert(vrx_renderer_table(r, &(vrx_table_desc_t){{7, 4, 4}, 1, (uint32_t[]){1}}, &exported, &dst));
 	assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){4, VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, &counter, &effect));
 	vrx_texture_view_t   color          = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_buffer_slice_t   exported_bytes = {dst, 0, 4}, counter_bytes = {effect, 0, 4};
@@ -52,7 +52,7 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 		vrx_encoder_t e = vrx_graph_begin(r, color);
 		if (!compute_only) {
 			assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){src, 0, sizeof(seed)}, VRX_IMPORTED_INITIALIZED));
-			assert(vrx_graph_buffer(e, 2, exported_bytes, VRX_PRODUCED));
+			assert(vrx_graph_table(e, 2, dst, VRX_PRODUCED));
 			assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 2, .read = {i * 4, 4}}));
 			assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 2));
 		}
