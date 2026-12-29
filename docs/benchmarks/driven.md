@@ -132,6 +132,16 @@ To verify any one saved build, pass only its result directory and compare
 stdout with its summary. The table runner below reproduces the corrected
 case with the same options.
 
+### Review of the correction
+
+An independent read of `ff7a2b0` confirmed that the global shortcut
+requires frame owners in every compiler slice. Rebinding either pipeline
+or payload resets the submission cache before the next record. The
+second-draw substitution test exercises a warm cache. Recomputing both
+the fixed paired summary and the 24 table windows reproduced the saved
+CSVs byte for byte. Proceed to revision tracking. Keep the 10k unique
+validation cost in the integration comparison with counters on and off.
+
 ## Reproduction
 
 Use the [shared check commands](windows.md#reproduction) and pinned

@@ -20,6 +20,8 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 **Verified [9.1 Persistent GPU tables and resident instance addressing](TODO-DONE.md#91-persistent-gpu-tables-and-resident-instance-addressing).**
 
+**Checkpoint 2026-12-29.** 9.2 starts from reviewed `ff7a2b0`. Preserve the 9.1 corrected controls. Capture unchanged GPU benchmarks in /tmp/vrx9-537d503/control92 before changing the upload path.
+
 ### 9.2 Incremental GPU table updates
 
 Requires 9.1. Hold CPU extraction, grouping, draw order and shaders fixed.
@@ -60,7 +62,7 @@ Requires 9.4.
 
 Requires 9.1–9.5.
 
-- [ ] Run the [permanent comparisons](#permanent-external-comparisons) in both orders. Include repeated, mixed and unique geometry. Compare direct, instanced, CPU-generated indirect and compute-generated work on the same device. Measure the direct path with GPU-driven strategies disabled against unchanged controls.
+- [ ] Run the [permanent comparisons](#permanent-external-comparisons) in both orders. Include repeated, mixed and unique geometry. Compare direct, instanced, CPU-generated indirect and compute-generated work on the same device. Measure the direct path with GPU-driven strategies disabled against unchanged controls. Repeat the [9.1 paired controls](docs/benchmarks/driven.md#independent-review-and-correction) and isolate the 10k unique Vulkan validation and latency cost with both counter settings.
 - [ ] Verify outputs, ordering, effects, rejection and retirement on both backends. Separate cold setup from steady execution. Report completed FPS, P50/P95/P99 latency, process CPU, GPU time, transfers and peak retained memory. Link raw results and unresolved regressions.
 
 **Done when** the integrated report records adoption or deferral by workload and capability, identifies unsupported cases and provides reproducible baselines for subsequent milestones.
