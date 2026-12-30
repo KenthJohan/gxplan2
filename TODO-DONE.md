@@ -4,6 +4,26 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 12.1 Work model
+
+Verified 2026-12-30 in the working tree following `ca71099`. [Specification](docs/work-model.md) ·
+[Design references](docs/research.md#decisions-in-the-work-model) · [Work compiler](TODO.md#work-compiler)
+
+Required a domain-independent program with operations, versioned regions, possible writes and
+guaranteed initialization, shared storage, read observations, required outputs, effects and explicit
+order. The [model](docs/work-model.md#what-must-run) separates producer liveness from order and
+defines [reordering, group expansion, splitting and reuse](docs/work-model.md#legal-transformations)
+independently of execution capabilities and optimization policy.
+
+Checked live steps, legal and illegal orders and cuts, observations, lifetimes and counterexamples
+by hand across [six cases](docs/work-model.md#worked-cases), including the
+[overwrite](docs/work-model.md#two-reads-across-a-replacement) and
+[dead step between ordered effects](docs/work-model.md#a-dead-step-between-ordered-effects).
+The [eleven sets of expected counts](docs/work-model.md#checks-for-an-independent-reference)
+fix storage and capabilities for each comparison. Markdown, affected links and Mermaid renders
+passed. The specification covers finite deterministic steps. Executable verification belongs to
+[Reference execution](TODO.md#reference-execution). Renderer behavior is unchanged.
+
 ## 9. Add GPU-driven rendering incrementally
 
 Verified 2026-12-30 at `0a50051` through 9.6 with an [independent review](docs/benchmarks/integrated-9-review.md#acceptance-and-verdict) ([original objectives](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#9-add-gpu-driven-rendering-incrementally), [final acceptance criteria](https://github.com/KenthJohan/gxplan2/blob/678ff78/TODO.md#9-add-gpu-driven-rendering-incrementally)). Required 9.1–9.6, both backends, correct generated outputs, repeatable benefits by workload, explicit deferrals and the shared checks. The [integrated audit](docs/benchmarks/integrated-9.md#acceptance-audit) and [permanent controls](docs/benchmarks/integrated-9.md#permanent-external-comparisons) passed. Keep the application in control of visibility, grouping and generation. No automatic policy or temporal selection was introduced. SDL device counts remain unsupported. Validation and small-write investigations remain [independent](TODO.md#direct-costs-after-9).

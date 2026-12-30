@@ -26,8 +26,8 @@ will test these two decisions independently.
 **Current implementation.** VRX is a C renderer. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
 The [compiler](#current-recording-and-ordering) operates directly on typed
-packets. The theory is a design goal and can be tested on the CPU without
-introducing a generic runtime representation for every draw.
+packets. The [work model](work-model.md) specifies observations for independent
+tests. It requires no generic runtime representation for each draw.
 
 See the [roadmap](../TODO.md), [library contracts](../vendor/vrx/README.md)
 and [storage inventory](vrx-storage.md) for active work, the current API and ownership.
@@ -36,8 +36,9 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 **Target design.** Keep two independently testable C packages in this repository.
 `vendor/work` is a provisional name. VRX would be its first specialization.
-The [work compiler roadmap](../TODO.md#work-compiler) starts with a model and
-an executable reference before moving production code.
+The [work compiler roadmap](../TODO.md#work-compiler) calls for an executable
+reference to check the [specified behavior](work-model.md#observations-and-correctness)
+before moving production code.
 
 Arrows point to dependencies. The reference and the optimized compiler share
 the meaning of inputs and observations. Each computes its answers independently.
@@ -56,15 +57,21 @@ flowchart TD
 
 | Owner | Responsibility |
 |---|---|
-| Work package | Define operations, versioned regions, required outputs, effects and ordering constraints. Analyze dependencies, liveness, feasible groups and storage lifetimes. Test with standard C and small data sets. |
+| Work package | Implement the [work model](work-model.md). Analyze dependencies, liveness, feasible groups and storage lifetimes. Test with standard C and small data sets. |
 | VRX | Derive accesses and permissions from draws, copies and dispatches. Apply phase rules, shader contracts and device limits. Keep typed packets, specialized loops, command emission, validation and GPU retirement here. |
-| Test reference | Enumerate legal orders and groupings on bounded inputs. Compare observations with the work compiler and with expanded VRX commands. Keep the reference out of production builds. |
+| Test reference | Enumerate orders and batch cuts for bounded programs with specified storage and capabilities. Compare observations with the work compiler and with expanded VRX commands. Keep the reference out of production builds. |
 
-For example, A1 observes an old value, B produces its replacement and A2
-observes the new value. The observations must occur in that order. If B
-overwrites the old storage, only A1, B, A2 works. With separate storage,
-B, A1, A2 also works. This tests whether A1 and A2 can be adjacent.
-Combining them requires a separate compatibility rule.
+In the [overwrite example](work-model.md#two-reads-across-a-replacement), explicit
+order puts A1 before A2. A2 reads B's result. Only sharing storage with A1's
+input forces B to wait for A1. Separate storage allows B to run first, which
+can save a batch if the executor supports combining the two reads.
+
+The [two-writer example](work-model.md#two-writers-sharing-one-location) admits
+two safe reuse directions. The [current VRX contract](../vendor/vrx/README.md#dependencies-and-liveness)
+requires a proven direction for overlapping live writers and rejects ambiguous
+writes. Preserve that restriction when comparing VRX with the general model.
+The [fixed graph criterion](research.md#contiguous-blocks-in-a-dependency-graph)
+for contiguous groups applies once the directions have been resolved.
 
 ## Repository dependencies
 

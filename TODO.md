@@ -10,17 +10,16 @@
 
 ## Where to start
 
-**Next — [Work model](#work-model).** Define what a program must preserve using
-examples that need only operations, values and storage. Test those rules before
-moving any renderer code.
+**Next — [Reference execution](#reference-execution).** Check the
+[work model's hand-derived answers](docs/work-model.md#checks-for-an-independent-reference)
+with an independent interpreter before moving any renderer code.
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Work model](#work-model) | Ready | What must every valid execution preserve? |
-| [Reference execution](#reference-execution) | After work model | Can we enumerate the correct answers for small programs? |
+| [Reference execution](#reference-execution) | Ready | Which orders and batch cuts work for each binding and set of capabilities? |
 | [Work equivalence](#work-equivalence) | After reference execution | Do VRX and the model agree on which operations can move or combine? |
 | [Independent work compiler](#independent-work-compiler) | After work equivalence | Which algorithms can we build and test in standard C alone? |
 | [Rendering specialization](#rendering-specialization) | After independent work compiler | Can VRX use those algorithms while preserving correctness and speed? |
@@ -44,35 +43,30 @@ in `vendor/work` and rendering in `vendor/vrx`, in the same repository. The name
 Today even the [portable graph tests](vendor/vrx/tests/run.sh) compile renderer modules.
 The new unit tests should run on a machine with just a standard C toolchain.
 
-**Complete when** all five steps below are verified. The work package builds and tests in isolation,
+<a name="work-model"></a>
+
+**Verified — [12.1 Work model](TODO-DONE.md#121-work-model).** The [specification](docs/work-model.md)
+defines legal executions and gives [six worked cases](docs/work-model.md#worked-cases).
+
+**Complete when** all five steps are verified. The work package builds and tests in isolation,
 VRX uses the verified algorithms, and the [applicable checks](#implementation-and-verification-checklist)
 confirm equivalent rendering and measured costs. Record which algorithms remain specialized and why.
 
-### Work model
-
-- [ ] **Define a small program.** Specify operations, versioned reads and writes, regions, shared storage,
-  required outputs, observable effects and explicit order. Distinguish possible writes from guaranteed
-  initialization and dependencies that keep producers live from those that only constrain execution.
-  Define what an observer can recover at each read.
-- [ ] **Define legal transformations.** Treat reordering, grouping, splitting and storage reuse separately.
-  State how to expand a group back into its original inputs. Separate semantic permissions from target
-  limits and performance choices. Use the [overwrite example](docs/architecture.md#proposed-work-compiler)
-  and a dead operation between two ordered effects as worked cases.
-
-**Done when** each case specifies its live operations, legal and illegal executions, observations and
-storage lifetimes without graphics vocabulary. Show what can go wrong when a rule is relaxed.
-
 ### Reference execution
 
-Requires [Work model](#work-model).
+Requires [Work model](#work-model). Use the [program and observations](docs/work-model.md)
+as the shared contract.
 
 - [ ] **Build the test reference.** In `vendor/work/tests/`, interpret small programs using ordinary
-  values and arrays. Enumerate orders and batch cuts within documented size limits. Record valid traces
-  and minimum legal batch counts. Derive answers independently of production scheduling, grouping and
-  lifetime algorithms.
-- [ ] **Test the reference itself.** Check hand-derived cases for cycles, unused producers, order through
-  removed work, overlapping and disjoint regions, partial overwrites and split inputs. Permute declarations
-  and worker assignments. Inject a wrong read, lost input and reversed effect with identical final bytes.
+  values and arrays. Enumerate orders and batch cuts within documented size limits. Check storage
+  for each order, including [alternative reuse directions](docs/work-model.md#two-writers-sharing-one-location).
+  Record valid traces and minimum legal batch counts for each [binding and capability profile](docs/work-model.md#three-separate-decisions).
+  Distinguish invalid programs, unsafe bindings and unsupported plans. Derive answers independently
+  of production scheduling, grouping and lifetime algorithms.
+- [ ] **Test the reference itself.** Check [hand-derived cases](docs/work-model.md#checks-for-an-independent-reference)
+  for cycles, unused producers, order through removed work, overlapping and disjoint regions,
+  partial overwrites and split inputs. Permute declarations and worker assignments. Inject a wrong read,
+  lost input and reversed effect with identical final bytes.
 
 **Done when** a documented command runs the tests with only a standard C toolchain. The reference reproduces
 the worked cases, detects every deliberate fault and reports a reproducible failing input on disagreement.
@@ -85,9 +79,10 @@ Requires [Reference execution](#reference-execution). This step also serves
 [Grouping and scheduling](#grouping-and-scheduling).
 
 - [ ] **Map the rules before timing.** For each rendering phase, specify the
-  [legal transformations](docs/research.md#ordering-and-grouping-laws). State what
-  an observer must recover from each draw, including geometry, payload owner and offset, visible logical
-  and local IDs, versions read, effects and boundaries.
+  [legal transformations](docs/research.md#ordering-and-grouping-laws). Match the binding and
+  capabilities and account for [VRX's required proof of writer order](vendor/vrx/README.md#dependencies-and-liveness).
+  State what an observer must recover from each draw, including geometry, payload owner and offset,
+  visible logical and local IDs, versions read, effects and boundaries.
 - [ ] **Check both compiler modes.** Extend the [compiler](vendor/vrx/tests/compiler.c) and
   [graph](vendor/vrx/tests/graph.c) fixtures. Both VRX modes
   [share a scheduler](vendor/vrx/README.md#ordering-and-reference-execution). Compare their expanded
@@ -697,7 +692,7 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 12 | [Work compiler](#work-compiler) |
-| 12.1 | [Work model](#work-model) |
+| 12.1 | [Work model](TODO-DONE.md#121-work-model) |
 | 12.2 | [Reference execution](#reference-execution) |
 | 12.3 | [Independent work compiler](#independent-work-compiler) |
 | 12.4 | [Rendering specialization](#rendering-specialization) |

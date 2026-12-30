@@ -10,6 +10,15 @@ These sources inform the [implementation roadmap](../TODO.md). The [engineering 
 | [LLVM MemorySSA](https://llvm.org/docs/MemorySSA.html) links memory definitions and uses. Each definition versions the entire memory state. | VRX tracks ranges explicitly. A partial write inherits only uncovered regions. Following the entire predecessor would retain unnecessary work and extend [lifetimes](benchmarks/plans.md#plan-and-lifetime-checks). |
 | [Pnueli, Siegel and Shtrichman, ICALP 1998](https://cs.nyu.edu/home/people/in_memoriam/pnueli/transval-icalp98.html) validate individual compiler translations against their source. | VRX checks selected properties of T2 against independent draw data. The [matrix exchange](benchmarks/dynamic-lists.md#array-transform-validation) shows why the value at each draw matters even when the stream is well formed. These checks cover only part of program equivalence. |
 
+### Decisions in the work model
+
+| Question and precedent | Decision and limit |
+|---|---|
+| Must two schedules agree on one trace? [CompCert's semantic preservation theorem](https://compcert.org/man/manual001.html) permits choosing among source behaviors. | Check membership in the [allowed traces](work-model.md#observations-and-correctness). We deliberately include live input identity and read provenance. This is stronger than observing only external events and final values. |
+| Can a conditional write supply a read? The [isl manual, Dependence Analysis](https://libisl.sourceforge.io/user.html) distinguishes possible and definite sources. An intervening possible write can defeat a definite dependence. | Resolve [each requested cell](work-model.md#which-value-does-a-read-select) by version. A possible overwrite alone proves neither initialization nor preservation. A caller can explicitly read the old value and define both outcomes. |
+| Does a new version need a new location? [MLIR bufferization](https://mlir.llvm.org/docs/Bufferization/) considers using a destination in place when its old value is no longer needed. | Compare [shared and separate storage](work-model.md#two-reads-across-a-replacement) under each order. Here the binding is fixed for a comparison. No implicit copy repairs a destroyed input. |
+| Can a graph express every storage choice? [Streeter and Smith, ICAPS 2005, §3.1](https://cdn.aaai.org/ICAPS/2005/ICAPS05-007.pdf) distinguish fixed precedence from a choice of direction for a resource conflict. | With [two writers](work-model.md#two-writers-sharing-one-location) the exclusive use lasts through the last reader. Ordering the writers alone is insufficient. Apply the [quotient test](#contiguous-blocks-in-a-dependency-graph) to each resolved graph. |
+
 ## Algebraic grouping and scheduling
 
 The [grouping and scheduling investigation](../TODO.md#grouping-and-scheduling) applies the [architectural goal](architecture.md#architectural-goal) to repeated work. Which intermediate records can VRX avoid building? Separate three questions. Does a transformation preserve the declared observations? Can the backend express it within its limits? Does it improve frame delivery including preparation and storage costs?
