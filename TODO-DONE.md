@@ -4,6 +4,31 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9B.1 Work equivalence
+
+Verified 2026-12-30 in the working tree following `f208eb2` ([12.2](#122-reference-execution)).
+[Rules and limits](docs/work-equivalence.md#from-rendering-to-work) ·
+[Separate target](vendor/vrx/tests/run.sh) · [Results](docs/work-equivalence.md#batch-counts) ·
+[Work compiler](TODO.md#work-compiler) · [Grouping and scheduling](TODO.md#grouping-and-scheduling)
+
+Required a mapping for every phase, matched storage and capabilities, independent
+decoding of both modes' commands, selections and cuts, deliberate faults and
+separate reporting of infeasibility and missed batching. The [draw](vendor/vrx/tests/equivalence/compiler.c)
+and [graph](vendor/vrx/tests/equivalence/graph.c) fixtures covered contiguous,
+interleaved and shuffled workers, depth ties, strict UI, effects, splits,
+overwrites, order through culled work and both proven writer directions.
+All 150 streams belonged to the oracle's feasible set. Both modes rejected
+the [60 expected cases](docs/work-equivalence.md#storage-and-rejected-inputs),
+including ambiguous reuse with two generally safe orders.
+
+All [120 pre-decode faults](docs/work-equivalence.md#fault-controls-and-verification)
+were detected, including equal-valued wrong sources, reordered effects,
+changed IDs and illegal cuts. Of 36 legal results above minimum, six optimized
+results occurred on unordered A B A (three calls versus two). The other 30
+were in VRX reference mode. The isolated C11 reference, standalone VRX
+portable and compiler tests, warnings-as-errors target and sanitizers passed.
+Bounded command replay only. No timing, GPU execution or production extraction.
+
 ## 12.2 Reference execution
 
 Verified 2026-12-30 in the working tree following `3b8cf67` ([12.1](#121-work-model)).

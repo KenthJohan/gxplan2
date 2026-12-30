@@ -10,20 +10,20 @@
 
 ## Where to start
 
-**Next — [Work equivalence](#work-equivalence).** Check each renderer mode's
-decoded commands and batch cuts against the [verified reference](vendor/work/README.md)
-at matched storage and execution capabilities before moving any renderer code.
+**Next — [Independent work compiler](#independent-work-compiler).**
+The [bounded VRX comparison](docs/work-equivalence.md#batch-counts) passed.
+Keep the [test reference](vendor/work/README.md) independent. The general compiler can
+choose a safe writer order. VRX [requires proof of a direction in advance](docs/work-equivalence.md#storage-and-rejected-inputs).
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Work equivalence](#work-equivalence) | Ready | Do both VRX modes produce legal plans, and where could they use fewer batches? |
-| [Independent work compiler](#independent-work-compiler) | After work equivalence | Which algorithms can we build and test in standard C alone? |
+| [Independent work compiler](#independent-work-compiler) | Ready | Which algorithms can we build and test in standard C alone? |
 | [Rendering specialization](#rendering-specialization) | After independent work compiler | Can VRX use those algorithms while preserving correctness and speed? |
-| [Early draw grouping](#early-draw-grouping) | After work equivalence | Can we record shared state once and still verify every input? |
-| [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | After work equivalence | Which operations can stay together, and which groups can we update incrementally? |
+| [Early draw grouping](#early-draw-grouping) | Ready independently | Can we record shared state once while preserving each selection and required draw order? |
+| [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready independently | Which operations can stay together, and which groups can we update incrementally? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
@@ -53,43 +53,21 @@ defines legal executions and gives [six worked cases](docs/work-model.md#worked-
 [test oracle](vendor/work/README.md#verification) reproduces the eleven hand counts
 and checks decoded traces and actual cuts against every bounded answer.
 
+<a name="9b1-define-and-check-equivalence"></a>
+<a name="work-equivalence"></a>
+
+**Verified — [9B.1 Work equivalence](TODO-DONE.md#9b1-work-equivalence).**
+[Both compiler modes](docs/work-equivalence.md#batch-counts) preserved the
+bounded observations. The separate comparison covers explicit frames,
+fresh graphs and public graph inspection.
+
 **Complete when** all five steps are verified. The work package builds and tests in isolation,
 VRX uses the verified algorithms, and the [applicable checks](#implementation-and-verification-checklist)
 confirm equivalent rendering and measured costs. Record which algorithms remain specialized and why.
 
-<a name="9b1-define-and-check-equivalence"></a>
-
-### Work equivalence
-
-Requires [Reference execution](TODO-DONE.md#122-reference-execution). This step also serves
-[Grouping and scheduling](#grouping-and-scheduling).
-
-- [ ] **Map the rules before timing.** For each rendering phase, specify the
-  [legal transformations](docs/research.md#ordering-and-grouping-laws). Match the binding and
-  capabilities and account for [VRX's required proof of writer order](vendor/vrx/README.md#dependencies-and-liveness).
-  State what an observer must recover from each draw, including geometry, payload owner and offset,
-  visible logical and local IDs, versions read, effects and boundaries.
-- [ ] **Check both compiler modes.** Extend the [compiler](vendor/vrx/tests/compiler.c) and
-  [graph](vendor/vrx/tests/graph.c) fixtures. Both VRX modes
-  [share a scheduler](vendor/vrx/README.md#ordering-and-reference-execution). Derive expected
-  observations from the input declarations. Independently decode each mode's actual commands,
-  selections and [batch cuts](docs/work-model.md#expanding-a-batch) without filling missing fields
-  from the expected trace. Compare under contiguous, interleaved and shuffled worker assignments.
-  Cover depth ties, strict UI, effects, device splits and an intervening overwrite. Inject faults
-  before decoding so the comparison must detect a changed shader-visible ID, reordered effect,
-  wrong version and illegal cut even when final bytes match. Run the comparison as a separate
-  test target so the existing VRX package tests still run on their own.
-
-**Done when** both modes and both compiler and graph paths pass the bounded cases and detect
-all deliberate faults. Each accepted result must belong to the
-[oracle's feasible set](vendor/work/README.md#reading-the-answers) under the mapped VRX rules.
-Different feasible orders and cuts may pass. Check expected rejections separately. Record each
-mode's batch count and the minimum for the matched binding and capabilities, or why no feasible
-plan exists. Document missed optimizations separately from correctness failures.
-
 ### Independent work compiler
 
-Requires [Work equivalence](#work-equivalence).
+Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence).
 
 - [ ] **Build a standalone C package.** Give `vendor/work` its own contract, source, tests and Bake project.
   Keep the reference test-only. Verify a clean export builds and runs its unit tests without VRX headers,
@@ -98,10 +76,15 @@ Requires [Work equivalence](#work-equivalence).
   Check version coverage, grouping and lifetime analysis against the reference before sharing each algorithm.
   Keep target-specific permissions and representations in VRX. Preserve cycle diagnostics, deterministic
   tie-breaking and order through culled work.
+- [ ] **Test storage choices.** For [two writers sharing one location](docs/work-model.md#two-writers-sharing-one-location),
+  force each direction in turn, then leave both open. Either safe choice passes in the open case.
+  Check that an explicit path through a culled reader still orders the writers. Removing the first
+  explicit edge while [retaining the read](docs/work-equivalence.md#storage-and-rejected-inputs) restores both choices.
 
 **Done when** the package passes isolated builds and bounded comparisons, including illegal inputs.
-Document the tested bounds and which algorithms are ready for VRX. Keep the existing renderer as the
-control for integration.
+Check actual plans and batch cuts against the [feasible set](vendor/work/README.md#reading-the-answers)
+at matched storage and capabilities. Report legal extra batches separately. Document the tested bounds
+and which algorithms are ready for VRX. Keep the existing renderer as the control for integration.
 
 ### Rendering specialization
 
@@ -133,7 +116,11 @@ That producer could renumber inputs. The open question is how much work we can
 save while preserving each original selection. Keep the experiments separate
 from production policy and public contracts.
 
-**Complete when** [Work equivalence](#work-equivalence) and both studies below have reproducible results,
+**Verified — [9B.1 Work equivalence](TODO-DONE.md#9b1-work-equivalence).**
+For [meshes A B A at equal pipeline and material](docs/work-equivalence.md#batch-counts),
+both modes used three calls. The unordered minimum was two and strict UI required three.
+
+**Complete when** both remaining studies have reproducible results,
 the [applicable checks](#implementation-and-verification-checklist) pass and a report recommends which
 transformations to implement or defer. Give assumptions, counterexamples and measured costs for each
 recommendation.
@@ -142,7 +129,7 @@ recommendation.
 
 ### Early draw grouping
 
-Requires [Work equivalence](#work-equivalence). This is the first
+Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). This is the first
 [renderer performance priority](#renderer-performance-priorities).
 
 - [ ] **Compare recording strategies.** Extend the
@@ -151,6 +138,9 @@ Requires [Work equivalence](#work-equivalence). This is the first
   [consecutive runs](benchmarks/external/sdl.c), producer bins and a compact group that retains each input
   selection. Check the [worker merge law](docs/research.md#ordering-and-grouping-laws) against the oracle.
   Keep clustered asteroids, unique geometry and strict UI as controls.
+  Include [A B A](docs/work-equivalence.md#batch-counts) at equal pipeline and material.
+  Check that two calls suffice when unordered and three are necessary in painter order.
+  Charge any additional geometry comparisons to preparation.
 - [ ] **Measure the full cost.** Hold the graph schedule fixed. Compare CPU packing, counting, scattering,
   recording, compilation, validation and retained bytes. Separate the existing benchmark's permission to
   renumber from cases that expose logical IDs. For promising candidates, repeat the
@@ -166,7 +156,7 @@ gains with equivalent results.
 
 ### Graph contraction and incremental updates
 
-Requires [Work equivalence](#work-equivalence). The two studies can proceed independently of
+Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). The two studies can proceed independently of
 [Early draw grouping](#early-draw-grouping).
 
 - [ ] **Check which groups can stay together.** Reproduce the
@@ -657,8 +647,9 @@ to select applicable checks.
   against the [worked cases](docs/work-model.md#checks-for-an-independent-reference).
 - **Work package.** Verify its isolated standard C build and tests, its Bake project and agreement with
   the reference. These checks must run without a rendering SDK or GPU.
-- **VRX integration.** Run affected VRX tests when adding renderer fixtures. For renderer milestone
-  closure, including [Rendering specialization](#rendering-specialization) and
+- **VRX integration.** Run affected VRX tests when adding renderer fixtures. Run
+  `bash vendor/vrx/tests/run.sh --equivalence` for the [bounded comparison](docs/work-equivalence.md).
+  For renderer milestone closure, including [Rendering specialization](#rendering-specialization) and
   [Grouping and scheduling](#grouping-and-scheduling), use the shared checks below.
 
 ### Shared renderer checks
@@ -690,7 +681,7 @@ and reports. They do not set the order of work.
 | 12.3 | [Independent work compiler](#independent-work-compiler) |
 | 12.4 | [Rendering specialization](#rendering-specialization) |
 | 9B | [Grouping and scheduling](#grouping-and-scheduling) |
-| 9B.1 | [Work equivalence](#work-equivalence) |
+| 9B.1 | [Work equivalence](TODO-DONE.md#9b1-work-equivalence) |
 | 9B.2 | [Early draw grouping](#early-draw-grouping) |
 | 9B.3 | [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) |
 | 9A | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) |

@@ -702,7 +702,9 @@ action defines a standalone strict group. For multiple draws or clears use
 `vrx_graph_render` once and omit the draws' color actions. `vrx_graph_pass`
 copies ordered phases and group IDs. Unlisted groups use their work ID as
 both pass and phase ID, unique alongside explicit names. Order across groups
-of a phase requires increasing sequence. Use `vrx_graph_edge` for additional
+of a phase requires increasing sequence. A `VRX_BOUNDARY_BEFORE` draw must
+start its group in sequence order. A `VRX_SIDE_EFFECT` draw must be the only
+draw of an observable group. Use `vrx_graph_edge` for additional
 order and mark independent effects observable. Keep diagnostic names alive
 through retries. The remaining inputs are copied. Access expansion reuses the joined work and version indices. The join indexes unique
 nonzero names across workers (up to 65,536 operations), resolves forward
@@ -1589,6 +1591,14 @@ Encoder calls copy the typed payload and fail on exhaustion, invalid
 metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
+
+Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root
+for the separate [bounded work comparison](../../docs/work-equivalence.md).
+It uses the SDL test device without a GPU and links the independent C11
+oracle from `vendor/work/tests`. The ordinary VRX targets have no dependency
+on that directory. The comparison counts every draw fragment and scheduled
+copy, checks the expanded shader inputs and distinguishes legal extra calls
+from incorrect observations.
 
 The GPU suite also checks resident tables against frame repacking, swaps
 pinned payload bindings, and exercises failed waits and skipped writes.

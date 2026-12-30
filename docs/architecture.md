@@ -20,8 +20,9 @@ Storage must remain valid through the last use of each value.
 Consider three draws of meshes A, B and A. Painter order keeps B between
 the two A draws. An unordered phase can bring the A draws together.
 Combining them still requires compatible bindings, batching permission and
-enough device capacity. The [work equivalence study](../TODO.md#work-equivalence)
-will test these two decisions independently.
+enough device capacity. In the [bounded comparison](work-equivalence.md#batch-counts),
+both modes kept A B A at equal pipeline and material. Three calls were
+necessary for painter order. The unordered minimum was two.
 
 **Current implementation.** VRX is a C renderer. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
@@ -76,8 +77,10 @@ for contiguous groups applies once the directions have been resolved.
 
 ## Repository dependencies
 
-**Current implementation.** Arrows point to code used at build time. VRX and its tests can be built from
-the package alone. Examples use the public API. Only experiments that inspect
+**Current implementation.** Arrows point to code used at build time. VRX and
+its ordinary tests build from the package alone. The separate
+[work equivalence target](../vendor/vrx/tests/equivalence/) also links the
+independent test reference. Examples use the public API. Only experiments that inspect
 internal state need private headers. Example pipeline setup and shader assets live
 in `support/rendering/` so neither examples nor benchmarks own the other.
 
@@ -88,6 +91,10 @@ flowchart TD
     Tests[VRX tests] --> Fixtures[VRX test support]
     Tests --> API
     Tests --> Private[VRX private contracts]
+    Comparison[VRX work equivalence tests] --> Fixtures
+    Comparison --> API
+    Comparison --> Private
+    Comparison --> Oracle[Work test reference]
     Benchmarks[benchmarks] --> Fixtures
     Benchmarks --> Rendering
     Benchmarks --> API

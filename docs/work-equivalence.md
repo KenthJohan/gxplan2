@@ -1,0 +1,218 @@
+# Work equivalence in VRX
+
+This comparison applies the [work model](work-model.md) at the boundary between
+recording and replay. It asks which commands a backend may receive for **one**
+invocation. It uses direct indexed draws with logical IDs, frame payloads,
+one color target and scheduled buffer copies. The observed draw stream is
+the input to rasterization. No pixel, timing or GPU synchronization claim
+follows from this test.
+
+## From rendering to work
+
+| Decision | Rendering rule |
+|---|---|
+| Semantic legality | Preserve the [phase order](../vendor/vrx/README.md#ordering-and-reference-execution), draw occurrences, selected inputs, required effects, cuts, named results and source of every read. For graphs validate even dead reads, follow data backwards from outputs and effects, preserve explicit order through dead groups and keep each surviving group together. |
+| Storage | Fix each allocation, generation, offset and extent. A replacement can share a location only after the last overlapping old read. An export holds its source through exit. VRX additionally [requires a proven direction](../vendor/vrx/README.md#dependencies-and-liveness) for overlapping live writers, from dependencies, explicit order, ancestry or terminal ownership. A safe direction found by search alone is insufficient. |
+| Execution capabilities | An indexed call shares pipeline, material, full vertex and index bindings, index count, payload binding, layout and ID semantics. Different frame owners can use one binding. Count every instance against the device limit. A copy needs compatible endpoints and forward adjacency to join. |
+| Policy | Smallest ready graph ID, stable state grouping of unordered draws, taking the longest compatible prefix and reference mode's individual calls are implementation choices. Compare both modes against the same feasible set. |
+
+### Draw order and boundaries
+
+Within a pass, separate phases and graph groups keep their declared order
+where specified. Obtain intervals in **sequence** order before applying
+the following rules. A boundary starts a new interval. An effect occupies
+its own interval. No move or batch may cross either cut. In a graph,
+put a boundary at the start of a group and isolate each side-effect draw
+in an observable group. Physical pass continuation preserves group markers
+and draw cuts. These CPU ordering rules provide no memory barrier.
+
+| Phase | Allowed permutation within an interval |
+|---|---|
+| Strict, including UI | Increasing unique sequence only |
+| Front to back | Increasing unsigned depth, then sequence |
+| Back to front, including alpha | Decreasing unsigned depth, then increasing sequence across all states |
+| Opaque | Increasing pipeline, material, depth and sequence, in that priority |
+| Unordered | Any permutation |
+
+After a legal reorder, concatenate consecutive compatible inputs only with
+[batching permission](../vendor/vrx/README.md#draw-contract). Cut a divisible
+input only between records. Preserve the same logical step and local indices
+across fragments. A raw hardware ID observer or an effect requires the original
+call. Array draws retain their matrix and execute individually. Indirect and
+device-generated commands have additional producer, addressing and count
+contracts outside these fixtures.
+
+### Observation boundary
+
+Use one operation per logical draw, one record per instance and one operation
+per scheduled copy. Each **actual** draw or scheduled copy counts as a batch,
+including singletons and fragments. Entry transfers populate memory before
+the program. They do not contribute to this cost. The compiler's
+`stats.batches` counts combined draws only.
+
+| Observation | Evidence in the candidate |
+|---|---|
+| Operation and parameters | Logical sequence from the selected shader record, effective pipeline, material, index count, current group and clear or preserve action from T2. Sequences are globally distinct here. Depth and ordering flags constrain the legal set and are consumed before replay. |
+| Geometry | Resolve the complete effective vertex and index slices, strides and formats to immutable mesh regions. The bounded mesh has two triangle ranges and one index range. |
+| Input selection | Replay uploads from mapped sources to their encoded destinations. Follow the actual storage binds, base and instance count. Resolve the absolute byte offset to its original owner and element. Check the ID layout, local ID, ordinal, reserved word and payload value. |
+| Read and effect | Keep source tags at physical locations across device copies. Each draw produces one observation of its maximum input token. The effect shader also emits a separate event. These deterministic test functions expose the logical draw and effect stream, without modeling a framebuffer. |
+| Output | Read the exported buffer from the final tagged storage, including inherited cells. The copy-only graph also exposes its requested versions and access ranges through the public schedule. |
+| Boundaries | Track pass begin, group markers, end and every physical command length. Check the original cuts even when another partition gives the same trace. |
+
+The model uses the shader sequence as the operation name, the owner as
+a record label and the absolute byte offset as a constant. Each record reads
+a vertex range, an index range and one payload element. The two vertex
+ranges have tokens 1 and 2, the indices have token 3, and pipeline 3 emits
+the extra effect. All draws use `VRX_GCMD_INDEXED_LOGICAL_IDS`. The default
+layout zeros the ID words and cannot support this decoder on its own.
+
+T2 does not serialize arbitrary version names, an effect bit or a work ID
+on a copy. Use distinguishable operands and shader behavior. Draw inputs
+in these cases select directly defined cells, so their source identifies
+the requested version. A read of an inherited gap under an arbitrary alias
+would need additional evidence. Keep requested output names separate from
+the tags found at exit. Never use an expected operation, scheduler order,
+frozen draw or expected selection to supply a missing observation.
+
+## Batch counts
+
+Verified 2026-12-30 on `work-model` following `f208eb2`. Run from the
+repository root with SDL3 development files, pkg-config and a GNU C11 compiler.
+
+```sh
+bash vendor/vrx/tests/run.sh --equivalence
+```
+
+The [draw cases](../vendor/vrx/tests/equivalence/compiler.c) extend the
+[compiler controls](../vendor/vrx/tests/compiler.c). The [copy cases](../vendor/vrx/tests/equivalence/graph.c)
+combine [graph reuse and order through dead work](../vendor/vrx/tests/graph.c).
+The target links the [independent reference](../vendor/work/README.md)
+directly. The two VRX modes share a scheduler, so neither provides the
+expected sequence for the other. The [runner](../vendor/vrx/tests/equivalence/main.c)
+prints each case, path, layout, mode, order, cut mask, batch count and minimum.
+Bit zero marks a cut after the first expanded record. The device allows two
+instances per draw. Both modes use the same fixed bindings, split permissions
+and compatible batch classes for the [minimum](work-model.md#three-separate-decisions).
+
+**150 legal streams, 60 expected rejections, 120 detected faults.** Every
+row below had the same counts with contiguous, interleaved and shuffled
+worker assignments. Workers receive reverse declaration order, with two
+contiguous ranges, alternating owners or a fixed scatter over three workers.
+Some assignments coincide for one or two inputs. The test uses fresh frames
+and real worker arenas. It does not exercise thread races.
+
+| Inputs | Path | Optimized | VRX reference | Minimum |
+|---|---|---:|---:|---:|
+| Strict UI A B A | Explicit and graph | 3 | 3 | 3 |
+| Unordered A B A | Explicit and graph | 3 | 3 | 2 |
+| Front to back with a depth tie | Explicit and graph | 3 | 4 | 3 |
+| Alpha back to front with a depth tie | Explicit and graph | 4 | 4 | 4 |
+| Opaque state then depth | Explicit and graph | 3 | 4 | 3 |
+| Equal values from two owners | Explicit and graph | 1 | 2 | 1 |
+| One instance then three, divisible | Explicit and graph | 2 | 3 | 2 |
+| Two instances, indivisible | Explicit and graph | 1 | 1 | 1 |
+| Required interval or graph group boundary | Explicit and graph | 2 | 2 | 2 |
+| Two ordered effects | Explicit and graph | 2 | 2 | 2 |
+| Intervening copy, 9 → 17 | Graph | 3 | 3 | 3 |
+| Intervening copy, 9 → 9 | Graph | 3 | 3 | 3 |
+| Writer order through an omitted reader | Graph | 4 | 4 | 4 |
+| Opposite writer order | Graph | 4 | 4 | 4 |
+| All work omitted | Graph | 0 | 0 | 0 |
+
+**Correctness.** Each [decoded stream](../vendor/vrx/tests/equivalence/decode.c)
+matched a feasible reference order with its own cuts. For the three depth
+cases, sequences 1, 2, 3, 4 have depths 42, 0, UINT32_MAX, 42.
+The orders were 2 1 4 3, 3 1 4 2 and 3 4 2 1 respectively. The tie
+between 1 and 4 crosses materials. For the divisible inputs, optimized
+emitted two calls of two instances. VRX reference emitted one, two and one.
+Both preserved local IDs 0, 1, 2 of the second input.
+
+**Missed opportunities.** Six optimized streams and 30 VRX reference
+streams exceeded the minimum by one. The only optimized gap was unordered
+A B A. [State grouping](../vendor/vrx/src/compiler/sort.c) kept the sequence
+because pipeline and material matched. [Batch formation](../vendor/vrx/src/compiler/batch.c)
+could only join adjacent equal geometry. With capacity two, A A then B
+uses two calls and two distinct vertex ranges require at least two. Painter
+order forbids that move. The other reference-mode gaps follow its deliberate
+individual-call policy. No timings were taken. A geometry comparison in the
+ordering pass could itself cost more than a saved call. Keep both A B A
+orders as controls for [early grouping](../TODO.md#early-draw-grouping).
+
+### Storage and rejected inputs
+
+The [replay](../vendor/vrx/tests/equivalence/decode.c) uses two four-element
+payload reservations in slot zero, each element a 64-byte repeated word.
+The first array is observed at exit. In the replacement cases the joined
+export selects its patched version. A transfer changes element 1 only.
+The old reader must precede that transfer, and the new reader must follow
+it. Both logical orders satisfy the read and explicit pairs, but only one
+preserves the shared storage. The exported sources are the import at
+0, 2 and 3 and the transfer at 1. This is a stricter profile than the
+[general replacement example](work-model.md#two-reads-across-a-replacement)
+because each reader occupies its own render group.
+
+In the copy-only cases, P and Q install equal words from distinct source
+offsets at the same address. Each reader saves its result to a distinct
+export. A fifth operation D reads P but has no live output. With P → D → Q
+explicit, P must run first even after D disappears. With Q → P explicit,
+the opposite order works. The shared binding rules out both writes before
+the first read. No pair of these copies has consecutive ranges at both ends.
+The public graph's named accesses and inclusive lifetimes matched the
+oracle after converting read and write instants to whole steps. Only T2
+supplies actual cuts.
+
+Both VRX modes rejected each row below before publishing commands. The
+first two rows run on both paths. The others run on graphs. No row has
+a minimum under the full VRX constraints.
+
+| Input | Reason | General reference before VRX restrictions |
+|---|---|---|
+| Duplicate sequence | Invalid identity in one phase | Invalid operation name |
+| Three indivisible instances | Device limit two | Safe order, unsupported partition |
+| Transfer forced before the old reader | Would destroy the old source | No safe order |
+| Required break inside a render group | VRX requires a new group | Minimum two |
+| Side effect sharing a group | VRX requires isolation | Minimum two |
+| Only D → Q explicit | P → D is now data only. No surviving proof orders the writers. | Two safe directions, minimum four |
+| P then Q forced before P's reader | Both versions use one word | No safe order |
+| Cycle through unused D | Coverage and cycle checks precede culling | Invalid program |
+
+The ambiguous case is a real difference in admission rules. Adding the
+scheduler's chosen order to the general program would hide that difference.
+Keep the [proof requirement](../vendor/vrx/README.md#dependencies-and-liveness)
+in the renderer mapping. The reference allows one class per batch.
+Giving each copy its own class is exact here because no two can join. In general, forward adjacency is directional and
+cannot be expressed by equality of classes alone. The comparison makes no
+claim about minimum counts for arbitrary copy runs.
+
+### Fault controls and verification
+
+[Mutations](../vendor/vrx/tests/equivalence/faults.c) change copies of
+command or mapped bytes **before replay**. The draw tests verify that
+the first array's exit values and source tags stay fixed. For each cut
+fault, the same decoded trace passed with the original cuts, isolating
+the boundary error.
+
+| Change | Checks | Result |
+|---|---:|---|
+| Change sequence, reset the last local ID, substitute another equal-valued owner, redirect a pushed base or change the vertex slice | 60 | Wrong trace |
+| Reverse two effects with identical payloads | 12 | Wrong event order |
+| Move the 9 → 9 copy before the first reader | 6 | That reader sees the copy's tag at the same address and value |
+| Change a group marker or turn a clear into a load | 12 | Wrong group or attachment action |
+| Split an indivisible draw or remove a required break | 18 | Bad cut with identical expanded steps |
+| Change only a [public scheduled read's version](../vendor/vrx/tests/equivalence/graph.c) | 12 | Wrong request with unchanged order, physical source, cuts and outputs |
+
+As a positive control, swapping two independent shader records gave a
+different legal order in all 12 owner cases. A redirected base across a
+marker initially exposed an observer error. Joining fragments by sequence
+alone lost the change of group. The decoder now compares effective state
+and group identity before joining, and preserves both occurrences.
+
+The warnings-as-errors build used GCC 15.3 and SDL 3.5 on x86-64 Linux.
+Address, undefined behavior and leak sanitizers produced the same results.
+LeakSanitizer could not inspect the sandboxed process at exit, so the same
+instrumented binary ran outside the sandbox. The isolated [C11 suite](../vendor/work/README.md#verification)
+passed all ten groups. The standalone VRX portable and compiler tests passed
+without the work test target. No production code, reference logic or
+execution contract changed. These results cover finite fixtures with
+symbolic mesh inputs and simulated shader observations, without native
+submission, reusable plans or a performance comparison.

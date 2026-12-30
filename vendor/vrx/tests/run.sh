@@ -4,7 +4,15 @@ cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
-sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)
+sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
+if [[ ${1:-} == --equivalence ]]; then
+    read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
+    cc "${flags[@]}" -I../work/tests tests/equivalence/*.c ../work/tests/reference.c \
+        tests/support/test_gpu.c "${sources[@]}" src/backend/sdlgpu/*.c "${sdl[@]}" -o "$build/equivalence"
+    "$build/equivalence"
+    exit 0
+fi
+sources+=(tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)
 run_validated() {
     VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1 | tee "$build/validation.log"
     if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$build/validation.log"; then
