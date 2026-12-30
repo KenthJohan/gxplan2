@@ -186,3 +186,28 @@ testing GPU-bound delivery next. They do not establish that the current
 small scenes are GPU-bound, that state changes inside a compatible
 run are cheap, or that irregular work expansion would benefit from
 a different execution model.
+
+## Hardware inventory for follow-up
+
+After the independent review, at `ab42691`, I checked the local
+Vulkan drivers again with `vulkaninfo` on 2026-12-30. Both report
+`VK_EXT_device_generated_commands` revision 1 and
+`deviceGeneratedCommands`. The [stage masks](../data/vrx-9/integrated/roadmap/roadmap-stages.log.gz)
+and [limits](../data/vrx-9/integrated/roadmap/roadmap-capabilities.log.gz)
+differ. The logs include the driver selection and filters. Both
+[queries succeeded](../data/vrx-9/integrated/roadmap/status.txt).
+
+| Reported property | RTX 5080, 620.85.02 | RADV Raphael, Mesa 26.2.4 |
+|---|---:|---:|
+| Maximum sequences | 4,194,303 | 1,048,576 |
+| Maximum tokens | 32 | 128 |
+| Maximum indirect pipelines | 16,384 | 4,096 |
+| Maximum indirect stride in bytes | 4,294,967,295 | 2,048 |
+| Pipeline and shader binding stages | Include vertex and fragment | Compute only |
+
+Those masks distinguish graphics command support from the ability
+to select a different graphics pipeline. Start the dynamic graphics
+comparison on RTX. Check the actual enabled layout and supported
+operations before timing any path. Neither driver listed
+`VK_AMDX_shader_enqueue`. No device-generated pipeline selection or
+work graph was enabled, compiled or timed in this assessment.
