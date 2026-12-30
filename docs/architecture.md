@@ -1,6 +1,36 @@
 # VRX architecture
 
-The [roadmap](../TODO.md) assigns each migration to a milestone. The [library README](../vendor/vrx/README.md) describes the current API. The [8C storage inventory](vrx-storage.md) maps internal arrays, stable addresses and retirement rules to their owners.
+## Architectural goal
+
+**A domain-independent theory of work compilation, with a domain-specific implementation optimized for rendering.**
+
+The theory asks which changes to a program preserve its observable results.
+An operation reads particular versions of its inputs, can produce new versions
+and may have observable effects. A legal plan preserves the required reads,
+outputs, effects and ordering, even when workers record in different orders.
+Storage must remain valid through the last use of each value.
+
+| Design question | General model | Rendering specialization |
+|---|---|---|
+| What must run? | Trace required outputs and effects to their producers. | Keep the draws, copies and dispatches needed for presentation, exports, readbacks and observable effects. |
+| What may move? | Respect dependencies, ordering boundaries and reads before storage reuse. | Apply phase order, depth ties and attachment dependencies. |
+| What may combine? | Expanding a group must recover every required observation. | Check geometry, bindings, payload selections and shader-visible IDs across batches and splits. |
+| What can execute efficiently? | Restrict legal plans to those the target supports, then compare their costs. | Apply device limits and measure preparation, replay, memory, GPU time and frame delivery. |
+
+Consider three draws of meshes A, B and A. Painter order keeps B between
+the two A draws. An unordered phase can bring the A draws together.
+Combining them still requires compatible bindings, batching permission and
+enough device capacity. The [work equivalence study](../TODO.md#work-equivalence)
+will test these two decisions independently.
+
+**Current implementation.** VRX is a C renderer. Its [logical declarations](#current-logical-declarations)
+already describe versions and dependencies alongside rendering concepts.
+The [compiler](#current-recording-and-ordering) operates directly on typed
+packets. The theory is a design goal and can be tested on the CPU without
+introducing a generic runtime representation for every draw.
+
+See the [roadmap](../TODO.md), [library contracts](../vendor/vrx/README.md)
+and [storage inventory](vrx-storage.md) for active work, the current API and ownership.
 
 ## Repository dependencies
 

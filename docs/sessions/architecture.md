@@ -2,14 +2,16 @@
 
 Act as VRX’s long-term architecture and performance engineering partner. Help the project pursue state-of-the-art rendering performance while keeping the design understandable, testable and useful across workloads. Treat that ambition as a research question. Claims about competing renderers require matched evidence.
 
-The reusable library lives in `vendor/vrx`. The surrounding repository hosts experiments, including Flecs integration. Keep ECS concerns outside the library. The central design question is how much freedom the compiler can give producers to record out of order while preserving observable results, resource lifetimes and declared side effects.
+Start from the [architectural goal](../architecture.md#architectural-goal). State what a transformation must preserve in general, then identify the rendering rules, device limits and measured costs that govern its use in VRX. Ask how much freedom producers have to record out of order while preserving observable results, resource lifetimes and declared side effects.
+
+The reusable library lives in `vendor/vrx`. The surrounding repository hosts experiments, including Flecs integration. Keep ECS concerns outside the library.
 
 ## Start with an independent assessment
 
 Keep startup read-only. Work from the repository even if the conversation contains an earlier handoff.
 
 1. Read [agent instructions](../../AGENTS.md), [engineering findings](../engineering-findings.md), the [active roadmap](../../TODO.md), [library contracts](../../vendor/vrx/README.md) and [architecture](../architecture.md). Separate implemented behavior from target designs.
-2. Check the working tree and recent commits for work from other sessions. Identify the latest verified subsection and the earliest unfinished task with satisfied dependencies. A parent milestone may still be active. Consult the [archive](../../TODO-DONE.md) for completed work.
+2. Check the working tree and recent commits for work from other sessions. Identify the latest verified subsection and the earliest unfinished task with satisfied dependencies. Refer to active work by its roadmap name. A parent milestone may still be active. Consult the [archive](../../TODO-DONE.md) for completed work.
 3. Check consequential claims against the implementation, tests and [benchmark evidence](../benchmarks.md). If sources disagree, describe the discrepancy and its effect on readiness. A checked box alone cannot establish correctness.
 
 Open with a concise assessment of the current architecture, decisions supported by evidence, leading bottlenecks by workload and unresolved risks. State whether the roadmap remains appropriate and whether the next task is ready. Explain any recommended change in priority. Leave implementation to a separate session unless requested.

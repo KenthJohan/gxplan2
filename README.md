@@ -3,6 +3,13 @@
 VRX is a C rendering library for recording draws on multiple workers,
 compiling them in a declared order and submitting them through SDL GPU or native Vulkan.
 
+## Architectural goal
+
+**A domain-independent theory of work compilation, with a domain-specific implementation optimized for rendering.**
+
+The [architecture guide](docs/architecture.md#architectural-goal) explains which
+operations can move or combine. The [roadmap](TODO.md) tracks the experiments.
+
 ## Run an example
 
 Run the examples from the repository root with Bake. The Flecs examples need Flecs available to Bake.

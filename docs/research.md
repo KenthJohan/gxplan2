@@ -12,7 +12,7 @@ These sources inform the [implementation roadmap](../TODO.md). The [engineering 
 
 ## Algebraic grouping and scheduling
 
-The [9B investigation](../TODO.md#9b-research-algebraic-grouping-and-scheduling) asks which intermediate records VRX can avoid building. Separate three questions. Does a transformation preserve the declared observations? Can the backend express it within its limits? Does it improve frame delivery including preparation and storage costs?
+The [grouping and scheduling investigation](../TODO.md#grouping-and-scheduling) applies the [architectural goal](architecture.md#architectural-goal) to repeated work. Which intermediate records can VRX avoid building? Separate three questions. Does a transformation preserve the declared observations? Can the backend express it within its limits? Does it improve frame delivery including preparation and storage costs?
 
 The [current compiler](architecture.md#current-recording-and-ordering) works at two scales. Between groups, dependencies define a partial order and a schedule is a linear extension of it. Within a group, phase rules determine the order. For example, opaque draws sort lexicographically by pipeline, material, depth and sequence within each interval. Compatible adjacent draws may then batch. A [reusable plan](../vendor/vrx/README.md#reusable-execution-plans) fixes the group schedule for each root choice while leaving each frame's draw lists and bindings dynamic.
 
@@ -50,7 +50,7 @@ VRX [finds live producers](../vendor/vrx/README.md#dependencies-and-liveness) by
 ## Scheduling and pass merging
 
 - [Granite’s render graph design](https://themaister.net/blog/2017/08/15/render-graphs-and-vulkan-a-deep-dive/) and [`RenderGraph::reorder_passes`](https://github.com/Themaister/Granite/blob/master/renderer/render_graph.cpp) consider prerequisites of a later merge candidate before scheduling the first pass. Scheduling shadows before the G-buffer can leave lighting adjacent. In the [Flecs example](../examples/flecs_render_graph/src/graph.c), generating arrows before drawing the scene could leave the overlay adjacent. Once the scene runs first, the overlay still has to wait for the arrows.
-- [AMD RPS](https://gpuopen.com/learn/rps_1_0/) weighs barrier batching and memory use when scheduling. Moving a producer earlier can lengthen the lifetime of its output. The [VRX experiment](../TODO.md#follow-up-from-822) isolates scheduling from merging and measures both costs.
+- [AMD RPS](https://gpuopen.com/learn/rps_1_0/) weighs barrier batching and memory use when scheduling. Moving a producer earlier can lengthen the lifetime of its output. The [pass adjacency experiment](../TODO.md#pass-adjacency) isolates scheduling from merging and measures both costs.
 - The [Khronos subpass sample](https://docs.vulkan.org/samples/latest/samples/performance/subpasses/README.html) uses tile counters on a Mali-G76 with a deferred renderer. That result depends on attachment formats and tile storage. Count passes and load/store actions separately from measured device traffic on SDL GPU and native Vulkan.
 - [Vulkan synchronization rules](https://docs.vulkan.org/spec/latest/chapters/synchronization.html) require dependencies beyond submission order for memory hazards. VRX [plan stage masks](../vendor/vrx/README.md#reusable-execution-plans) describe conservative dependencies. Check actual barriers on replay for each candidate order.
 
