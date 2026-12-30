@@ -6,7 +6,7 @@ Worker recording order can vary. Establish legal order before optimizing. Preser
 
 **Next → [9A. Evaluate GPU-bound temporal scheduling](#9a-evaluate-gpu-bound-temporal-scheduling).** [Milestone 9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally) is verified. Neither [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) nor [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion) requires 9A.
 
-The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
+The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). For [renderer performance against bgfx](#renderer-performance-priorities), start with opaque material grouping. The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
 ## Architecture and module boundaries
 
@@ -53,6 +53,22 @@ Report explicit VRX, frame-local graphs and reused plans separately against [bgf
 
 ## Independent follow-ups
 
+### Renderer performance priorities
+
+Use the [permanent comparisons](#permanent-external-comparisons) to measure each change against sequential bgfx. The ranking applies to renderer performance work and leaves 9A independent.
+
+| Rank | Work | Evidence for the priority |
+|---|---|---|
+| 1 | [Group compatible opaque draws before recording](#opaque-material-grouping) | In the [10k resident materials test](docs/benchmarks/integrated-9.md#permanent-external-comparisons), grouping raised explicit Vulkan from 2,305 to 5,174 host FPS against 4,112 for sequential bgfx. Both VRX paths emitted 256 draws. |
+| 2 | [Reduce validation and packet traversal costs](#direct-costs-after-9) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before 9.1. Preserve every rejection check. |
+| 3 | [Revisit first-index addressing for unique meshes](#follow-ups-from-6k) | [6K.4](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
+| 4 | [Reduce per-frame graph and reused-plan compilation](#follow-up-from-8b) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
+| 5 | [Reduce GPU time relative to bgfx in GPU-bound scenes](#follow-ups-from-6l) | [6L](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap by matching upload placement at extra CPU cost. |
+
+### Opaque material grouping
+
+- [ ] Extend the [producer grouping comparison](docs/benchmarks/external.md#grouping-before-recording) from 10k instances and 256 materials to varying material counts and input order. Compare ordinary recording, consecutive runs and producer bins. Include counting, scattering and packing in CPU time. Keep clustered asteroids as a control. Report completed FPS, latency tails, emitted draws and upload bytes on each backend. Adopt grouping where gains repeat with identical images, required per-view order, shader-visible IDs and side effects.
+
 ### Flecs extraction and revision costs
 
 Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptions) optional. Preserve the [binding optimizations](docs/benchmarks/elements.md#binding) and group known opaque materials only where order permits.
@@ -65,7 +81,7 @@ Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptio
 
 ### Direct costs after 9
 
-- [ ] Resolve the [10k unique and populated validation costs](docs/benchmarks/integrated-9.md#disabled-direct-paths). Pair the full owner and logical-ID walk with the sealed host probe at fixed records, owners, physical calls, compilation and placement. Test a representation change only if all record, offset, lifetime and rejection guarantees survive and the gain repeats across layouts and completed frames. The operand experiment alone did not explain the regression.
+- [ ] Resolve the [10k unique and populated validation costs](docs/benchmarks/integrated-9.md#disabled-direct-paths). Include 10k mixed inputs with 2,001 emitted draws. Pair the full owner and logical-ID walk with the sealed host probe at fixed records, owners, physical calls, compilation and placement. Time [compiler packet traversal](docs/benchmarks/integrated-9.md#correcting-traversal) separately with 100k repeated inputs and four extra workers. Test a representation change only if all record, offset, lifetime and rejection guarantees survive and the gain repeats across layouts and completed frames. The operand experiment alone did not explain the regression.
 - [ ] Keep the [one-worker 50k contention controls](docs/benchmarks/integrated-9.md#disabled-direct-paths) alongside the direct baseline. Separate driver replay, residency and independent simulation from validation. Include the 10k repeated latency control and both counter settings when revisiting packet traversal.
 
 ### Follow-up from 8D.3
@@ -81,6 +97,7 @@ Prioritize compact reused plans among the 8D storage experiments. These checks r
 
 ### Follow-up from 8B
 
+- [ ] Isolate the [per-frame compilation gap](docs/benchmarks/integrated-9.md#permanent-external-comparisons) across explicit recording, fresh graphs and reused plans. Hold the producer fixed within each 10k unique, ordinary material and producer-binned material comparison. Separate one-time plan construction from per-frame binding, dependency checks, packet traversal and command emission. Confirm any savings in both run orders without probes at equal commands, images and buffers. Report completed FPS and P99 latency on both backends.
 - [ ] Isolate the [remaining 10k resident loss](docs/benchmarks/elements.md#paired-results) against fresh recording. Measure the extra permission candidate, packet traversal and validation costs separately. Preserve whole-buffer proofs and exact restricted and sampled reads, including culled groups.
 - [ ] Isolate the [96-body scene throughput loss](docs/benchmarks/elements.md#compact-tails) with fresh recording and reused plans in both orders. Split slot acquisition, submission and waits from frame work. Check whether completed FPS still falls at equal GPU work with lower process CPU on both backends. Keep the 512-body and overlay controls.
 
@@ -142,11 +159,12 @@ Both experiments are [deferred after 8D](docs/benchmarks/refcount.md#decision). 
 
 ### Follow-ups from 6K
 
-- [ ] Before enabling [first index or changing the indexed draw](docs/benchmarks/backends.md#addressing-and-t2), isolate the asteroid wall-time variation with fixed bins, alternating handles and widths, dynamic slices and both counter settings. Preserve the current slice control.
+- [ ] Compare [first index in replay](docs/benchmarks/backends.md#addressing-and-t2) with current slice binding on 10k unique resident meshes. Derive the first index from the validated byte offset and index width. Keep T2, base vertex and shader-visible IDs unchanged. Verify addresses, bounds and images. Measure index binds, replay and completed FPS on both backends. Before enabling first index or changing the indexed draw, isolate the asteroid wall-time variation with fixed bins, alternating handles and widths, dynamic slices and both counter settings.
 - [ ] Recheck [secondary GPU presentation](docs/benchmarks/native-execution.md#reproduction-and-limits) when a Radeon-driven display is available. Both backends passed offscreen and failed presentation on the NVIDIA desktop with forced RADV.
 
 ### Follow-ups from 6L
 
+- [ ] Compare native VRX, sequential bgfx and direct Vulkan at [matched upload placement](docs/benchmarks/placement.md#gpu-gap-at-equal-placement) and with each default on RTX and Radeon. Vary shader cost at fixed draws to confirm GPU saturation. Separate copy and render intervals from CPU preparation and submission. Adopt a placement change only where repeated device savings improve completed FPS or latency tails at equivalent output. Report the extra CPU cost.
 - [ ] Before selecting a native push-constant path, repeat the [binding controls](docs/benchmarks/placement.md#shader-binding-and-synchronization-controls) in VRX on both devices. Capture clocks and isolate the Radeon 50k-draw timestamp sensitivity before attributing changes to shaders or barriers.
 
 ## Performance and regression tracking
