@@ -4,13 +4,42 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9A. Evaluate GPU-bound temporal scheduling](#9a-evaluate-gpu-bound-temporal-scheduling).** [Milestone 9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally) is verified. Neither [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) nor [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion) requires 9A.
+**Next → [9B.1 Define and check equivalence](#9b1-define-and-check-equivalence).** The [grouping and scheduling research](#9b-research-algebraic-grouping-and-scheduling) can start on the CPU using the verified [milestone 9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally) controls. [9A](#9a-evaluate-gpu-bound-temporal-scheduling) remains the next GPU scheduling experiment and can proceed independently.
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). For [renderer performance against bgfx](#renderer-performance-priorities), start with opaque material grouping. The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
 ## Architecture and module boundaries
 
 Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering) and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler, allocation and retirement in resources, validation and execution in backend.
+
+## 9B. Research algebraic grouping and scheduling
+
+Start with the [one-group materials result](docs/research.md#what-early-grouping-saved). Determine how much work VRX can avoid by representing repeated state once while preserving each logical input. Keep experiments separate from production policy and public contracts.
+
+**9B is complete when** 9B.1–9B.3 have reproducible results, the [applicable checks](#implementation-and-verification-checklist) pass and a report recommends which transformations to implement or defer. Give the required assumptions, counterexamples and measured costs for each recommendation.
+
+### 9B.1 Define and check equivalence
+
+- [ ] Before timing alternatives, define the [legal transformations](docs/research.md#ordering-and-grouping-laws) for each phase. Record what an independent observer must recover from each draw, including geometry, payload owner and offset, logical and local IDs when visible, versions read, effects and ordering boundaries. Distinguish moving two operations from combining them.
+- [ ] Extend the [compiler](vendor/vrx/tests/compiler.c) and [graph](vendor/vrx/tests/graph.c) fixtures with a small CPU oracle. Enumerate permitted orders and batch cuts independently of the [phase scheduler shared by reference and optimized compilation](vendor/vrx/README.md#ordering-and-reference-execution). Compare expanded results under contiguous, interleaved and shuffled worker assignments. Include depth ties, strict UI, effects, device splits and an intervening overwrite. Require the oracle to catch a changed shader-visible ID, reordered effect and wrong version even when final bytes match.
+
+**Done when** the current paths agree with the oracle on the bounded cases, deliberately invalid cases are detected and the minimum legal batch count is recorded per case. Document any missed optimization separately from a correctness failure.
+
+### 9B.2 Compare early grouping and compact draw records
+
+Requires 9B.1. This is the first [renderer performance priority](#renderer-performance-priorities).
+
+- [ ] Extend the [producer grouping comparison](docs/benchmarks/external.md#grouping-before-recording) from 10k instances and 256 materials to varying material counts and input order. Compare ordinary recording, consecutive runs, producer bins and a compact group that retains each input selection. Check the [worker merge law](docs/research.md#ordering-and-grouping-laws) against the oracle. Keep clustered asteroids, unique geometry and strict UI as controls.
+- [ ] Hold the graph schedule fixed. Compare CPU packing, counting, scattering, recording, compilation, validation and retained bytes. Separate the existing benchmark's permission to renumber from cases that expose logical IDs. For promising candidates, repeat the [permanent comparisons](#permanent-external-comparisons) in both orders on both backends. Report T1 bytes, emitted draws, uploads, GPU time, completed FPS and latency tails. Verify images, buffers, IDs, effects and rejection behavior outside timing.
+
+**Done when** the report identifies where early grouping pays for its preparation, where ordinary recording wins and which input guarantees each strategy requires. Recommend a production change only for repeatable frame gains with equivalent results.
+
+### 9B.3 Check graph contraction and incremental updates
+
+- [ ] After 9B.1, reproduce the [quotient graph check](docs/research.md#contiguous-blocks-in-a-dependency-graph) with an independent enumeration of contiguous topological orders through five vertices. Compare a sparse edge implementation with the Boolean formulation. Test the [pass adjacency cases](#follow-up-from-822) against the smallest-ready-ID schedule. Report feasible blocks, legal physical merges and any limitations from synchronization or longer lifetimes separately.
+- [ ] For the [Flecs comparison](#flecs-extraction-and-revision-costs), model per-view groups as materialized views. Compare membership and order after insertion, removal, material change and slot replacement with a full rebuild. Keep the existing extraction and publication measurements independent of 9B.
+
+**Done when** each model agrees with its independent reference on the documented cases and the report identifies which follow-ups justify a timed experiment. Keep graph representations and selection policies experimental.
 
 ## 9A. Evaluate GPU-bound temporal scheduling
 
@@ -59,15 +88,11 @@ Use the [permanent comparisons](#permanent-external-comparisons) to measure each
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | [Group compatible opaque draws before recording](#opaque-material-grouping) | In the [10k resident materials test](docs/benchmarks/integrated-9.md#permanent-external-comparisons), grouping raised explicit Vulkan from 2,305 to 5,174 host FPS against 4,112 for sequential bgfx. Both VRX paths emitted 256 draws. |
+| 1 | [Group compatible opaque draws before recording](#9b2-compare-early-grouping-and-compact-draw-records) | In the [10k resident materials test](docs/benchmarks/integrated-9.md#permanent-external-comparisons), grouping raised explicit Vulkan from 2,305 to 5,174 host FPS against 4,112 for sequential bgfx. Both VRX paths emitted 256 draws. |
 | 2 | [Reduce validation and packet traversal costs](#direct-costs-after-9) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before 9.1. Preserve every rejection check. |
 | 3 | [Revisit first-index addressing for unique meshes](#follow-ups-from-6k) | [6K.4](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Reduce per-frame graph and reused-plan compilation](#follow-up-from-8b) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
 | 5 | [Reduce GPU time relative to bgfx in GPU-bound scenes](#follow-ups-from-6l) | [6L](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap by matching upload placement at extra CPU cost. |
-
-### Opaque material grouping
-
-- [ ] Extend the [producer grouping comparison](docs/benchmarks/external.md#grouping-before-recording) from 10k instances and 256 materials to varying material counts and input order. Compare ordinary recording, consecutive runs and producer bins. Include counting, scattering and packing in CPU time. Keep clustered asteroids as a control. Report completed FPS, latency tails, emitted draws and upload bytes on each backend. Adopt grouping where gains repeat with identical images, required per-view order, shader-visible IDs and side effects.
 
 ### Flecs extraction and revision costs
 

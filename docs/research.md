@@ -10,6 +10,43 @@ These sources inform the [implementation roadmap](../TODO.md). The [engineering 
 | [LLVM MemorySSA](https://llvm.org/docs/MemorySSA.html) links memory definitions and uses. Each definition versions the entire memory state. | VRX tracks ranges explicitly. A partial write inherits only uncovered regions. Following the entire predecessor would retain unnecessary work and extend [lifetimes](benchmarks/plans.md#plan-and-lifetime-checks). |
 | [Pnueli, Siegel and Shtrichman, ICALP 1998](https://cs.nyu.edu/home/people/in_memoriam/pnueli/transval-icalp98.html) validate individual compiler translations against their source. | VRX checks selected properties of T2 against independent draw data. The [matrix exchange](benchmarks/dynamic-lists.md#array-transform-validation) shows why the value at each draw matters even when the stream is well formed. These checks cover only part of program equivalence. |
 
+## Algebraic grouping and scheduling
+
+The [9B investigation](../TODO.md#9b-research-algebraic-grouping-and-scheduling) asks which intermediate records VRX can avoid building. Separate three questions. Does a transformation preserve the declared observations? Can the backend express it within its limits? Does it improve frame delivery including preparation and storage costs?
+
+The [current compiler](architecture.md#current-recording-and-ordering) works at two scales. Between groups, dependencies define a partial order and a schedule is a linear extension of it. Within a group, phase rules determine the order. For example, opaque draws sort lexicographically by pipeline, material, depth and sequence within each interval. Compatible adjacent draws may then batch. A [reusable plan](../vendor/vrx/README.md#reusable-execution-plans) fixes the group schedule for each root choice while leaving each frame's draw lists and bindings dynamic.
+
+### What early grouping saved
+
+The [9.6 resident materials comparison](benchmarks/integrated-9.md#permanent-external-comparisons) has [one render group](../benchmarks/external/graph.h). There is only one possible group schedule. [Grouping in the producer](../benchmarks/external/draws.h) reduced 10,000 T1 packets to 256 and 800,000 packet bytes to 20,480. Both paths still processed 10,000 instances, issued 256 draws and uploaded 800,000 bytes.
+
+| Native Vulkan on RTX 5080 | Compile µs, ordinary → grouped | GPU µs, ordinary → grouped | Host FPS, ordinary → grouped |
+|---|---:|---:|---:|
+| Explicit | 115.7 → 13.1 | 43.4 → 43.5 | 2,305 → 5,174 |
+| Fresh graph | 792.2 → 44.2 | 43.3 → 43.5 | 844 → 4,398 |
+| Reused plan | 681.5 → 37.5 | 43.4 → 43.4 | 937 → 4,553 |
+
+From the [archived graph trials](data/vrx-9/integrated/graphs/summary.csv.gz), select `phase=time`, `api=vrx-vulkan`, `scene=materials`, modes `resident` and `binned`, variants `slices`, `fresh` and `plan`. Take the median across both orders of each 101-frame window's stage P50 and host FPS through final drain. See the [build and timing method](benchmarks/integrated-9.md#what-was-measured).
+
+The [producer](../benchmarks/external/sdl.c) can repack matrices and renumber inputs because these shaders do not observe logical IDs. [Clustered asteroids](benchmarks/external.md#grouping-before-recording) already have long runs and can lose the saving to packing. The open question is how much repeated state can be removed while keeping each original selection independently checkable.
+
+### Ordering and grouping laws
+
+| Established idea | Application and limit |
+|---|---|
+| [Mazurkiewicz traces](https://www.csa.iisc.ac.in/~deepakd/atc-common/wolfgang-aat.pdf#page=166) describe equivalent sequences under adjacent swaps of independent actions. | Derive independence from declared access ranges, versions, effects and [phase order](../vendor/vrx/README.md#ordering-and-reference-execution). Equal materials prove neither independence nor permission to batch. Preserve depth and sequence ties, painter order and interval boundaries. |
+| [List homomorphisms](https://www.infosun.fim.uni-passau.de/publications/docs/GL00acta.pdf#page=9) allow independent work on pieces of a sequence. | Let `G` collect ordered lists by key. For consecutive ranges of the required order, `G(X ++ Y) = G(X) ⊕ G(Y)`, where `⊕` concatenates corresponding lists. This is associative. Interleaved workers must merge by the required order. Emitting each key once also requires legal contiguity and [draw compatibility](../vendor/vrx/README.md#draw-contract) within device limits. |
+| [Eager and lazy aggregation](https://www.vldb.org/conf/1995/P345.PDF) move grouping across other query operations when semantics permit. | Compare factoring common draw state before recording with [sorting](../vendor/vrx/src/compiler/sort.c) and [batching](../vendor/vrx/src/compiler/batch.c) after recording. Expanding a compact group must recover the ordered instances, multiplicity, payload selection and any shader-visible IDs. |
+| [Incremental view maintenance](https://www.vldb.org/conf/1991/P577.PDF) updates a derived relation from changes to its inputs. | Treat per-view membership as derived data. Compare insertions, removals and key changes with a full rebuild. Charge [Flecs extraction and revision retention](../TODO.md#flecs-extraction-and-revision-costs) separately. |
+
+### Contiguous blocks in a dependency graph
+
+For a fixed DAG, a partition admits a topological order with every block contiguous **if and only if its quotient graph is acyclic**. A contiguous execution orders the blocks. Conversely, topologically order the quotient and expand each block in an internal topological order. If A₁ must precede B and B must precede A₂, contracting the two A operations creates a cycle. See [acyclic DAG partitioning](https://people.bordeaux.inria.fr/julien.herrmann/pub/conf/ccgrid2017.pdf).
+
+With adjacency matrix `A` and one block membership per row of `P`, the quotient is `Pᵀ A P` over the Boolean semiring (OR and AND) with the diagonal cleared. [GraphBLAS](https://graphblas.org/) describes how to express graph operations in sparse linear algebra. For one through five vertices, enumerating every subset of edges `i → j` with `i < j` and every set partition gave 54,253 cases. In each, quotient acyclicity agreed with a search over permutations for a contiguous topological order. This checks contiguity alone.
+
+VRX [finds live producers](../vendor/vrx/README.md#dependencies-and-liveness) by following data dependencies from outputs and effects. Preserve ordering paths across culled groups and add hazards for shared storage before testing blocks. A feasible order can differ from VRX's smallest-ready-ID schedule. [Physical pass merging](../vendor/vrx/README.md#physical-render-passes) also requires compatible attachment actions and retains each logical group's validation boundary.
+
 ## Scheduling and pass merging
 
 - [Granite’s render graph design](https://themaister.net/blog/2017/08/15/render-graphs-and-vulkan-a-deep-dive/) and [`RenderGraph::reorder_passes`](https://github.com/Themaister/Granite/blob/master/renderer/render_graph.cpp) consider prerequisites of a later merge candidate before scheduling the first pass. Scheduling shadows before the G-buffer can leave lighting adjacent. In the [Flecs example](../examples/flecs_render_graph/src/graph.c), generating arrows before drawing the scene could leave the overlay adjacent. Once the scene runs first, the overlay still has to wait for the arrows.
