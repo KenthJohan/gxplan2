@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9.5 Multi-draw indirect, GPU counts and occlusion**, [measured](benchmarks/runs.md) 2026-12-30 against `d729bb7`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.5 Multi-draw indirect, GPU counts and occlusion**, [independently reviewed](benchmarks/runs.md#independent-review-of-95) 2026-12-30 at `2996dda` and `2ffd8f3`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -204,7 +204,9 @@ inputs the [paired loss](benchmarks/visibility.md#direct-rendering-with-compute-
 with simulation disappeared in idle repeats, while Vulkan validation
 still cost more. The [grouped command change](benchmarks/runs.md#disabled-costs)
 preserved the inlined check. Validation rose for repeated geometry and
-10k explicit SDL draws but fell at 50k with simulation. Vary packet
+10k explicit SDL draws but fell at 50k with simulation. The [alternating
+builds](benchmarks/runs.md#unchanged-controls) moved populated instanced
+validation from 20.2 to 21.9 µs without a new per-record call. Vary packet
 traversal and validation separately at fixed work before changing
 layout or selection.
 
@@ -376,6 +378,9 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   through completion. Verify that retained-view references expose the faults
   being tested. [Overlapping materials and camera translation](benchmarks/temporal.md#retained-views)
   made reversed depth and stale camera change 40 and 176 pixels on both devices.
+  After [grouping](benchmarks/runs.md#time-and-storage), slot waits can
+  increase as replay shrinks. Verify a device bottleneck by varying
+  shader cost before drawing conclusions about scheduling.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
   have [grouped indirect controls](benchmarks/runs.md#grouping-and-count-results)
   at fixed state. Hold visibility, command density and packing fixed

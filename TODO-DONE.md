@@ -30,7 +30,7 @@ Required two independently culled views on one reusable plan, fixed calls, bound
 
 ## 9.5 Multi-draw indirect, GPU counts and occlusion
 
-Verified 2026-12-30 on `milestone-9` following `d729bb7` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion)). [Contract](vendor/vrx/README.md#compatible-indexed-runs) · [Results and verification](docs/benchmarks/runs.md) · [Raw evidence](docs/data/vrx-9/runs/)
+Verified 2026-12-30 at `2996dda` with a [review and draw contract correction](docs/benchmarks/runs.md#independent-review-of-95) at `2ffd8f3` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion)). [Contract](vendor/vrx/README.md#compatible-indexed-runs) · [Results and verification](docs/benchmarks/runs.md) · [Raw evidence](docs/data/vrx-9/runs/)
 
 Required matched individual, grouped and device-counted work, independent bounds, ordering, effects, overwrites and separate conservative occlusion. All RTX images and defined outputs matched, including the 65,535-slot boundary. Native Radeon images agreed. SDL Vulkan supports fixed runs. GPU counts require native support. The advertised native maximum exceeds the addressable argument range. On RTX, fixed grouping won all 84 light pairs. Device counts gained 25.3% median on sparse unique geometry but little across the mixed empty sweep. Keep repeated instancing and application-specific occlusion controls. No automatic selection. [Validation and upload costs](docs/benchmarks/runs.md#disabled-costs) remain open.
 

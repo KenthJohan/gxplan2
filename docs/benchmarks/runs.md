@@ -478,8 +478,8 @@ ratios was 1.000. Across 22 common [M1](../data/vrx-baseline.csv)
 cases the current six-run medians gave a median ratio of 0.792.
 Validation, transfer and setup changed since M1. Optimized 100k
 identical with four workers measured 1.006× against the previous
-build. Reference interleaved uploads were 4.2% slower in all six
-pairs. The median recording time rose 8.6%, with compilation near
+build. Reference interleaved uploads were slower in all six pairs,
+by 4.2% at the median. The median recording time rose 8.6%, with compilation near
 parity. That workload records 8,192 writes and no draws.
 Starting with the new binary and constraining both to CPUs 4–7 with
 `taskset --cpu-list 4-7` reproduced the reference loss in five of six
@@ -667,3 +667,73 @@ for group in core graphs threads scale; do
     python3 -B benchmarks/external/integrated.py "$group" "$out/$group" | cmp - <(zcat -f "$out/$group"/summary.csv*)
 done
 ```
+
+## Independent review of 9.5
+
+**Pass after a contract correction.** On 2026-12-30 the read-only
+review of `2996dda` found that the general draw contract and two
+header comments still required zero offsets for every indexed draw.
+Following that guidance would select the wrong mesh or restart a
+run's instance stream. [The corrected contract](../../vendor/vrx/README.md#draw-contract)
+at `2ffd8f3` scopes zero offsets to direct and single-command draws.
+It also distinguishes CPU record inspection from checking the permitted
+ranges for generated records. The packed benchmark compares the
+application ID formed by adding sequence and local ID. Shaders that
+observe those fields separately require independent equivalence.
+
+| [Original acceptance criterion](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion) | Review evidence |
+|---|---|
+| Direct Vulkan and both VRX backends at equal visibility | [Direct recording](../../benchmarks/vrx/gpu/driven/direct_runs.h), [native features](../../vendor/vrx/src/backend/vulkan/device.c), [SDL ceiling](../../vendor/vrx/src/backend/sdlgpu/submit.c) and [native replay](../../vendor/vrx/src/backend/vulkan/replay.c). Identical packed records and arguments for grouping alone. Actual fixed and counted API interception agreed with declared work. Counted SDL rejected. |
+| Variable counts, two bounds and strict effects | [Output sizes and overflow roots](../../vendor/vrx/src/recording/logical.c), [shader](../../vendor/vrx/tests/runs.comp), [readbacks](../../vendor/vrx/tests/support/visibility.h) and [adversarial tests](../../vendor/vrx/tests/support/visibility_images.h). Each slot reached independent overflow states and a later empty frame. Every fixed command was initialized. Both views agreed through overwrite at the portable limit. The hardware maximum is unrepresentable here. |
+| Submission and lifetime | [Frozen selections](../../vendor/vrx/src/compiler/instances.c) precede independent [validation](../../vendor/vrx/src/backend/validate.c). Draw binding, range, stride, mode, capacity, offset and feature mutations failed. [Compute barriers](../../vendor/vrx/src/backend/vulkan/compute.c) include indirect and vertex-stage readers on the single queue. [Retirement](../../vendor/vrx/src/backend/submit.c) follows a successful wait. Releasing before retry and a failed wait with outstanding submissions passed again. |
+| Conservative occlusion | Every current-frame result matched the unculled image. Independent CPU rasterization matched all scene hashes. The displaced-camera negative control detected stale coverage. No temporal reuse, meshlet or bindless effect entered these comparisons. |
+
+**Fresh checks.** From a clean export of `2996dda` run
+`VK_LOADER_DEBUG=layer bash vendor/vrx/tests/run.sh --offscreen`
+and the audit and limit commands above. Both pass policies, compiler
+modes and Vulkan validation passed. All 121 RTX cases reproduced the
+stored image hashes, view counts and slot sequence. The new benchmark
+and boundary binaries, layer and shader headers were byte-identical.
+Ten additional RADV sequences matched, using strategy 6 for scenes 5,
+7 and 9 on APIs 1 and 2, then strategy 7 for scenes 10–13 on API 1.
+The review reused implementation evidence for the other Radeon cases,
+full shared suite and performance windows.
+[Offscreen log](../data/vrx-9/runs/review-offscreen.log.gz) ·
+[Fresh builds and audits](../data/vrx-9/runs/review.log.gz)
+
+**Independent recalculation.** A separate parser read the raw lines
+without importing the benchmark readers. It checked case permutations,
+device identity, enabled features, frame ordinals, counter modes,
+dispatches, copies, transfer bytes, calls, command bounds and occupancy
+for 201,344 frame records including warm-ups. It inverted the visibility
+permutation to recover occupied mixed batches. It recomputed completed
+rates and process CPU from the continuous windows, device medians and
+drained ranks 51, 96 and 100. The [ratio log](../data/vrx-9/runs/recompute.log.gz)
+lists numerator and denominator strategy, scenes, counter setting,
+wins, pairs, then median FPS, CPU, GPU and P50/P95/P99 ratios.
+The light grouping ratio was 1.8761. Sparse unique counted / fixed
+reached 1.2530 with 0.7434× GPU time and 0.8924× P99. Low coverage
+won three of eight light pairs. The [control recalculation](../data/vrx-9/runs/checkcontrols.log.gz)
+checked the 9.3 and 9.4 comparisons, elapsed windows in all four
+permanent groups, paired active and disabled costs and both standard
+CPU campaigns. The interleaved ratios were 1.0421 and 1.0667.
+
+After the [header refresh](../data/vrx-9/runs/contract.log.gz), a
+[second clean export](../data/vrx-9/runs/reevaluate.log.gz) of
+`2ffd8f3` reproduced both recalculations, Doxygen and the archived
+reader and raster tests. GCC and Clang preprocessed the same declarations
+as before. Renderer sources, tests, benchmark code and data were
+unchanged. The rebuilt runner, timing layer and shader headers matched
+the first review byte for byte.
+
+**Roadmap verdict.** [9.6](../../TODO.md#96-integrated-verification-and-strategy-selection)
+can start. Isolate absolute command count from occupancy and measure
+the host record loop under controlled placement. The 79-block timing
+and 512-block correctness test cannot settle large-scene scan choice.
+Keep 9A independent of 10 and 11. GPU scheduling still needs a device
+bottleneck at production resolutions. Fixed state already delivers
+most of the replay reduction in these cases. Dynamic commands must
+justify their extra cost at changing bindings. Work expansion needs
+a scale-matched compute producer and grouped consumer. None of these
+experiments establishes an advantage for dynamic state, bindless
+resources, meshlets or Work Graphs.
