@@ -9,7 +9,7 @@ its replacement. The replacement can be computed early if the old value survives
 A final counter of 9 tells us nothing about what the first reader saw.
 [The overwrite case](#two-reads-across-a-replacement) gives the complete answer.
 
-This is the contract for the proposed work package. It defines testable results
+This is the contract for the [work package](../vendor/work/README.md). It defines testable results
 independently of any implementation. The [worked cases](#worked-cases) need only
 small integers, arrays and event lists. The [expected counts](#checks-for-an-independent-reference)
 give a starting point for checking an independent implementation.
@@ -405,6 +405,16 @@ admitting both therefore also admits the unsafe `P Q A B`. Reuse here
 requires a choice between two orders. One can commit to a direction and
 then use a graph, or check storage per order. A contract requiring a proven
 direction in advance restricts this choice.
+
+**A choice after culling can be illegal as an input edge.** Add a dead
+reader D of `p` and explicit D before Q. Both shared orders remain safe.
+P before D is data only. Adding explicit P before D forces P first through
+the explicit path. Adding explicit Q before P to the original D before Q
+instead closes Q → P → D → Q in the full union and invalidates the program.
+To force Q first while keeping the dead read and D before Q, require Q
+before A. If P ran first, Q would overwrite `p` before A reads it. The symmetric
+constraint P before B forces P first. The [compiler checks](../vendor/work/README.md#compiler-verification)
+exercise all these cases.
 
 ### Splitting a repeated input
 

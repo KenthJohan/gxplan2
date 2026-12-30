@@ -10,18 +10,19 @@
 
 ## Where to start
 
-**Next — [Independent work compiler](#independent-work-compiler).**
-The [bounded VRX comparison](docs/work-equivalence.md#batch-counts) passed.
-Keep the [test reference](vendor/work/README.md) independent. The general compiler can
-choose a safe writer order. VRX [requires proof of a direction in advance](docs/work-equivalence.md#storage-and-rejected-inputs).
+**Next — [Rendering specialization](#rendering-specialization).**
+The [standalone compiler](vendor/work/README.md#compiler-verification) and
+[bounded VRX comparison](docs/work-equivalence.md#batch-counts) passed independently.
+Keep the current renderer as the control. Start with graph ordering and
+liveness. VRX [requires proof of a reuse direction](docs/work-equivalence.md#storage-and-rejected-inputs)
+even when the general compiler can choose a safe order.
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Independent work compiler](#independent-work-compiler) | Ready | Which algorithms can we build and test in standard C alone? |
-| [Rendering specialization](#rendering-specialization) | After independent work compiler | Can VRX use those algorithms while preserving correctness and speed? |
+| [Rendering specialization](#rendering-specialization) | Ready | Which verified algorithms can VRX share while preserving correctness and speed? |
 | [Early draw grouping](#early-draw-grouping) | Ready independently | Can we record shared state once while preserving each selection and required draw order? |
 | [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready independently | Which operations can stay together, and which groups can we update incrementally? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
@@ -37,10 +38,10 @@ When evidence challenges this plan, [propose a revision](AGENTS.md#roadmap-criti
 
 ## Work compiler
 
-The [proposed package boundary](docs/architecture.md#proposed-work-compiler) puts the general compiler
-in `vendor/work` and rendering in `vendor/vrx`, in the same repository. The name `work` is provisional.
-The [portable graph tests](vendor/vrx/tests/run.sh) compile renderer modules.
-The [work reference](vendor/work/README.md) runs with a standard C11 toolchain alone.
+The [two C packages](docs/architecture.md#work-compiler) build independently.
+The [work compiler and reference](vendor/work/README.md#build-and-test) need
+only standard C11. The [portable graph tests](vendor/vrx/tests/run.sh) compile
+renderer modules. The renderer still owns its production algorithms.
 
 <a name="work-model"></a>
 
@@ -61,35 +62,34 @@ and checks decoded traces and actual cuts against every bounded answer.
 bounded observations. The separate comparison covers explicit frames,
 fresh graphs and public graph inspection.
 
+<a name="independent-work-compiler"></a>
+
+**Verified — [12.3 Independent work compiler](TODO-DONE.md#123-independent-work-compiler).**
+The [isolated package](vendor/work/README.md#compiler-verification) matched
+the bounded reference, including both reuse directions and order through
+omitted work. See the [transfer boundary](vendor/work/README.md#transfer-to-vrx).
+
 **Complete when** all five steps are verified. The work package builds and tests in isolation,
 VRX uses the verified algorithms, and the [applicable checks](#implementation-and-verification-checklist)
 confirm equivalent rendering and measured costs. Record which algorithms remain specialized and why.
 
-### Independent work compiler
-
-Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence).
-
-- [ ] **Build a standalone C package.** Give `vendor/work` its own contract, source, tests and Bake project.
-  Keep the reference test-only. Verify a clean export builds and runs its unit tests without VRX headers,
-  renderer objects, Flecs, SDL, Vulkan, shaders, a display or a GPU.
-- [ ] **Extract proven algorithms.** Start with [dependency ordering and liveness](vendor/vrx/src/graph/graph.c).
-  Check version coverage, grouping and lifetime analysis against the reference before sharing each algorithm.
-  Keep target-specific permissions and representations in VRX. Preserve cycle diagnostics, deterministic
-  tie-breaking and order through culled work.
-- [ ] **Test storage choices.** For [two writers sharing one location](docs/work-model.md#two-writers-sharing-one-location),
-  force each direction in turn, then leave both open. Either safe choice passes in the open case.
-  Check that an explicit path through a culled reader still orders the writers. Removing the first
-  explicit edge while [retaining the read](docs/work-equivalence.md#storage-and-rejected-inputs) restores both choices.
-
-**Done when** the package passes isolated builds and bounded comparisons, including illegal inputs.
-Check actual plans and batch cuts against the [feasible set](vendor/work/README.md#reading-the-answers)
-at matched storage and capabilities. Report legal extra batches separately. Document the tested bounds
-and which algorithms are ready for VRX. Keep the existing renderer as the control for integration.
-
 ### Rendering specialization
 
-Requires [Independent work compiler](#independent-work-compiler).
+Requires [Independent work compiler](TODO-DONE.md#123-independent-work-compiler).
+Preserve the [ambiguous writer rejection](docs/work-equivalence.md#storage-and-rejected-inputs)
+as a separate admission check. For writers P and Q sharing one location,
+let a culled D read P and declare only D → Q. The general compiler admits
+either direction after culling. VRX must still reject the ambiguity.
+[Adding a chosen order to the declarations](docs/work-model.md#two-writers-sharing-one-location)
+can introduce a cycle before culling and invalidate the comparison.
 
+- [ ] **Compare graph ordering and liveness first.** Capture the unchanged
+  [renderer projections](vendor/vrx/tests/graph.c) before integration. Match live groups,
+  dependency reasons, smallest-ready-ID order, copy boundaries and cycle diagnostics
+  across public inspection, frame compilation and reusable root choices. Exercise a pair
+  carrying both data and order with its reader live and culled. The [work compiler](vendor/work/README.md#transfer-to-vrx)
+  combines reasons earlier than VRX. If sharing that representation, include the
+  [combined dependency cycle case](#cycle-diagnostics-for-combined-dependencies).
 - [ ] **Integrate in one direction.** VRX translates rendering rules and device limits into constraints
   on operations. Preserve typed T1 packets, allocation-free worker recording, specialized hot loops,
   T2 emission, independent validation and fence ownership. Remove superseded production logic as each path moves.
@@ -645,7 +645,7 @@ to select applicable checks.
 
 - **Model and reference.** Run the [independent C11 tests](vendor/work/README.md)
   against the [worked cases](docs/work-model.md#checks-for-an-independent-reference).
-- **Work package.** Verify its isolated standard C build and tests, its Bake project and agreement with
+- **Work package.** Verify its [isolated C11 build, tests and Bake archive](vendor/work/README.md#build-and-test) and agreement with
   the reference. These checks must run without a rendering SDK or GPU.
 - **VRX integration.** Run affected VRX tests when adding renderer fixtures. Run
   `bash vendor/vrx/tests/run.sh --equivalence` for the [bounded comparison](docs/work-equivalence.md).
@@ -678,7 +678,7 @@ and reports. They do not set the order of work.
 | 12 | [Work compiler](#work-compiler) |
 | 12.1 | [Work model](TODO-DONE.md#121-work-model) |
 | 12.2 | [Reference execution](TODO-DONE.md#122-reference-execution) |
-| 12.3 | [Independent work compiler](#independent-work-compiler) |
+| 12.3 | [Independent work compiler](TODO-DONE.md#123-independent-work-compiler) |
 | 12.4 | [Rendering specialization](#rendering-specialization) |
 | 9B | [Grouping and scheduling](#grouping-and-scheduling) |
 | 9B.1 | [Work equivalence](TODO-DONE.md#9b1-work-equivalence) |

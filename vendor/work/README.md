@@ -1,7 +1,229 @@
-# Work reference
+# Work compiler
+
+[work.h](include/work.h) compiles one finite [work program](../../docs/work-model.md)
+in standard C11. The package plans a deterministic execution for one fixed
+binding. The caller supplies the domain, storage and executor. The compiler
+never calls the operations, mutates entry values or emits events.
+
+## Build and test
+
+From the repository root, build the static library with [Bake](project.json)
+and run the [two test executables](tests/run.sh). The tests also build
+directly from source with any standard C11 compiler supporting these flags.
+
+```sh
+bake rebuild vendor/work
+sh vendor/work/tests/run.sh
+```
+
+For a clean export, copy only the public header, sources, tests, contract
+and project description. Run the tests once with the sources and again
+with the isolated Bake archive. The first run needs no Bake installation.
+
+```sh
+dest=$(mktemp -d)
+mkdir -p "$dest/work/include" "$dest/home"
+cp vendor/work/include/work.h "$dest/work/include/"
+cp -R vendor/work/src vendor/work/tests vendor/work/README.md vendor/work/project.json "$dest/work/"
+(
+    set -e
+    cd "$dest/work"
+    env -i PATH="$PATH" HOME="$dest/home" sh tests/run.sh > ../source.log
+    env -i PATH="$PATH" HOME="$dest/home" bake --local-env rebuild .
+    lib=$(find "$PWD/.bake/local_env" -name libwork.a -type f -print -quit)
+    env -i PATH="$PATH" HOME="$dest/home" sh tests/run.sh "$lib" > ../archive.log
+    cmp ../source.log ../archive.log
+    cat ../source.log
+)
+```
+
+## Input and ownership
+
+Pass a program, binding and execution profile to `work_compile` and provide
+fresh storage for the resulting `work_plan`. On success keep the program
+and everything it references immutable until `work_free`. The plan owns
+its arrays, borrows the actual declarations and retains no callback context.
+Read the plan as immutable. Failure publishes an empty plan. Diagnostics
+use static messages. Each invocation has private scratch.
+
+- Use positive, unique names in each namespace. Zero means no parent,
+  an entry writer or an unassigned allocation. Array counts are element
+  counts. Supply readable arrays for positive counts. Extents and indices
+  are in cells. A region lists distinct indices in increasing order.
+  Empty sets are valid. Every produced version needs a write declaration.
+- Each operation has a domain function descriptor, including parameters,
+  at least one record with zero-based ordinals, simultaneous writes and
+  an ordered event list. The record payload carries any labels, local
+  indices and constants. `split_after` marks an internal gap only.
+  `valid` checks domain function, argument, payload, event and result
+  contracts, including for omitted operations. Imports supply their
+  domain values through `entry`. The domain promises deterministic
+  functions, valid opaque data and complete access declarations.
+- `locate` maps each required defining cell to an allocation and offset.
+  Bind all live possible writes and used imports. Inherited cells have
+  no separate location. No copies, restores or placement changes are implied.
+- `binding_supported` and `classify` describe executor support for the
+  fixed binding and each live operation. A batch supports one equality
+  class and up to `capacity` records. Only `carry_snapshot` permits
+  use of a declared internal cut. Callbacks must be deterministic and
+  free of side effects. Provide `valid` for operations, `locate` for
+  required storage and `classify` for live work.
+
+## Plan and rejection
+
+Each step points to its original operation. Read its operands from
+`sources` in record, slot and increasing cell order. Snapshot before
+writing. Use one destination per possible cell in declaration order,
+including unguaranteed clobbers. Only guaranteed results can be read.
+Commit once and emit the listed events once, in order, at the end of
+the step. Read the exit operands by output name after the last step.
+Every source carries its actual defining version, writer, location and
+[inclusive lifetime](../../docs/work-model.md#storage-and-lifetimes).
+
+Batches are nonempty consecutive slices of the concatenated step records.
+A cut can occur inside a step. Continue the same step, preserving ordinals,
+payloads and the snapshot. Observe all step boundaries even inside a batch.
+Dependencies report direct producer pairs and explicit pairs bridged across
+omitted work, with combined reason bits. Their transitive consequences hold.
+The concrete order also resolves storage choices. Reordering it requires
+checking storage and rebuilding batches and lifetimes.
+
+| Status | Meaning |
+|---|---|
+| `WORK_INVALID` | Invalid declaration, coverage, parent link, domain function or callback contract |
+| `WORK_CYCLE` | Invalid data or explicit order cycle, even in omitted work. The diagnostic names an edge on the cycle and its reasons. |
+| `WORK_UNSAFE` | Missing location, simultaneous collision or no safe order for this binding |
+| `WORK_UNSUPPORTED` | Safe execution exists but binding, live operation or required record span exceeds executor support |
+| `WORK_EXHAUSTED` | Array, count or allocation limit. Feasibility is undecided. |
+| `WORK_OK` | One feasible plan, including the empty plan when appropriate |
+
+## How a plan is chosen
+
+1. [Resolve declarations](src/compile.c) by name and cell before culling.
+   Index every possible write, even if it supplies no value. Follow parents
+   only across untouched cells. A read may select multiple producers.
+2. [Order the full graph](src/graph.c) with a ready heap keyed by operation
+   name. On failure follow unresolved predecessors to a repeat to identify
+   a cycle edge. Walk the full order backwards from outputs and events,
+   following data reasons. For each survivor follow explicit predecessors
+   through omitted nodes to the nearest survivors. Keep both reason bits
+   when a pair serves both purposes.
+3. [Check storage](src/storage.c) on a fresh live order. Compute first and
+   last use of every defining cell. For the first inclusive overlap at a
+   location, try ordering one installation and all its readers before the
+   other installation. A reader in the replacing step already reads first.
+   Entry must be first and exit claims must be last. Simultaneous claims
+   cannot share. For two possible directions try the lower version and
+   cell first, save the other direction and retry it if the constraints
+   cycle. Recompute the order and lifetimes after every decision.
+4. [Group records](src/batch.c) in the first safe order. Divide each step
+   into indivisible spans at its permitted gaps if the executor can carry
+   a snapshot. Join as many consecutive spans as fit in one class,
+   stopping at required breaks. A span larger than capacity cannot fit
+   in any order. Otherwise each span could run alone, so capability
+   feasibility under this profile is independent of the chosen safe order.
+
+Each storage branch excludes its witnessed overlap for all descendants.
+Every safe order belongs to one of the two branches. This makes the search
+complete for one fixed binding, subject to available memory. It can take
+exponential time in the number of conflicting pairs. Regions and lifetimes
+use individual cells. Lookup scans definitions. The implementation is for
+testing the algorithms independently of renderer size and timing.
+
+For a **fixed order**, taking the longest executable prefix minimizes batch
+count. It covers at least as many records as any first batch. Removing that
+prefix from another partition leaves a feasible suffix with at least one
+fewer batch. Repeat for the suffix. This proof assumes equality classes,
+a count limit and allowed gaps. It gives no global ordering optimum.
+
+## Compiler verification
+
+Verified 2026-12-30 on `work-model` following `a3e5500`. The [comparison](tests/compiler.c)
+translates declarations into the public types and matches each verdict
+at the same binding, class assignments, support, capacity and carry setting.
+The [executor](tests/replay.c) takes only the returned plan. It walks actual
+batch slices, reads tagged locations, computes results, invalidates possible
+clobbers and recovers the ordered events and exit observations. It submits
+the trace and actual cut mask to `ref_check`. For every accepted plan the
+tests also check class labels, every location and lifetime against the
+matching order, and graph ancestry against pairs common to **all logical**
+orders, including unsafe ones.
+
+| Compiler comparisons | Count |
+|---|---:|
+| Feasible plans, including 341 operation declaration permutations | 2,145 |
+| Invalid declarations or cycles | 2,792 |
+| Valid programs without a safe order | 1,662 |
+| Safe programs without executor support | 412 |
+| Total | 7,011 |
+
+These are deterministic test runs, including repeated inputs. They cover
+the [eleven hand counts](../../docs/work-model.md#checks-for-an-independent-reference)
+and `regions`, all 1,728 combinations of three-cell coverage, selection,
+offset sharing and roots in `coverage`, 768 two-step batch profiles and
+4,096 three-writer variants. The largest reference case has 120 orders
+with 128 feasible masks each. The [separate large case](tests/large.c)
+checks 257 steps, a 73-record input, a sparse extent of `SIZE_MAX` cells
+and a long explicit path with just two surviving ends. It has no oracle
+comparison.
+
+**Storage choices.** On shared storage both P A Q B and Q B P A pass.
+Forcing either direction leaves one answer. Adding a reader D of P with
+explicit P → D → Q leaves only P first. Removing just P → D restores both
+choices. The tests force each by ordering one writer before the other's
+live reader. Adding Q → P directly in this last case instead creates a
+[cycle before culling](../../docs/work-model.md#two-writers-sharing-one-location).
+The test rejects it. A separate case requires backing out of the first
+direction, and another makes both directions cyclic.
+
+**Missed batching.** All 154 plans above the global minimum used one extra
+batch. Each was minimal for the order chosen. Counts include permutations.
+
+| Inputs | Plans above minimum | Chosen / global minimum |
+|---|---:|---:|
+| Separate replacement, old reader first | 7 | 3 / 2 |
+| Shared partial replacement, update between readers | 122 | 4 / 3 |
+| Unordered A B A | 1 | 3 / 2 |
+| Two-step profiles where reversing the steps helps | 24 | 2 / 1 in 16, 3 / 2 in 7, 4 / 3 in 1 |
+
+**Fault controls.** All 16 faults were detected. They cover a missing
+bridged pair, reversed effects, an early equal-valued overwrite, a wrong
+inherited request or equal-valued exit source, changed lifetime or offset,
+lost or mislabelled records, a repeated event, a wrong batch class,
+mixed classes, excess capacity, a forbidden split and a missing break.
+A different legal effect order with adjusted lifetimes passed.
+
+GCC 15.3, Clang 19.1 and the isolated Bake archive gave identical results
+on x86-64 Linux. The archive contained only the four compiler objects.
+The comparison linked only the C runtime. The export ran with a fresh
+home, no display variables or GPU device, and no renderer, Flecs, SDL,
+Vulkan or shader inputs. Address, undefined behavior and leak sanitizers
+passed the compiler comparison. Leak inspection required running the same
+instrumented binary outside the sandbox.
+
+### Transfer to VRX
+
+| Algorithm ready for a matched comparison | What stays with the renderer |
+|---|---|
+| [Full graph validation, deterministic ready order, producer liveness and explicit bridges](../vrx/src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
+| [Disjoint coverage and gap inheritance](../vrx/src/graph/dependencies.c), [last use by source](../vrx/src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
+| Reader protection after a reuse direction is established | [VRX requires prior proof](../../docs/work-equivalence.md#storage-and-rejected-inputs) for overlapping writers. Accepting a direction found by search would widen its contract. |
+| [Consecutive grouping and permitted splits](../vrx/src/compiler/batch.c) for equal classes | Geometry, binding, device limits, shader IDs and effect permissions. Directional copy adjacency needs a different compatibility test. |
+
+Two details matter when transferring these algorithms. VRX keeps separate
+arcs until publication. Combining reasons before culling requires testing
+each bit independently. Also, [VRX expansion](../vrx/src/recording/logical.c)
+requires complete writes on partial replacements. Its coverage walk can
+skip possible writes when projecting gaps under that restriction. In the
+general model an unguaranteed clobber on a child blocks inheritance there.
+
+No integration, throughput or GPU claim follows from these checks. Keep
+the renderer as the comparison control.
+
+## Independent reference
 
 The [work model](../../docs/work-model.md) defines a finite invocation. This
-directory contains only its test oracle. From the repository root, run
+test directory contains its independent oracle. From the repository root, run
 
 ```sh
 cc -std=c11 -pedantic-errors -Wall -Wextra -Werror vendor/work/tests/reference.c vendor/work/tests/cases.c -o /tmp/work-reference

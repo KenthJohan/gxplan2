@@ -4,6 +4,33 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 12.3 Independent work compiler
+
+Verified 2026-12-30 on `work-model` in the working tree following `a3e5500` ([9B.1](#9b1-work-equivalence)).
+[Contract and isolated build](vendor/work/README.md#build-and-test) ·
+[Algorithms](vendor/work/README.md#how-a-plan-is-chosen) ·
+[Evidence](vendor/work/README.md#compiler-verification) · [Work compiler](TODO.md#work-compiler)
+
+Required a standalone standard C package and Bake project with a test-only
+reference. Preserve cycle diagnostics, deterministic ordering, producer liveness
+and explicit paths through culled work. Check coverage, storage choices,
+lifetimes, actual groups and cuts against all feasible answers under matched
+constraints. Include invalid inputs, force both shared writer directions,
+leave the choice open and report legal extra batches separately.
+
+The [comparison](vendor/work/tests/compiler.c) and [plan replay](vendor/work/tests/replay.c)
+matched 2,145 feasible plans and 4,866 rejections and caught 16 deliberate
+faults. The 154 extra batches all came from ordering. With D reading P,
+explicit P → D → Q forced P first. Removing only P → D restored both choices.
+Declaring Q → P instead of choosing it after culling exposed a [full graph cycle](docs/work-model.md#two-writers-sharing-one-location).
+The unchanged [reference](vendor/work/tests/reference.c) passed its ten groups.
+
+Clean exports passed GCC, Clang and isolated Bake archive tests without
+renderer or platform dependencies. Address, undefined behavior and leak
+checks passed. The [transfer assessment](vendor/work/README.md#transfer-to-vrx)
+covers fixed bindings and one-class batches. Storage search can be exponential.
+VRX remains unchanged as the integration control. No speed or GPU claim.
+
 ## 9B.1 Work equivalence
 
 Verified 2026-12-30 in the working tree following `f208eb2` ([12.2](#122-reference-execution)).

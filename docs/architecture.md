@@ -27,23 +27,32 @@ necessary for painter order. The unordered minimum was two.
 **Current implementation.** VRX is a C renderer. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
 The [compiler](#current-recording-and-ordering) operates directly on typed
-packets. The independent [C11 test reference](../vendor/work/README.md)
-enumerates bounded executions of the [work model](work-model.md). It has no
-renderer dependencies. No generic runtime representation is required for each draw.
+packets. The standalone [C11 work compiler](../vendor/work/README.md)
+chooses a live order, resolves fixed storage and groups records. Its independent
+[test reference](../vendor/work/README.md#independent-reference) enumerates
+bounded executions of the [work model](work-model.md). Neither depends on VRX.
+No generic runtime representation is required for each draw.
 
 See the [roadmap](../TODO.md), [library contracts](../vendor/vrx/README.md)
 and [storage inventory](vrx-storage.md) for active work, the current API and ownership.
 
-## Proposed work compiler
+<a name="proposed-work-compiler"></a>
 
-**Target design.** Keep two independently testable C packages in this repository.
-`vendor/work` is a provisional name. VRX would be its first specialization.
-The [work compiler roadmap](../TODO.md#work-compiler) calls for comparing
-expanded renderer commands with the [specified behavior](work-model.md#observations-and-correctness)
-before moving production code.
+## Work compiler
 
-Arrows point to dependencies. The reference and the optimized compiler share
-the meaning of inputs and observations. Each computes its answers independently.
+**Implemented in isolation.** The compiler [validates and projects](../vendor/work/src/graph.c)
+the dependency graph before choosing a storage order. Only explicit order
+crosses omitted steps. For each [overlapping pair](../vendor/work/src/storage.c)
+try one direction and retain the other for retry. A choice adds temporary
+constraints to the live graph. The public plan preserves the semantic
+pairs separately. The [plan executor](../vendor/work/tests/replay.c) tests
+the chosen order, sources, observations and cuts against the independent
+reference.
+
+**Target design.** The dashed dependency would let VRX use verified
+algorithms after a [matched comparison](../TODO.md#rendering-specialization).
+The [transfer boundary](../vendor/work/README.md#transfer-to-vrx) keeps
+typed renderer representations and target permissions in VRX.
 
 ```mermaid
 flowchart TD
@@ -51,7 +60,7 @@ flowchart TD
     Tests --> Work[Work compiler]
     Reference --> Model[Work model and observations]
     Work --> Model
-    VRX[VRX rendering specialization] --> Work
+    VRX[VRX rendering specialization] -.-> Work
     Integration[VRX equivalence tests] --> VRX
     Integration --> Reference
     VRX --> Backends[SDL GPU and Vulkan]
@@ -80,7 +89,8 @@ for contiguous groups applies once the directions have been resolved.
 **Current implementation.** Arrows point to code used at build time. VRX and
 its ordinary tests build from the package alone. The separate
 [work equivalence target](../vendor/vrx/tests/equivalence/) also links the
-independent test reference. Examples use the public API. Only experiments that inspect
+independent test reference. The work package and its tests build separately
+with a standard C11 toolchain. Examples use the public API. Only experiments that inspect
 internal state need private headers. Example pipeline setup and shader assets live
 in `support/rendering/` so neither examples nor benchmarks own the other.
 
@@ -95,6 +105,8 @@ flowchart TD
     Comparison --> API
     Comparison --> Private
     Comparison --> Oracle[Work test reference]
+    WorkTests[Work package tests] --> Oracle
+    WorkTests --> Work[Standalone work compiler]
     Benchmarks[benchmarks] --> Fixtures
     Benchmarks --> Rendering
     Benchmarks --> API

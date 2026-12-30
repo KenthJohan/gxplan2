@@ -1,0 +1,980 @@
+#include "check.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Copy only declarations into the compiler's representation. No expected
+ * source, step, trace or schedule is available to the plan executor. */
+typedef struct {
+	work_program   program;
+	work_operation ops[REF_OPS];
+	Function       fn[REF_OPS];
+	Payload        payload[REF_OPS][REF_RECORDS];
+	work_record    records[REF_OPS][REF_RECORDS];
+	work_read      reads[REF_OPS][REF_RECORDS][REF_READS];
+	work_write     writes[REF_OPS][REF_WRITES];
+	work_output    outputs[REF_OUTPUTS];
+	work_version   versions[REF_VERSIONS];
+	unsigned       entry[REF_VERSIONS][REF_CELLS];
+	RefEffect      events[REF_OPS][REF_EVENTS];
+	work_pair      pairs[REF_OPS * REF_OPS];
+	size_t         cells[1 << REF_CELLS][REF_CELLS];
+	work_region    sets[1 << REF_CELLS];
+	work_support   support[REF_OPS + 1];
+} Input;
+
+static Input           input;
+static RefAnswers      answers;
+static work_plan       plan;
+static work_diagnostic diagnostic;
+static const char     *label;
+static unsigned        variant, feasible, nonminimal, invalid, unsafe, unsupported, faults, layouts;
+static size_t          extra, within_order;
+
+void failed(int line, const char *file, const char *test)
+{
+	fprintf(stderr, "%s:%d: %s (%s, variant %u)\n", file, line, test, label, variant);
+	fprintf(stderr, "reference=%d %s logical=%d safe=%d partitions=%d min=%d\n",
+	answers.verdict, answers.error ? answers.error : "", answers.logical, answers.safe, answers.partitions, answers.minimum);
+	fprintf(stderr, "compiler=%d %s (%zu,%zu) reasons=%u steps=%zu batches=%zu\n",
+	diagnostic.status, diagnostic.message ? diagnostic.message : "", diagnostic.first, diagnostic.second, diagnostic.reasons, plan.step_count, plan.batch_count);
+	exit(EXIT_FAILURE);
+}
+
+static bool valid(const work_operation *op)
+{
+	const Function *fn    = op->function;
+	size_t          cells = 0;
+	for (size_t r = 0; r < op->record_count; ++r)
+		for (size_t k = 0; k < op->records[r].read_count; ++k)
+			cells += op->records[r].reads[k].region.count;
+	switch (fn->kind) {
+	case REF_LITERAL:
+		return op->record_count == 1 && !op->records[0].read_count;
+	case REF_ADD:
+		return cells == 1;
+	case REF_MAXIMUM:
+		return cells > 0;
+	default:
+		return false;
+	}
+}
+
+static work_location locate(const void *ctx, work_id v, size_t c)
+{
+	const RefBinding *binding = ctx;
+	CHECK(v <= REF_VERSIONS && c < REF_CELLS);
+	RefLocation at = binding->cell[v][c];
+	return (work_location){at.allocation, at.offset};
+}
+
+static work_support classify(const void *ctx, const work_operation *op)
+{
+	const Input *in = ctx;
+	CHECK(op->id <= REF_OPS);
+	return in->support[op->id];
+}
+
+static void translate(const Case *test)
+{
+	const RefProgram *p  = &test->program;
+	Input            *in = &input;
+	*in                  = (Input){0};
+	in->program          = (work_program){in->versions, p->nversions, in->ops, p->nops, in->outputs, p->noutputs, in->pairs, p->npairs, valid};
+	for (int bits = 0; bits < 1 << REF_CELLS; ++bits) {
+		work_region *set = in->sets + bits;
+		set->cells       = in->cells[bits];
+		for (int c = 0; c < REF_CELLS; ++c)
+			if (bits & (1 << c))
+				in->cells[bits][set->count++] = c;
+	}
+	for (int v = 0; v < p->nversions; ++v) {
+		const RefVersion *src = p->version + v;
+		memcpy(in->entry[v], src->entry, sizeof(src->entry));
+		in->versions[v] = (work_version){src->name, src->extent, src->parent, src->imported, in->entry[v]};
+	}
+	for (int i = 0; i < p->nops; ++i) {
+		const RefOperation *a = p->op + i;
+		const RefStep      *s = &a->step;
+		in->fn[i].kind        = s->function;
+		memcpy(in->fn[i].parameter, s->parameter, sizeof(s->parameter));
+		memcpy(in->events[i], a->event, sizeof(a->event));
+		in->ops[i]           = (work_operation){s->name, in->fn + i, in->records[i], s->nrecords, in->writes[i], s->nwrites,
+		          in->events[i], a->nevents, a->before, a->after};
+		in->support[s->name] = (work_support){!test->profile.unsupported[s->name], a->batch_class};
+		for (int j = 0; j < s->nrecords; ++j) {
+			const RefRecord *r = s->record + j;
+			in->payload[i][j]  = (Payload){r->label, r->local, r->constant};
+			in->records[i][j]  = (work_record){r->ordinal, &in->payload[i][j], in->reads[i][j], r->nreads, (a->splits & (1u << j)) != 0};
+			for (int k = 0; k < r->nreads; ++k) {
+				RefSelection sel   = r->read[k];
+				in->reads[i][j][k] = (work_read){sel.version, in->sets[sel.region]};
+			}
+		}
+		for (int w = 0; w < s->nwrites; ++w) {
+			RefWrite x       = s->write[w];
+			in->writes[i][w] = (work_write){x.version, in->sets[x.possible], in->sets[x.guaranteed]};
+		}
+	}
+	for (int i = 0; i < p->noutputs; ++i) {
+		RefOutput out  = p->output[i];
+		in->outputs[i] = (work_output){out.name, {out.select.version, in->sets[out.select.region]}};
+	}
+	for (int i = 0; i < p->npairs; ++i)
+		in->pairs[i] = (work_pair){p->pair[i].first, p->pair[i].second};
+}
+
+static const RefOrder *matching_order(void)
+{
+	for (int i = 0; i < answers.logical; ++i) {
+		const RefTrace *t = &answers.order[i].trace;
+		size_t          j = 0;
+		while (j < plan.step_count && j < (size_t)t->nsteps && plan.steps[j].operation->id == (size_t)t->run[j].step.name)
+			++j;
+		if (j == plan.step_count && j == (size_t)t->nsteps)
+			return answers.order + i;
+	}
+	return NULL;
+}
+
+static unsigned reasons(work_id a, work_id b)
+{
+	for (size_t i = 0; i < plan.dependency_count; ++i) {
+		work_dependency d = plan.dependencies[i];
+		if (d.pair.before == a && d.pair.after == b)
+			return d.reasons;
+	}
+	return 0;
+}
+
+/* A must precede B exactly when it occurs earlier in every logical
+ * order, including orders unsafe for this binding. Compare these sets
+ * with the graph's ancestors in the submitted topological order. */
+static bool matches_dependencies(void)
+{
+	unsigned required[REF_OPS + 1] = {0}, ancestors[REF_OPS + 1] = {0}, live = 0;
+	for (size_t i = 0; i < plan.step_count; ++i)
+		live |= 1u << plan.steps[i].operation->id;
+	for (int i = 0; i < answers.logical; ++i) {
+		const RefTrace *trace   = &answers.order[i].trace;
+		unsigned        earlier = 0;
+		for (int j = 0; j < trace->nsteps; ++j) {
+			int id       = trace->run[j].step.name;
+			required[id] = i ? (required[id] & earlier) : earlier;
+			earlier |= 1u << id;
+		}
+		if (earlier != live)
+			return false;
+	}
+	unsigned previous = 0;
+	for (size_t i = 0; i < plan.dependency_count; ++i) {
+		work_dependency d = plan.dependencies[i];
+		work_id         a = d.pair.before, b = d.pair.after;
+		if (a > REF_OPS || b > REF_OPS || !(live & (1u << a)) || !(live & (1u << b)))
+			return false;
+		unsigned key = a * (REF_OPS + 1) + b;
+		if (key <= previous || !d.reasons || (d.reasons & ~(WORK_DATA | WORK_ORDER)))
+			return false;
+		previous = key;
+	}
+	for (size_t i = 0; i < plan.step_count; ++i) {
+		work_id b = plan.steps[i].operation->id;
+		for (int a = 1; a <= REF_OPS; ++a)
+			if (reasons(a, b))
+				ancestors[b] |= ancestors[a] | (1u << a);
+		if (ancestors[b] != required[b])
+			return false;
+	}
+	return true;
+}
+
+static bool matches_classes(void)
+{
+	size_t b = 0, pos = 0;
+	for (size_t i = 0; i < plan.step_count; ++i) {
+		const work_operation *op = plan.steps[i].operation;
+		for (size_t r = 0; r < op->record_count; ++r) {
+			CHECK(b < plan.batch_count);
+			work_batch batch = plan.batches[b];
+			if (batch.batch_class != input.support[op->id].batch_class)
+				return false;
+			if (++pos == batch.first + batch.count)
+				++b;
+		}
+	}
+	return b == plan.batch_count;
+}
+
+/* An order and a cut mask identify a partition, independently of cost. */
+static unsigned long compare(const char *title, const Case *test)
+{
+	label = title;
+	work_free(&plan);
+	ref_enumerate(&test->program, &test->binding, &test->profile, &answers);
+	CHECK(answers.verdict != REF_LIMIT);
+	translate(test);
+	work_binding      binding = {locate, &test->binding};
+	const RefProfile *p       = &test->profile;
+	work_profile      profile = {p->capacity, p->carry, p->binding_supported, classify, &input};
+	diagnostic                = work_compile(&input.program, binding, profile, &plan);
+	if (answers.verdict != REF_OK) {
+		CHECK(diagnostic.message && !plan.steps && !plan.sources && !plan.dependencies && !plan.outputs && !plan.batches);
+		CHECK(!plan.step_count && !plan.source_count && !plan.dependency_count && !plan.output_count && !plan.batch_count);
+		switch (answers.verdict) {
+		case REF_INVALID:
+			CHECK(diagnostic.status == WORK_INVALID || diagnostic.status == WORK_CYCLE);
+			++invalid;
+			break;
+		case REF_UNSAFE:
+			CHECK(diagnostic.status == WORK_UNSAFE);
+			++unsafe;
+			break;
+		case REF_UNSUPPORTED:
+			CHECK(diagnostic.status == WORK_UNSUPPORTED);
+			++unsupported;
+			break;
+		default:
+			CHECK(false);
+		}
+		return 0;
+	}
+	CHECK(diagnostic.status == WORK_OK);
+	CHECK(matches_classes());
+	Replay     actual  = execute(&plan);
+	RefVerdict verdict = ref_check(&answers, &actual.trace, actual.cuts);
+	CHECK(!actual.stale && (verdict == REF_OK || verdict == REF_NONMINIMAL));
+	const RefOrder *order = matching_order();
+	CHECK(order && matches_storage(&plan, &test->binding, order));
+	CHECK(matches_dependencies());
+	within_order += plan.batch_count - order->minimum;
+	++feasible;
+	if (verdict == REF_NONMINIMAL) {
+		++nonminimal;
+		extra += plan.batch_count - answers.minimum;
+	}
+	unsigned long signature = actual.cuts;
+	for (size_t i = 0; i < plan.step_count; ++i)
+		signature = signature * 8 + plan.steps[i].operation->id;
+	return signature;
+}
+
+static void fault(RefVerdict expected)
+{
+	Replay actual = execute(&plan);
+	CHECK(ref_check(&answers, &actual.trace, actual.cuts) == expected);
+	++faults;
+}
+
+static Case start(int versions, int operations)
+{
+	Case t              = {.profile = {.capacity = 2, .carry = true, .binding_supported = true}};
+	t.program.nversions = versions;
+	t.program.nops      = operations;
+	for (int i = 0; i < versions; ++i) {
+		t.program.version[i] = (RefVersion){.name = i + 1, .extent = 1};
+		for (int c = 0; c < REF_CELLS; ++c)
+			t.binding.cell[i + 1][c] = (RefLocation){i + 1, c};
+	}
+	for (int i = 0; i < operations; ++i)
+		t.program.op[i].step = (RefStep){.name = i + 1, .nrecords = 1};
+	return t;
+}
+
+static void literal(Case *t, int id, int v, unsigned region, unsigned value)
+{
+	RefOperation *op       = t->program.op + id - 1;
+	op->batch_class        = 'W';
+	RefStep *s             = &op->step;
+	s->write[s->nwrites++] = (RefWrite){v, region, region};
+	s->parameter[0]        = value;
+}
+
+static void event(Case *t, int id, int kind)
+{
+	RefOperation *op         = t->program.op + id - 1;
+	op->batch_class          = 'E';
+	op->event[op->nevents++] = (RefEffect){kind, true};
+}
+
+static void read_one(Case *t, int id, int v, unsigned region)
+{
+	RefStep *s   = &t->program.op[id - 1].step;
+	s->function  = REF_ADD;
+	s->record[0] = (RefRecord){.nreads = 1, .read = {{v, region}}};
+}
+
+static void output(Case *t, int id, int v, unsigned region)
+{
+	t->program.output[t->program.noutputs++] = (RefOutput){id, {v, region}};
+}
+
+static void before(Case *t, int a, int b)
+{
+	t->program.pair[t->program.npairs++] = (RefPair){a, b};
+}
+
+/* Compare every declaration permutation at fixed names. Frames assembled
+ * by different workers reduce to exactly these operation permutations. */
+static void permute(const char *title, Case *t, int at, unsigned long expected)
+{
+	RefProgram *p = &t->program;
+	if (at == p->nops) {
+		++variant;
+		CHECK(compare(title, t) == expected);
+		++layouts;
+		return;
+	}
+	for (int i = at; i < p->nops; ++i) {
+		RefOperation saved = p->op[i];
+		p->op[i]           = p->op[at];
+		p->op[at]          = saved;
+		permute(title, t, at + 1, expected);
+		p->op[at] = p->op[i];
+		p->op[i]  = saved;
+	}
+}
+
+static void row(const char *title, const Case *test, int safe, int partitions, int minimum)
+{
+	variant                = 0;
+	unsigned long expected = compare(title, test);
+	CHECK(answers.safe == safe && answers.partitions == partitions && answers.minimum == minimum);
+	printf("%-26s order=", title);
+	for (size_t i = 0; i < plan.step_count; ++i)
+		printf("%zu", plan.steps[i].operation->id);
+	printf(" cuts=%u batches=%zu minimum=%d\n", execute(&plan).cuts, plan.batch_count, minimum);
+	Case        t = *test;
+	RefProgram *p = &t.program;
+	for (int i = 0; i < p->nversions; ++i)
+		p->version[i] = test->program.version[p->nversions - i - 1];
+	for (int i = 0; i < p->noutputs; ++i)
+		p->output[i] = test->program.output[p->noutputs - i - 1];
+	for (int i = 0; i < p->npairs; ++i)
+		p->pair[i] = test->program.pair[p->npairs - i - 1];
+	for (int i = 0; i < p->nops; ++i)
+		for (int j = 0; j < p->op[i].step.nwrites; ++j)
+			p->op[i].step.write[j] = test->program.op[i].step.write[p->op[i].step.nwrites - j - 1];
+	permute(title, &t, 0, expected);
+	variant = 0;
+	work_free(&plan);
+}
+
+static void replacement(void)
+{
+	Case        t          = start(2, 3);
+	RefProgram *p          = &t.program;
+	p->version[0].imported = true;
+	p->version[0].entry[0] = 7;
+	read_one(&t, 1, 1, 1);
+	event(&t, 1, 's');
+	literal(&t, 2, 2, 1, 9);
+	read_one(&t, 3, 2, 1);
+	event(&t, 3, 's');
+	output(&t, 1, 2, 1);
+	before(&t, 1, 3);
+	row("replacement separate", &t, 2, 3, 2);
+	t.binding.cell[2][0] = t.binding.cell[1][0];
+	row("replacement shared", &t, 1, 1, 3);
+
+	/* Swapping the first two steps preserves the exit, both payloads
+	 * and the requested versions. The actual first read gets B's tag. */
+	p->version[0].entry[0] = 9;
+	compare("equal replacement", &t);
+	work_step saved             = plan.steps[0];
+	plan.steps[0]               = plan.steps[1];
+	plan.steps[1]               = saved;
+	plan.batches[0].batch_class = 'W';
+	plan.batches[1].batch_class = 'E';
+	CHECK(matches_classes());
+	Replay wrong = execute(&plan);
+	CHECK(wrong.stale && wrong.trace.run[1].read[0][0][0].writer == 2);
+	CHECK(wrong.trace.event[0].value == 9 && wrong.trace.output[0].cell[0].value == 9);
+	fault(REF_WRONG_TRACE);
+	before(&t, 2, 1);
+	t.profile.binding_supported = false;
+	compare("unsafe before unsupported", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+	t.profile.binding_supported = true;
+	p->noutputs = p->op[0].nevents = p->op[2].nevents = 0;
+	t.profile.capacity                                = 0;
+	compare("no roots", &t);
+	CHECK(!plan.step_count && !plan.source_count && !plan.batch_count);
+}
+
+static void effects(void)
+{
+	Case t = start(2, 3);
+	literal(&t, 1, 1, 1, 4);
+	event(&t, 1, 'o');
+	literal(&t, 2, 2, 1, 1);
+	read_one(&t, 2, 1, 1);
+	event(&t, 3, 'c');
+	t.program.op[0].event[0].payload = t.program.op[2].event[0].payload = false;
+	before(&t, 2, 3);
+	before(&t, 1, 2);
+	row("dead reader", &t, 1, 2, 1);
+	t.program.op[1].before = t.program.op[1].after = true;
+	t.profile.unsupported[2]                       = true;
+	compare("dead breaks and capabilities", &t);
+	CHECK(reasons(1, 3) == WORK_ORDER && plan.dependency_count == 1 && plan.batch_count == 1);
+	plan.dependency_count = 0;
+	CHECK(!matches_dependencies());
+	++faults;
+	plan.dependency_count = 1;
+	work_step saved       = plan.steps[0];
+	plan.steps[0]         = plan.steps[1];
+	plan.steps[1]         = saved;
+	fault(REF_WRONG_TRACE);
+	t.program.npairs = 1;
+	compare("data only through dead work", &t);
+	CHECK(!plan.dependency_count && answers.logical == 2);
+	saved         = plan.steps[0];
+	plan.steps[0] = plan.steps[1];
+	plan.steps[1] = saved;
+	/* Positive control. A distinct legal order has the same cuts.
+	 * The unread definition moves with its writer to instant four. */
+	plan.sources[0].first = plan.sources[0].last = 4;
+	Replay alternate                             = execute(&plan);
+	CHECK(ref_check(&answers, &alternate.trace, alternate.cuts) == REF_OK);
+	CHECK(matches_storage(&plan, &t.binding, matching_order()));
+	t.program.npairs         = 2;
+	t.profile.unsupported[2] = false;
+	t.program.op[1].before = t.program.op[1].after = false;
+	output(&t, 8, 2, 1);
+	row("live reader", &t, 1, 1, 3);
+	t.binding.cell[2][0] = t.binding.cell[1][0];
+	before(&t, 1, 2);
+	compare("read then replace in one step", &t);
+	CHECK(reasons(1, 2) == (WORK_DATA | WORK_ORDER) && plan.dependency_count == 2);
+	output(&t, 7, 1, 1);
+	compare("overlapping exports", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+}
+
+static void partial(void)
+{
+	Case        t        = start(2, 5);
+	RefProgram *p        = &t.program;
+	p->version[0].extent = p->version[1].extent = 3;
+	p->version[1].parent                        = 1;
+	literal(&t, 1, 1, 3, 4);
+	p->op[0].step.parameter[1] = 5;
+	literal(&t, 2, 1, 4, 0);
+	p->op[1].step.parameter[2] = 6;
+	literal(&t, 3, 2, 6, 0);
+	p->op[2].step.parameter[1] = 8;
+	p->op[2].step.parameter[2] = 9;
+	read_one(&t, 4, 1, 2);
+	event(&t, 4, 'r');
+	read_one(&t, 5, 2, 1);
+	event(&t, 5, 'l');
+	output(&t, 1, 2, 7);
+	row("partial separate", &t, 8, 22, 2);
+	for (int c = 0; c < 3; ++c)
+		t.binding.cell[2][c] = t.binding.cell[1][c];
+	row("partial shared", &t, 3, 5, 3);
+	compare("inherited selection", &t);
+	CHECK(reasons(1, 5) == WORK_DATA && !reasons(3, 5));
+	const RefOrder *o = matching_order();
+	plan.sources[0].last--;
+	CHECK(!matches_storage(&plan, &t.binding, o));
+	++faults;
+	plan.sources[0].last++;
+	plan.sources[0].location.offset++;
+	CHECK(!matches_storage(&plan, &t.binding, o));
+	++faults;
+	plan.sources[0].location.offset--;
+	/* A different named request reaching exactly the same memory. */
+	input.reads[4][0][0].version = 1;
+	fault(REF_WRONG_TRACE);
+}
+
+static void possible(void)
+{
+	Case t                        = start(3, 2);
+	t.program.version[0].imported = true;
+	t.program.version[0].entry[0] = 3;
+	t.program.version[1].parent   = 1;
+	literal(&t, 1, 2, 1, 0);
+	t.program.op[0].step.write[0].guaranteed = 0;
+	event(&t, 1, 't');
+	literal(&t, 2, 3, 1, 0);
+	read_one(&t, 2, 1, 1);
+	output(&t, 1, 3, 1);
+	row("possible separate", &t, 2, 2, 2);
+	t.binding.cell[2][0] = t.binding.cell[1][0];
+	row("possible shared", &t, 1, 1, 2);
+	read_one(&t, 2, 2, 1);
+	compare("may-write hides parent", &t);
+	CHECK(diagnostic.status == WORK_INVALID);
+	t.program.noutputs = 0;
+	compare("dead undefined read", &t);
+	CHECK(diagnostic.status == WORK_INVALID);
+}
+
+static Case writers(void)
+{
+	Case t = start(2, 4);
+	for (int i = 1; i <= 2; ++i) {
+		literal(&t, i, i, 1, i);
+		read_one(&t, i + 2, i, 1);
+		event(&t, i + 2, 'e');
+	}
+	t.binding.cell[2][0] = t.binding.cell[1][0];
+	return t;
+}
+
+static void reuse(void)
+{
+	Case t = writers();
+	row("writers shared", &t, 2, 2, 4);
+	t.binding.cell[2][0].allocation = 2;
+	row("writers separate", &t, 6, 18, 2);
+	t = writers();
+	for (int i = 1; i <= 2; ++i) {
+		t.program.npairs = 0;
+		before(&t, i, 3 - i);
+		compare("forced writer direction", &t);
+		CHECK(answers.safe == 1 && plan.steps[0].operation->id == (work_id)i);
+	}
+
+	/* Name Q first so that the minimum-ready policy actively opposes
+	 * the P -> D -> Q requirement. D always reads P, with no live result. */
+	t             = writers();
+	RefProgram *p = &t.program;
+	p->nops       = 5;
+	p->op[4].step = (RefStep){.name = 5, .nrecords = 1};
+	read_one(&t, 5, 2, 1);
+	before(&t, 5, 1);
+	before(&t, 2, 5);
+	compare("P -> D -> Q", &t);
+	CHECK(answers.safe == 1 && plan.step_count == 4 && reasons(2, 1) == WORK_ORDER);
+	CHECK(plan.steps[0].operation->id == 2);
+	--p->npairs;
+	compare("only D -> Q, read retained", &t);
+	CHECK(answers.safe == 2 && answers.partitions == 2 && !reasons(2, 1));
+	/* Choosing Q first after culling is legal. Declaring Q -> P before
+	 * culling closes Q -> P -(data)-> D -> Q. Force each direction by
+	 * ordering the first writer before the other writer's live reader. */
+	before(&t, 1, 2);
+	compare("mixed cycle through omitted D", &t);
+	CHECK(diagnostic.status == WORK_CYCLE);
+	--p->npairs;
+	for (int i = 1; i <= 2; ++i) {
+		before(&t, i, 5 - i);
+		compare("D -> Q plus live reader constraint", &t);
+		CHECK(answers.safe == 1 && plan.steps[0].operation->id == (work_id)i);
+		--p->npairs;
+	}
+	/* With the original names again, the lower version's reader must
+	 * follow writer 2. Choosing version 1 first forces a retry. */
+	t = writers();
+	before(&t, 2, 3);
+	compare("backtrack on reader constraint", &t);
+	CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
+	before(&t, 1, 4);
+	compare("both directions cyclic", &t);
+	CHECK(answers.logical > 0 && diagnostic.status == WORK_UNSAFE);
+	t                           = writers();
+	t.program.version[1].parent = 1;
+	before(&t, 2, 1);
+	compare("ancestry alone supplies no ordering", &t);
+	CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
+}
+
+static void repeated(void)
+{
+	Case t               = start(2, 1);
+	t.program.version[0] = (RefVersion){.name = 1, .extent = 2, .imported = true, .entry = {4, 8}};
+	literal(&t, 1, 2, 1, 0);
+	event(&t, 1, 'm');
+	output(&t, 1, 2, 1);
+	RefOperation *op  = t.program.op;
+	op->step.function = REF_MAXIMUM;
+	op->step.nrecords = 3;
+	for (int i = 0; i < 3; ++i)
+		op->step.record[i] = (RefRecord){i, 41, i, 99, 1, {{1, i == 2 ? 2u : 1u}}};
+	op->splits = 3;
+	row("repeated", &t, 1, 3, 2);
+	compare("split record metadata", &t);
+	input.payload[0][2].local = 0;
+	fault(REF_WRONG_TRACE);
+	input.payload[0][2].local   = 2;
+	input.records[0][1].ordinal = 0;
+	fault(REF_WRONG_TRACE);
+	input.records[0][1].ordinal = 1;
+	/* Lose the repeated middle record but still read 4 and 8. */
+	work_record shortened[]   = {input.records[0][0], input.records[0][2]};
+	input.ops[0].records      = shortened;
+	input.ops[0].record_count = 2;
+	plan.steps[0].read_count  = 2;
+	plan.steps[0].reads[1]    = plan.steps[0].reads[2];
+	plan.batches[0].count     = 2;
+	plan.batch_count          = 1;
+	CHECK(execute(&plan).trace.output[0].cell[0].value == 8);
+	fault(REF_WRONG_TRACE);
+	compare("duplicate event at split", &t);
+	input.ops[0].event_count = 2;
+	input.events[0][1]       = input.events[0][0];
+	fault(REF_WRONG_TRACE);
+	input.ops[0].event_count = 1;
+	plan.batches[0].count    = 3;
+	plan.batch_count         = 1;
+	fault(REF_UNSUPPORTED);
+	op->splits = 1;
+	compare("only first gap allowed", &t);
+	CHECK(plan.batch_count == 2 && plan.batches[0].count == 1);
+	plan.batches[0].count = 2;
+	plan.batches[1].first = 2;
+	plan.batches[1].count = 1;
+	fault(REF_BAD_CUT);
+	op->splits = 0;
+	compare("no permission", &t);
+	CHECK(diagnostic.status == WORK_UNSUPPORTED);
+	op->splits      = 3;
+	t.profile.carry = false;
+	compare("no snapshot", &t);
+	CHECK(diagnostic.status == WORK_UNSUPPORTED);
+	t.profile.capacity = 3;
+	compare("capacity compensates", &t);
+	CHECK(plan.batch_count == 1);
+	t.profile.unsupported[1] = true;
+	compare("unsupported function", &t);
+	CHECK(diagnostic.status == WORK_UNSUPPORTED);
+	t.profile.unsupported[1]    = false;
+	t.profile.binding_supported = false;
+	compare("unsupported binding", &t);
+	CHECK(diagnostic.status == WORK_UNSUPPORTED);
+}
+
+static void regions(void)
+{
+	Case        t = start(4, 4);
+	RefProgram *p = &t.program;
+	for (int i = 0; i < 3; ++i) {
+		p->version[i].extent = 4;
+		p->version[i].parent = i;
+	}
+	literal(&t, 1, 1, 1, 2);
+	literal(&t, 1, 1, 4, 2);
+	p->op[0].step.parameter[2] = 7;
+	literal(&t, 2, 1, 2, 0);
+	p->op[1].step.parameter[1] = 5;
+	literal(&t, 3, 2, 8, 0);
+	literal(&t, 3, 3, 8, 0);
+	p->op[2].step.write[1].guaranteed = 0;
+	literal(&t, 4, 4, 1, 0);
+	event(&t, 4, 'a');
+	event(&t, 4, 'b');
+	p->op[3].batch_class    = 'W';
+	p->op[3].step.function  = REF_MAXIMUM;
+	p->op[3].step.record[0] = (RefRecord){.nreads = 3, .read = {{3, 7}, {3, 5}, {3, 5}}};
+	output(&t, 19, 4, 1);
+	output(&t, 15, 4, 1);
+	t.binding.cell[2][3].allocation = t.binding.cell[3][3].allocation = 0;
+	row("regions", &t, 2, 6, 2);
+}
+
+static void coverage(void)
+{
+	/* Each of three cells may be inherited, clobbered or guaranteed.
+	 * Vary the requested region, old-value alias, event and exit roots. */
+	for (variant = 0; variant < 27 * 8 * 8; ++variant) {
+		Case        t     = start(2, 3);
+		RefProgram *p     = &t.program;
+		p->version[0]     = (RefVersion){.name = 1, .extent = 3, .imported = true, .entry = {8, 7, 6}};
+		p->version[1]     = (RefVersion){.name = 2, .extent = 3, .parent = 1};
+		unsigned possible = 0, guaranteed = 0;
+		for (unsigned c = 0, code = variant / 64; c < 3; ++c, code /= 3) {
+			if (code % 3)
+				possible |= 1u << c;
+			if (code % 3 == 2)
+				guaranteed |= 1u << c;
+			if (variant & 8)
+				t.binding.cell[2][c] = t.binding.cell[1][(c + 1) % 3];
+		}
+		literal(&t, 1, 2, possible, 42);
+		p->op[0].step.write[0].guaranteed = guaranteed;
+		if (variant & 16)
+			event(&t, 1, 'w');
+		if (variant & 32)
+			output(&t, 1, 2, 7);
+		p->op[1].step.function  = REF_MAXIMUM;
+		p->op[1].step.record[0] = (RefRecord){.nreads = 2, .read = {{2, variant & 7}, {1, 1}}};
+		event(&t, 2, 'm');
+		read_one(&t, 3, 1, 4);
+		event(&t, 3, 'r');
+		compare("coverage", &t);
+	}
+	variant = 0;
+}
+
+static void boundaries(void)
+{
+	Case t = start(0, 3);
+	for (int i = 1; i <= 3; ++i)
+		event(&t, i, i);
+	t.program.op[1].batch_class = 'B';
+	compare("unordered A B A", &t);
+	CHECK(answers.minimum == 2);
+	plan.batches[0].batch_class++;
+	CHECK(!matches_classes());
+	++faults;
+	before(&t, 1, 2);
+	before(&t, 2, 3);
+	compare("ordered A B A", &t);
+	CHECK(answers.minimum == 3);
+	plan.batches[0].count = 2;
+	plan.batches[1]       = plan.batches[2];
+	plan.batch_count      = 2;
+	fault(REF_UNSUPPORTED);
+	t.program.op[1].batch_class = 'E';
+	t.program.op[0].after       = true;
+	t.profile.capacity          = 3;
+	compare("required gap", &t);
+	CHECK(plan.batch_count == 2);
+	plan.batches[0].count = 3;
+	plan.batch_count      = 1;
+	fault(REF_BAD_CUT);
+
+	t                             = start(1, 2);
+	t.program.version[0].imported = true;
+	event(&t, 1, 1);
+	event(&t, 2, 2);
+	RefOperation *op  = t.program.op + 1;
+	op->step.function = REF_MAXIMUM;
+	op->step.nrecords = 4;
+	for (int i = 0; i < 4; ++i)
+		op->step.record[i] = (RefRecord){.ordinal = i, .nreads = 1, .read = {{1, 1}}};
+	/* Cross product of all internal gaps, both external breaks,
+	 * class compatibility, carry and capacity, with two legal orders. */
+	for (variant = 0; variant < 8 * 4 * 2 * 2 * 6; ++variant) {
+		op->splits         = variant & 7;
+		op->before         = (variant & 8) != 0;
+		op->after          = (variant & 16) != 0;
+		op->batch_class    = (variant & 32) ? 'X' : 'E';
+		t.profile.carry    = (variant & 64) != 0;
+		t.profile.capacity = variant / 128;
+		compare("batch profiles", &t);
+	}
+	variant = 0;
+	/* Match the oracle's largest order and partition set. */
+	for (int i = 3; i <= 5; ++i) {
+		t.program.op[i - 1].step = (RefStep){.name = i, .nrecords = 1};
+		event(&t, i, i);
+	}
+	t.program.nops  = 5;
+	op->batch_class = 'E';
+	op->before = op->after = false;
+	op->splits             = 7;
+	t.profile.capacity     = 8;
+	compare("120 orders and all masks", &t);
+	CHECK(answers.partitions == 120 * 128 && plan.batch_count == 1);
+	t.profile.capacity = 2;
+	compare("full eight records at capacity two", &t);
+	CHECK(answers.partitions == 120 * 34 && plan.batch_count == 4);
+}
+
+static void rejected(const char *title, Case *t)
+{
+	compare(title, t);
+	CHECK(answers.verdict == REF_INVALID);
+}
+
+static void errors(void)
+{
+	Case        base = writers(), t = base;
+	RefProgram *p           = &t.program;
+	t.program.op[2].nevents = t.program.op[3].nevents = 0;
+	base                                              = t;
+	read_one(&t, 1, 2, 1);
+	before(&t, 2, 1);
+	before(&t, 3, 1);
+	before(&t, 1, 2);
+	before(&t, 1, 3);
+	rejected("mixed dead cycle", &t);
+	CHECK(diagnostic.status == WORK_CYCLE && diagnostic.first == 1 && diagnostic.second == 2);
+	t = base;
+	before(&t, 1, 3);
+	before(&t, 3, 1);
+	before(&t, 1, 2);
+	rejected("combined cycle", &t);
+	CHECK(diagnostic.status == WORK_CYCLE && diagnostic.reasons == (WORK_DATA | WORK_ORDER));
+	t             = base;
+	p->op[2].step = (RefStep){.name = 3, .nrecords = 1};
+	before(&t, 3, 2);
+	before(&t, 2, 3);
+	before(&t, 2, 1);
+	rejected("downstream blocked name", &t);
+	CHECK(diagnostic.status == WORK_CYCLE && diagnostic.first == 2 && diagnostic.second == 3);
+	t = base;
+	read_one(&t, 1, 2, 1);
+	read_one(&t, 2, 1, 1);
+	rejected("dead data cycle", &t);
+	CHECK(diagnostic.status == WORK_CYCLE && diagnostic.reasons == WORK_DATA);
+	t = base;
+	before(&t, 1, 1);
+	rejected("dead self edge", &t);
+	t = base;
+	before(&t, 0, 1);
+	rejected("order endpoint", &t);
+	t                    = base;
+	p->version[1].parent = 1;
+	p->version[0].parent = 2;
+	rejected("parent cycle", &t);
+	t                    = base;
+	p->version[1].parent = 1;
+	p->version[1].extent = 2;
+	rejected("parent extent", &t);
+	t                    = base;
+	p->version[0].parent = 6;
+	rejected("missing parent", &t);
+	t                  = base;
+	p->op[0].step.name = 2;
+	rejected("duplicate operation", &t);
+	t                  = base;
+	p->version[0].name = 2;
+	rejected("duplicate version", &t);
+	t = base;
+	output(&t, 1, 1, 1);
+	output(&t, 1, 2, 1);
+	rejected("duplicate output", &t);
+	t                     = base;
+	p->op[0].step.nwrites = 0;
+	rejected("missing writes", &t);
+	t                      = base;
+	p->version[0].imported = true;
+	rejected("write into import", &t);
+	t = base;
+	literal(&t, 2, 1, 1, 0);
+	p->op[1].step.write[1].guaranteed = 0;
+	before(&t, 1, 2);
+	rejected("ordered overlapping possible writes", &t);
+	t                                 = base;
+	p->version[0].extent              = 2;
+	p->op[0].step.write[0].guaranteed = 3;
+	rejected("guarantee outside write", &t);
+	t                               = base;
+	p->op[0].step.write[0].possible = 3;
+	rejected("write outside extent", &t);
+	t = base;
+	read_one(&t, 3, 1, 2);
+	rejected("dead read outside extent", &t);
+	t                    = base;
+	p->version[0].extent = 2;
+	output(&t, 1, 1, 3);
+	rejected("exit gap", &t);
+	t = base;
+	read_one(&t, 3, 3, 1);
+	rejected("undeclared version", &t);
+	t                      = base;
+	p->op[3].step.nrecords = 0;
+	rejected("missing record", &t);
+	t                               = base;
+	p->op[2].step.record[0].ordinal = 1;
+	rejected("wrong ordinal", &t);
+	t               = base;
+	p->op[0].splits = 1;
+	rejected("split after last record", &t);
+	t                      = base;
+	p->op[0].step.function = REF_MAXIMUM;
+	rejected("empty maximum", &t);
+	t                           = base;
+	p->op[0].step.function      = (RefFunction)42;
+	t.profile.binding_supported = false;
+	rejected("invalid before unsupported", &t);
+}
+
+static void storage(void)
+{
+	Case t               = start(1, 0);
+	t.program.version[0] = (RefVersion){.name = 1, .imported = true, .extent = 2, .entry = {7, 7}};
+	output(&t, 7, 1, 1);
+	t.binding.cell[1][1].allocation = 0;
+	compare("entry only", &t);
+	CHECK(!plan.step_count && plan.source_count == 1);
+	output(&t, 8, 1, 2);
+	compare("unbound entry", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+	t.binding.cell[1][1] = t.binding.cell[1][0];
+	compare("equal entry collision", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+	t.binding.cell[1][1].offset = 1;
+	compare("equal entry substitution", &t);
+	plan.outputs[0].reads[0] = plan.outputs[1].reads[0];
+	fault(REF_WRONG_TRACE);
+
+	t                           = start(1, 1);
+	t.program.version[0].extent = 2;
+	literal(&t, 1, 1, 3, 2);
+	event(&t, 1, 1);
+	t.binding.cell[1][1] = t.binding.cell[1][0];
+	compare("simultaneous writes", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+	t.program.op[0].step.write[0].guaranteed = 1;
+	compare("simultaneous clobber", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+	t.binding.cell[1][1].allocation = 0;
+	compare("unbound clobber", &t);
+	CHECK(diagnostic.status == WORK_UNSAFE);
+	t.binding.cell[1][1].allocation = 2;
+	output(&t, 1, 1, 1);
+	compare("partial guarantee", &t);
+	CHECK(plan.source_count == 2);
+}
+
+static void combinations(void)
+{
+	/* A third writer aliases both existing writers. Probe interacting
+	 * decisions, terminal claims and read-before-write within one step. */
+	for (variant = 0; variant < 4096; ++variant) {
+		Case        t = writers();
+		RefProgram *p = &t.program;
+		p->nversions  = 3;
+		p->version[2] = (RefVersion){.name = 3, .extent = 1};
+		p->nops       = 5;
+		p->op[4].step = (RefStep){.name = 5, .nrecords = 1};
+		literal(&t, 5, 3, 1, 3);
+		t.binding.cell[3][0] = t.binding.cell[1][0];
+		if (variant & 1)
+			output(&t, 1, 3, 1);
+		else
+			event(&t, 5, 5);
+		if (variant & 2)
+			read_one(&t, 5, 1, 1);
+		if (variant & 4)
+			read_one(&t, 4, 3, 1);
+		if (variant & 8)
+			event(&t, 2, 2);
+		const RefPair pairs[] = {{1, 2}, {2, 3}, {1, 4}, {4, 3}, {3, 5}, {5, 2}, {5, 4}, {2, 5}};
+		for (int k = 0; k < 8; ++k)
+			if (variant & (16u << k))
+				before(&t, pairs[k].first, pairs[k].second);
+		compare("three writers", &t);
+	}
+	variant = 0;
+}
+
+int main(void)
+{
+	replacement();
+	effects();
+	partial();
+	possible();
+	reuse();
+	repeated();
+	regions();
+	coverage();
+	boundaries();
+	errors();
+	storage();
+	combinations();
+	work_free(&plan);
+	label = "outside oracle bounds";
+	check_large();
+	printf("Feasible %u (including %u declaration permutations), invalid %u, unsafe %u, unsupported %u\n",
+	feasible, layouts, invalid, unsafe, unsupported);
+	printf("Above global minimum %u, extra batches %zu (%zu within chosen order), detected plan faults %u\n", nonminimal, extra, within_order, faults);
+	return EXIT_SUCCESS;
+}
