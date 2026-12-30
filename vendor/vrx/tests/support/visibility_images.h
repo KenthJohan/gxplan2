@@ -32,12 +32,16 @@ static void check_visibility_schedule(Visibility *s)
 		assert(!visibility_plan(s, invalid));
 	vrx_plan_frame_t   frame = vrx_plan_acquire(s->plan, 0);
 	const vrx_graph_t *g     = frame.schedule->graph;
-	assert(g->live_count == 6);
+	assert(g->live_count == 6u + 2 * s->hierarchical);
 	uint32_t readers = (1u << VRX_STAGE_INDIRECT) | (1u << VRX_STAGE_VERTEX);
-	unsigned raw = 0, war = 0, waw = 0;
+	unsigned raw = 0, war = 0, waw = 0, scans = 0;
 	for (size_t i = 0; i < g->dependency_count; i++) {
 		vrx_dependency_t d    = g->dependencies[i];
 		vrx_plan_sync_t  sync = frame.schedule->sync[i];
+		if (s->hierarchical && d.before >= CLASSIFY && d.before < COMPACT && d.after == d.before + 2) {
+			assert((d.reasons & VRX_DEP_RAW) && (sync.source & sync.destination & (1u << VRX_STAGE_COMPUTE)));
+			scans++;
+		}
 		if (d.before >= COMPACT && d.before < RENDER_VIEW && d.after == d.before + 2) {
 			assert((d.reasons & VRX_DEP_RAW) && (sync.destination & readers) == readers && (sync.source & (1u << VRX_STAGE_COMPUTE)));
 			raw++;
@@ -49,6 +53,7 @@ static void check_visibility_schedule(Visibility *s)
 		if (d.before == COMPACT && d.after == COMPACT + 1 && (d.reasons & VRX_DEP_WAW))
 			waw++;
 	}
+	assert(scans == 4u * s->hierarchical);
 	assert(raw == 2 && war == s->reuse && waw == s->reuse);
 	vrx_plan_frame_release(&frame);
 }
@@ -111,11 +116,11 @@ static void reject_visibility(vrx_renderer_t *r)
 		rejected++;
 		pos += vrx_t2_op_size(op);
 	}
-	assert(rejected == 10);
+	assert(rejected == 6 + list->stats.dispatches);
 	free(copy);
 }
 
-static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, bool reuse, vrx_indirect_mode_t mode)
+static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, bool reuse, vrx_indirect_mode_t mode, bool hierarchical)
 {
 	enum { COUNT = 197,
 		LIMIT    = 131,
@@ -127,8 +132,8 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 	vrx_texture_view_t color     = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_render_draw_t  draw      = {.pipeline = make_pipeline(r, !device, visibility_vertex, sizeof visibility_vertex, (vrx_layout_t){1, 64, 64}), .material = paint};
 	uint32_t           max_draws = r->backend.state->caps.max_indirect_draws;
-	Visibility         s;
-	visibility_buffers(&s, r, COUNT, LIMIT, reuse, mode, mode ? 3 : 0, 64, 1);
+	Visibility         s         = {.views = 2, .count = COUNT, .capacity = LIMIT, .reuse = reuse, .mode = mode, .commands = mode ? 3 : 0, .compact_empty = mode == VRX_INDIRECT_COUNTED, .width = 64, .meshes = 1, .hierarchical = hierarchical};
+	visibility_buffers(&s, r);
 	s.plan = visibility_plan(&s, 0);
 	assert(s.plan);
 	visibility_setup(&s, r, classify_code, sizeof classify_code);
@@ -208,7 +213,7 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 				                                 .flags          = VRX_GCMD_INDEXED_LOGICAL_IDS}));
 			}
 			for (int i = 1; i >= 0; i--) {
-				visibility_draw(e, draw, i, strategy, kept[i]);
+				visibility_draw(e, draw, i, strategy, kept[i], false);
 				if (gpu)
 					visibility_dispatch(&s, e, slot, i, step == -1);
 			}
@@ -223,7 +228,7 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 				abort();
 			}
 			if (gpu) {
-				assert(r->commands.stats.emitted_draws == 2u + mixed && r->commands.stats.dispatches == 4 && r->commands.stats.uploads.tables == mixed);
+				assert(r->commands.stats.emitted_draws == 2u + mixed && r->commands.stats.dispatches == 4u + 2 * hierarchical && r->commands.stats.uploads.tables == mixed);
 				if (!step)
 					reject_visibility(r);
 				if (mode)
@@ -278,11 +283,11 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 	vrx_backend_ops_t        failure = *ops;
 	failure.wait                     = table_wait_failed;
 	state->ops                       = &failure;
-	assert(!vrx_graph_begin(r, color).worker && state->pending[slot] && state->compute.pool.counts[slot] == 2);
+	assert(!vrx_graph_begin(r, color).worker && state->pending[slot] && state->compute.pool.counts[slot] == 2u + hierarchical);
 	state->ops = ops;
 	for (unsigned i = 0; i < 3; i++) {
 		slot = state->slot;
-		assert(state->pending[slot] && state->compute.pool.counts[slot] == 2);
+		assert(state->pending[slot] && state->compute.pool.counts[slot] == 2u + hierarchical);
 		vrx_encoder_t e = vrx_graph_begin(r, color);
 		assert(e.worker && !state->pending[slot] && !state->compute.pool.counts[slot]);
 		assert(!vrx_graph_buffer(e, 1, output_range(&s, slot, 0, COMMAND), VRX_PRODUCED));
@@ -291,5 +296,5 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 	}
 	r->backend.state->caps.max_indirect_draws = max_draws;
 	assert(vrx_renderer_release_pipeline(r, draw.pipeline));
-	SDL_Log("visibility %s mode=%u overwrite=%u slots=3 frames=%d mixed, retry, rejection and retirement passed", device ? "SDL" : "Vulkan", mode, reuse, STEPS);
+	SDL_Log("visibility %s mode=%u overwrite=%u hierarchical=%u slots=3 frames=%d mixed, retry, rejection and retirement passed", device ? "SDL" : "Vulkan", mode, reuse, hierarchical, STEPS);
 }

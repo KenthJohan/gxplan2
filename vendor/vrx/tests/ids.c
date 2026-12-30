@@ -236,7 +236,8 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 		if (mode && (!caps.indirect_first_instance || caps.max_indirect_draws < 3 || (mode == VRX_INDIRECT_COUNTED && !caps.indirect_count)))
 			continue;
 		for (unsigned reuse = 0; reuse < 2; reuse++)
-			visibility_images(r, draw.material, device, target, download, reuse, mode);
+			for (unsigned scan = 0; scan < 2; scan++)
+				visibility_images(r, draw.material, device, target, download, reuse, mode, scan);
 	}
 #endif
 	assert(vrx_renderer_destroy(r));
@@ -317,7 +318,8 @@ int main(void)
 			for (unsigned reuse = 0; reuse < 2; reuse++)
 				for (unsigned ref = 0; ref < 2; ref++) {
 					owner->mode = ref ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
-					visibility_images(owner, paint, NULL, NULL, NULL, reuse, m);
+					for (unsigned scan = 0; scan < 2; scan++)
+						visibility_images(owner, paint, NULL, NULL, NULL, reuse, m, scan);
 				}
 	}
 #endif

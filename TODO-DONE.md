@@ -4,6 +4,10 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9. Add GPU-driven rendering incrementally
+
+Verified 2026-12-30 through 9.6 ([original objectives](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#9-add-gpu-driven-rendering-incrementally), [final acceptance criteria](https://github.com/KenthJohan/gxplan2/blob/678ff78/TODO.md#9-add-gpu-driven-rendering-incrementally)). Required 9.1–9.6, both backends, correct generated outputs, repeatable benefits by workload, explicit deferrals and the shared checks. The [integrated audit](docs/benchmarks/integrated-9.md#acceptance-audit) and [permanent controls](docs/benchmarks/integrated-9.md#permanent-external-comparisons) passed. Keep the application in control of visibility, grouping and generation. No automatic policy or temporal selection was introduced. SDL device counts remain unsupported. Validation and small-write investigations remain [independent](TODO.md#direct-costs-after-9).
+
 ## 9.1 Persistent GPU tables and resident instance addressing
 
 Verified 2026-12-29 at `0991518` and `ff7a2b0` with a [binding proof correction](docs/benchmarks/driven.md#independent-review-and-correction) ([original checklist](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#91-persistent-gpu-tables-and-resident-instance-addressing)). [Contracts](vendor/vrx/README.md#resident-gpu-tables) · [Verification and measurements](docs/benchmarks/driven.md#resident-tables) · [Evidence](docs/data/vrx-9/tables/)
@@ -33,6 +37,12 @@ Required two independently culled views on one reusable plan, fixed calls, bound
 Verified 2026-12-30 at `2996dda` with a [review and draw contract correction](docs/benchmarks/runs.md#independent-review-of-95) at `2ffd8f3` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion)). [Contract](vendor/vrx/README.md#compatible-indexed-runs) · [Results and verification](docs/benchmarks/runs.md) · [Raw evidence](docs/data/vrx-9/runs/)
 
 Required matched individual, grouped and device-counted work, independent bounds, ordering, effects, overwrites and separate conservative occlusion. All RTX images and defined outputs matched, including the 65,535-slot boundary. Native Radeon images agreed. SDL Vulkan supports fixed runs. GPU counts require native support. The advertised native maximum exceeds the addressable argument range. On RTX, fixed grouping won all 84 light pairs. Device counts gained 25.3% median on sparse unique geometry but little across the mixed empty sweep. Keep repeated instancing and application-specific occlusion controls. No automatic selection. [Validation and upload costs](docs/benchmarks/runs.md#disabled-costs) remain open.
+
+## 9.6 Integrated verification and strategy selection
+
+Verified 2026-12-30 from [678ff78 and its checklist](https://github.com/KenthJohan/gxplan2/blob/678ff78/TODO.md#96-integrated-verification-and-strategy-selection). Required matched rendering and disabled costs, full-upload CPU plan, scalable scans, occupancy and coverage controls, isolated optional features, rejection and retirement, complete five-path comparisons and a decision by workload. [Report](docs/benchmarks/integrated-9.md) · [Raw evidence](docs/data/vrx-9/integrated/) · [Reproduction](docs/benchmarks/integrated-9.md#reproducing-the-experiments).
+
+Use one generated instanced draw per populated repeated view, fixed compatible mixed runs and device counts for large sparse unique runs on capable Vulkan. Keep sparse and sorted CPU controls. Hierarchical prefixes won at 1,025 blocks on native RADV, with no consistent RTX crossover. The direct arena stride proof won 27/32 completed 100k pairs. Defer automatic selection, general occlusion, descriptor and mesh policies. Tail variation, hardware limits and remaining direct costs are recorded separately.
 
 ## Proposed API for out-of-order recording across windows
 
@@ -297,7 +307,7 @@ Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README
 
 Freeze copies, dispatches and render groups in live order. Validate exact bindings, pipeline generations, queue and device limits, usage and ordered T2 independently. Both modes on SDL GPU and Vulkan read 20 and 3 between adjacent updates without a render pass and left 20 and 30 in place. Copies, successive writes and a draw consuming generated matrices matched the expected bytes and images with clean synchronization validation. Missing and reordered commands failed. Pins survived release, recompilation and failed waits through completion.
 
-[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](#7f-integrated-verification).
+[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](#7f-integrated-verification).
 
 ## 7D. Scheduled copies
 

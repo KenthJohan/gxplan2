@@ -1,0 +1,19 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_GOOGLE_include_directive : require
+#include "grid.glsl"
+layout(local_size_x=32) in;
+layout(triangles, max_vertices=25, max_primitives=32) out;
+layout(set=0, binding=1, std430) readonly buffer Meshlets { uint trianglesLocal[]; };
+layout(location=0) flat out uint tile[];
+void main() {
+    uint i = gl_LocalInvocationID.x;
+    uint id = gl_WorkGroupID.x;
+    SetMeshOutputsEXT(25, 32);
+    if (i < 25) {
+        gl_MeshVerticesEXT[i].gl_Position = position(id, i);
+        tile[i] = id;
+    }
+    uint word = trianglesLocal[32*id+i];
+    gl_PrimitiveTriangleIndicesEXT[i] = uvec3(word,word>>8,word>>16)&255u;
+}

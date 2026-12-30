@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9.6 Integrated verification and strategy selection](#96-integrated-verification-and-strategy-selection).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9A. Evaluate GPU-bound temporal scheduling](#9a-evaluate-gpu-bound-temporal-scheduling).** [Milestone 9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally) is verified. Neither [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) nor [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion) requires 9A.
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -12,39 +12,9 @@ The highest independent performance priority is [separating Flecs extraction fro
 
 Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering) and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler, allocation and retirement in resources, validation and execution in backend.
 
-## 9. Add GPU-driven rendering incrementally
-
-Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B persistent descriptions](TODO-DONE.md#8b-persistent-render-descriptions-and-incremental-ecs-updates) optional and temporal scheduling disabled. Resources own persistent GPU tables and retirement. Backends report enabled capabilities and limits. Applications select compatible run modes today. The compiler must preserve each declared choice. Require evidence by workload before automating selection. Preserve direct rendering on SDL GPU and native Vulkan.
-
-**Done when** 9.1–9.6 and the [shared checks](#implementation-and-verification-checklist) pass. Generated work must match the reference scenes. Adopt a strategy for a given device and workload only when it repeatedly reduces completed frame time enough to justify CPU, memory and latency costs. Document measured deferrals and unsupported cases separately. Keep the best verified compute and indirect controls for 9A, 10 and 11.
-
-**Verified [9.1 Persistent GPU tables and resident instance addressing](TODO-DONE.md#91-persistent-gpu-tables-and-resident-instance-addressing).**
-
-**Verified [9.2 Incremental GPU table updates](TODO-DONE.md#92-incremental-gpu-table-updates).**
-
-**Verified [9.3 CPU-generated indirect draws](TODO-DONE.md#93-cpu-generated-indirect-draws).**
-
-**Verified [9.4 Compute visibility and argument generation](TODO-DONE.md#94-compute-visibility-and-argument-generation).**
-
-**Verified [9.5 Multi-draw indirect, GPU counts and occlusion](TODO-DONE.md#95-multi-draw-indirect-gpu-counts-and-occlusion).**
-
-### 9.6 Integrated verification and strategy selection
-
-Requires 9.1–9.5.
-
-- [ ] Run the [permanent comparisons](#permanent-external-comparisons) in both orders. Include repeated, mixed and unique geometry. Compare direct, instanced, CPU-generated indirect and compute-generated work on the same device. Measure the direct path with GPU-driven strategies disabled against unchanged controls. Repeat the [9.1 paired controls](docs/benchmarks/driven.md#independent-review-and-correction) and isolate the 10k unique Vulkan validation and latency cost with both counter settings. Repeat the [9.3 direct controls](docs/benchmarks/driven.md#direct-costs-after-93), including SDL with competing simulation, and isolate [packet traversal](docs/benchmarks/driven.md#cpu-baselines-and-packet-traversal) on 100k inputs with four workers.
-- [ ] Repeat [populated, sparse and sorted visibility](docs/benchmarks/visibility.md#matched-workloads) with full uploads. Add an instanced control on a reused plan to isolate planning cost. Sweep candidate and block counts at fixed visible work. Compare the [9.4 block sums](docs/benchmarks/visibility.md#what-one-plan-guarantees) with a hierarchical scan before selecting a large-scene baseline. Require matching ordered prefixes and report scratch and retained bytes per slot.
-- [ ] Repeat the [9.5 controls](docs/benchmarks/runs.md#repeatability-and-selection) on both VRX backends and direct Vulkan. Keep one instanced command per repeated view. Compare individual and fixed runs with identical packed arguments. On capable devices also compare compact padded and GPU-counted runs. Vary absolute slot count independently of occupancy and visible instances. Include the 2,500 and 20,000 slot cases at 87.52% empty. Match IDs, state, ordering and effects. Measure both scans, zero-tail writes, synchronization, replay and completed rates. Record enabled features, actual native calls and audited executed counts. Never infer a device-count threshold from empty fraction alone.
-- [ ] Keep frustum-only as the visibility control. Recheck [current-frame coverage](docs/benchmarks/runs.md#occlusion-results) separately, including cuts, the no-culling oracle and tails with both probe settings. Charge any alternative for creating and retaining its depth data. Evaluate bindless resources and meshlets in separate comparisons so that each has its own unchanged control.
-- [ ] Recheck the [50k unique regression](docs/benchmarks/visibility.md#direct-rendering-with-compute-disabled) with one worker. Pair idle and competing simulation at both counter settings. Hold geometry residency fixed when varying input count, then change residency alone. Compare validation, replay, process CPU, throughput and drained tails under controlled CPU placement. Preserve per-record checks.
-- [ ] Isolate the [9.5 host validation change](docs/benchmarks/runs.md#disabled-costs) on 10k repeated and populated two-view instanced inputs. Alternate builds with fixed compiler and CPU placement. Separate logical-ID checks and owner cache hits from code placement and driver replay. Compare per-record cost, completed rates and latency tails with identical rejection coverage.
-- [ ] Verify outputs, ordering, effects, rejection and retirement on both backends. Separate cold setup from steady execution. Report completed FPS, P50/P95/P99 latency, process CPU, GPU time, transfers and peak retained memory. Link raw results and unresolved regressions.
-
-**Done when** the integrated report records adoption or deferral by workload and capability, identifies unsupported cases and provides reproducible baselines for subsequent milestones.
-
 ## 9A. Evaluate GPU-bound temporal scheduling
 
-Requires [9](#9-add-gpu-driven-rendering-incrementally). Neither 10 nor 11 depends on 9A. [8C](docs/benchmarks/temporal.md#decision) found that measured costs left the selected work unchanged. Test whether accounting for shared dependencies improves frame delivery when optional jobs have different costs. Keep selection experimental. The application declares priorities, deadlines, acceptable age, invalidations and quality limits.
+Requires [9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally). Neither 10 nor 11 depends on 9A. [8C](docs/benchmarks/temporal.md#decision) found that measured costs left the selected work unchanged. Test whether accounting for shared dependencies improves frame delivery when optional jobs have different costs. Keep selection experimental. The application declares priorities, deadlines, acceptable age, invalidations and quality limits.
 
 - [ ] Reuse the persistent GPU tables and visibility results from 9 in dynamic 1440p and 4K scenes with multiple shadow maps, reflections, secondary cameras and optional post-processing. Vary how many views share a producer. Use GPU timestamps and vary shader cost at fixed draw counts to verify that GPU work limits completed FPS. Start with the best supported single, fixed or counted control from 9.6. Keep it unchanged across policies. Include any visibility prerequisite in the shared producer cost once. The [small coverage scenes](docs/benchmarks/runs.md#occlusion-results) do not establish GPU-bound delivery.
 - [ ] Replay identical bursts and sustained overload at 8.33 ms and 16.67 ms budgets on SDL GPU and native Vulkan. Keep multiple frames in flight without waiting for device idle each frame. Compare full updates, application intervals, round-robin and application priorities with VRX selection before recording. Isolate the effect of counting each shared prerequisite once by repeating the same policy with independent job costs. Record which decisions changed.
@@ -67,7 +37,7 @@ Requires 9. Compare [Vulkan device-generated commands](docs/research.md#gpu-gene
 
 Requires 9. Include 10 where supported. Compare [GPU Work Graphs](docs/research.md#gpu-generated-work) inside one operation with optimized compute and indirect hierarchical visibility and LOD on the same supported device and toolchain. Keep external dependencies, synchronization, retirement and strict order outside unordered nodes.
 
-- [ ] Match scenes, cameras, rules, equivalent shaders and memory budgets. Vary expansion against simple frustum culling. Use the [9.6](#96-integrated-verification-and-strategy-selection) scan comparison to select the compute control at each tested scale. Use stable record and command compaction with the best supported grouped consumer. Vary expansion fan-out independently of empty batches. Separate prefix-scan and tail initialization costs from node execution. Report any difference in expansion work before attributing gains to the execution model. Check IDs, LODs, counts, effects, images, empty and maximum expansion, overflow, backing retirement and later readers.
+- [ ] Match scenes, cameras, rules, equivalent shaders and memory budgets. Vary expansion against simple frustum culling. Use the [9.6](TODO-DONE.md#96-integrated-verification-and-strategy-selection) scan comparison to select the compute control at each tested scale. Use stable record and command compaction with the best supported grouped consumer. Vary expansion fan-out independently of empty batches. Separate prefix-scan and tail initialization costs from node execution. Report any difference in expansion work before attributing gains to the execution model. Check IDs, LODs, counts, effects, images, empty and maximum expansion, overflow, backing retirement and later readers.
 - [ ] Separate initialization from steady CPU submission, GPU time, latency, throughput, traffic, peak scratch, backing memory and observable occupancy.
 
 **Done when** repeated equivalent runs justify adoption or deferral. Keep compute and indirect execution. Record unsupported cases and leave unmeasured comparisons open.
@@ -90,9 +60,14 @@ Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptio
 
 **Done when** the report identifies which costs dominate at each change rate and reader count. Adopt an optimization only if repeated frame gains justify CPU, memory and tail costs at equivalent outputs and lifetimes. Keep full rebuilding available.
 
+### Direct costs after 9
+
+- [ ] Resolve the [10k unique and populated validation costs](docs/benchmarks/integrated-9.md#disabled-direct-paths). Pair the full owner and logical-ID walk with the sealed host probe at fixed records, owners, physical calls, compilation and placement. Test a representation change only if all record, offset, lifetime and rejection guarantees survive and the gain repeats across layouts and completed frames. The operand experiment alone did not explain the regression.
+- [ ] Keep the [one-worker 50k contention controls](docs/benchmarks/integrated-9.md#disabled-direct-paths) alongside the direct baseline. Separate driver replay, residency and independent simulation from validation. Include the 10k repeated latency control and both counter settings when revisiting packet traversal.
+
 ### Follow-up from 8D.3
 
-Prioritize compact reused plans among the 8D storage experiments. These checks can proceed alongside [9](#9-add-gpu-driven-rendering-incrementally).
+Prioritize compact reused plans among the 8D storage experiments. These checks remain independent of GPU-driven rendering.
 
 - [ ] Compare the [current payload](docs/benchmarks/payloads.md#layout-and-retry) with a reused plan that uses its existing attachments and omits the inline color attachment from each joined operation. Keep fresh recording unchanged. Extend the [group sweep](docs/benchmarks/payloads.md#group-count-and-traversal) with real dispatches, multiple render groups and representative counts from 9. Include small fresh graphs after a peak. Require identical commands, images and buffers with no extra allocations. Adopt only if retained bytes fall and repeated frame gains justify any latency costs on both backends.
 - [ ] Isolate the [device-heavy plan cost](docs/benchmarks/payloads.md#sensitivity-to-cpu-and-allocation) at 256 and 2,048 copies and the [asteroid compile and latency changes](docs/benchmarks/payloads.md#paired-recording) at 50k inputs. Measure binding, lowering and command emission separately from allocation placement, submission and waits. Pin CPUs and repeat both orders with unchanged controls under both default and fixed allocator settings. Recheck completed FPS and latency tails without stage probes at equivalent physical work and output.
@@ -120,7 +95,7 @@ Prioritize compact reused plans among the 8D storage experiments. These checks c
 
 ### Follow-up from 8.4
 
-- [ ] Isolate the [remaining cost of individual small writes](docs/benchmarks/upload-budgets.md#small-writes). Compare 7G and the current allocator with matched call sites, CPU affinity and code placement. Separate uncontended checks from failed exchanges, including the eight-worker mirrored five-byte result against 8.3. Preserve independent requests, zero tails and coverage. Keep the 128-write blocks as the known-count control. Include the [9.5 reference interleaved slowdown](docs/benchmarks/runs.md#standard-cpu-controls). Match the allocator entry alignment and reverse the first binary under the same CPU placement. Compare reference and optimized recording at 8,192 writes.
+- [ ] Isolate the [remaining cost of individual small writes](docs/benchmarks/upload-budgets.md#small-writes). Compare 7G and the current allocator with matched call sites, CPU affinity and code placement. Separate uncontended checks from failed exchanges, including the eight-worker mirrored five-byte result against 8.3. Preserve independent requests, zero tails and coverage. Keep the 128-write blocks as the known-count control. Include the [9.5 reference interleaved slowdown](docs/benchmarks/runs.md#standard-cpu-controls). Match the allocator entry alignment and reverse the first binary under the same CPU placement. Compare reference and optimized recording at 8,192 writes. The [9.6 placement pairs](docs/benchmarks/integrated-9.md#packet-traversal-and-interleaved-writes) varied by allocation offset and code position. Separate allocator and caller placement at fixed staging offsets before changing either.
 
 ### Follow-up from 8.2.2
 

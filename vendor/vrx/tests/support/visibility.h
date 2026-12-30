@@ -3,12 +3,13 @@
 #include <assert.h>
 #include <string.h>
 
-/* Two views, one mesh. A prefix is one indexed command and a guarded
- * array. Work IDs put both dispatch pairs before rendering unless the
- * second view must wait for the first view's readers. */
+/* Up to two ordered views. Optional scan replaces only the block totals
+ * in place. The access to the replacement orders scatter after scan.
+ */
 enum { VERTICES_ID = 1,
 	INDICES_ID,
 	SAMPLE_ID,
+	SECOND_SAMPLE,
 	VIEW_A = 10,
 	VIEW_B = 20 };
 enum { OBJECTS,
@@ -17,14 +18,17 @@ enum { OBJECTS,
 	COMMAND,
 	FLAG,
 	RECORDS,
-	TARGET };
+	TARGET,
+	SCANNED };
 enum { CLASSIFY = 1,
-	COMPACT     = 3,
-	RENDER_VIEW = 5 };
+	SCAN        = 3,
+	COMPACT     = 5,
+	RENDER_VIEW = 7 };
 enum { DIRECT,
 	INSTANCED,
 	CPU_INDIRECT,
-	GPU_INDIRECT };
+	GPU_INDIRECT,
+	INSTANCED_PLAN = 9 };
 typedef struct {
 	float m[16];
 } Candidate;
@@ -32,15 +36,27 @@ typedef struct {
 	float plane[6][4], draw[4];
 } Frustum;
 typedef struct {
-	unsigned              count, capacity, groups, sizes[4];
+	unsigned              views, count, capacity, groups, sizes[4];
 	unsigned              commands, width, meshes;
 	vrx_indirect_mode_t   mode;
-	bool                  reuse, compact_empty;
+	bool                  reuse, compact_empty, hierarchical, host_plan, second_material;
 	vrx_execution_plan_t *plan;
-	vrx_compute_handle_t  classify, compact;
+	vrx_compute_handle_t  classify, scan, compact;
 	vrx_buffer_handle_t   buffers[VRX_FRAMES_IN_FLIGHT][4];
 } Visibility;
 
+static const uint32_t scan_code[] =
+#include "scan_spv.h"
+;
+static const uint32_t scan_runs_code[] =
+#include "scan_runs_spv.h"
+;
+static const uint32_t compact_prefix_code[] =
+#include "compact_prefix_spv.h"
+;
+static const uint32_t scatter_prefix_code[] =
+#include "scatter_prefix_spv.h"
+;
 static const uint32_t runs_code[] =
 #include "runs_spv.h"
 ;
@@ -72,48 +88,68 @@ static inline vrx_buffer_slice_t output_range(const Visibility *s, unsigned slot
 
 static vrx_execution_plan_t *visibility_plan(const Visibility *s, unsigned invalid)
 {
-	vrx_version_t       versions[17] = {plan_buffer(VERTICES_ID, 1, 24 * s->meshes, VRX_IMPORTED_INITIALIZED), plan_buffer(INDICES_ID, 2, 6 * s->meshes, VRX_IMPORTED_INITIALIZED), plan_image(SAMPLE_ID, 3, VRX_IMPORTED_INITIALIZED)};
+	unsigned n = s->views, version_count = 3;
+	assert(n == 1 || n == 2);
+	vrx_version_t       versions[20] = {plan_buffer(VERTICES_ID, 1, 24 * s->meshes, VRX_IMPORTED_INITIALIZED), plan_buffer(INDICES_ID, 2, 6 * s->meshes, VRX_IMPORTED_INITIALIZED), plan_image(SAMPLE_ID, 3, VRX_IMPORTED_INITIALIZED)};
 	vrx_plan_buffer_t   rules[]      = {{1, {0, 8, 4}, 0}, {2, {0, 2, 2}, 0}, {VIEW_A, {1, 64, 64}, 0}, {VIEW_B, {1, 64, 64}, 0}};
-	vrx_work_t          work[6];
-	vrx_access_t        inputs[2][3], reads[2][6];
+	vrx_work_t          work[8];
+	vrx_access_t        inputs[2][3], reads[2][7], scan[2][2], masks[2];
 	vrx_prefix_t        prefixes[2];
 	vrx_render_group_t  render[2];
 	vrx_attachment_t    colors[2];
 	vrx_work_id_t       draws[]   = {RENDER_VIEW, RENDER_VIEW + 1};
-	vrx_logical_phase_t phase     = {1, VRX_PHASE_STRICT, draws, 2};
+	vrx_logical_phase_t phase     = {1, VRX_PHASE_STRICT, draws, n};
 	vrx_logical_pass_t  pass      = {1, &phase, 1};
-	vrx_root_t          roots[]   = {{VRX_ROOT_EXPORT, VIEW_B + TARGET}, {VRX_ROOT_READBACK, VIEW_A + FLAG}, {VRX_ROOT_READBACK, VIEW_B + FLAG}};
-	vrx_root_set_t      choices[] = {{roots, 3}, {roots, 2}};
+	vrx_root_t          roots[]   = {{VRX_ROOT_EXPORT, view_id(n - 1) + TARGET}, {VRX_ROOT_READBACK, VIEW_A + FLAG}, {VRX_ROOT_READBACK, VIEW_B + FLAG}};
+	vrx_root_set_t      choices[] = {{roots, s->host_plan ? 1 : 1 + n}, {roots, 2}};
 	vrx_edge_t          overwrite = {COMPACT, COMPACT + 1};
-	for (unsigned i = 0; i < 2; i++) {
-		unsigned       id = view_id(i);
-		vrx_version_t *v  = versions + 3 + 7 * i;
-		v[OBJECTS]        = plan_buffer(id, id, s->count * 64, VRX_IMPORTED_INITIALIZED);
-		v[CAMERA_PLANES]  = plan_buffer(id + CAMERA_PLANES, id + CAMERA_PLANES, sizeof(Frustum), VRX_IMPORTED_INITIALIZED);
+	if (s->second_material)
+		versions[version_count++] = plan_image(SECOND_SAMPLE, SECOND_SAMPLE, VRX_IMPORTED_INITIALIZED);
+	for (unsigned i = 0; i < n; i++) {
+		unsigned       id            = view_id(i);
+		vrx_version_t *v             = versions + version_count;
+		v[OBJECTS]                   = plan_buffer(id, id, s->count * 64, VRX_IMPORTED_INITIALIZED);
+		v[CAMERA_PLANES]             = plan_buffer(id + CAMERA_PLANES, id + CAMERA_PLANES, sizeof(Frustum), VRX_IMPORTED_INITIALIZED);
+		v[s->host_plan ? 2 : TARGET] = plan_image(id + TARGET, VIEW_A + TARGET, VRX_PRODUCED);
+		version_count += s->host_plan ? 3 : 7;
+		colors[i]   = plan_color(i ? VIEW_A + TARGET : 0, id + TARGET);
+		render[i]   = (vrx_render_group_t){.attachments = colors + i, .attachment_count = 1};
+		reads[i][0] = plan_read(1, VRX_ACCESS_VERTEX);
+		reads[i][1] = plan_read(2, VRX_ACCESS_INDEX);
+		reads[i][2] = plan_read(3, VRX_ACCESS_SAMPLED);
+		reads[i][3] = plan_read(id, VRX_ACCESS_STORAGE);
+		work[i]     = (vrx_work_t){.id = draws[i], .accesses = reads[i], .access_count = s->host_plan ? 4 : 6, .render = render + i, .observable = i == 0};
+		if (s->host_plan)
+			continue;
 		for (unsigned j = MASK; j <= RECORDS; j++) {
 			unsigned slot = s->reuse && (j == COMMAND || j == RECORDS) ? VIEW_A + j : id + j;
 			v[j]          = plan_buffer(id + j, slot, s->sizes[j - MASK], VRX_PRODUCED);
 		}
-		v[TARGET]    = plan_image(id + TARGET, VIEW_A + TARGET, VRX_PRODUCED);
-		colors[i]    = plan_color(i ? VIEW_A + TARGET : 0, id + TARGET);
-		render[i]    = (vrx_render_group_t){.attachments = colors + i, .attachment_count = 1};
 		inputs[i][0] = plan_device(id, false, VRX_READ);
 		inputs[i][1] = plan_device(id + CAMERA_PLANES, false, VRX_READ);
 		inputs[i][2] = plan_device(id + MASK, false, VRX_WRITE);
 		prefixes[i]  = (vrx_prefix_t){.records = id + RECORDS, .count = id + COMMAND, .overflow = id + FLAG, .capacity = s->capacity, .stride = 16, .index_count = 3 * s->meshes, .instances = id, .mode = s->mode, .command_capacity = s->commands};
-		reads[i][0]  = plan_read(1, VRX_ACCESS_VERTEX);
-		reads[i][1]  = plan_read(2, VRX_ACCESS_INDEX);
-		reads[i][2]  = plan_read(3, VRX_ACCESS_SAMPLED);
-		reads[i][3]  = plan_read(id, VRX_ACCESS_STORAGE);
 		reads[i][4]  = (vrx_access_t){.version = id + COMMAND, .stage = VRX_STAGE_INDIRECT, .role = VRX_ACCESS_INDIRECT};
 		reads[i][5]  = (vrx_access_t){.version = id + RECORDS, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .intent = VRX_READ_PREFIX, .count = id + COMMAND};
-		work[i]      = (vrx_work_t){.id = draws[i], .accesses = reads[i], .access_count = 6, .render = render + i, .observable = i == 0};
-		work[2 + i]  = (vrx_work_t){.id = COMPACT + i, .kind = VRX_WORK_COMPUTE, .access_count = 1, .prefix = prefixes + i};
-		work[4 + i]  = (vrx_work_t){.id = CLASSIFY + i, .kind = VRX_WORK_COMPUTE, .accesses = inputs[i], .access_count = 3};
+		if (i && s->second_material) {
+			reads[i][6] = plan_read(SECOND_SAMPLE, VRX_ACCESS_SAMPLED);
+			work[i].access_count++;
+		}
+		if (s->hierarchical) {
+			v[SCANNED]          = v[MASK];
+			v[SCANNED].id       = id + SCANNED;
+			v[SCANNED].previous = id + MASK;
+			version_count++;
+			unsigned words   = s->mode ? 2 : 1;
+			scan[i][0]       = plan_device(id + SCANNED, false, VRX_WRITE);
+			scan[i][1]       = plan_device(id + MASK, false, VRX_READ);
+			scan[i][0].range = scan[i][1].range = plan_range(8 * words, 4 * words * s->groups);
+			work[3 * n + i]                     = (vrx_work_t){.id = SCAN + i, .kind = VRX_WORK_COMPUTE, .accesses = scan[i], .access_count = 2};
+		}
+		masks[i]        = plan_device(id + (s->hierarchical ? SCANNED : MASK), false, VRX_READ);
+		work[n + i]     = (vrx_work_t){.id = COMPACT + i, .kind = VRX_WORK_COMPUTE, .accesses = masks + i, .access_count = 1, .prefix = prefixes + i};
+		work[2 * n + i] = (vrx_work_t){.id = CLASSIFY + i, .kind = VRX_WORK_COMPUTE, .accesses = inputs[i], .access_count = 3};
 	}
-	vrx_access_t masks[] = {plan_device(VIEW_A + MASK, false, VRX_READ), plan_device(VIEW_B + MASK, false, VRX_READ)};
-	work[2].accesses     = masks;
-	work[3].accesses     = masks + 1;
 	if (invalid == 1)
 		reads[0][5].count = VIEW_B + COMMAND;
 	if (invalid == 2)
@@ -132,39 +168,66 @@ static vrx_execution_plan_t *visibility_plan(const Visibility *s, unsigned inval
 		prefixes[0].stride = 20;
 	if (invalid == 10)
 		prefixes[0].command_capacity = s->mode ? 0 : 1;
-	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = 17, .buffers = rules, .buffer_count = 4, .work = work, .work_count = 6, .passes = &pass, .pass_count = 1, .edges = &overwrite, .edge_count = s->reuse, .choices = choices, .choice_count = 1 + (invalid == 6)});
+	unsigned               groups = s->host_plan ? 1 : s->hierarchical ? 4 :
+	                                                                     3;
+	vrx_graph_definition_t graph  = {
+	 .versions      = versions,
+	 .version_count = version_count,
+	 .buffers       = rules,
+	 .buffer_count  = 2 + n,
+	 .work          = work,
+	 .work_count    = n * groups,
+	 .passes        = &pass,
+	 .pass_count    = 1,
+	 .edges         = &overwrite,
+	 .edge_count    = s->reuse,
+	 .choices       = choices,
+	 .choice_count  = 1 + (invalid == 6)};
+	return vrx_plan_compile(&graph);
 }
 
-static void visibility_buffers(Visibility *s, vrx_renderer_t *r, unsigned count, unsigned capacity, bool reuse,
-vrx_indirect_mode_t mode, unsigned commands, unsigned width, unsigned meshes)
+static void visibility_buffers(Visibility *s, vrx_renderer_t *r)
 {
-	unsigned groups = (count + 127) / 128;
-	*s              = (Visibility){.count = count, .capacity = capacity, .groups = groups, .sizes = {4 * (count + groups + 2), 20, 4, 16 * capacity}, .reuse = reuse, .mode = mode, .compact_empty = mode == VRX_INDIRECT_COUNTED, .commands = commands, .width = width, .meshes = meshes};
-	if (mode) {
-		assert(width && 128 % width == 0 && meshes);
-		s->sizes[0] = 4 * (4 + 2 * groups + 4 * count);
-		s->sizes[1] = 8 + 20 * commands;
+	s->groups   = (s->count + 127) / 128;
+	s->sizes[0] = 4 * (s->count + s->groups + 2);
+	s->sizes[1] = 20;
+	s->sizes[2] = 4;
+	s->sizes[3] = 16 * s->capacity;
+	if (s->mode) {
+		assert(s->width && 128 % s->width == 0 && s->meshes);
+		s->sizes[0] = 4 * (4 + 2 * s->groups + 4 * s->count);
+		s->sizes[1] = 8 + 20 * s->commands;
 		s->sizes[2] = 8;
 	}
 	for (unsigned slot = 0; slot < VRX_FRAMES_IN_FLIGHT; slot++)
 		for (unsigned j = MASK; j <= RECORDS; j++) {
 			vrx_buffer_usage_t usage = VRX_BUFFER_COMPUTE | (j == COMMAND ? VRX_BUFFER_INDIRECT : j == RECORDS ? VRX_BUFFER_STORAGE :
 			                                                                                                     0);
-			unsigned           bytes = output_offset(s, 1, j) + s->sizes[j - MASK];
+			unsigned           bytes = output_offset(s, s->views - 1, j) + s->sizes[j - MASK];
 			assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){bytes, usage, VRX_MEMORY_GPU, NULL}, NULL, &s->buffers[slot][j - MASK]));
 		}
 }
 
 static void visibility_setup(Visibility *s, vrx_renderer_t *r, const uint32_t *classifier, size_t bytes)
 {
+	vrx_compute_desc_t scatter = s->mode ? (vrx_compute_desc_t){scatter_runs_code, sizeof scatter_runs_code, 1, 3} : (vrx_compute_desc_t){compact_code, sizeof compact_code, 1, 3};
+	if (s->hierarchical) {
+		const vrx_compute_desc_t pass = s->mode ? (vrx_compute_desc_t){scan_runs_code, sizeof scan_runs_code, 0, 1} : (vrx_compute_desc_t){scan_code, sizeof scan_code, 0, 1};
+		assert(vrx_renderer_compute_pipeline(r, &pass, &s->scan));
+		scatter = s->mode ? (vrx_compute_desc_t){scatter_prefix_code, sizeof scatter_prefix_code, 1, 3} : (vrx_compute_desc_t){compact_prefix_code, sizeof compact_prefix_code, 1, 3};
+	}
 	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){s->mode ? runs_code : classifier, s->mode ? sizeof runs_code : bytes, 2, 1}, &s->classify));
-	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){s->mode ? scatter_runs_code : compact_code, s->mode ? sizeof scatter_runs_code : sizeof compact_code, 1, 3}, &s->compact));
+	assert(vrx_renderer_compute_pipeline(r, &scatter, &s->compact));
 }
 
 static void visibility_release(Visibility *s, vrx_renderer_t *r)
 {
 	if (s->plan) {
 		vrx_plan_release(s->plan);
+		if (s->host_plan)
+			return;
+		if (s->hierarchical)
+			assert(vrx_renderer_release_compute(r, s->scan));
 		assert(vrx_renderer_release_compute(r, s->classify));
 		assert(vrx_renderer_release_compute(r, s->compact));
 	}
@@ -183,6 +246,8 @@ static void visibility_dispatch(const Visibility *s, vrx_encoder_t e, unsigned s
 		assert(vrx_graph_buffer(e, id + j, range, VRX_PRODUCED));
 	}
 	assert(vrx_plan_dispatch(e, COMPACT + view, (vrx_dispatch_t){s->compact, {s->groups, 1, 1}}));
+	if (s->hierarchical)
+		assert(vrx_plan_dispatch(e, SCAN + view, (vrx_dispatch_t){s->scan, {1, 1, 1}}));
 	assert(vrx_plan_dispatch(e, CLASSIFY + view, (vrx_dispatch_t){s->classify, {s->groups, 1, 1}}));
 }
 
@@ -242,13 +307,14 @@ const Frustum *f, const uint32_t *ids, unsigned kept)
 	}
 }
 
-static void visibility_draw(vrx_encoder_t e, vrx_render_draw_t draw, unsigned view, unsigned strategy, unsigned kept)
+static void visibility_draw(vrx_encoder_t e, vrx_render_draw_t draw, unsigned view, unsigned strategy, unsigned kept, bool second_material)
 {
 	unsigned id       = view_id(view);
 	bool     gpu      = strategy == GPU_INDIRECT;
 	bool     indirect = gpu || strategy == CPU_INDIRECT;
 	if (!gpu) {
-		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = RENDER_VIEW + view, .observable = !view, .color = {.load = view ? VRX_LOAD : VRX_CLEAR, .input = view ? VIEW_A + TARGET : 0, .output = id + TARGET, .clear = {0, 0, 1, 1}}}));
+		if (strategy != INSTANCED_PLAN)
+			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = RENDER_VIEW + view, .observable = !view, .color = {.load = view ? VRX_LOAD : VRX_CLEAR, .input = view ? VIEW_A + TARGET : 0, .output = id + TARGET, .clear = {0, 0, 1, 1}}}));
 		if (!kept)
 			return;
 		if (indirect) {
@@ -259,7 +325,7 @@ static void visibility_draw(vrx_encoder_t e, vrx_render_draw_t draw, unsigned vi
 	}
 	for (unsigned i = 0; i < (strategy == DIRECT ? kept : 1); i++) {
 		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){
-		                                 .bindings       = {.pipeline = draw.pipeline, .material = draw.material, .sequence = sequence_base(view) + i, .samples = (vrx_version_id_t[]){3, 3}, .sample_count = 2, .flags = (!view && strategy != DIRECT) ? VRX_SIDE_EFFECT : 0},
+		                                 .bindings       = {.pipeline = draw.pipeline, .material = draw.material, .sequence = sequence_base(view) + i, .samples = (vrx_version_id_t[]){3, second_material ? SECOND_SAMPLE : SAMPLE_ID}, .sample_count = 2, .flags = (!view && strategy != DIRECT) ? VRX_SIDE_EFFECT : 0},
 		                                 .id             = RENDER_VIEW + view,
 		                                 .mesh           = {1, 2},
 		                                 .instances      = id,
@@ -268,6 +334,15 @@ static void visibility_draw(vrx_encoder_t e, vrx_render_draw_t draw, unsigned vi
 		                                 .flags          = VRX_GCMD_INDEXED_LOGICAL_IDS,
 		                                 .arguments      = indirect ? id + COMMAND : 0}));
 	}
+}
+
+static void check_mask(const Visibility *s, vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferBuffer *download, unsigned slot, unsigned view, uint32_t *mask)
+{
+	unsigned width = s->mode ? 2 : 1;
+	if (s->hierarchical)
+		for (unsigned j = 3 * width; j < (2 + s->groups) * width; j++)
+			mask[j] += mask[j - width];
+	check_bytes(r, device, download, output_range(s, slot, view, MASK), mask);
 }
 
 /* The oracle walks the original candidate order. No workgroup scan or
@@ -313,7 +388,7 @@ unsigned slot, unsigned view, vrx_buffer_slice_t payload, const uint32_t *ids, u
 	assert(visible == requested);
 	words[0] = commands < s->commands ? commands : s->commands;
 	words[1] = visible < s->capacity ? visible : s->capacity;
-	check_bytes(r, device, download, output_range(s, slot, view, MASK), mask);
+	check_mask(s, r, device, download, slot, view, mask);
 	check_bytes(r, device, download, output_range(s, slot, view, FLAG), (uint32_t[]){commands > s->commands, visible > s->capacity});
 	if (!s->reuse || view) {
 		check_bytes(r, device, download, output_range(s, slot, view, COMMAND), words);
@@ -346,7 +421,7 @@ unsigned slot, unsigned view, vrx_buffer_slice_t payload, const uint32_t *ids, u
 		if (i < kept)
 			records[i] = (vrx_instance_record_t){payload.byte_offset + 64 * j, sequence_base(view), i, 0};
 	}
-	check_bytes(r, device, download, output_range(s, slot, view, MASK), mask);
+	check_mask(s, r, device, download, slot, view, mask);
 	check_bytes(r, device, download, output_range(s, slot, view, FLAG), &overflow);
 	if (!s->reuse || view) {
 		check_bytes(r, device, download, output_range(s, slot, view, COMMAND), &(vrx_indexed_arguments_t){3, kept, 0, 0, 0});

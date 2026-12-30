@@ -274,6 +274,13 @@ to each destination. Before unmapping, validation compares T2 with these
 declarations and checks draw and instance boundaries per pass. Additional
 windows use the same frozen draw and matrix checks as graph groups.
 
+An arena is a concatenation of typed packets with no gaps. A direct
+indexed packet uses 80 bytes. Arrays and indexed packets with argument
+extensions are larger. The sealed byte count and packet count therefore
+prove a direct indexed stride without a new worker flag. All other
+arenas advance by decoded payload and extension size. Either traversal
+publishes the same packet references and runs the same validation.
+
 The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution) defines depth, state and effect semantics.
 
 ```mermaid
@@ -290,7 +297,7 @@ flowchart TD
     Seal -->|Pinned GPU tables| Occupants[Verify occupant generations and freeze typed payload owners]
     Occupants --> Resolve
     Seal -->|Graphs without owned slots| Resolve[Resolve unique names, layouts and slices with fresh or retained indices]
-    Resolve --> Gather[Gather packet references in worker order]
+    Resolve --> Gather[Gather in worker order using each arena’s proven or variable stride]
     Seal -->|Explicit| Gather
     Gather --> Validate[Validate contiguous arena slices concurrently or inline]
     Validate --> Reduce[Join and compare shared geometry proofs]
@@ -586,6 +593,35 @@ mode, both offsets, packed stride and maximum width before replay.
 Application shaders own the device contents. The same allocation pin and
 indirect stage protect the header and every argument through overwrite
 and retirement. No host count or per-frame readback drives execution.
+
+#### Visibility producers in the application
+
+The [measured producers](benchmarks/integrated-9.md#prefix-scaling)
+use the existing plan contract. Each view has its own versions. Only the
+block-total range gets a successor version in the hierarchical case.
+The map below shows data dependencies for one view. Render groups retain
+their declared order and attachment effects even when no object passes.
+
+```mermaid
+flowchart LR
+    U[Full payload and camera] --> C[Classify and rank within blocks]
+    C -->|Local ranks| S[Stable scatter]
+    C -->|Original block sums| S
+    C -->|Hierarchical alternative| H[Scan block totals in place]
+    H -->|Previous inclusive prefix| S
+    S -->|Arguments and counts| I[Indirect fetch]
+    S -->|Record prefix| V[Vertex reads]
+    U --> V
+    I --> D[Ordered draw]
+    V --> D
+    D --> R[Safe overwrite or fence retirement]
+    S -->|Both overflow flags| A[Post-completion audit]
+```
+
+The producer selects the scan and command layout. A run ends at a state
+or effect boundary. Compiler scheduling, independent validation and
+backend synchronization apply to either producer. Direct paths require
+no scan work, storage or runtime strategy selection.
 
 SDL records separate copy, compute and render passes without destination
 cycling. Vulkan makes transfer writes visible to indirect command reads

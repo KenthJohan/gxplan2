@@ -12,6 +12,9 @@ layout(set=1,binding=2,std430) writeonly buffer Indices { uvec4 records[]; };
 void main() {
     uint lane = gl_LocalInvocationID.x, group = gl_WorkGroupID.x;
     uint blocks = gl_NumWorkGroups.x, i = gl_GlobalInvocationID.x;
+#ifdef HIERARCHICAL
+    uint base = group == 0 ? 0 : visible[start.x + 1 + group];
+#else
     // Sum preceding block totals. Each block owns a disjoint interval.
     uint total = 0;
     for (uint j = lane; j < group; j += 128)
@@ -22,16 +25,22 @@ void main() {
         if (lane < step) scan[lane] += scan[lane + step];
         barrier();
     }
+#define base scan[0]
+#endif
     uint capacity = size.w / 4;
     if (i + 2 + blocks < size.x) {
         uint rank = visible[start.x + 2 + blocks + i];
-        uint dst = scan[0] + rank - 1;
+        uint dst = base + rank - 1;
         if (rank != 0 && dst < capacity)
             records[start.w / 4 + dst] = uvec4(visible[start.x] + i*64,
                                               visible[start.x+1], dst, 0);
     }
     if (group + 1 == blocks && lane == 0) {
-        uint requested = scan[0] + visible[start.x + 2 + group];
+        uint requested =
+#ifndef HIERARCHICAL
+            base +
+#endif
+            visible[start.x + 2 + group];
         args[start.y] = 3;
         args[start.y+1] = min(requested, capacity);
         args[start.y+2] = 0;

@@ -10,6 +10,8 @@ case ${2:-} in
     --limit) extras=(-DVRX_TEST_LIMIT) ;;
     --runs) extras=(-DVRX_BENCH_RUNS) ;;
     --runs-light) extras=(-DVRX_BENCH_RUNS -DVRX_BENCH_NO_DRAW_COUNTER) ;;
+    --sweep) extras=(-DVRX_BENCH_RUNS -DVRX_BENCH_SWEEP) ;;
+    --sweep-light) extras=(-DVRX_BENCH_RUNS -DVRX_BENCH_SWEEP -DVRX_BENCH_NO_DRAW_COUNTER) ;;
     "") ;;
     *) exit 2 ;;
 esac
@@ -21,6 +23,10 @@ glslc -mfmt=c "$lib/tests/visibility.comp" -o "$out/visibility_spv.h"
 glslc -mfmt=c -DCOMPACT "$lib/tests/visibility.comp" -o "$out/compact_spv.h"
 glslc -mfmt=c "$lib/tests/runs.comp" -o "$out/runs_spv.h"
 glslc -mfmt=c -DCOMPACT "$lib/tests/runs.comp" -o "$out/scatter_runs_spv.h"
+glslc -mfmt=c -DHIERARCHICAL -DCOMPACT "$lib/tests/runs.comp" -o "$out/scatter_prefix_spv.h"
+glslc -mfmt=c -DHIERARCHICAL -DCOMPACT "$lib/tests/visibility.comp" -o "$out/compact_prefix_spv.h"
+glslc -mfmt=c "$lib/tests/scan.comp" -o "$out/scan_spv.h"
+glslc -mfmt=c -DRUNS "$lib/tests/scan.comp" -o "$out/scan_runs_spv.h"
 glslc -mfmt=c -DRUNS "$lib/tests/visibility.vert" -o "$out/runs_vert.h"
 glslc -mfmt=c -DOCCLUSION "$lib/tests/visibility.vert" -o "$out/occlusion_vert.h"
 glslc -mfmt=c -DOCCLUSION "$lib/tests/visibility.comp" -o "$out/occlusion_spv.h"
@@ -28,5 +34,5 @@ glslc -mfmt=c "$lib/tests/visibility.vert" -o "$out/visibility_vert.h"
 glslc -mfmt=c "$lib/tests/ids.frag" -o "$out/fragment_spv.h"
 cc "${flags[@]}" "${extras[@]}" -I"$out" -I"$lib/include" -I"$lib/tests/support" "$src/visibility.c" \
     "$lib"/src/{*,{recording,resources,graph,compiler,backend,backend/sdlgpu,backend/vulkan}/*}.c \
-    -Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay} -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so \
+    -Wl,--wrap={vrx_instantiate,vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay} -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so \
     $(pkg-config --cflags --libs sdl3 vulkan) -o "$out/visibility"

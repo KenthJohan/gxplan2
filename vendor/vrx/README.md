@@ -341,7 +341,10 @@ keys alone cannot provide this lifetime. See the [experiment](../../docs/archite
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
   A pinned indexed packet stores instance owner, byte offset and length. Its unique frame
-  storage identity comes from the sealed generation.
+  storage identity comes from the sealed generation. Inside each sealed
+  arena direct indexed packets have the unique minimum size. The compiler
+  may use their fixed stride if the total bytes equal that minimum times
+  packet count. All ordering, owner and per-record checks still apply.
 - **T2** contains ordered executable copies, dispatches, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
   acquisition, command submission, fences and slot reuse.
@@ -1182,6 +1185,16 @@ because enabled features are unknown. SDL Vulkan uses a conservative
 must attest to first-instance support. SDL has no device count operation.
 Unsupported requests fail before replay. Applications can retain the
 original zero-base single path independently.
+
+The application chooses visibility, data residency and command generation
+before recording. Keep a single instanced draw for one contiguous selection
+where possible. A compact prefix with a zero tail can use fixed fetch to
+measure compaction separately from count consumption. The compiler preserves
+the chosen boundaries and mode. It has no scene occupancy threshold.
+The [strategy comparison](../../docs/benchmarks/integrated-9.md#selection-by-workload) and
+[producer dependencies](../../docs/architecture.md#visibility-producers-in-the-application)
+describe the experiments. Both scans are application shaders. Neither
+introduces an allocation or dispatch on the direct path.
 
 ## Incremental GPU table updates
 

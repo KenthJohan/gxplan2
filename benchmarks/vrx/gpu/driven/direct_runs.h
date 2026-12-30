@@ -2,8 +2,8 @@
 /* Independent command recording. Share the device, target, graphics pipeline,
  * allocation helpers and immutable assets. No VRX recording, plan, compiler,
  * dispatch, descriptor cache, submission, replay or frame fences here. */
-enum { VIEW_BYTES = N * 64 + sizeof(Frustum),
-	VIEW_PITCH    = N * 64 + 128 };
+static unsigned view_bytes(void) { return count * 64 + sizeof(Frustum); }
+static unsigned view_pitch(void) { return count * 64 + 128; }
 typedef struct {
 	VkCommandPool       pool;
 	VkCommandBuffer     cmd;
@@ -32,11 +32,14 @@ static VkBuffer native_buffer(vrx_buffer_handle_t h)
 static void bind_direct(VkDescriptorSet set, unsigned binding, VkBuffer buffer, VkDeviceSize size)
 {
 	VkDescriptorBufferInfo b     = {buffer, 0, size};
-	VkDescriptorImageInfo  image = {images.sampler, images.red.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	VkWriteDescriptorSet   write = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = binding, .descriptorCount = 1, .descriptorType = !buffer ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : size == VK_WHOLE_SIZE ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER :
-	                                                                                                                                                                                                                                             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
-	  .pBufferInfo = &b,
-	  .pImageInfo  = &image};
+	VkWriteDescriptorSet   write = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = binding, .descriptorCount = 1, .descriptorType = size == VK_WHOLE_SIZE ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &b};
+	vkUpdateDescriptorSets(direct.vk->device, 1, &write, 0, NULL);
+}
+
+static void bind_sample(VkDescriptorSet set, unsigned binding, VkImageView view)
+{
+	VkDescriptorImageInfo image = {images.sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	VkWriteDescriptorSet  write = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = binding, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &image};
 	vkUpdateDescriptorSets(direct.vk->device, 1, &write, 0, NULL);
 }
 
@@ -67,11 +70,11 @@ static void direct_setup(void)
 		assert(VKX(vkCreateCommandPool(d, &(VkCommandPoolCreateInfo){.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = images.context.gpu.family}, NULL, &slot->pool)));
 		assert(VKX(vkAllocateCommandBuffers(d, &(VkCommandBufferAllocateInfo){.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = slot->pool, .commandBufferCount = 1}, &slot->cmd)));
 		assert(VKX(vkCreateFence(d, &(VkFenceCreateInfo){.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}, NULL, &slot->done)));
-		assert(vkx_buffer(vk, &slot->upload, 2 * VIEW_PITCH, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST));
+		assert(vkx_buffer(vk, &slot->upload, view_count * view_pitch(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VKX_HOST));
 		assert(vkx_buffer(vk, &slot->uniforms, 6 * vk->alignment, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VKX_HOST));
-		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){2 * VIEW_PITCH, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, NULL, &slot->payload));
+		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){view_count * view_pitch(), VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, NULL, &slot->payload));
 		VkBuffer input = native_buffer(slot->payload);
-		for (unsigned v = 0; v < 2; v++) {
+		for (unsigned v = 0; v < view_count; v++) {
 			VkDescriptorSetLayout graphics[] = {vk->storage, vk->uniform, vk->materials[2]};
 			VkDescriptorSet(*sets)[3]        = slot->sets[v];
 			for (unsigned k = 0; k < 3; k++)
@@ -88,12 +91,12 @@ static void direct_setup(void)
 			bind_direct(sets[2][0], 1, native_buffer(visibility.buffers[i][3]), VK_WHOLE_SIZE);
 			bind_direct(sets[2][1], 0, slot->uniforms.handle, 64);
 			for (unsigned j = 0; j < 2; j++)
-				bind_direct(sets[2][2], j, VK_NULL_HANDLE, 0);
+				bind_sample(sets[2][2], j, v && j && visibility.second_material ? images.blue.view : images.red.view);
 			uint8_t  *base = (uint8_t *)slot->uniforms.mapped + v * vk->alignment * 3;
 			uint32_t *a = (void *)base, *b = (void *)(base + vk->alignment);
-			a[0] = v * VIEW_PITCH / 4;
-			a[1] = a[0] + N * 16;
-			a[4] = N * 16;
+			a[0] = v * view_pitch() / 4;
+			a[1] = a[0] + count * 16;
+			a[4] = count * 16;
 			a[5] = sizeof(Frustum) / 4;
 			for (unsigned j = 0; j < 4; j++) {
 				b[j]     = output_offset(&visibility, v, MASK + j) / 4;
@@ -140,13 +143,13 @@ static void direct_record(DirectSlot *s)
 	VkCommandBuffer cmd = s->cmd;
 	assert(VKX(vkResetCommandPool(vk->device, s->pool, 0)));
 	assert(VKX(vkBeginCommandBuffer(cmd, &(VkCommandBufferBeginInfo){.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT})));
-	VkBufferCopy copy[] = {{0, 0, VIEW_BYTES}, {VIEW_PITCH, VIEW_PITCH, VIEW_BYTES}};
-	vkCmdCopyBuffer(cmd, s->upload.handle, native_buffer(s->payload), 2, copy);
+	VkBufferCopy copy[] = {{0, 0, view_bytes()}, {view_pitch(), view_pitch(), view_bytes()}};
+	vkCmdCopyBuffer(cmd, s->upload.handle, native_buffer(s->payload), view_count, copy);
 	VkMemoryBarrier memory = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT};
 	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 	for (unsigned k = 0; k < 2; k++) {
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, direct.pipeline[k]);
-		for (unsigned v = 0; v < 2; v++) {
+		for (unsigned v = 0; v < view_count; v++) {
 			uint32_t offset = (3 * v + k) * vk->alignment;
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, direct.layout, 0, 3, s->sets[v][k], 1, &offset);
 			vkCmdDispatch(cmd, visibility.groups, 1, 1);
@@ -155,14 +158,14 @@ static void direct_record(DirectSlot *s)
 		memory.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
 	}
-	for (unsigned v = 0; v < 2; v++) {
+	for (unsigned v = 0; v < view_count; v++) {
 		target_barrier(cmd, v);
 		VkRenderingAttachmentInfo color = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = images.context.target.view, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = v ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue.color.float32 = {0, 0, 1, 1}};
 		VkRenderingInfo           pass  = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea.extent = {SIDE, SIDE}, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &color};
 		vkCmdBeginRendering(cmd, &pass);
 		vkCmdSetViewport(cmd, 0, 1, &(VkViewport){0, SIDE, SIDE, -SIDE, 0, 1});
 		vkCmdSetScissor(cmd, 0, 1, &pass.renderArea);
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk->views.pipelines[vrx_binding_slot(draw.pipeline.id)].pipeline);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk->views.pipelines[vrx_binding_slot((v ? second_draw : draw).pipeline.id)].pipeline);
 		uint32_t offset = (3 * v + 2) * vk->alignment;
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk->layouts[2], 0, 3, s->sets[v][2], 1, &offset);
 		VkBuffer vertex = native_buffer(vertices);
@@ -191,10 +194,10 @@ static Frame direct_frame(Frame f, const Frustum views[2], uint64_t start, uint6
 	assert(VKX(vkWaitForFences(d, 1, &s->done, VK_TRUE, UINT64_MAX)));
 	assert(VKX(vkResetFences(d, 1, &s->done)));
 	uint64_t bound = SDL_GetTicksNS();
-	for (unsigned v = 0; v < 2; v++) {
-		uint8_t *dst = (uint8_t *)s->upload.mapped + v * VIEW_PITCH;
-		memcpy(dst, objects, sizeof objects);
-		memcpy(dst + sizeof objects, views + v, sizeof(Frustum));
+	for (unsigned v = 0; v < view_count; v++) {
+		uint8_t *dst = (uint8_t *)s->upload.mapped + v * view_pitch();
+		memcpy(dst, objects, count * 64);
+		memcpy(dst + count * 64, views + v, sizeof(Frustum));
 	}
 	uint64_t packed = SDL_GetTicksNS();
 	direct_record(s);
@@ -209,12 +212,12 @@ static Frame direct_frame(Frame f, const Frustum views[2], uint64_t start, uint6
 	f.record  = bound - prepared;
 	f.replay  = recorded - packed;
 	f.submit  = submitted - recorded;
-	f.stats   = (vrx_compile_stats_t){.emitted_draws = 2, .emitted_copies = 2, .transferred_bytes = 2 * VIEW_BYTES, .dispatches = 4};
+	f.stats   = (vrx_compile_stats_t){.emitted_draws = view_count, .emitted_copies = view_count, .transferred_bytes = view_count * view_bytes(), .dispatches = 2 * view_count};
 	if (file) {
 		vrx_version_t uploads[4] = {0};
-		for (unsigned v = 0; v < 2; v++) {
-			uploads[2 * v].extent.buffer     = (vrx_buffer_slice_t){s->payload, v * VIEW_PITCH, N * 64};
-			uploads[2 * v + 1].extent.buffer = (vrx_buffer_slice_t){s->payload, v * VIEW_PITCH + N * 64, sizeof(Frustum)};
+		for (unsigned v = 0; v < view_count; v++) {
+			uploads[2 * v].extent.buffer     = (vrx_buffer_slice_t){s->payload, v * view_pitch(), count * 64};
+			uploads[2 * v + 1].extent.buffer = (vrx_buffer_slice_t){s->payload, v * view_pitch() + count * 64, sizeof(Frustum)};
 		}
 		inspect(file, i, &f, views, uploads);
 	}

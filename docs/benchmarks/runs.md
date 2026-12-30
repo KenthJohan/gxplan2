@@ -726,7 +726,7 @@ as before. Renderer sources, tests, benchmark code and data were
 unchanged. The rebuilt runner, timing layer and shader headers matched
 the first review byte for byte.
 
-**Roadmap verdict.** [9.6](../../TODO.md#96-integrated-verification-and-strategy-selection)
+**Roadmap verdict.** [9.6](../../TODO-DONE.md#96-integrated-verification-and-strategy-selection)
 can start. Isolate absolute command count from occupancy and measure
 the host record loop under controlled placement. The 79-block timing
 and 512-block correctness test cannot settle large-scene scan choice.

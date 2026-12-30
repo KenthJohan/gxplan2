@@ -56,6 +56,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 9 | [GPU-driven rendering](benchmarks/driven.md) | Resident tables, incremental transfers and [CPU-generated indirect draws](benchmarks/driven.md#cpu-generated-indirect-draws) |
 | 9.4 | [Compute visibility](benchmarks/visibility.md) | Two-view frustum culling, bounded indexed arguments, slot reuse and direct controls |
 | 9.5 | [Multi-draw and occlusion](benchmarks/runs.md) | Fixed, compacted and GPU-counted runs, two-view coverage, limits and direct controls |
+| 9.6 | [Integrated GPU-driven selection](benchmarks/integrated-9.md) | Tables, CPU and GPU visibility, two scans, occupancy, disabled costs and permanent comparisons |
 | Follow-up | [Recording across windows](benchmarks/windows.md) | Per-window order and presentation, lifetime, single-target controls and five-path comparisons |
 
 ## Using saved samples

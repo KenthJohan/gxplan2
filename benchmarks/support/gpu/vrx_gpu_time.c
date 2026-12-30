@@ -20,8 +20,13 @@ static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
 #if defined(VRX_BENCH_RUNS) && !defined(VRX_BENCH_NO_DRAW_COUNTER)
 #define VRX_BENCH_RUN_STAGES
+#ifdef VRX_BENCH_SWEEP
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 15 };
+#else
 enum { MAX_RECORDINGS = 4096,
 	QUERIES           = 6 };
+#endif
 #elif defined(VRX_BENCH_VISIBILITY)
 enum { MAX_RECORDINGS = 4096,
 	QUERIES           = 4 };
@@ -398,6 +403,17 @@ static unsigned dispatches[MAX_RECORDINGS];
 static void VKAPI_CALL visibility_dispatch(VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t z)
 {
 	assert(cmd == active && !rendered[recordings]);
+#if defined(VRX_BENCH_SWEEP) && defined(VRX_BENCH_RUN_STAGES)
+	unsigned index = dispatches[recordings]++;
+	assert(index < 6 && x && y == 1 && z == 1);
+	unsigned first = recordings * QUERIES + 3 + 2 * index;
+	DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first);
+	DEVICE_FN(CmdDispatch)
+	(cmd, x, y, z);
+	DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first + 1);
+#else
 	if (!dispatches[recordings]++) {
 		DEVICE_FN(CmdWriteTimestamp)
 		(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 3);
@@ -413,6 +429,7 @@ static void VKAPI_CALL visibility_dispatch(VkCommandBuffer cmd, uint32_t x, uint
 	if (dispatches[recordings] == 4)
 		DEVICE_FN(CmdWriteTimestamp)
 	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 5);
+#endif
 #endif
 }
 #endif
@@ -533,9 +550,21 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 			assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 3, 1, sizeof(start), &start, sizeof(start), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 #ifdef VRX_BENCH_RUN_STAGES
 		if (dispatches[i]) {
+#ifdef VRX_BENCH_SWEEP
+			uint64_t stamps[12];
+			unsigned count = dispatches[i] * 2;
+			assert(count <= 12 && DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 3, count, sizeof stamps, stamps, sizeof *stamps, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+			uint64_t sync = 0;
+			for (unsigned j = 0; j < count; j += 2) {
+				printf(" dispatch%u_ns=%" PRIu64, j / 2, (uint64_t)(((stamps[j + 1] - stamps[j]) & mask) * ns_per_tick));
+				sync += ((j + 2 == count ? middle : stamps[j + 2]) - stamps[j + 1]) & mask;
+			}
+			printf(" sync_ns=%" PRIu64 " counted_calls=%u", (uint64_t)(sync * ns_per_tick), counted_calls[i]);
+#else
 			uint64_t split[2];
 			assert(dispatches[i] == 4 && DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 4, 2, sizeof split, split, sizeof(*split), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
 			printf(" classify_ns=%" PRIu64 " scatter_ns=%" PRIu64 " sync_ns=%" PRIu64 " counted_calls=%u", (uint64_t)(((split[0] - start) & mask) * ns_per_tick), (uint64_t)(((split[1] - split[0]) & mask) * ns_per_tick), (uint64_t)(((middle - split[1]) & mask) * ns_per_tick), counted_calls[i]);
+#endif
 		}
 #endif
 		printf(" generation_ns=%" PRIu64 " dispatches=%u", (uint64_t)(((middle - start) & mask) * ns_per_tick), dispatches[i]);

@@ -78,6 +78,14 @@ typedef struct vrx_worker {
 	uint32_t              count;
 } __attribute__((aligned(64))) vrx_worker_t;
 
+/* No padding between packets. A direct indexed packet is the unique
+ * minimum, so equality proves the stride of every packet in the arena. */
+_Static_assert(sizeof(vrx_gcmd_array_t) > sizeof(vrx_indexed_packet_t), "minimum T1 payload");
+static inline bool vrx_worker_direct_indexed(const vrx_worker_t *w)
+{
+	return w->bytes == w->count * (sizeof(vrx_packet_t) + sizeof(vrx_indexed_packet_t));
+}
+
 typedef struct vrx_recording {
 	vrx_bindings_t        *bindings;
 	vrx_resources_t       *resources;

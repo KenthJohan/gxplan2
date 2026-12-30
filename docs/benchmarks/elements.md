@@ -406,7 +406,7 @@ change set each step.
 For 1% scattered edits, page 8 read 8,000 records and page 64 read
 61,952 for 1,000 useful changes. At 5%, page 64 fetched all 100k.
 At 10% clustered it fetched only 10,080. Carry exact destinations and a
-full rebuild control into [GPU table evaluation](../../TODO.md#9-add-gpu-driven-rendering-incrementally).
+full rebuild control into [GPU table evaluation](../../TODO-DONE.md#9-add-gpu-driven-rendering-incrementally).
 Keep stable geometry and material identities separate from per-view
 matrices. Compare rounded updates against their actual byte amplification
 and copy count. A CPU record fetch does not measure a GPU table update.

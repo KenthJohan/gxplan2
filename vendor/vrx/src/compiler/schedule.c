@@ -91,14 +91,15 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 	uint32_t previous = 0, flags = 0, depth = 0;
 	bool     grouped = true;
 	for (size_t i = 0; i < r->limits.workers; ++i) {
-		const vrx_worker_t *w      = r->workers + i;
-		const uint8_t      *cursor = w->arena;
+		const vrx_worker_t *w       = r->workers + i;
+		const uint8_t      *cursor  = w->arena;
+		bool                uniform = vrx_worker_direct_indexed(w);
 		for (uint32_t j = 0; j < w->count; ++j) {
 			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
 			uint32_t            state  = ((uint32_t)packet->pipeline << 16) | packet->material;
 			*out++                     = (vrx_entry_t){.packet = packet, .key = ((uint64_t)state << 32) | packet->sequence};
 			flags |= packet->flags & (VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE);
-			if (packet->tag == VRX_INDEXED) {
+			if (uniform || packet->tag == VRX_INDEXED) {
 				const vrx_indexed_packet_t *draw = vrx_payload(packet);
 				common_flags &= draw->flags;
 				layout_flags |= draw->flags;
@@ -112,9 +113,13 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 				previous = packet->group;
 				++s->offsets[packet->group];
 			}
-			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
-			if (packet->flags & VRX_PACKET_INDIRECT)
-				cursor += sizeof(vrx_argument_input_t);
+			if (uniform)
+				cursor += sizeof(*packet) + sizeof(vrx_indexed_packet_t);
+			else {
+				cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
+				if (packet->flags & VRX_PACKET_INDIRECT)
+					cursor += sizeof(vrx_argument_input_t);
+			}
 		}
 	}
 	/* Validation checks counts and identifies all-indexed frames. Equal AND/OR proves every indexed layout agrees. */

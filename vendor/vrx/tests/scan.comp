@@ -1,0 +1,51 @@
+#version 450
+// One workgroup scans the much smaller array of block totals per view.
+// Each lane owns a contiguous span. Scan the 128 span sums in shared
+// memory, then propagate the carry into that lane's inclusive prefixes.
+layout(local_size_x=128) in;
+layout(set=2,binding=0,std140) uniform Ranges { uvec4 start, size; };
+#ifdef RUNS
+#define Sum uvec2
+const uint words = 2;
+#else
+#define Sum uint
+const uint words = 1;
+#endif
+layout(set=1,binding=0,std430) buffer Totals { uint data[]; };
+shared Sum sums[128];
+
+Sum readTotal(uint i) {
+#ifdef RUNS
+    return uvec2(data[i], data[i+1]);
+#else
+    return data[i];
+#endif
+}
+
+void main() {
+    uint lane = gl_LocalInvocationID.x;
+    uint span = ((size.x/words + 127)/128)*words;
+    uint first = start.x + lane*span;
+    uint end = min(first + span, start.x + size.x);
+    Sum total = Sum(0);
+    for (uint j = first; j < end; j += words)
+        total += readTotal(j);
+    sums[lane] = total;
+    barrier();
+    for (uint step = 1; step < 128; step <<= 1) {
+        Sum left = lane >= step ? sums[lane-step] : Sum(0);
+        barrier();
+        sums[lane] += left;
+        barrier();
+    }
+    Sum prefix = lane == 0 ? Sum(0) : sums[lane-1];
+    for (uint j = first; j < end; j += words) {
+        prefix += readTotal(j);
+#ifdef RUNS
+        data[j] = prefix.x;
+        data[j+1] = prefix.y;
+#else
+        data[j] = prefix;
+#endif
+    }
+}

@@ -388,7 +388,7 @@ The first implementation measured 1.521 / 1.527 ms. Thus the 50k
 throughput loss did not persist, while Vulkan validation remained
 slower. The 10k and 50k tests also differ in geometry residency and
 upload size. Isolate those inputs, worker placement and the shared
-validation loop in [9.6](../../TODO.md#96-integrated-verification-and-strategy-selection)
+validation loop in [9.6](../../TODO-DONE.md#96-integrated-verification-and-strategy-selection)
 before assigning the residual cost to a particular check.
 
 ## Verification

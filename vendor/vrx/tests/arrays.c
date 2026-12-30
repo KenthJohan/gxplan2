@@ -293,6 +293,44 @@ static void limits(void)
 	vrx_schedule_free(&s);
 }
 
+/* A byte-count proof belongs to one worker. Include both larger formats
+ * between direct draws and check that the next worker can use a fixed
+ * stride again, even after reusing the schedule. */
+static void packet_strides(void)
+{
+	typedef struct {
+		vrx_packet_t         header;
+		vrx_indexed_packet_t payload;
+	} Indexed;
+	struct {
+		Indexed              first, indirect;
+		vrx_argument_input_t args;
+		vrx_packet_t         array;
+		vrx_gcmd_array_t     vertices;
+		Indexed              last;
+	} mixed                   = {.first.header.sequence = 1,
+	                  .indirect.header                  = {.sequence = 2, .flags = VRX_PACKET_INDIRECT},
+	                  .array                            = {.sequence = 3, .tag = VRX_ARRAY},
+	                  .last.header.sequence             = 4};
+	Indexed         direct[]  = {{.header.sequence = 5}, {.header.sequence = 6}};
+	vrx_worker_t    workers[] = {{.arena = (uint8_t *)&mixed, .bytes = sizeof mixed, .count = 4},
+	   {.arena = (uint8_t *)direct, .bytes = sizeof direct, .count = 2}};
+	vrx_recording_t r         = {.group_count = 1, .limits.workers = 2, .workers = workers};
+	vrx_schedule_t  s         = {0};
+	assert(!vrx_worker_direct_indexed(workers) && vrx_worker_direct_indexed(workers + 1));
+	for (unsigned i = 0; i < 2; ++i) {
+		vrx_compile_stats_t stats = {0};
+		assert(vrx_schedule_gather(&s, &r, &stats));
+		assert(s.count == 6 && !s.has_boundaries && stats.t1_bytes == sizeof mixed + sizeof direct);
+		for (unsigned j = 0; j < 6; ++j)
+			assert(s.entries[j].packet->sequence == 1 + (j + i * 4) % 6);
+		vrx_worker_t swap = workers[0];
+		workers[0]        = workers[1];
+		workers[1]        = swap;
+	}
+	vrx_schedule_free(&s);
+}
+
 static void links(void)
 {
 	vrx_node_t     nodes[2] = {0};
@@ -396,6 +434,7 @@ void test_arrays(vrx_backend_t *b)
 		join_retry(b, true, mode);
 	}
 	limits();
+	packet_strides();
 	links();
 	bindings(b);
 	snapshots(b, VRX_COMPILE_OPTIMIZED);
