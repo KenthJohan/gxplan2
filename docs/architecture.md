@@ -26,8 +26,9 @@ will test these two decisions independently.
 **Current implementation.** VRX is a C renderer. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
 The [compiler](#current-recording-and-ordering) operates directly on typed
-packets. The [work model](work-model.md) specifies observations for independent
-tests. It requires no generic runtime representation for each draw.
+packets. The independent [C11 test reference](../vendor/work/README.md)
+enumerates bounded executions of the [work model](work-model.md). It has no
+renderer dependencies. No generic runtime representation is required for each draw.
 
 See the [roadmap](../TODO.md), [library contracts](../vendor/vrx/README.md)
 and [storage inventory](vrx-storage.md) for active work, the current API and ownership.
@@ -36,8 +37,8 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 **Target design.** Keep two independently testable C packages in this repository.
 `vendor/work` is a provisional name. VRX would be its first specialization.
-The [work compiler roadmap](../TODO.md#work-compiler) calls for an executable
-reference to check the [specified behavior](work-model.md#observations-and-correctness)
+The [work compiler roadmap](../TODO.md#work-compiler) calls for comparing
+expanded renderer commands with the [specified behavior](work-model.md#observations-and-correctness)
 before moving production code.
 
 Arrows point to dependencies. The reference and the optimized compiler share

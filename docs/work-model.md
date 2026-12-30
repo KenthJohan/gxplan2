@@ -133,6 +133,11 @@ for checking a plan. An implementation need not materialize a trace.
 | Each event | Operation and event ordinal, kind and payload, in emitted order |
 | Exit | For each output name, the requested version and region, resolved sources and values |
 
+Match simultaneous writes by declaration (version, `W` and `G`), preserving
+multiplicity and each declaration's guaranteed results. Their listing order
+has no meaning. Match outputs by name. Records, read slots and events retain
+their specified order.
+
 For example, two records can choose the same cell. The observer still sees two
 occurrences. A domain can expose a logical owner, offset or local index as a
 label. A storage location, temporary index or batch number has no such meaning

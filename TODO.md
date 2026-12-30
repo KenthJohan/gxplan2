@@ -10,17 +10,16 @@
 
 ## Where to start
 
-**Next — [Reference execution](#reference-execution).** Check the
-[work model's hand-derived answers](docs/work-model.md#checks-for-an-independent-reference)
-with an independent interpreter before moving any renderer code.
+**Next — [Work equivalence](#work-equivalence).** Check each renderer mode's
+decoded commands and batch cuts against the [verified reference](vendor/work/README.md)
+at matched storage and execution capabilities before moving any renderer code.
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Reference execution](#reference-execution) | Ready | Which orders and batch cuts work for each binding and set of capabilities? |
-| [Work equivalence](#work-equivalence) | After reference execution | Do VRX and the model agree on which operations can move or combine? |
+| [Work equivalence](#work-equivalence) | Ready | Do both VRX modes produce legal plans, and where could they use fewer batches? |
 | [Independent work compiler](#independent-work-compiler) | After work equivalence | Which algorithms can we build and test in standard C alone? |
 | [Rendering specialization](#rendering-specialization) | After independent work compiler | Can VRX use those algorithms while preserving correctness and speed? |
 | [Early draw grouping](#early-draw-grouping) | After work equivalence | Can we record shared state once and still verify every input? |
@@ -40,42 +39,29 @@ When evidence challenges this plan, [propose a revision](AGENTS.md#roadmap-criti
 
 The [proposed package boundary](docs/architecture.md#proposed-work-compiler) puts the general compiler
 in `vendor/work` and rendering in `vendor/vrx`, in the same repository. The name `work` is provisional.
-Today even the [portable graph tests](vendor/vrx/tests/run.sh) compile renderer modules.
-The new unit tests should run on a machine with just a standard C toolchain.
+The [portable graph tests](vendor/vrx/tests/run.sh) compile renderer modules.
+The [work reference](vendor/work/README.md) runs with a standard C11 toolchain alone.
 
 <a name="work-model"></a>
 
 **Verified — [12.1 Work model](TODO-DONE.md#121-work-model).** The [specification](docs/work-model.md)
 defines legal executions and gives [six worked cases](docs/work-model.md#worked-cases).
 
+<a name="reference-execution"></a>
+
+**Verified — [12.2 Reference execution](TODO-DONE.md#122-reference-execution).** The
+[test oracle](vendor/work/README.md#verification) reproduces the eleven hand counts
+and checks decoded traces and actual cuts against every bounded answer.
+
 **Complete when** all five steps are verified. The work package builds and tests in isolation,
 VRX uses the verified algorithms, and the [applicable checks](#implementation-and-verification-checklist)
 confirm equivalent rendering and measured costs. Record which algorithms remain specialized and why.
-
-### Reference execution
-
-Requires [Work model](#work-model). Use the [program and observations](docs/work-model.md)
-as the shared contract.
-
-- [ ] **Build the test reference.** In `vendor/work/tests/`, interpret small programs using ordinary
-  values and arrays. Enumerate orders and batch cuts within documented size limits. Check storage
-  for each order, including [alternative reuse directions](docs/work-model.md#two-writers-sharing-one-location).
-  Record valid traces and minimum legal batch counts for each [binding and capability profile](docs/work-model.md#three-separate-decisions).
-  Distinguish invalid programs, unsafe bindings and unsupported plans. Derive answers independently
-  of production scheduling, grouping and lifetime algorithms.
-- [ ] **Test the reference itself.** Check [hand-derived cases](docs/work-model.md#checks-for-an-independent-reference)
-  for cycles, unused producers, order through removed work, overlapping and disjoint regions,
-  partial overwrites and split inputs. Permute declarations and worker assignments. Inject a wrong read,
-  lost input and reversed effect with identical final bytes.
-
-**Done when** a documented command runs the tests with only a standard C toolchain. The reference reproduces
-the worked cases, detects every deliberate fault and reports a reproducible failing input on disagreement.
 
 <a name="9b1-define-and-check-equivalence"></a>
 
 ### Work equivalence
 
-Requires [Reference execution](#reference-execution). This step also serves
+Requires [Reference execution](TODO-DONE.md#122-reference-execution). This step also serves
 [Grouping and scheduling](#grouping-and-scheduling).
 
 - [ ] **Map the rules before timing.** For each rendering phase, specify the
@@ -85,15 +71,21 @@ Requires [Reference execution](#reference-execution). This step also serves
   visible logical and local IDs, versions read, effects and boundaries.
 - [ ] **Check both compiler modes.** Extend the [compiler](vendor/vrx/tests/compiler.c) and
   [graph](vendor/vrx/tests/graph.c) fixtures. Both VRX modes
-  [share a scheduler](vendor/vrx/README.md#ordering-and-reference-execution). Compare their expanded
-  results against the independent reference under contiguous, interleaved and shuffled worker assignments.
-  Cover depth ties, strict UI, effects, device splits and an intervening overwrite. Require detection of a
-  changed shader-visible ID, reordered effect and wrong version even when final bytes match. Run the
-  comparison as a separate test target so the existing VRX package tests still run on their own.
+  [share a scheduler](vendor/vrx/README.md#ordering-and-reference-execution). Derive expected
+  observations from the input declarations. Independently decode each mode's actual commands,
+  selections and [batch cuts](docs/work-model.md#expanding-a-batch) without filling missing fields
+  from the expected trace. Compare under contiguous, interleaved and shuffled worker assignments.
+  Cover depth ties, strict UI, effects, device splits and an intervening overwrite. Inject faults
+  before decoding so the comparison must detect a changed shader-visible ID, reordered effect,
+  wrong version and illegal cut even when final bytes match. Run the comparison as a separate
+  test target so the existing VRX package tests still run on their own.
 
-**Done when** the current compiler and graph paths agree with the oracle on the bounded cases, both compile
-modes are covered, deliberately invalid cases are detected and the minimum legal batch count is recorded per
-case. Document missed optimizations separately from correctness failures.
+**Done when** both modes and both compiler and graph paths pass the bounded cases and detect
+all deliberate faults. Each accepted result must belong to the
+[oracle's feasible set](vendor/work/README.md#reading-the-answers) under the mapped VRX rules.
+Different feasible orders and cuts may pass. Check expected rejections separately. Record each
+mode's batch count and the minimum for the matched binding and capabilities, or why no feasible
+plan exists. Document missed optimizations separately from correctness failures.
 
 ### Independent work compiler
 
@@ -661,7 +653,8 @@ allocation and retirement in resources, validation and execution in backend.
 Use the [agent workflow](AGENTS.md#vrx-roadmap-workflow) and [verification scope](AGENTS.md#verification-scope)
 to select applicable checks.
 
-- **Model and reference.** Check the worked cases and run the independent tests as they become available.
+- **Model and reference.** Run the [independent C11 tests](vendor/work/README.md)
+  against the [worked cases](docs/work-model.md#checks-for-an-independent-reference).
 - **Work package.** Verify its isolated standard C build and tests, its Bake project and agreement with
   the reference. These checks must run without a rendering SDK or GPU.
 - **VRX integration.** Run affected VRX tests when adding renderer fixtures. For renderer milestone
@@ -693,7 +686,7 @@ and reports. They do not set the order of work.
 |---|---|
 | 12 | [Work compiler](#work-compiler) |
 | 12.1 | [Work model](TODO-DONE.md#121-work-model) |
-| 12.2 | [Reference execution](#reference-execution) |
+| 12.2 | [Reference execution](TODO-DONE.md#122-reference-execution) |
 | 12.3 | [Independent work compiler](#independent-work-compiler) |
 | 12.4 | [Rendering specialization](#rendering-specialization) |
 | 9B | [Grouping and scheduling](#grouping-and-scheduling) |

@@ -4,6 +4,28 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 12.2 Reference execution
+
+Verified 2026-12-30 in the working tree following `3b8cf67` ([12.1](#121-work-model)).
+[Command and bounds](vendor/work/README.md) · [Interpreter](vendor/work/tests/reference.c) ·
+[Tests](vendor/work/tests/cases.c) · [Work compiler](TODO.md#work-compiler)
+
+Required an independent standard C oracle for traces, safe storage per order, supported
+partitions and minimum batch counts, with reproducible failures. All [six examples and
+eleven hand counts](docs/work-model.md#checks-for-an-independent-reference) matched.
+The [ten test groups](vendor/work/README.md#verification) covered invalid programs,
+unsafe bindings, unsupported splits, both reuse directions and nonminimal plans.
+They passed 1,364 declaration and worker layouts and rejected 25 trace faults, including
+an equal-valued wrong source, a lost record and reversed effects. Reversing disjoint writes
+exposed a positional comparison. [Matching each declaration with its results](docs/work-model.md#observations-and-correctness)
+fixed it without changing the counts.
+
+GCC and Clang agreed on the isolated three-file build. Address and undefined behavior
+sanitizers passed. Removing the local-index check in a temporary copy reproduced the
+reported failure in `repeated` at cut mask 2. Limited to five operations, eight records,
+the documented functions and a fixed binding per search. No renderer comparison or
+production compiler is included.
+
 ## 12.1 Work model
 
 Verified 2026-12-30 in the working tree following `ca71099`. [Specification](docs/work-model.md) ·
@@ -22,7 +44,7 @@ by hand across [six cases](docs/work-model.md#worked-cases), including the
 The [eleven sets of expected counts](docs/work-model.md#checks-for-an-independent-reference)
 fix storage and capabilities for each comparison. Markdown, affected links and Mermaid renders
 passed. The specification covers finite deterministic steps. Executable verification belongs to
-[Reference execution](TODO.md#reference-execution). Renderer behavior is unchanged.
+[Reference execution](#122-reference-execution). Renderer behavior is unchanged.
 
 ## 9. Add GPU-driven rendering incrementally
 
