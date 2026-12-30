@@ -28,9 +28,9 @@ typedef enum {
 typedef struct {
 	uint32_t index_count;    /**< Indices in the selected mesh. */
 	uint32_t instance_count; /**< Instances in this draw. */
-	uint32_t first_index;    /**< Zero for bound slices. */
+	uint32_t first_index;    /**< Index offset within the bound slice for runs, otherwise zero. */
 	int32_t  vertex_offset;  /**< Zero for bound slices. */
-	uint32_t first_instance; /**< Zero for local instance IDs. */
+	uint32_t first_instance; /**< Run record offset relative to the base, otherwise zero. */
 } vrx_indexed_arguments_t;
 
 /** @brief Allocation-independent buffer description. */

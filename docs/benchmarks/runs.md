@@ -14,7 +14,12 @@ selects a submesh of a packed index array and the first record of its
 own contiguous instance range. Absolute mesh indices remove the need
 for a base vertex adjustment. The shader uses InstanceIndex plus the
 pushed record base. A record carries the object address, sequence and
-stable per-view rank. DrawIndex would change between individual and
+stable per-view rank. For the packed comparison the shader adds the
+sequence and local ID. CPU batches advance the sequence at each
+new batch and restart local IDs. GPU runs keep a single view sequence
+and advance local IDs across batches. The resulting ID and selected
+object agree. An application observing the two fields separately must
+preserve that convention when changing strategies. DrawIndex would change between individual and
 grouped calls. Independent bindings, strict effects and incompatible
 ID conventions require separate draws.
 

@@ -1262,13 +1262,14 @@ For array draws leave the index slice and format zero and provide at least
 vertex and `count` aligned indices of format `VRX_INDEX_U16` or
 `VRX_INDEX_U32`. The caller must match the pipeline stride and ensure
 index values address complete vertices within the slice. Replay binds the
-index slice and uses first index zero. The benchmark also tests binding
-at zero and passing the slice offset in whole elements as the first index.
-First vertex, base vertex and first instance are zero. Vertex IDs are
-relative to the bound vertex slice. Index values are local to it. No current flag permits a base vertex,
-first vertex or first instance that changes shader-visible IDs. The batching
+index slice. First vertex and base vertex are zero. Index values and
+vertex IDs are local to the bound vertex slice. Direct and single-command
+draws use first index and first instance zero. Only compatible indexed
+runs may select subranges using first index and first instance. Their
+shaders must preserve application IDs across the entire run. The batching
 permission below covers record-preserving splits and combinations only.
-Recorded counts and capacities must be positive. A generated instance count may be zero. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
+Recorded counts and capacities must be positive. Generated instance
+counts and device draw counts may be zero. Unused run slots are all zero. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
 
 Set `instances` to a buffer slice within one current instance reservation.
 Copy its one-based `instance_owner` unchanged even for a subrange.
@@ -1308,8 +1309,10 @@ shader interpretation. VRX compares all three fields independently of
 logical ID flags. Stride is positive and preserves alignment. Record
 boundaries are relative to the reservation origin, including when the slot
 base is not divisible by the stride. Initialize every selected record.
-Submission checks each actual byte address against the original owner
-and bound pipeline while the writer mapping is still live.
+For CPU records submission checks each actual byte address against
+the original owner and bound pipeline while the writer mapping is live.
+For generated records submission checks the payload and full permitted
+ranges. Only the producer can guarantee the addresses written on device.
 
 One cached range proof covers one owner, pipeline and effective payload
 binding. A new binding invalidates the proof even if the offset stays the
@@ -1327,7 +1330,9 @@ record `base + gl_InstanceIndex`. Each record has four uint32 words.
 | `VRX_GCMD_INDEXED_LOGICAL_IDS` | Absolute payload byte offset, logical sequence, instance within input, zero |
 
 Use a pipeline that consumes the declared layout. The logical ID layout
-preserves the original zero-based local ID even across splits. Sequence IDs
+preserves the original zero-based local ID even across splits. In a
+generated run the logical input is the ordered stream. Its local IDs
+can continue across command boundaries. Sequence IDs
 are unique within a phase. Set `VRX_GCMD_INDEXED_BATCHABLE` only when the
 shader uses the hardware instance ID solely to address records and combining
 or splitting preserves all observable behavior. Shaders that observe the raw
