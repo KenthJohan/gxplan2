@@ -101,13 +101,25 @@ typedef struct {
 	vrx_version_id_t  count;   /**< Guard for prefix reads and writes only. */
 } vrx_access_t;
 
-/** @brief Automatically declares a bounded compute output and two always-written words. */
+/** @brief Execution of one ordered indexed output. */
+typedef enum {
+	VRX_INDIRECT_SINGLE,     /**< Original one-command guard, zero base. */
+	VRX_INDIRECT_INDIVIDUAL, /**< One call per packed command. */
+	VRX_INDIRECT_FIXED,      /**< One fixed-width call. */
+	VRX_INDIRECT_COUNTED     /**< One call using the generated count. */
+} vrx_indirect_mode_t;
+
+/** @brief Automatically declares a bounded compute output, its guard and overflow. */
 typedef struct {
-	vrx_version_id_t records;  /**< Capacity times stride bytes. */
-	vrx_version_id_t count;    /**< Saturated uint32 record count. */
-	vrx_version_id_t overflow; /**< Observable uint32 flag. */
-	uint32_t         capacity; /**< Maximum valid records. */
-	uint32_t         stride;   /**< Positive bytes per record. */
+	vrx_version_id_t    records;          /**< Capacity times stride bytes. */
+	vrx_version_id_t    count;            /**< Scalar, indexed command or count pair followed by commands. */
+	vrx_version_id_t    overflow;         /**< Observable flag, or command and instance flags for runs. */
+	uint32_t            capacity;         /**< Maximum valid records. */
+	uint32_t            stride;           /**< Positive bytes per record. */
+	uint32_t            index_count;      /**< Bound index count for indexed outputs. Word one guards records. */
+	vrx_version_id_t    instances;        /**< Whole candidate payload version for indexed output. */
+	uint32_t            command_capacity; /**< Packed command slots for runs only. */
+	vrx_indirect_mode_t mode;             /**< How to consume the indexed output. */
 } vrx_prefix_t;
 
 /** @brief Standalone render analysis inputs. Execution derives these reads from recorded draws. */

@@ -1,0 +1,42 @@
+base=131047868 setup=5837483 retained=20400000
+base=115002747 setup=5810122 retained=20400000
+base=174163568 setup=4715380 retained=20400000
+base=173001048 setup=4449181 retained=20400000
+timestamp_device=NVIDIA GeForce RTX 5080
+base=85627337 setup=5568259 retained=20400000
+drained=0 elapsed=667854958 cpu=662532736
+frame=0 wall=330708275 record=487384 compile=326735126 instance=51096 submit=3485485 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=49972192 coverage=91183185 overlap=183491415
+frame=1 wall=330782253 record=395772 compile=326696884 instance=43752 submit=3689397 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=49840544 coverage=90931772 overlap=184004340
+drained=1 elapsed=677538112 cpu=666368553
+frame=0 wall=338198246 record=449041 compile=328240147 instance=41217 submit=3453224 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=50059536 coverage=91873162 overlap=184365991
+frame=1 wall=339115034 record=464621 compile=329147628 instance=41368 submit=3483641 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=50691154 coverage=91845621 overlap=184593007
+gpu_frame=1 gpu_ns=6168288 regions=7920 bytes=2880000 pre_ns=6077056 render_ns=91232 native_draws=1 native_instances=100000 end_interval_ns=1798568934625722112
+gpu_frame=2 gpu_ns=6232384 regions=7920 bytes=2897536 pre_ns=6174592 render_ns=57792 native_draws=1 native_instances=100000 end_interval_ns=336212576
+gpu_frame=3 gpu_ns=6044000 regions=7920 bytes=2915072 pre_ns=5986336 render_ns=57664 native_draws=1 native_instances=100000 end_interval_ns=335926368
+gpu_frame=4 gpu_ns=6054816 regions=7920 bytes=2915072 pre_ns=5997312 render_ns=57504 native_draws=1 native_instances=100000 end_interval_ns=332521120
+gpu_frame=5 gpu_ns=5925024 regions=7920 bytes=2915072 pre_ns=5866752 render_ns=58272 native_draws=1 native_instances=100000 end_interval_ns=331564704
+gpu_frame=6 gpu_ns=6467968 regions=7920 bytes=2915072 pre_ns=6409536 render_ns=58432 native_draws=1 native_instances=100000 end_interval_ns=332748096
+gpu_frame=7 gpu_ns=6069920 regions=7920 bytes=2915072 pre_ns=6012256 render_ns=57664 native_draws=1 native_instances=100000 end_interval_ns=336846336
+gpu_frame=8 gpu_ns=6215168 regions=7920 bytes=2915072 pre_ns=6158176 render_ns=56992 native_draws=1 native_instances=100000 end_interval_ns=331005472
+gpu_frame=9 gpu_ns=6087200 regions=7920 bytes=2915072 pre_ns=6029536 render_ns=57664 native_draws=1 native_instances=100000 end_interval_ns=338321152
+gpu_frame=10 gpu_ns=6077440 regions=7920 bytes=2915072 pre_ns=6020288 render_ns=57152 native_draws=1 native_instances=100000 end_interval_ns=339216480
+timestamp_device=NVIDIA GeForce RTX 5080
+base=169667559 setup=4226584 retained=20400000
+drained=0 elapsed=696004902 cpu=690820784
+frame=0 wall=344679596 record=468228 compile=338814661 instance=40816 submit=5396507 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=50321548 coverage=93071828 overlap=193449996
+frame=1 wall=344952478 record=386274 compile=339193252 instance=39574 submit=5372722 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=50558925 coverage=93300938 overlap=193400844
+drained=1 elapsed=702135305 cpu=691325800
+frame=0 wall=350667192 record=467066 compile=338855167 instance=37531 submit=5422726 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=50682448 coverage=93012044 overlap=193133471
+frame=1 wall=351239445 record=444363 compile=339371576 instance=37781 submit=5476447 peak=8375012 draws=1 bytes=2915072 copies=7920 useful=657536 index=50830616 coverage=93502377 overlap=193033894
+gpu_frame=1 gpu_ns=1792 regions=0 bytes=0 pre_ns=32 render_ns=1760 native_draws=0 native_instances=0 end_interval_ns=1798568937834494464
+gpu_frame=2 gpu_ns=2400 regions=0 bytes=0 pre_ns=960 render_ns=1440 native_draws=0 native_instances=0 end_interval_ns=500736
+gpu_frame=3 gpu_ns=6048096 regions=7920 bytes=2880000 pre_ns=5988512 render_ns=59584 native_draws=1 native_instances=100000 end_interval_ns=370864832
+gpu_frame=4 gpu_ns=6065152 regions=7920 bytes=2897536 pre_ns=6006944 render_ns=58208 native_draws=1 native_instances=100000 end_interval_ns=347110912
+gpu_frame=5 gpu_ns=6053440 regions=7920 bytes=2915072 pre_ns=5995072 render_ns=58368 native_draws=1 native_instances=100000 end_interval_ns=346533152
+gpu_frame=6 gpu_ns=6352160 regions=7920 bytes=2915072 pre_ns=6293504 render_ns=58656 native_draws=1 native_instances=100000 end_interval_ns=345297856
+gpu_frame=7 gpu_ns=6193504 regions=7920 bytes=2915072 pre_ns=6135136 render_ns=58368 native_draws=1 native_instances=100000 end_interval_ns=344547808
+gpu_frame=8 gpu_ns=6102368 regions=7920 bytes=2915072 pre_ns=6044032 render_ns=58336 native_draws=1 native_instances=100000 end_interval_ns=344738752
+gpu_frame=9 gpu_ns=6052992 regions=7920 bytes=2915072 pre_ns=5994496 render_ns=58496 native_draws=1 native_instances=100000 end_interval_ns=350708864
+gpu_frame=10 gpu_ns=6306880 regions=7920 bytes=2915072 pre_ns=6248608 render_ns=58272 native_draws=1 native_instances=100000 end_interval_ns=345287488
+gpu_frame=11 gpu_ns=6057216 regions=7920 bytes=2915072 pre_ns=5999200 render_ns=58016 native_draws=1 native_instances=100000 end_interval_ns=350804032
+gpu_frame=12 gpu_ns=6069536 regions=7920 bytes=2915072 pre_ns=6011328 render_ns=58208 native_draws=1 native_instances=100000 end_interval_ns=351333472

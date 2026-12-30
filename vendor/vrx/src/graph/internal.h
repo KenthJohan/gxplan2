@@ -22,6 +22,8 @@ typedef struct use {
 typedef struct {
 	const vrx_version_t *version;
 	vrx_use_t           *readers, *writers, *roots;
+	vrx_use_t           *direct;
+	vrx_version_id_t     only_child;
 	uint32_t             children;
 } vrx_result_t;
 

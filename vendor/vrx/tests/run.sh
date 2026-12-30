@@ -55,6 +55,15 @@ fi
 if [[ ${1:-} == --gpu || ${1:-} == --offscreen || ${1:-} == --placement ]]; then
     glslc -mfmt=c tests/buffer.comp -o "$build/buffer_spv.h"
     glslc -mfmt=c -DINCREMENT tests/buffer.comp -o "$build/increment_spv.h"
+    glslc -mfmt=c tests/visibility.comp -o "$build/visibility_spv.h"
+    glslc -mfmt=c -DCOMPACT tests/visibility.comp -o "$build/compact_spv.h"
+    glslc -mfmt=c tests/runs.comp -o "$build/runs_spv.h"
+    glslc -mfmt=c -DCOMPACT tests/runs.comp -o "$build/scatter_runs_spv.h"
+    glslc -mfmt=c -DHIERARCHICAL -DCOMPACT tests/runs.comp -o "$build/scatter_prefix_spv.h"
+    glslc -mfmt=c -DHIERARCHICAL -DCOMPACT tests/visibility.comp -o "$build/compact_prefix_spv.h"
+    glslc -mfmt=c tests/scan.comp -o "$build/scan_spv.h"
+    glslc -mfmt=c -DRUNS tests/scan.comp -o "$build/scan_runs_spv.h"
+    glslc -mfmt=c tests/visibility.vert -o "$build/visibility_vert.h"
     glslc -mfmt=c tests/instances.vert -o "$build/instances_spv.h"
     glslc -mfmt=c tests/minimap.vert -o "$build/minimap_spv.h"
     glslc -mfmt=c tests/ids.vert -o "$build/indexed_spv.h"
@@ -76,7 +85,7 @@ if [[ ${1:-} == --gpu || ${1:-} == --offscreen || ${1:-} == --placement ]]; then
         opts=()
         if [[ $policy == separate ]]; then opts=(-DVRX_SEPARATE_PASSES); fi
         cc "${flags[@]}" "${opts[@]}" "${windows[@]}" -I"$build" tests/ids.c "${sources[@]}" "${sdl[@]}" "${vk[@]}" \
-            -o "$build/ids"
+            -Wl,--wrap={malloc,calloc,realloc} -o "$build/ids"
         run_validated "$build/ids"
         echo "$policy passes on SDL and Vulkan passed group corruption, shader IDs, sampler deltas, scheduled copies, compute and full images"
     done

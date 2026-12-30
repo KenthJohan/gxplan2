@@ -1,0 +1,60 @@
+control93 exit 0
+checks93 exit 0
+ref93 exit 0
+perf93 exit 0
+permanent93 exit 0
+resume93/build exit 0
+resume93/controls exit 0
+resume93/verify exit 0
+resume93/accepted exit 0
+resume93/final-style exit 0
+resume93/cpu exit 0
+resume93/confirm exit 0
+resume93/raw exit 0
+resume93/diagrams exit 0
+resume93/repeat exit 0
+resume93/stride exit 0
+resume93/closure exit 0
+Recovered, reconstructed, previous and selected binaries
+50a48d53d264949aa5c171bfff1923bdbab7a08b7c65d502a47e7ad6d9cf878c  ref93/build/compare
+50a48d53d264949aa5c171bfff1923bdbab7a08b7c65d502a47e7ad6d9cf878c  resume93/current/compare
+e399c3e76150f03fb783c2a32500c91c10194927828e6d979df0c8f6f3368715  resume93/previous/compare
+bbde0a90d56e1867fade3a51c4b3b364cdbffb5a24d13c20897c13cd69756d55  resume93/accepted/final/compare
+bdea6a99735d58a62908a4e8672e2cd987577f5e11a9992a3742de9c1b845217  ref93/build/timing.so
+bdea6a99735d58a62908a4e8672e2cd987577f5e11a9992a3742de9c1b845217  resume93/current/timing.so
+e4e2117faccf80f1a8c62061f4266c8da4a0b60900967b6dd71feca81f6b27d6  resume93/previous/timing.so
+bdea6a99735d58a62908a4e8672e2cd987577f5e11a9992a3742de9c1b845217  resume93/accepted/final/timing.so
+fc52afe557b1bb1f5d5b6a5b5a7980fc1c4b29a82abc87415070d764a4805c13  ref93/build/audit/timing.so
+fc52afe557b1bb1f5d5b6a5b5a7980fc1c4b29a82abc87415070d764a4805c13  resume93/current/audit/timing.so
+81776850fa4264eb9d99ebb4f3faf6b04db9ca75499ac6fbc73abc0bc55fe628  resume93/previous/audit/timing.so
+fc52afe557b1bb1f5d5b6a5b5a7980fc1c4b29a82abc87415070d764a4805c13  resume93/accepted/final/audit/timing.so
+125048feeaffe8c862866f69b0bf623831f0f68d1a6de0260f72ea8147a9f6f7  ref93/build/light/timing.so
+125048feeaffe8c862866f69b0bf623831f0f68d1a6de0260f72ea8147a9f6f7  resume93/current/light/timing.so
+c8e03d482d67fc03437050ed352011716af52a8a7cf2c7d39151d186222838cd  resume93/previous/light/timing.so
+125048feeaffe8c862866f69b0bf623831f0f68d1a6de0260f72ea8147a9f6f7  resume93/accepted/final/light/timing.so
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  ref93/build/simulation
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  resume93/current/simulation
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  resume93/previous/simulation
+ec93a085a9d52e9c47cd4550b8cb4be6510c2e1b6ecd794ea83d9916057b61c2  resume93/accepted/final/simulation
+Regression test on recovered implementation
+integration: tests/integration.c:390: declarations: Assertion `group->requirements == VRX_REQUIRE_INDIRECT' failed.
+Final checks
+Success: no issues found in 15 source files
+...................
+----------------------------------------------------------------------
+Ran 19 tests in 2.643s
+
+OK
+Header checks, Clang, formatting, Doxygen and Python checks passed
+Shell syntax and module boundaries passed
+Recalculated summaries
+by-value OK
+final OK
+tables OK
+table-repeat OK
+core OK
+threads OK
+scale OK
+graphs OK
+Mermaid diagrams rendered
+11

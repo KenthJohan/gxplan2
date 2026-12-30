@@ -15,8 +15,11 @@ typedef struct {
 	vrx_resource_lifetime_t lifetime;
 	void                   *native;
 	void (*forget)(void *); /* Imported handle metadata only. */
-	unsigned references;
-	char     name[];
+	vrx_table_binding_t table;
+	uint64_t            revision, proposed, recording;
+	uint32_t            writes;
+	unsigned            references;
+	char                name[];
 } allocation_t;
 
 typedef struct {
@@ -69,7 +72,7 @@ vrx_buffer_handle_t vrx_frame_buffer(uint64_t generation, vrx_frame_arena_t aren
 
 static bool gpu_usage(vrx_buffer_usage_t usage)
 {
-	unsigned graphics = usage & ~VRX_BUFFER_COMPUTE;
+	unsigned graphics = usage & ~(VRX_BUFFER_COMPUTE | VRX_BUFFER_INDIRECT);
 	return usage && (!graphics || graphics == VRX_BUFFER_VERTEX || graphics == VRX_BUFFER_INDEX || graphics == VRX_BUFFER_STORAGE);
 }
 
@@ -121,6 +124,7 @@ static void drop(vrx_resources_t *r, allocation_t *a)
 		r->ops.destroy(r->ops.context, a->desc.memory, a->native);
 	else if (a->forget)
 		a->forget(a->native);
+	free((void *)a->table.generations);
 	free(a);
 }
 
@@ -136,7 +140,7 @@ vrx_resources_t *vrx_registry_create(vrx_buffer_ops_t ops, const vrx_gring_alloc
 	const vrx_buffer_desc_t   dynamic[VRX_FRAME_ARENAS] = {
     [VRX_FRAME_VERTEX]  = {limits->vertex_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, "Frame vertices"},
     [VRX_FRAME_INDEX]   = {limits->index_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, "Frame indices"},
-    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, "Frame storage"},
+    [VRX_FRAME_STORAGE] = {limits->storage_bytes * VRX_FRAMES_IN_FLIGHT, VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE | VRX_BUFFER_INDIRECT, VRX_MEMORY_GPU, "Frame storage"},
     };
 	for (unsigned i = 0; i < VRX_FRAME_ARENAS; ++i) {
 		r->slots[i] = allocate(r, &dynamic[i], VRX_LIFETIME_FRAME, NULL);
@@ -204,6 +208,48 @@ bool vrx_buffer_create(vrx_resources_t *r, const vrx_buffer_desc_t *desc, vrx_bu
 	return register_buffer(r, desc, VRX_LIFETIME_PERSISTENT, NULL, out);
 }
 
+bool vrx_registry_set_table(vrx_resources_t *r, vrx_buffer_handle_t h, vrx_layout_t layout, uint32_t count, const uint32_t *generations, bool initialized)
+{
+	size_t    bytes = count * sizeof(*generations);
+	uint32_t *copy  = malloc(bytes);
+	if (!copy)
+		return false;
+	r->slots[slot_of(h)]->revision = initialized ? 0 : UINT64_MAX;
+	r->slots[slot_of(h)]->table    = (vrx_table_binding_t){h, layout, count, memcpy(copy, generations, bytes)};
+	return true;
+}
+
+/* Encoder zero is the sole proposer. Submission and fence waits happen
+ * outside recording. A pending reader owns an additional reference. */
+bool vrx_registry_baseline(vrx_resources_t *r, vrx_buffer_handle_t h, uint64_t *revision)
+{
+	if (!vrx_registry_table(r, h, false))
+		return false;
+	allocation_t *a = r->slots[slot_of(h)];
+	if (a->references != 1 || a->recording == r->generation)
+		return false;
+	*revision = a->revision;
+	return true;
+}
+
+void vrx_registry_update(vrx_resources_t *r, vrx_buffer_handle_t h, uint64_t revision, uint32_t writes)
+{
+	allocation_t *a = r->slots[slot_of(h)];
+	a->recording    = r->generation;
+	a->proposed     = revision;
+	a->writes       = writes;
+}
+
+const vrx_table_binding_t *vrx_registry_table(const vrx_resources_t *r, vrx_buffer_handle_t h, bool pinned)
+{
+	uint32_t i = slot_of(h);
+	if (!h.id || i >= SLOT_COUNT || !r->slots[i] || r->slots[i]->table.handle.id != h.id)
+		return NULL;
+	if (pinned ? !(atomic_load_explicit(&r->recording, memory_order_relaxed) & (1u << i)) : r->live[i].id != h.id)
+		return NULL;
+	return &r->slots[i]->table;
+}
+
 bool vrx_buffer_release(vrx_resources_t *r, vrx_buffer_handle_t buffer)
 {
 	uint32_t slot = slot_of(buffer);
@@ -231,7 +277,7 @@ void vrx_registry_begin(vrx_resources_t *r, vrx_device_t device)
 		r->live[i] = r->slots[i]->handle = r->ring->uploads->buffers[i];
 }
 
-void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, bool retain, bool publish)
+void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, const uint32_t *writes, bool retain, bool publish)
 {
 	vrx_transient_frame_t *f = &r->transients[r->ring->frame_index];
 	if (!retain)
@@ -247,6 +293,8 @@ void vrx_registry_end(vrx_resources_t *r, uint32_t submitted, bool retain, bool 
 		pins &= ~bit;
 		allocation_t *a = r->slots[i];
 		if (submitted & bit) {
+			if (a->table.handle.id && writes[i])
+				a->revision = publish && a->recording == r->generation && writes[i] == a->writes ? a->proposed : UINT64_MAX;
 			++a->references;
 			frame->buffers[frame->count++] = a;
 		}
@@ -399,6 +447,13 @@ bool vrx_registry_compute(const vrx_snapshot_t *s, vrx_buffer_slice_t slice, uin
 	return compute_usage(a->usage, a->bytes, limit);
 }
 
+bool vrx_registry_indirect(const vrx_snapshot_t *s, vrx_buffer_slice_t slice)
+{
+	if (!vrx_registry_transfer(s, slice))
+		return false;
+	return (resolve(s, slot_of(slice.buffer))->usage & VRX_BUFFER_INDIRECT) != 0;
+}
+
 bool vrx_registry_transfer(const vrx_snapshot_t *r, vrx_buffer_slice_t slice)
 {
 	uint32_t                     slot = slot_of(slice.buffer);
@@ -438,6 +493,11 @@ static bool available(const vrx_snapshot_t *r, vrx_buffer_slice_t slice, vrx_buf
 {
 	uint32_t slot = slot_of(slice.buffer);
 	return descriptor_fits(r, slice, usage) && (slot >= VRX_FRAME_ARENAS || vrx_uploads_cover(r->uploads, slot, slice));
+}
+
+bool vrx_registry_records(const vrx_snapshot_t *s, vrx_buffer_slice_t records)
+{
+	return !(records.byte_offset % 16) && available(s, records, VRX_BUFFER_STORAGE);
 }
 
 bool vrx_registry_binding(const vrx_snapshot_t *r, vrx_buffer_slice_t slice,

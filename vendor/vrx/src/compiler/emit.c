@@ -144,15 +144,19 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 		++out->buffer_changes;
 	}
 	if (indexed) {
-		if (!old) {
-			vrx_buffer_handle_t      storage  = snapshot->uploads->buffers[VRX_FRAME_STORAGE];
-			vrx_t2cmd_bind_storage_t tables[] = {{VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, storage}, {VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}};
+		const vrx_indexed_packet_t *input     = vrx_payload(packet);
+		const vrx_indexed_packet_t *prior     = old ? vrx_payload(state->packet) : NULL;
+		bool                        generated = packet->flags & VRX_PACKET_GENERATED;
+		if (!prior || generated || (state->packet->flags & VRX_PACKET_GENERATED) || !vrx_same_payload(prior->instance_owner, input->instance_owner)) {
+			vrx_buffer_handle_t      payload  = vrx_payload_buffer(snapshot->uploads, input->instance_owner);
+			vrx_buffer_handle_t      storage  = generated ? vrx_argument_input(packet)->records.buffer : snapshot->uploads->buffers[VRX_FRAME_STORAGE];
+			vrx_t2cmd_bind_storage_t tables[] = {{VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, payload}, {VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}};
 			if (!emit(out, tables, sizeof(tables)))
 				return false;
 			out->buffer_changes += 2;
 		}
-		const vrx_upload_request_t       *table = snapshot->uploads->requests + batch->request;
-		vrx_t2cmd_instance_index_offset_t push  = {logical_ids(packet) ? VRX_T2OP_PUSH_LOGICAL_ID_OFFSET : VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, table->destination_offset / sizeof(vrx_instance_record_t)};
+		uint32_t                          base = generated ? vrx_argument_input(packet)->records.byte_offset : snapshot->uploads->requests[batch->request].destination_offset;
+		vrx_t2cmd_instance_index_offset_t push = {logical_ids(packet) ? VRX_T2OP_PUSH_LOGICAL_ID_OFFSET : VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, base / sizeof(vrx_instance_record_t)};
 		if (!emit(out, &push, sizeof(push)))
 			return false;
 		if (!old || !vrx_same_slice(g->indices, old->indices) || g->index_format != old->index_format) {
@@ -173,6 +177,16 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 	state->packet         = packet;
 	vrx_t2cmd_draw_t draw = {indexed ? VRX_T2OP_DRAW_INDEXED : VRX_T2OP_DRAW_ARRAY, g->count, batch->instances};
 	out->instances += draw.instance_count;
+	if (packet->flags & VRX_PACKET_INDIRECT) {
+		vrx_buffer_slice_t  a    = vrx_argument_input(packet)->arguments;
+		vrx_indirect_mode_t mode = vrx_packet_mode(packet);
+		if (mode) {
+			vrx_t2cmd_run_t run = {{VRX_T2OP_DRAW_INDEXED_RUN, a.byte_offset + 8, a.buffer}, mode, (a.byte_size - 8) / sizeof(vrx_indexed_arguments_t), sizeof(vrx_indexed_arguments_t), a.byte_offset};
+			return emit(out, &run, sizeof run);
+		}
+		vrx_t2cmd_indirect_t cmd = {VRX_T2OP_DRAW_INDEXED_INDIRECT, a.byte_offset, a.buffer};
+		return emit(out, &cmd, sizeof cmd);
+	}
 	return emit(out, &draw, sizeof(draw));
 }
 

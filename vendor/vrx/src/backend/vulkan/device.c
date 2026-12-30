@@ -28,9 +28,21 @@ static bool select_device(vkx_t *s, VkPhysicalDevice physical)
 		VkBool32 supported;
 		if (s->windows[0].surface && (vkGetPhysicalDeviceSurfaceSupportKHR(physical, i, s->windows[0].surface, &supported) != VK_SUCCESS || !supported))
 			continue;
-		gpu->physical = physical;
-		gpu->family   = i;
-		s->limits     = props.limits;
+		gpu->physical            = physical;
+		gpu->family              = i;
+		s->limits                = props.limits;
+		vrx_capabilities_t *caps = &s->base.caps;
+		caps->max_indirect_draws = 1;
+		if (!gpu->device && features.features.drawIndirectFirstInstance) {
+			caps->indirect_first_instance = true;
+			if (features.features.multiDrawIndirect) {
+				caps->max_indirect_draws             = props.limits.maxDrawIndirectCount;
+				VkPhysicalDeviceVulkan12Features v12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+				features.pNext                       = &v12;
+				vkGetPhysicalDeviceFeatures2(physical, &features);
+				caps->indirect_count = v12.drawIndirectCount;
+			}
+		}
 		if (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
 			vrx_compute_limits_t *c = &s->base.caps.compute;
 			c->invocations          = s->limits.maxComputeWorkGroupInvocations;
@@ -93,10 +105,15 @@ static bool create_device(vkx_t *s, bool debug)
 	   .queueCount       = 1,
 	   .pQueuePriorities = &priority};
 	VkPhysicalDeviceDynamicRenderingFeatures rendering = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES, .dynamicRendering = VK_TRUE};
-	const char                              *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-	VkDeviceCreateInfo                       device    = {
+	const vrx_capabilities_t                *caps      = &s->base.caps;
+	VkPhysicalDeviceFeatures                 enabled   = {.multiDrawIndirect = caps->max_indirect_draws > 1, .drawIndirectFirstInstance = caps->indirect_first_instance};
+	VkPhysicalDeviceVulkan12Features         v12       = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .drawIndirectCount = caps->indirect_count};
+	rendering.pNext                                    = &v12;
+	const char        *swapchain                       = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+	VkDeviceCreateInfo device                          = {
 	                         .sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
 	                         .pNext                   = &rendering,
+	                         .pEnabledFeatures        = &enabled,
 	                         .queueCreateInfoCount    = 1,
 	                         .pQueueCreateInfos       = &queue,
 	                         .enabledExtensionCount   = s->windows[0].window != NULL,
@@ -174,8 +191,9 @@ vkx_t *vkx_open(const vrx_vulkan_desc_t *d, bool managed)
 	s->base.caps.presentation           = s->windows[0].window != NULL;
 	s->base.caps.offscreen              = true;
 	s->base.caps.max_instances_per_draw = UINT32_MAX;
-	s->base.device                      = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
-	s->base.buffers                     = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer, vkx_create_color, vkx_alias_color, vkx_destroy_color};
+
+	s->base.device  = (vrx_device_t){.clock_ns = SDL_GetTicksNS, .context = &s->views, .pipeline = pipeline, .material = material, .pair = pair};
+	s->base.buffers = (vrx_buffer_ops_t){s, vkx_create_buffer, vkx_destroy_buffer, vkx_create_color, vkx_alias_color, vkx_destroy_color};
 	return s;
 fail:
 	vkx_close(&s->base);
@@ -293,6 +311,8 @@ void *vkx_create_buffer(void *context, const vrx_buffer_desc_t *d, vrx_resource_
 		flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 	if (d->usage & VRX_BUFFER_INDEX)
 		flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+	if (d->usage & VRX_BUFFER_INDIRECT)
+		flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
 	if (d->usage & (VRX_BUFFER_STORAGE | VRX_BUFFER_COMPUTE)) {
 		if ((((uint64_t)d->byte_size + 3u) & ~UINT64_C(3)) > s->limits.maxStorageBufferRange) {
 			SDL_SetError("VRX storage exceeds maxStorageBufferRange");

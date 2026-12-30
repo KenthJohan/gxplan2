@@ -18,7 +18,7 @@ The graphics fixture forces consecutive dispatches to overwrite the same tempora
 
 The [CPU tests](../../vendor/vrx/tests/compute.c) reject incompatible queue and pipeline limits, conflicting or specialized workgroup sizes, invalid group counts, stale identities, unsupported usages and invalid ranges. They alter every four-byte word of the dispatch, move the following copy ahead of it and remove the dispatch. Each invalid list fails while mapped. A replacement pipeline can reuse the compact slot while a failed fence wait retains the submitted generation. The [render checks](../../vendor/vrx/tests/integration.c) also swap groups with identical attachment actions and draw counts.
 
-The [indirect fixture](../../vendor/vrx/tests/graph.c) shuffles work, versions and passes 128 times. The fetch covering bytes [12, 36) needs both producers of a 64-byte buffer. A write to [16, 24) must follow that fetch and the first producer. A second fetch at [40, 56) needs only the second producer and can run after the overwrite. All five dependency pairs and the schedule are checked. Native indirect execution belongs to [Milestone 9](../../TODO.md#9-add-gpu-driven-rendering-incrementally).
+The [indirect fixture](../../vendor/vrx/tests/graph.c) shuffles work, versions and passes 128 times. The fetch covering bytes [12, 36) needs both producers of a 64-byte buffer. A write to [16, 24) must follow that fetch and the first producer. A second fetch at [40, 56) needs only the second producer and can run after the overwrite. All five dependency pairs and the schedule are checked. Native indirect execution belongs to [Milestone 9](../../TODO-DONE.md#9-add-gpu-driven-rendering-incrementally).
 
 ## Submission outcomes
 

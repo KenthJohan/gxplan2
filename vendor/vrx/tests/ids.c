@@ -32,6 +32,8 @@ static vrx_pipeline_handle_t pipeline(vrx_renderer_t *r, bool array, bool native
 #include "compute_images.h"
 #ifndef VRX_TEST_PLACEMENT
 #include "instance_images.h"
+#include "table_images.h"
+#include "visibility_images.h"
 #include "transient_images.h"
 #include "element_images.h"
 #include "temporal_images.h"
@@ -52,10 +54,11 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 #endif
 	} else
 		r = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){
-		.window           = window,
-		.device           = device,
-		.offscreen_target = target,
-		.renderer.mode    = mode});
+		.window                  = window,
+		.device                  = device,
+		.offscreen_target        = target,
+		.indirect_first_instance = true,
+		.renderer.mode           = mode});
 	assert(r && vrx_renderer_capabilities(r).offscreen);
 	vrx_texture_handle_t  colors[]  = {vrx_texture_identity(), vrx_texture_identity()};
 	vrx_render_draw_t     draw      = {.pipeline = pipeline(r, false, native), .material = material(r, native, false, colors)};
@@ -224,6 +227,18 @@ static void run(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTexture *targe
 	element_layouts(r, device, download, draw.material, alternate);
 	temporal_images(r, device, download, draw.material);
 	instance_images(r, draw, device, target, download);
+	table_images(r, draw, device, target, download, mode, false);
+	table_images(r, draw, device, target, download, mode, true);
+	vrx_capabilities_t caps = vrx_renderer_capabilities(r);
+	if (native)
+		assert(!caps.indirect_first_instance && !caps.indirect_count && caps.max_indirect_draws == 1);
+	for (unsigned mode = 0; mode <= VRX_INDIRECT_COUNTED; mode++) {
+		if (mode && (!caps.indirect_first_instance || caps.max_indirect_draws < 3 || (mode == VRX_INDIRECT_COUNTED && !caps.indirect_count)))
+			continue;
+		for (unsigned reuse = 0; reuse < 2; reuse++)
+			for (unsigned scan = 0; scan < 2; scan++)
+				visibility_images(r, draw.material, device, target, download, reuse, mode, scan);
+	}
 #endif
 	assert(vrx_renderer_destroy(r));
 }
@@ -287,6 +302,25 @@ int main(void)
 		run(NULL, NULL, NULL, NULL, VRX_COMPILE_REFERENCE);
 		run(NULL, NULL, NULL, NULL, VRX_COMPILE_OPTIMIZED);
 #ifdef VRX_TEST_PLACEMENT
+	}
+#endif
+#ifndef VRX_TEST_PLACEMENT
+	// Only the owner knows which optional features were enabled.
+	vrx_capabilities_t               caps     = vrx_renderer_capabilities(owner);
+	VkPhysicalDeviceVulkan12Features v12      = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+	VkPhysicalDeviceFeatures2        features = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &v12};
+	vkGetPhysicalDeviceFeatures2(images.context.gpu.physical, &features);
+	assert(caps.indirect_first_instance == !!features.features.drawIndirectFirstInstance);
+	assert(caps.indirect_count == !!(features.features.multiDrawIndirect && caps.indirect_first_instance && v12.drawIndirectCount));
+	if (caps.indirect_first_instance && caps.max_indirect_draws >= 3) {
+		vrx_material_handle_t paint = material(owner, true, false, (vrx_texture_handle_t[]){vrx_texture_identity(), vrx_texture_identity()});
+		for (unsigned m = VRX_INDIRECT_INDIVIDUAL; m <= (caps.indirect_count ? VRX_INDIRECT_COUNTED : VRX_INDIRECT_FIXED); m++)
+			for (unsigned reuse = 0; reuse < 2; reuse++)
+				for (unsigned ref = 0; ref < 2; ref++) {
+					owner->mode = ref ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
+					for (unsigned scan = 0; scan < 2; scan++)
+						visibility_images(owner, paint, NULL, NULL, NULL, reuse, m, scan);
+				}
 	}
 #endif
 	test_images_fini(&images);

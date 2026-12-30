@@ -16,6 +16,12 @@ SDL_GPUDevice *SDLCALL SDL_CreateGPUDevice(SDL_GPUShaderFormat formats, bool deb
 	return device;
 }
 
+const char *SDLCALL SDL_GetGPUDeviceDriver(SDL_GPUDevice *d)
+{
+	assert(d == device);
+	return "vulkan";
+}
+
 bool SDLCALL SDL_ClaimWindowForGPUDevice(SDL_GPUDevice *d, SDL_Window *w)
 {
 	assert(d == device && w && (w == window ? devices == 1 : !devices));
@@ -81,6 +87,7 @@ static void test_lifetime(void)
 	assert(r && claims && vrx_sdlgpu_device(r) == device);
 	vrx_capabilities_t caps = vrx_renderer_capabilities(r);
 	assert(caps.presentation && caps.offscreen && caps.max_instances_per_draw == UINT32_MAX);
+	assert(caps.max_indirect_draws == 65535 && caps.indirect_first_instance && !caps.indirect_count);
 	vrx_render_draw_t            draw = register_draw(r, 1, (vrx_layout_t){0});
 	vrx_material_handle_t        plain;
 	SDL_GPUTextureSamplerBinding borrowed = {(SDL_GPUTexture *)&tokens[1], (SDL_GPUSampler *)&tokens[2]};
@@ -143,6 +150,8 @@ static void test_initialization(void)
 	vrx_sdlgpu_desc_t desc = {.device = device, .window = window, .renderer.limits = test_limits(256), .renderer.encoders = {1, 1, 128}, .renderer.mode = VRX_COMPILE_REFERENCE};
 	vrx_renderer_t   *r    = vrx_sdlgpu_create(&desc);
 	assert(r && !devices && !claims);
+	vrx_capabilities_t caps = vrx_renderer_capabilities(r);
+	assert(caps.max_indirect_draws == 1 && !caps.indirect_first_instance && !caps.indirect_count);
 	vrx_buffer_desc_t   ib      = {6, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, NULL};
 	unsigned char       data[6] = {1, 2, 3, 4, 5, 6};
 	vrx_buffer_handle_t h       = {0};

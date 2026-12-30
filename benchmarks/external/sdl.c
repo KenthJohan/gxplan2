@@ -139,7 +139,7 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 	}
 	unsigned           v        = s->resident ? 256 : (sizes[0] + 255) & ~255u;
 	unsigned           i        = s->resident ? 256 : (sizes[1] + 255) & ~255u;
-	unsigned           m        = (sizes[2] + 255) & ~255u;
+	unsigned           m        = (sizes[2] + (s->controls.indirect ? 20 * s->count : 0) + 255) & ~255u;
 	unsigned           workers  = s->pool ? s->controls.workers : 1;
 	unsigned           capacity = (s->count + workers - 1) / workers;
 	vrx_encoder_desc_t encoders = {workers, capacity, capacity * sizeof(vrx_gcmd_indexed_t)};
@@ -226,11 +226,12 @@ typedef struct {
 
 static bool record_range(void *arg, unsigned worker)
 {
-	const Recording  *job     = arg;
-	const SceneInput *s       = job->scene;
-	unsigned          workers = s->pool ? s->controls.workers : 1;
-	unsigned          stop    = s->count * (worker + 1) / workers;
-	vrx_encoder_t     encoder = renderer ? vrx_renderer_encoder(renderer, worker) : vrx_frame_encoder(&frame, worker);
+	const Recording  *job      = arg;
+	const SceneInput *s        = job->scene;
+	unsigned          workers  = s->pool ? s->controls.workers : 1;
+	unsigned          stop     = s->count * (worker + 1) / workers;
+	vrx_encoder_t     encoder  = renderer ? vrx_renderer_encoder(renderer, worker) : vrx_frame_encoder(&frame, worker);
+	unsigned          argument = 0;
 	for (unsigned j = s->count * worker / workers; j < stop;) {
 		Binding  b   = s->items[j].binding;
 		unsigned end = j + 1;
@@ -238,7 +239,7 @@ static bool record_range(void *arg, unsigned worker)
 			while (end < stop && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
 				end++;
 		if (s->controls.recording)
-			graph_draw(encoder, b, j, end - j, s->batch);
+			graph_draw(encoder, b, j, end - j, s->batch, s->controls.indirect ? ++argument : 0);
 		else
 			encode(encoder, job->matrices, b, j, end - j, s->batch);
 		j = end;
@@ -295,13 +296,23 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	else
 		for (unsigned j = 0; j < s->count; j++)
 			((Matrix *)m.cpu_ptr)[j] = s->items[j].model;
+	if (s->controls.indirect) {
+		uint64_t before = SDL_GetTicksNS();
+		CHECK(!s->pool && !s->binned);
+		unsigned                 n = draw_capacity(s);
+		vrx_indexed_arguments_t *a = vrx_graph_alloc(vrx_frame_encoder(&frame, 0), SAMPLE_BASE + MATERIALS, &(vrx_allocation_t){VRX_ALLOC_STORAGE, n, {0, 20, 4}});
+		CHECK(a);
+		for (unsigned j = 0; j < n; j++)
+			a[j] = (vrx_indexed_arguments_t){3, j + 1 == n ? s->count - j : 1, 0, 0, 0};
+		o->argument_ns = SDL_GetTicksNS() - before;
+	}
 	uint64_t packed = SDL_GetTicksNS();
 	if (s->binned) {
 		vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
 		for (unsigned j = 0; j < num_bins; j++) {
 			Draw d = bins[j];
 			if (s->controls.recording)
-				graph_draw(encoder, (Binding){d.mesh, d.material}, d.first, d.count, true);
+				graph_draw(encoder, (Binding){d.mesh, d.material}, d.first, d.count, true, 0);
 			else
 				encode(encoder, m, (Binding){d.mesh, d.material}, d.first, d.count, true);
 		}

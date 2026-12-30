@@ -36,6 +36,10 @@ size_t vrx_t2_op_size(uint32_t op)
 	case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET:
 	case VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET:
 		return sizeof(vrx_t2cmd_instance_index_offset_t);
+	case VRX_T2OP_DRAW_INDEXED_RUN:
+		return sizeof(vrx_t2cmd_run_t);
+	case VRX_T2OP_DRAW_INDEXED_INDIRECT:
+		return sizeof(vrx_t2cmd_indirect_t);
 	case VRX_T2OP_DRAW_INDEXED:
 	case VRX_T2OP_DRAW_ARRAY:
 		return sizeof(vrx_t2cmd_draw_t);

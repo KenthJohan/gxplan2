@@ -79,7 +79,7 @@ vrx_validated_frame_t *validated)
 	const vrx_device_t   *device   = &snapshot.device;
 	const vrx_bindings_t *bindings = backend->state->bindings;
 	sampler_state_t       samplers = {0};
-	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0, next_model = 0;
+	uint32_t              layout = 0, pipeline_id = 0, next_draw = 0, next_model = 0, next_indirect = 0;
 	const uint8_t        *matrix = NULL;
 	bool                  pass = false, pipeline = false, material = false, vertex = false, index = false;
 	bool                  stored[VRX_TRANSIENT_LIMIT + 1] = {0};
@@ -93,6 +93,7 @@ vrx_validated_frame_t *validated)
 	bool                    payload_table = false, index_table = false, instance_index_offset = false;
 	vrx_t2cmd_bind_buffer_t vertex_binding = {0}, index_binding = {0};
 	uint32_t                instance_index_base = 0;
+	vrx_buffer_handle_t     records_binding     = {0};
 	size_t                  cursor              = 0;
 	while (cursor < list->head) {
 		vrx_t2cmd_op_t op;
@@ -121,9 +122,12 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_COPY_BUFFER: {
 			vrx_t2cmd_copy_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
+			uint32_t first = operation;
 			if (copy != COPYING || !device_copy(&snapshot, cmd, &operation))
 				goto invalid;
 			result.buffers |= vrx_buffer_pin(cmd.source) | vrx_buffer_pin(cmd.destination.buffer);
+			if (vrx_buffer_pin(cmd.destination.buffer))
+				result.writes[cmd.destination.buffer.id & 255u] += operation - first;
 			copy = COPIED;
 			break;
 		}
@@ -137,7 +141,7 @@ vrx_validated_frame_t *validated)
 			memcpy(&cmd, data, sizeof(cmd));
 			if (pass || copy || next_upload != plan->used.count || operation == plan->operation_count ||
 			    plan->operations[operation].kind != VRX_WORK_COMPUTE ||
-			    !vrx_check_dispatch(&snapshot, &cmd, &plan->operations[operation].dispatch, &result.buffers))
+			    !vrx_check_dispatch(&snapshot, &cmd, &plan->operations[operation].dispatch, &result.buffers, result.writes))
 				goto invalid;
 			unsigned i = vrx_binding_slot(cmd.pipeline.id);
 			result.compute[i / 64] |= UINT64_C(1) << (i % 64);
@@ -297,14 +301,30 @@ vrx_validated_frame_t *validated)
 		case VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER: {
 			vrx_t2cmd_bind_storage_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
-			bool instances = op.op == VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER;
-			if (!pass || !pipeline || cmd.buffer.id != plan->buffers[VRX_FRAME_STORAGE].id ||
-			    cmd.slot != (uint32_t)instances)
+			bool     instances = op.op == VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER;
+			uint32_t slot      = cmd.buffer.id & 255u;
+			bool     frame     = cmd.buffer.id == plan->buffers[VRX_FRAME_STORAGE].id;
+			if (!pass || !pipeline || cmd.slot != (uint32_t)instances ||
+			    (!instances && !frame && (!cmd.buffer.id || slot >= VRX_BUFFER_SLOTS || cmd.buffer.id != plan->tables[slot].handle.id || snapshot.buffers[slot].handle.id != cmd.buffer.id)))
 				return "Invalid VRX storage buffer binding";
-			if (instances)
-				index_table = true;
-			else
+			if (instances) {
+				if (!payload_table || index_table)
+					goto invalid;
+				if (!frame) {
+					if (next_indirect >= plan->indirect_count || plan->indirect[next_indirect].draw != next_draw ||
+					    !cmd.buffer.id || cmd.buffer.id != plan->indirect[next_indirect].records.buffer.id)
+						return "Invalid VRX generated table binding";
+					++result.generated_bindings;
+				}
+				records_binding = cmd.buffer;
+				index_table     = true;
+			} else {
 				payload_table = true;
+				index_table   = false;
+				owner         = (vrx_owner_cache_t){.binding = cmd.buffer};
+				if (!frame)
+					result.buffers |= vrx_buffer_pin(cmd.buffer);
+			}
 			break;
 		}
 		case VRX_T2OP_PUSH_MODEL_MATRIX:
@@ -326,16 +346,60 @@ vrx_validated_frame_t *validated)
 			instance_index_base   = cmd.index;
 			break;
 		}
+		case VRX_T2OP_DRAW_INDEXED_RUN:
+		case VRX_T2OP_DRAW_INDEXED_INDIRECT:
 		case VRX_T2OP_DRAW_INDEXED:
 		case VRX_T2OP_DRAW_ARRAY: {
-			vrx_t2cmd_draw_t cmd;
-			memcpy(&cmd, data, sizeof(cmd));
-			if ((!!inputs.instances.id != (op.op == VRX_T2OP_DRAW_INDEXED)) || !pass || !pipeline || !material || !vertex ||
-			    (op.op == VRX_T2OP_DRAW_INDEXED ?
+			bool indexed  = op.op != VRX_T2OP_DRAW_ARRAY;
+			bool run      = op.op == VRX_T2OP_DRAW_INDEXED_RUN;
+			bool indirect = run || op.op == VRX_T2OP_DRAW_INDEXED_INDIRECT;
+			if (indirect != (next_indirect < plan->indirect_count && plan->indirect[next_indirect].draw == next_draw))
+				return "Invalid VRX draw strategy";
+			vrx_t2cmd_draw_t          cmd;
+			const vrx_buffer_slice_t *generated = NULL;
+			if (indirect) {
+				vrx_t2cmd_indirect_t fetch;
+				memcpy(&fetch, data, sizeof fetch);
+				const vrx_indirect_source_t *src  = &plan->indirect[next_indirect++];
+				vrx_buffer_slice_t           b    = src->arguments;
+				const vrx_capabilities_t    *caps = &backend->state->caps;
+				if (!caps->max_indirect_draws || b.buffer.id != fetch.buffer.id || !vrx_registry_indirect(&snapshot, b))
+					return "Invalid VRX indirect binding";
+				if (run) {
+					vrx_t2cmd_run_t list;
+					memcpy(&list, data, sizeof list);
+					if (!src->records.buffer.id || !src->mode || list.mode != src->mode || !list.capacity ||
+					    list.stride != sizeof(vrx_indexed_arguments_t) || list.count_offset != b.byte_offset ||
+					    fetch.offset != (uint64_t)b.byte_offset + 8 || b.byte_size != 8 + (uint64_t)list.capacity * list.stride)
+						return "Invalid VRX indirect run";
+					if (!caps->indirect_first_instance || (list.mode != VRX_INDIRECT_INDIVIDUAL && list.capacity > caps->max_indirect_draws) ||
+					    (list.mode == VRX_INDIRECT_COUNTED && !caps->indirect_count))
+						return "Unsupported VRX indirect run";
+				} else if (b.byte_offset != fetch.offset || b.byte_size != sizeof(vrx_indexed_arguments_t))
+					return "Invalid VRX single indirect binding";
+				result.buffers |= vrx_buffer_pin(b.buffer);
+				if (src->records.buffer.id) {
+					/* Device words are not readable yet. Validate the entire
+					 * authorized envelope and its guard, never a CPU mirror. */
+					if (next_draw >= plan->draw_count)
+						goto invalid;
+					generated = &src->records;
+					cmd       = (vrx_t2cmd_draw_t){op.op, plan->draws[next_draw].geometry.count, plan->draws[next_draw].instances};
+				} else {
+					vrx_indexed_arguments_t args;
+					memcpy(&args, plan->writers[VRX_FRAME_STORAGE] + (src->source - plan->source_base[VRX_FRAME_STORAGE]), sizeof args);
+					if (args.first_index || args.vertex_offset || args.first_instance)
+						return "Invalid VRX indirect address";
+					cmd = (vrx_t2cmd_draw_t){op.op, args.index_count, args.instance_count};
+				}
+			} else
+				memcpy(&cmd, data, sizeof(cmd));
+			if ((!!inputs.instances.id != (indexed)) || !pass || !pipeline || !material || !vertex ||
+			    (indexed ?
 			     (!index || !payload_table || !index_table || !instance_index_offset) :
 			     !matrix))
 				goto invalid;
-			vrx_t2cmd_bind_buffer_t binding = op.op == VRX_T2OP_DRAW_INDEXED ? index_binding : vertex_binding;
+			vrx_t2cmd_bind_buffer_t binding = indexed ? index_binding : vertex_binding;
 			if (!inherited(device, &samplers, samplers.count))
 				goto invalid;
 			samplers.next = samplers.count;
@@ -347,7 +411,7 @@ vrx_validated_frame_t *validated)
 					goto invalid;
 				const vrx_frozen_draw_t *expected = plan->draws + next_draw++;
 				vrx_geometry_t           actual   = {.vertices = vertex_binding.slice, .vertex_stride = vertex_binding.element_size, .count = cmd.count};
-				if (op.op == VRX_T2OP_DRAW_INDEXED) {
+				if (indexed) {
 					actual.indices      = index_binding.slice;
 					actual.index_format = index_binding.element_size;
 				}
@@ -361,8 +425,22 @@ vrx_validated_frame_t *validated)
 					++next_model;
 				}
 			}
-			if (op.op == VRX_T2OP_DRAW_INDEXED) {
-				/* Each indexed draw consumes its own compiler reservation.
+			if (generated) {
+				if (selection == plan->selection_count || local || records_binding.id != generated->buffer.id ||
+				    !vrx_registry_records(&snapshot, *generated) ||
+				    generated->byte_offset != (uint64_t)instance_index_base * sizeof(vrx_instance_record_t) ||
+				    generated->byte_size != (uint64_t)cmd.instance_count * sizeof(vrx_instance_record_t))
+					return "Invalid VRX generated index range";
+				const vrx_selection_t *input = plan->selections + selection++;
+				if (!vrx_resolve_owner(plan, inputs.instances, input->owner, &owner) ||
+				    input->first != owner.start || input->count != cmd.instance_count || input->count > (owner.end - owner.start) / inputs.instances.stride ||
+				    input->logical != (layout == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET))
+					return "Invalid VRX generated payload selection";
+				result.buffers |= vrx_buffer_pin(generated->buffer);
+			} else if (indexed) {
+				if (records_binding.id != plan->buffers[VRX_FRAME_STORAGE].id)
+					goto invalid;
+				/* Each CPU indexed draw consumes its own compiler reservation.
 				 * Storage offsets cannot address the independent CPU mapping. */
 				if (next_table == plan->used.count)
 					return "Missing VRX instance-index table";
@@ -401,7 +479,7 @@ vrx_validated_frame_t *validated)
 		}
 	}
 	if (pass || copy || passes != plan->render_count || selection != plan->selection_count ||
-	    next_draw != plan->draw_count || next_model != plan->model_count || operation != plan->operation_count ||
+	    next_indirect != plan->indirect_count || next_draw != plan->draw_count || next_model != plan->model_count || operation != plan->operation_count ||
 	    next_upload != plan->used.count || next_table != plan->used.count)
 		goto invalid;
 	result.renders = passes != 0;

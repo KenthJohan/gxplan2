@@ -12,6 +12,7 @@ typedef struct vrx_draw_input {
 	const vrx_version_id_t *samples;
 	vrx_packet_t           *packet;
 	uint32_t                vertex_stride;
+	uint32_t                generation;
 	vrx_buffer_handle_t     instance_buffer;
 	struct vrx_draw_input  *next;
 	vrx_material_views_t    material;

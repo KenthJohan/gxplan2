@@ -4,6 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
+from indirect import summary as indirect_summary
 from integrated import (NATIVE, RADEON, Checks, Trial, check_bindings, check_routes, placement,
                         report as integrated_report, transfers)
 from native import RTX, UNIQUE, UNKNOWN, VULKAN, breakdown, placement_status, report
@@ -176,6 +177,28 @@ class Comparison(unittest.TestCase):
 
     def test_backend_work(self) -> None:
         self.check_plan("vrx-6k4/core", [Trial(1, 10000, api, mode=0) for api in (0, 6)])
+
+    def test_indirect_audit(self) -> None:
+        log = gzip.decompress((DATA / "vrx-9/indirect/audit/audit.log.gz").read_bytes())
+        indirect_summary(log, "audit")
+        for field in (b"gpu_frame", b"indirect_calls", b"bytes", b"regions", b"native_draws"):
+            damaged = re.sub(rb"\b" + field + rb"=\d+", field + b"=0", log, count=1)
+            self.assertNotEqual(damaged, log)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                indirect_summary(damaged, "audit")
+        with self.assertRaisesRegex(ValueError, "image mismatch"):
+            indirect_summary(re.sub(rb"crc=\w+", b"crc=00000000", log, count=1), "audit")
+
+    def test_indirect_measurements(self) -> None:
+        log = gzip.decompress((DATA / "vrx-9/indirect/final/audit/audit.log.gz").read_bytes())
+        for field, replacement in ((b"replay_ns", b""), (b"validation_ns", b"validation_ns=0 "),
+                                   (b"peak_B", b""), (b"emit_ns", b"emit_ns=99999999999 "),
+                                   (b"replay_ns", b"replay_ns=99999999999 "),
+                                   (b"argument_ns", b"argument_ns=0 ")):
+            damaged = re.sub(rb"\b" + field + rb"=\d+ ", replacement, log, count=1)
+            self.assertNotEqual(damaged, log)
+            with self.subTest(field=field, replacement=replacement), self.assertRaises(ValueError):
+                indirect_summary(damaged, "audit")
 
     def test_graph_recorders(self) -> None:
         self.check_plan("vrx-85/graphs", [Trial(2, 10000, api, variant=path)

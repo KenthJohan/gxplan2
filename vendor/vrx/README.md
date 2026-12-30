@@ -232,7 +232,7 @@ A `vrx_buffer_desc_t` describes bytes, usage, memory class and an optional
 debug name (copied on creation). Lifetime is separate. Use
 `vrx_buffer_create` for persistent owned buffers. GPU memory supports vertex,
 index or graphics storage usage. Add `VRX_BUFFER_COMPUTE` for compute storage,
-or use it alone. Frame storage supports graphics and compute. Upload and readback memory use
+or use it alone. Add `VRX_BUFFER_INDIRECT` for command fetch. Frame storage supports graphics, indirect and compute. Upload and readback memory use
 copy-source and copy-destination usage respectively and cannot be drawn.
 `vrx_sdlgpu_backend_import_buffer` borrows an existing GPU buffer. Supply its true
 size and usage and retain it until every referencing submission completes.
@@ -341,7 +341,10 @@ keys alone cannot provide this lifetime. See the [experiment](../../docs/archite
 - **T1** contains typed packets in worker-local arenas. Each carries logical
   ordering information and binding indices alongside a copied draw payload.
   A pinned indexed packet stores instance owner, byte offset and length. Its unique frame
-  storage identity comes from the sealed generation.
+  storage identity comes from the sealed generation. Inside each sealed
+  arena direct indexed packets have the unique minimum size. The compiler
+  may use their fixed stride if the total bytes equal that minimum times
+  packet count. All ordering, owner and per-record checks still apply.
 - **T2** contains ordered executable copies, dispatches, pass boundaries, bindings,
   uniforms and draws. The backend validates this snapshot and owns swapchain
   acquisition, command submission, fences and slot reuse.
@@ -399,8 +402,10 @@ Shader behavior is a caller contract.
 Each access specifies a stage, role and read or write intent. Separate
 the old-version read from the new-version write for read-modify-write.
 A potential write establishes no valid bytes. A complete write guarantees
-the declared range. A compute prefix output guarantees two distinct
-32-bit words even on empty input. Count is min(requested, capacity).
+the declared range. A compute prefix output guarantees a count and a
+distinct overflow flag even on empty input. For an indexed prefix,
+initialize the entire command or command run including its guard.
+Count is min(requested, capacity).
 Overflow is one exactly when requested exceeds capacity and is an
 observable result. Declare a readback or export root for the flag.
 Only the first count records are valid. No reader may
@@ -517,8 +522,9 @@ Declare a buffer rule per typed input version. Use zero layout ID and
 the vertex stride or index width for geometry, and the pipeline layout
 for vertex-stage instance reads. Raw copy and compute buffers may omit the
 rule when their lengths are fixed. Use fragment-stage sampled reads for
-borrowed image subresources. Render storage writes, explicit scratch,
-indirect commands and bounded compute outputs remain analysis-only.
+borrowed image subresources. Render storage writes, explicit scratch
+and standalone count words remain analysis-only. Plans support indexed
+prefixes and GPU-counted runs as described under Compatible indexed runs.
 Copy and compute operands use word-aligned byte ranges. Export and readback
 roots for execution select produced versions.
 
@@ -735,7 +741,7 @@ includes order preserved through culled groups. An edge ending in dead
 work alone does not split a copy interval. Lowering consumes this temporary
 schedule before releasing the logical groups.
 
-A draw selects vertex, index, sampled and instance versions once. VRX
+A draw selects vertex, index, sampled, instance and optional argument versions once. VRX
 derives concrete reads from the recorded selections, pipeline layout and
 material views. The standalone logical API remains available for analysis.
 Generated tables belong to one compiled revision and cannot be graph inputs.
@@ -841,8 +847,8 @@ Set 2 binding 0 is a std140 block of two uvec4 values giving absolute
 offsets and lengths in 32-bit words in binding order. Access only those
 words. Each slice must be four-byte aligned, backed and within the useful
 producer ranges for frame storage. Imported buffers need the declared
-native usages. Bounded outputs, indirect execution, images and scratch
-remain analysis-only.
+native usages. For a bounded dispatch follow the indexed prefix contract below.
+Indirect dispatch, images and scratch remain analysis-only.
 
 Keep compute pipelines live until compilation pins them. The compiler
 freezes one sequence of render groups, dispatches and copy requests
@@ -1081,6 +1087,183 @@ These are tuning choices for
 the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Use the
 serial call if pool latency or contention makes those choices unsuitable.
 
+## CPU-generated indexed indirect draws
+
+A frame-local graph indexed draw can select one `vrx_indexed_arguments_t` in
+a named storage upload, or in a produced indirect buffer copied from that
+upload. Set `arguments` and the relative `argument_offset`. Reserve 20 bytes
+per command, aligned to four bytes. Declare GPU allocations and imports
+with `VRX_BUFFER_INDIRECT` for argument reads. Frame storage supports that
+role. Vulkan uses `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT` and SDL GPU uses
+`SDL_GPU_BUFFERUSAGE_INDIRECT`. CPU generation uses one indexed command per call.
+Check `max_indirect_draws` for availability. Zero rejects indirect commands
+before unmap and leaves direct submission available.
+Each indirect selection adds 40 bytes to the 64-byte indexed payload
+on x86-64. Budget these in the worker's `payload_bytes` before recording.
+
+Each physical draw consumes one complete record. The first two words
+equal the selected index and instance counts. First index, signed vertex
+offset and first instance are zero. Packed slices carry geometry offsets,
+and the same base uniform selects the per-view index records. Preserve
+shader-visible IDs. Set explicit runs, without batch permission. Splits,
+unproven CPU sources, indirect array draws and unaligned or unsupported
+ranges are rejected. Zero argument version and offset select direct replay.
+
+The expanded group requires `VRX_REQUIRE_INDIRECT` for each indirect
+read. The graph orders that exact 20-byte range against writes and later overwrites.
+Compilation freezes provenance independently of T2 operands. Submission
+checks the actual address and all five mapped words against the expected
+draw and its bindings before unmap, including on sealed retry. Copies
+must cover the entire record in one region directly from a named frame
+storage upload. The normal fence owns all actual buffers. No CPU readback
+is needed to submit. Explicit frames keep direct draws.
+
+## Compute-generated indexed draws
+
+An execution plan can declare one indexed command per bounded compute
+producer. Set the prefix's positive `index_count`, whole typed `instances`
+version, capacity and 16-byte stride. The `count` version holds one complete
+20-byte indexed argument. Its second word guards the records. The compute
+bindings after exactly one read input are the command, overflow word and index
+records in that order. Supply distinct writable buffers and fixed output
+sizes. Include overflow in every root choice. Bind the input, outputs and
+dispatch per frame. Use compute plus indirect usage for the command and
+compute plus graphics storage for the 16-byte aligned records.
+
+Declare whole indirect and guarded vertex storage reads of the corresponding
+command and records. Select that command at relative offset zero on a
+non-batchable draw of the whole named payload. Set `instance_range` to
+zero for that whole version. The selected index count
+must match. The capacity fits both the candidate range and device limit.
+The compiler freezes the bound ranges and payload selection. Submission
+checks these and the scheduled dispatch before unmap. Counts reported
+by compilation are upper bounds. One call still executes at zero visibility.
+
+As with other compute pipelines the application guarantees shader semantics.
+Write all five words and overflow on every invocation of the operation,
+including empty results. Keep slice-relative geometry and zero base values.
+Emit only the first min(visible, capacity) selections in required order with
+absolute payload offsets, logical sequence and local IDs or zero according
+to the pipeline, and a zero reserved word. Do not fetch the unused tail.
+Verify device contents after completion. No GPU words are mapped at submit.
+Keep allocations alive until the last reader or writer retires.
+
+### Compatible indexed runs
+
+One plan prefix may instead specify a positive `command_capacity` and an
+execution mode. A run is one ordered, indivisible packet with one pipeline,
+material, geometry binding, payload, record base and effect boundary. Never
+merge independent packets. `index_count` covers the **bound index slice**.
+Each tightly packed indexed command selects a subrange by first index and
+count with zero vertex offset. Use local indices into the bound vertex
+slice. Nonzero first instance selects the next contiguous record relative
+to the pushed base. Use SPIR-V InstanceIndex for that address and the
+record for application IDs. Do not rely on DrawIndex or a per-call reset.
+The producer guarantees these contents and stable order.
+
+| Output | Layout in uint32 words |
+|---|---|
+| count | Generated command count, valid record count, then five words per command slot |
+| overflow | Command overflow, instance overflow, independently observable |
+| records | As above, guarded by word one of count |
+
+Fully initialize both counts, all command slots and both flags on every
+update. Clamp each count independently to its declared capacity. Zero
+unused slots. Only reference records inside the initialized prefix.
+`VRX_INDIRECT_INDIVIDUAL` and `VRX_INDIRECT_FIXED` consume every slot,
+including empty commands and zero padding. `VRX_INDIRECT_COUNTED` consumes the compact
+prefix using word zero as a device count. The entire argument allocation
+is one indirect read including the count, so fetches share dependencies,
+validation and fence ownership. T2 and compiler statistics count one
+logical run. Native calls and executed commands are separate measures.
+
+Check `indirect_first_instance` for all runs, `max_indirect_draws` for
+group width and `indirect_count` for device counts. Owned Vulkan devices
+enable supported features. Borrowed native devices keep the single path
+because enabled features are unknown. SDL Vulkan uses a conservative
+65,535 command ceiling and may expand fixed calls internally. Borrowers
+must attest to first-instance support. SDL has no device count operation.
+Unsupported requests fail before replay. Applications can retain the
+original zero-base single path independently.
+
+The application chooses visibility, data residency and command generation
+before recording. Keep a single instanced draw for one contiguous selection
+where possible. A compact prefix with a zero tail can use fixed fetch to
+measure compaction separately from count consumption. The compiler preserves
+the chosen boundaries and mode. It has no scene occupancy threshold.
+The [strategy comparison](../../docs/benchmarks/integrated-9.md#selection-by-workload) and
+[producer dependencies](../../docs/architecture.md#visibility-producers-in-the-application)
+describe the experiments. Both scans are application shaders. Neither
+introduces an allocation or dispatch on the direct path.
+
+## Incremental GPU table updates
+
+Use `vrx_graph_update_table` on encoder zero of a dynamic graph. Reserve
+one physical table per outstanding revision. Initial data represents
+revision zero. Supply the entire current record array and the last
+modification revision of each record. Include transform-only changes.
+Use strictly increasing nonzero 64-bit revisions below UINT64_MAX.
+Recreate the allocation with a new occupancy map for removal and reuse.
+A table without initial data or with unknown contents needs a full rebuild.
+
+Only an allocation with no outstanding slot references can be patched.
+The registry associates submitted updates with that allocation and permits
+reuse only after all corresponding waits succeed. Skips, cancellation and
+failed validation never commit an edit. Partial submissions and independent
+writes invalidate history. Observable copies or one observable dispatch
+publish the entire change even if the view uses fewer records. Do not mix
+other writes into an update. Discard a failed recording.
+
+A page is a consecutive record range starting at a multiple of the page
+size. Merge adjacent dirty pages. Size one produces exact runs. A supplied
+scatter pipeline instead consumes one packed storage input of uint32 slot
+then record words, one in-place table output and 64 lanes per group.
+Guard by input word count. Slots occur once each. The caller owns shader
+semantics. No change emits only an import. No path requires a persistent
+CPU graph or allocates worker scratch.
+
+## Resident GPU tables
+
+A table is a persistent storage allocation with one immutable application
+layout and one copied uint32 occupant generation per record. Zero denotes a
+vacancy. Use separate tables for independent revisions. Geometry records
+select packed vertex and index ranges, materials select pipeline and sampled
+bindings, objects name geometry, material and transform occupants, and
+transforms can be column-major mat4 values. Applications choose layout IDs
+and strides. References are slots and generations within a table. Geometry
+still uses vertex and index bindings and materials use native registrations.
+
+One portable layout convention for packed scenes follows. Fields are
+32-bit words. Store keys as slot followed by generation. Readers must
+resolve keys against the same published revision before issuing work.
+
+| Table | Stride | Fields in order |
+|---|---:|---|
+| Geometry | 16 | First vertex, vertex count, first index, index count |
+| Material | 16 | Pipeline key, material binding key |
+| Object | 32 | Geometry key, material key, transform key, flags, zero |
+| Transform | 64 | Four columns of four floats |
+
+
+Create with `vrx_renderer_table` between frames. Initial data covers every
+record. With no data, produce all selected bytes before reading. Name the
+allocation with `vrx_graph_table` as initialized or produced. Use
+`vrx_graph_replace` for subsequent versions. Each indexed selection from
+that table supplies a nonzero `generation` shared by the selected run.
+Split runs at changes of occupant generation. A different occupant requires
+a new generation and publication. Releasing the buffer retires its metadata
+and device allocation together after the last submission fence. CPU
+element descriptions are independent and optional.
+
+The join verifies occupant generations and the pipeline layout even for
+dead draws. Slot 0 addresses the selected payload allocation from byte
+zero. Slot 1 addresses the per-view ordered records in frame storage.
+Batches require identical payload backing. Submission compares the actual
+payload binding and each offset with the frozen typed selection before
+unmapping. Frame allocations keep their original reservation proofs.
+Cancellation drops pins, sealed retries keep them, and a skipped graph
+publishes no writes.
+
 ## Draw contract
 
 Both draw payloads carry a `vrx_geometry_t` by value. Each buffer slice
@@ -1092,13 +1275,14 @@ For array draws leave the index slice and format zero and provide at least
 vertex and `count` aligned indices of format `VRX_INDEX_U16` or
 `VRX_INDEX_U32`. The caller must match the pipeline stride and ensure
 index values address complete vertices within the slice. Replay binds the
-index slice and uses first index zero. The benchmark also tests binding
-at zero and passing the slice offset in whole elements as the first index.
-First vertex, base vertex and first instance are zero. Vertex IDs are
-relative to the bound vertex slice. Index values are local to it. No current flag permits a base vertex,
-first vertex or first instance that changes shader-visible IDs. The batching
+index slice. First vertex and base vertex are zero. Index values and
+vertex IDs are local to the bound vertex slice. Direct and single-command
+draws use first index and first instance zero. Only compatible indexed
+runs may select subranges using first index and first instance. Their
+shaders must preserve application IDs across the entire run. The batching
 permission below covers record-preserving splits and combinations only.
-Counts and instance counts must be positive. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
+Recorded counts and capacities must be positive. Generated instance
+counts and device draw counts may be zero. Unused run slots are all zero. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
 
 Set `instances` to a buffer slice within one current instance reservation.
 Copy its one-based `instance_owner` unchanged even for a subrange.
@@ -1138,12 +1322,18 @@ shader interpretation. VRX compares all three fields independently of
 logical ID flags. Stride is positive and preserves alignment. Record
 boundaries are relative to the reservation origin, including when the slot
 base is not divisible by the stride. Initialize every selected record.
-Submission checks each actual byte address against the original owner
-and bound pipeline while the writer mapping is still live.
+For CPU records submission checks each actual byte address against
+the original owner and bound pipeline while the writer mapping is live.
+For generated records submission checks the payload and full permitted
+ranges. Only the producer can guarantee the addresses written on device.
+
+One cached range proof covers one owner, pipeline and effective payload
+binding. A new binding invalidates the proof even if the offset stays the
+same. Every record still needs a complete, aligned, selected address.
 
 Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
-slot 0. Indexed shaders bind frame storage in vertex slots 0 (application payloads) and 1
+slot 0. Indexed shaders bind storage in vertex slots 0 (frame or resident application payloads) and 1
 (instance records). Vertex uniform 0 supplies the uint32 base record. Fetch
 record `base + gl_InstanceIndex`. Each record has four uint32 words.
 
@@ -1153,7 +1343,9 @@ record `base + gl_InstanceIndex`. Each record has four uint32 words.
 | `VRX_GCMD_INDEXED_LOGICAL_IDS` | Absolute payload byte offset, logical sequence, instance within input, zero |
 
 Use a pipeline that consumes the declared layout. The logical ID layout
-preserves the original zero-based local ID even across splits. Sequence IDs
+preserves the original zero-based local ID even across splits. In a
+generated run the logical input is the ordered stream. Its local IDs
+can continue across command boundaries. Sequence IDs
 are unique within a phase. Set `VRX_GCMD_INDEXED_BATCHABLE` only when the
 shader uses the hardware instance ID solely to address records and combining
 or splitting preserves all observable behavior. Shaders that observe the raw
@@ -1397,6 +1589,16 @@ Encoder calls copy the typed payload and fail on exhaustion, invalid
 metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
+
+The GPU suite also checks resident tables against frame repacking, swaps
+pinned payload bindings, and exercises failed waits and skipped writes.
+The [indirect cases](tests/support/table_images.h) compare uploaded and
+copied arguments, logical IDs, direct and indirect commands, and full
+images. They check rejection while mapped and read back a later overwrite.
+The [visibility cases](tests/support/visibility_images.h) run two frusta
+through one plan with distinct or overwritten outputs. They compare
+stable IDs, every defined output word and full images against CPU controls,
+including empty draws and overflow through all three frame slots.
 
 Run `bash vendor/vrx/tests/run.sh --windows` to compare complete presented
 images on SDL GPU and Vulkan in both compile modes. The [window test](tests/windows.c)

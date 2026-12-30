@@ -18,7 +18,19 @@ static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 #error The timestamp test requires assertions
 #endif
 
-#ifdef VRX_BENCH_SPLIT
+#if defined(VRX_BENCH_RUNS) && !defined(VRX_BENCH_NO_DRAW_COUNTER)
+#define VRX_BENCH_RUN_STAGES
+#ifdef VRX_BENCH_SWEEP
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 15 };
+#else
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 6 };
+#endif
+#elif defined(VRX_BENCH_VISIBILITY)
+enum { MAX_RECORDINGS = 4096,
+	QUERIES           = 4 };
+#elif defined(VRX_BENCH_SPLIT)
 enum { MAX_RECORDINGS = 4096,
 	QUERIES           = 3 };
 #elif defined(VRX_BENCH_STAGING)
@@ -80,6 +92,29 @@ uint32_t first, int32_t base, uint32_t instance_base)
 static PFN_vkCmdDrawIndexed next_draw;
 static uint32_t             draws[MAX_RECORDINGS];
 static uint64_t             instances[MAX_RECORDINGS];
+
+static PFN_vkCmdDrawIndexedIndirect next_indirect;
+static uint32_t                     indirect_calls[MAX_RECORDINGS];
+#ifdef VRX_BENCH_RUN_STAGES
+static uint32_t        counted_calls[MAX_RECORDINGS];
+static void VKAPI_CALL draw_counted(VkCommandBuffer cmd, VkBuffer args, VkDeviceSize offset, VkBuffer counter, VkDeviceSize start, uint32_t capacity, uint32_t stride)
+{
+	assert(cmd == active && args == counter && start + 8 == offset && !(start % 4) && capacity && stride == 20);
+	++indirect_calls[recordings];
+	++counted_calls[recordings];
+	// The device word is unavailable here. Count the submitted upper bound.
+	draws[recordings] += capacity;
+	DEVICE_FN(CmdDrawIndexedIndirectCount)
+	(cmd, args, offset, counter, start, capacity, stride);
+}
+#endif
+static void VKAPI_CALL draw_indirect(VkCommandBuffer cmd, VkBuffer args, VkDeviceSize offset, uint32_t count, uint32_t stride)
+{
+	assert(cmd == active && !(offset % 4) && count && (count == 1 || stride == 20));
+	++indirect_calls[recordings];
+	draws[recordings] += count;
+	next_indirect(cmd, args, offset, count, stride);
+}
 
 static void VKAPI_CALL draw_indexed(VkCommandBuffer cmd, uint32_t indices, uint32_t count,
 uint32_t first, int32_t base, uint32_t instance_base)
@@ -181,7 +216,8 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 		return result;
 	device = *out;
 #if defined(VRX_BENCH_SCALING) && !defined(VRX_BENCH_NO_DRAW_COUNTER)
-	next_draw = DEVICE_FN(CmdDrawIndexed);
+	next_draw     = DEVICE_FN(CmdDrawIndexed);
+	next_indirect = DEVICE_FN(CmdDrawIndexedIndirect);
 	assert(next_draw);
 #endif
 	VkPhysicalDeviceProperties props;
@@ -218,6 +254,18 @@ const VkAllocationCallbacks *allocator, VkDevice *out)
 	omit_effect = getenv("VRX_OMIT_EFFECT") != NULL;
 #endif
 	printf("timestamp_device=%s\n", props.deviceName);
+#ifdef VRX_BENCH_RUNS
+	const VkPhysicalDeviceFeatures *enabled = info->pEnabledFeatures;
+	bool                            count   = false;
+	for (const VkBaseInStructure *p = info->pNext; p; p = p->pNext) {
+		if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
+			enabled = &((const VkPhysicalDeviceFeatures2 *)p)->features;
+		if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
+			count = ((const VkPhysicalDeviceVulkan12Features *)p)->drawIndirectCount;
+	}
+	assert(enabled);
+	printf("vendor=%u device=%u driver=%u limit=%u multi=%u first=%u count=%u\n", props.vendorID, props.deviceID, props.driverVersion, props.limits.maxDrawIndirectCount, enabled->multiDrawIndirect, enabled->drawIndirectFirstInstance, count);
+#endif
 	return VK_SUCCESS;
 }
 
@@ -349,6 +397,43 @@ static void copy_stamp(VkCommandBuffer cmd, unsigned offset)
 }
 #endif
 
+#ifdef VRX_BENCH_VISIBILITY
+static unsigned dispatches[MAX_RECORDINGS];
+
+static void VKAPI_CALL visibility_dispatch(VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t z)
+{
+	assert(cmd == active && !rendered[recordings]);
+#if defined(VRX_BENCH_SWEEP) && defined(VRX_BENCH_RUN_STAGES)
+	unsigned index = dispatches[recordings]++;
+	assert(index < 6 && x && y == 1 && z == 1);
+	unsigned first = recordings * QUERIES + 3 + 2 * index;
+	DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first);
+	DEVICE_FN(CmdDispatch)
+	(cmd, x, y, z);
+	DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, first + 1);
+#else
+	if (!dispatches[recordings]++) {
+		DEVICE_FN(CmdWriteTimestamp)
+		(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 3);
+	}
+#ifdef VRX_BENCH_RUN_STAGES
+	if (dispatches[recordings] == 3)
+		DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 4);
+#endif
+	DEVICE_FN(CmdDispatch)
+	(cmd, x, y, z);
+#ifdef VRX_BENCH_RUN_STAGES
+	if (dispatches[recordings] == 4)
+		DEVICE_FN(CmdWriteTimestamp)
+	(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, recordings * QUERIES + 5);
+#endif
+#endif
+}
+#endif
+
 static void mark_render(VkCommandBuffer cmd)
 {
 	assert(cmd == active);
@@ -459,6 +544,31 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		uint64_t before    = (uint64_t)(((middle - ticks[0]) & mask) * ns_per_tick);
 		uint64_t render_ns = (uint64_t)(((ticks[1] - middle) & mask) * ns_per_tick);
 		printf(" pre_ns=%" PRIu64 " render_ns=%" PRIu64, before, render_ns);
+#ifdef VRX_BENCH_VISIBILITY
+		uint64_t start = middle;
+		if (dispatches[i])
+			assert(DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 3, 1, sizeof(start), &start, sizeof(start), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+#ifdef VRX_BENCH_RUN_STAGES
+		if (dispatches[i]) {
+#ifdef VRX_BENCH_SWEEP
+			uint64_t stamps[12];
+			unsigned count = dispatches[i] * 2;
+			assert(count <= 12 && DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 3, count, sizeof stamps, stamps, sizeof *stamps, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+			uint64_t sync = 0;
+			for (unsigned j = 0; j < count; j += 2) {
+				printf(" dispatch%u_ns=%" PRIu64, j / 2, (uint64_t)(((stamps[j + 1] - stamps[j]) & mask) * ns_per_tick));
+				sync += ((j + 2 == count ? middle : stamps[j + 2]) - stamps[j + 1]) & mask;
+			}
+			printf(" sync_ns=%" PRIu64 " counted_calls=%u", (uint64_t)(sync * ns_per_tick), counted_calls[i]);
+#else
+			uint64_t split[2];
+			assert(dispatches[i] == 4 && DEVICE_FN(GetQueryPoolResults)(device, pool, i * QUERIES + 4, 2, sizeof split, split, sizeof(*split), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS);
+			printf(" classify_ns=%" PRIu64 " scatter_ns=%" PRIu64 " sync_ns=%" PRIu64 " counted_calls=%u", (uint64_t)(((split[0] - start) & mask) * ns_per_tick), (uint64_t)(((split[1] - split[0]) & mask) * ns_per_tick), (uint64_t)(((middle - split[1]) & mask) * ns_per_tick), counted_calls[i]);
+#endif
+		}
+#endif
+		printf(" generation_ns=%" PRIu64 " dispatches=%u", (uint64_t)(((middle - start) & mask) * ns_per_tick), dispatches[i]);
+#endif
 #endif
 #ifdef VRX_BENCH_STAGING
 		printf(" gpu_copy_ns=%" PRIu64, copy_ns);
@@ -484,6 +594,8 @@ static void VKAPI_CALL destroy(VkDevice dev, const VkAllocationCallbacks *alloca
 		printf(" passes=%u", rendered[i]);
 #endif
 #ifndef VRX_BENCH_NO_DRAW_COUNTER
+		if (indirect_calls[i])
+			printf(" indirect_calls=%u", indirect_calls[i]);
 		printf(" native_draws=%u native_instances=%" PRIu64 " end_interval_ns=%" PRIu64, draws[i], instances[i], interval);
 #else
 		printf(" end_interval_ns=%" PRIu64, interval);
@@ -520,6 +632,9 @@ static PFN_vkVoidFunction intercept(const char *name)
 #endif
 	HOOK(BeginCommandBuffer, begin);
 	HOOK(CmdCopyBuffer, copy_buffer);
+#ifdef VRX_BENCH_VISIBILITY
+	HOOK(CmdDispatch, visibility_dispatch);
+#endif
 	HOOK(CmdBeginRenderPass, render);
 	HOOK(CmdBeginRendering, dynamic_render);
 #ifdef VRX_BENCH_EFFECT
@@ -528,6 +643,10 @@ static PFN_vkVoidFunction intercept(const char *name)
 #ifdef VRX_BENCH_SCALING
 #ifndef VRX_BENCH_NO_DRAW_COUNTER
 	HOOK(CmdDrawIndexed, draw_indexed);
+	HOOK(CmdDrawIndexedIndirect, draw_indirect);
+#ifdef VRX_BENCH_RUN_STAGES
+	HOOK(CmdDrawIndexedIndirectCount, draw_counted);
+#endif
 #endif
 #ifdef VRX_BENCH_AUDIT
 #ifdef EXTERNAL_AUDIT

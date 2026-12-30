@@ -274,6 +274,13 @@ to each destination. Before unmapping, validation compares T2 with these
 declarations and checks draw and instance boundaries per pass. Additional
 windows use the same frozen draw and matrix checks as graph groups.
 
+An arena is a concatenation of typed packets with no gaps. A direct
+indexed packet uses 80 bytes. Arrays and indexed packets with argument
+extensions are larger. The sealed byte count and packet count therefore
+prove a direct indexed stride without a new worker flag. All other
+arenas advance by decoded payload and extension size. Either traversal
+publishes the same packet references and runs the same validation.
+
 The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution) defines depth, state and effect semantics.
 
 ```mermaid
@@ -287,8 +294,10 @@ flowchart TD
     Join --> Seal[Seal reservations and snapshot resources and device limits]
     Seal -->|Owned plan slots| Bind[Match active sizes to disjoint storage in this frame slot]
     Bind --> Resolve
+    Seal -->|Pinned GPU tables| Occupants[Verify occupant generations and freeze typed payload owners]
+    Occupants --> Resolve
     Seal -->|Graphs without owned slots| Resolve[Resolve unique names, layouts and slices with fresh or retained indices]
-    Resolve --> Gather[Gather packet references in worker order]
+    Resolve --> Gather[Gather in worker order using each arena’s proven or variable stride]
     Seal -->|Explicit| Gather
     Gather --> Validate[Validate contiguous arena slices concurrently or inline]
     Validate --> Reduce[Join and compare shared geometry proofs]
@@ -331,9 +340,11 @@ flowchart TD
     Batch -->|Otherwise| Full[Check compatibility and plan individual or split draws]
     Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     Full --> JoinPlans
-    JoinPlans --> Allocate[Reserve one aligned suffix and assign ordered table requests]
+    JoinPlans --> Allocate[Reserve a CPU suffix only for host-generated tables]
     Allocate --> Snapshot[Save indexed selections, emitted geometry, array matrices and group counts]
-    Snapshot --> Instances[Gather into disjoint table ranges]
+    Snapshot -->|CPU| Instances[Gather into disjoint table ranges]
+    Snapshot -->|GPU| Command[Freeze argument and record ranges with the execution mode]
+    Command --> Copies
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
     PolicyT2 -->|Small| Inline[Encode once with checked growth]
@@ -362,7 +373,7 @@ flowchart TD
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
-| `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per indexed draw and fill disjoint records |
+| `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per CPU table and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
 | `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
@@ -374,8 +385,9 @@ flowchart TD
 ```text
 Worker arena, repeated per draw
   16 B header   sequence:u32 depth:u32 group:u16 pipeline:u16 material:u16 tag:u8 flags:u8
-  payload       indexed:64 B or array:120 B
+  payload       indexed:64 B with optional 40 B argument selection, or array:120 B
   indexed       geometry:48 B | offset, bytes, count:u32 | owner:30 bits + flags:2 bits
+  arguments     version:u64 | argument slice | CPU offsets or generated records slice
 Compiler reference on x86-64
   16 B          packet pointer | state:u32 and sequence:u32 packed into a u64
                 live key for state/depth, interval end and state proof in idle scratch
@@ -383,10 +395,19 @@ Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
   56 B per emitted graph draw   geometry | instance count | pipeline | material
+  40 B per indirect draw        argument and record slices | CPU source offset or run mode | draw ordinal
   64 B per graph array draw     model matrix in emitted array order
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
 ```
+
+**Resident payloads.** The upper half of the 30-bit owner space identifies
+[resident GPU tables](../vendor/vrx/README.md#resident-gpu-tables) in the
+pinned registry snapshot. The lower half addresses the original frame
+reservations. The compiler checks payload identity in global and local
+batch proofs. Each submission keeps the selected allocation alive.
+Vulkan caches CPU table pairs by payload within a fenced slot. Each GPU
+record binding gets an independent descriptor pair. SDL binds the two allocations independently.
 
 **Scheduling.** After the producer join, seal packets and reservations. Check
 references in arena order against a pinned snapshot. [Graph compilation](../vendor/vrx/README.md#graph-compilation)
@@ -461,7 +482,7 @@ flowchart TD
     Writers --> Mode{Upload policy}
     Mode -->|Reference or shared source| Original[Keep reservation order]
     Mode -->|Optimized with partitions| Group[Stable producer order by buffer then generated tables]
-    Original --> Freeze[Freeze upload log, operations, draw selections and revision]
+    Original --> Freeze[Freeze upload log, operations, draw selections, indirect sources and revision]
     Group --> Freeze
     Freeze -->|Reference| Separate[One copy per request]
     Freeze -->|Optimized| Merge[Join contiguous producer ranges including initialized tails]
@@ -472,7 +493,7 @@ flowchart TD
     Device --> T2
     Plan --> T2[Emit upload prefix then ordered copies, dispatches and renders]
     T2 --> Check[Validate commands, stored references and complete inputs at group ends]
-    Inputs -->|Independent selections and group boundaries| Check
+    Inputs -->|Independent selections, argument words and group boundaries| Check
     Freeze -->|Exact required coverage| Check
     Check -->|Valid| Unmap[End writer access and acquire a target only for frame color]
     Unmap -->|Prefix| Resolve[Resolve each upload by physical source]
@@ -495,7 +516,7 @@ flowchart TD
 | `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads and the live schedule, merge within intervals and emit T2 |
 | `backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |
 | `backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
-| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfers with vertex, index and shader reads |
+| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfers with vertex, index, indirect and shader reads |
 | `resources/compute.c`, `backend/compute.c`, `backend/vulkan/compute.c` | Check and pin dispatch operands, register compute pipelines, validate commands and record Vulkan descriptors and queue barriers |
 
 The public backends use one transfer buffer per slot and one slot partition in each vertex, index and storage buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
@@ -542,10 +563,72 @@ the wrong transform.
 [Compute checks](../vendor/vrx/README.md#compute-and-synchronization)
 cover pipeline generation, group counts and storage slices.
 
+For [CPU-generated indirect draws](../vendor/vrx/README.md#cpu-generated-indexed-indirect-draws)
+an indexed packet carries an optional argument range. The graph records
+an indirect read and orders it between producing and replacing writes.
+The join resolves all workers' copies before resolving draw arguments.
+The expanded group requires indirect fetch. The compiler freezes the CPU
+source offset, destination slice and physical ordinal of each indirect draw.
+Submission verifies T2's effective address and reconstructs the draw from
+mapped words, including when a device copy separates source and output.
+An indirect command cannot be silently merged, split or replaced by a
+direct draw. Native replay consumes the validated buffer and offset.
+
+For [GPU-generated draws](../vendor/vrx/README.md#compute-generated-indexed-draws)
+the plan pairs the indirect command with its bounded record stream.
+The vertex shader consumes only the prefix selected by the instance count.
+Both reads constrain later writes. The compiler snapshots the candidate
+selection and generated bindings independently of the emitted commands.
+The device determines the actual count.
+
+For a [compatible run](../vendor/vrx/README.md#compatible-indexed-runs)
+the same read covers the count pair and the full command allocation.
+The application packs geometry, declares one ordered stream and chooses
+its execution mode from enabled features. Neither the compiler nor replay
+searches arbitrary draws for compatible state. Relative first index selects
+the mesh and first instance addresses a contiguous segment of the shared
+record stream. Logical IDs come from that stream. T2 holds a 32-byte run
+instead of a 16-byte single fetch. Submission checks the frozen range,
+mode, both offsets, packed stride and maximum width before replay.
+Application shaders own the device contents. The same allocation pin and
+indirect stage protect the header and every argument through overwrite
+and retirement. No host count or per-frame readback drives execution.
+
+#### Visibility producers in the application
+
+The [measured producers](benchmarks/integrated-9.md#prefix-scaling)
+use the existing plan contract. Each view has its own versions. Only the
+block-total range gets a successor version in the hierarchical case.
+The map below shows data dependencies for one view. Render groups retain
+their declared order and attachment effects even when no object passes.
+
+```mermaid
+flowchart LR
+    U[Full payload and camera] --> C[Classify and rank within blocks]
+    C -->|Local ranks| S[Stable scatter]
+    C -->|Original block sums| S
+    C -->|Hierarchical alternative| H[Scan block totals in place]
+    H -->|Previous inclusive prefix| S
+    S -->|Arguments and counts| I[Indirect fetch]
+    S -->|Record prefix| V[Vertex reads]
+    U --> V
+    I --> D[Ordered draw]
+    V --> D
+    D --> R[Safe overwrite or fence retirement]
+    S -->|Both overflow flags| A[Post-completion audit]
+```
+
+The producer selects the scan and command layout. A run ends at a state
+or effect boundary. Compiler scheduling, independent validation and
+backend synchronization apply to either producer. Direct paths require
+no scan work, storage or runtime strategy selection.
+
 SDL records separate copy, compute and render passes without destination
-cycling. Vulkan orders transfers, shader writes and subsequent readers
-with queue barriers. Both use a single queue. Cross-queue overlap and
-native indirect draws remain future work.
+cycling. Vulkan makes transfer writes visible to indirect command reads
+at the draw-indirect stage. A later transfer waits for prior indirect
+fetches. Compute barriers already include that stage. Both backends use
+a single queue. Cross-queue overlap and
+asynchronous compute queues remain future work.
 
 ## Current renderer ownership
 
@@ -684,7 +767,7 @@ stateDiagram-v2
     Validated --> Available : Culled graph or hard failure before submission
     Validated --> InFlight : Fence successful or partial replay and retain pins
     Validated --> InFlight : Fence empty submission and drop all skipped work pins
-    InFlight --> Available : Wait for fence and retire references
+    InFlight --> Available : Wait for fence and retire references including table readers
     Validated --> Blocked : No completion token after submission
     Blocked --> [*] : Finalize after device idle
 ```
@@ -717,6 +800,16 @@ stateDiagram-v2
 ```
 
 The validator collects both copy endpoints, compute pipeline and buffer bindings, and actual graphics bindings from T2. Naming resident operands pins the buffers. Compilation checks the selected copy and compute ranges and pins compute pipelines. Only validated live bindings move to the submission fence. A culled graph releases all recording pins without target acquisition or slot rotation. The slot becomes reusable at **Detached**. Sealing and recompiling leave frame pins intact. The external owner keeps imported storage alive through completion. The [frame partitions](#current-upload-path) remain registry-owned across submissions. Dynamic slices expire with their recording generation. See [resource identity and ownership](../vendor/vrx/README.md#resource-identity-and-ownership).
+
+The [incremental update path](../vendor/vrx/README.md#incremental-gpu-table-updates)
+uses the same lifecycle for each destination. Encoder zero packs changed
+pages or scatter records without a worker-side run list. The registry
+associates the proposed revision with the recording. Only complete submission
+of all declared writes preserves that revision. The next update needs an
+exclusive allocation after retirement. Other writes invalidate the baseline.
+The graph orders partial writes by address before projecting gaps. Only
+guaranteed writes of a sole child can exclude the inherited reads that
+were projected through that child.
 
 ## Dependency and header rules
 

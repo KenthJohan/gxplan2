@@ -143,6 +143,103 @@ bool vrx_graph_buffer(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_slice_t s
 	return resident(active(e), id, slice, origin, (vrx_allocation_t){VRX_ALLOC_STORAGE, slice.byte_size, {0, 1, 1}});
 }
 
+bool vrx_graph_table(vrx_encoder_t e, vrx_version_id_t id, vrx_buffer_handle_t table, vrx_origin_t origin)
+{
+	vrx_worker_t              *w = active(e);
+	const vrx_table_binding_t *t = w ? vrx_registry_table(w->owner->resources, table, false) : NULL;
+	if (!t)
+		return reject_input("invalid resident table", id);
+	return resident(w, id, (vrx_buffer_slice_t){table, 0, t->layout.stride * t->count}, origin,
+	(vrx_allocation_t){VRX_ALLOC_INSTANCE, t->count, t->layout});
+}
+
+/* Count and pack with the same page predicate. No dirty list or
+ * per-page storage on the recording worker. */
+static uint32_t dirty_page(const vrx_table_update_t *u, uint64_t baseline, uint32_t first, bool *dirty)
+{
+	uint32_t n = u->count - first;
+	if (n > u->page)
+		n = u->page;
+	*dirty = baseline == UINT64_MAX;
+	for (uint32_t i = first; i < first + n; ++i) {
+		if (u->edited[i] > u->revision)
+			return 0;
+		*dirty |= u->edited[i] > baseline;
+	}
+	return n;
+}
+
+bool vrx_graph_update_table(vrx_encoder_t e, const vrx_table_update_t *u)
+{
+	vrx_worker_t *w = declaration(e);
+	if (!w || w != w->owner->workers || !u || !u->page || !u->first || !u->output || !u->records || !u->edited ||
+	    !u->revision || u->revision == UINT64_MAX || (u->scatter.id && u->page != 1))
+		return reject_input("invalid table update", 0);
+	vrx_resources_t           *r = w->owner->resources;
+	const vrx_table_binding_t *t = vrx_registry_table(r, u->table, false);
+	uint64_t                   baseline;
+	if (!t || t->count != u->count || !vrx_registry_baseline(r, u->table, &baseline) ||
+	    (baseline != UINT64_MAX && baseline >= u->revision))
+		return reject_input("busy or stale table update", u->output);
+	uint32_t count = 0, runs = 0;
+	bool     previous = false;
+	for (uint32_t i = 0; i < u->count;) {
+		bool     dirty;
+		uint32_t n = dirty_page(u, baseline, i, &dirty);
+		if (!n)
+			return reject_input("future table edit", u->output);
+		runs += dirty && !previous;
+		count += dirty ? n : 0;
+		previous = dirty;
+		i += n;
+	}
+	if (!count)
+		return vrx_graph_table(e, u->output, u->table, VRX_IMPORTED_INITIALIZED);
+	bool     full   = count == u->count;
+	uint32_t stride = t->layout.stride, packed = stride + (u->scatter.id ? 4u : 0u);
+	if (packed < stride || (!u->scatter.id && runs - 1 > UINT32_MAX - u->first))
+		return reject_input("table update overflow", u->output);
+	if (full ? !vrx_graph_table(e, u->output, u->table, VRX_PRODUCED) :
+	           (!vrx_graph_table(e, u->prior, u->table, VRX_IMPORTED_INITIALIZED) || !vrx_graph_replace(e, u->output, u->prior)))
+		return false;
+	uint8_t *dst = vrx_graph_alloc(e, u->staging, &(vrx_allocation_t){VRX_ALLOC_STORAGE, count, {0, packed, 4}});
+	if (!dst)
+		return false;
+	uint32_t start = 0, offset = 0, written = 0;
+	for (uint32_t i = 0; i < u->count;) {
+		bool     dirty;
+		uint32_t n = dirty_page(u, baseline, i, &dirty);
+		if (dirty) {
+			if (u->scatter.id) {
+				memcpy(dst, &i, 4);
+				memcpy(dst + 4, (const uint8_t *)u->records + i * stride, stride);
+				dst += packed;
+			}
+			i += n;
+			if (i < u->count)
+				continue;
+		}
+		if (!u->scatter.id && i > start) {
+			uint32_t bytes = (i - start) * stride;
+			memcpy(dst + offset, (const uint8_t *)u->records + start * stride, bytes);
+			if (!vrx_graph_copy(e, &(vrx_graph_copy_t){.id = u->first + written, .source = u->staging, .destination = u->output, .read = {offset, bytes}, .write = {start * stride, bytes}, .observable = true}))
+				return false;
+			offset += bytes;
+			++written;
+		}
+		if (!dirty)
+			i += n;
+		start = i;
+	}
+	if (u->scatter.id) {
+		if (!vrx_graph_dispatch(e, &(vrx_graph_dispatch_t){.id = u->first, .pipeline = u->scatter, .groups = {(count + 63) / 64, 1, 1}, .reads = {u->staging}, .writes = {u->output}, .prior = {full ? 0 : u->prior}, .observable = true}))
+			return false;
+		written = 1;
+	}
+	vrx_registry_update(r, u->table, u->revision, written);
+	return true;
+}
+
 bool vrx_graph_vertices(vrx_encoder_t e, vrx_version_id_t id, const vrx_vertex_range_t *v)
 {
 	if (!v || !v->stride || !v->count || v->count > UINT32_MAX / v->stride)
@@ -303,14 +400,16 @@ bool vrx_plan_dispatch(vrx_encoder_t e, vrx_work_id_t id, vrx_dispatch_t dispatc
 	return true;
 }
 
-static vrx_draw_input_t *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_graph_bindings_t *b, const vrx_graph_color_t *c, vrx_work_id_t work)
+static vrx_draw_input_t *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_graph_bindings_t *b, const vrx_graph_color_t *c, vrx_work_id_t work, bool indirect)
 {
 	vrx_worker_t *w = active(e);
 	if (!w)
 		return NULL;
-	vrx_recording_t *r     = w->owner;
-	size_t           n     = tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t);
-	size_t           bytes = (size_t)b->sample_count * sizeof(*b->samples);
+	vrx_recording_t *r = w->owner;
+	size_t           n = tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t);
+	if (indirect)
+		n += sizeof(vrx_argument_input_t);
+	size_t bytes = (size_t)b->sample_count * sizeof(*b->samples);
 	if (!work || (b->flags & ~(VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE)) || (bytes && !b->samples) ||
 	    w->count == r->limits.draws || n > r->limits.payload_bytes - (w->bytes - w->count * sizeof(vrx_packet_t)) ||
 	    !space(w, sizeof(vrx_draw_input_t) + bytes + (c->output ? sizeof(event_t) : 0)))
@@ -347,9 +446,10 @@ static vrx_draw_input_t *draw(vrx_encoder_t e, vrx_packet_type_t tag, const vrx_
 
 bool vrx_graph_draw_indexed(vrx_encoder_t e, const vrx_graph_indexed_t *d)
 {
-	if (!d || (d->flags & ~(VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE)))
+	vrx_worker_t *worker = e.worker;
+	if (!d || (d->argument_offset && (!d->arguments || !worker || worker->owner->plan.plan)) || (d->arguments && (d->flags & VRX_GCMD_INDEXED_BATCHABLE)) || (d->flags & ~(VRX_GCMD_INDEXED_LOGICAL_IDS | VRX_GCMD_INDEXED_BATCHABLE)))
 		return false;
-	vrx_draw_input_t *in = draw(e, VRX_INDEXED, &d->bindings, &d->color, d->id);
+	vrx_draw_input_t *in = draw(e, VRX_INDEXED, &d->bindings, &d->color, d->id, d->arguments != 0);
 	if (!in)
 		return false;
 	in->mesh                  = d->mesh;
@@ -357,8 +457,16 @@ bool vrx_graph_draw_indexed(vrx_encoder_t e, const vrx_graph_indexed_t *d)
 	in->vertices              = d->vertex_range;
 	in->indices               = d->index_range;
 	in->records               = d->instance_range;
+	in->generation            = d->generation;
 	vrx_indexed_packet_t *out = (void *)(in->packet + 1);
 	out->flags                = d->flags;
+	if (d->arguments) {
+		in->packet->flags |= VRX_PACKET_INDIRECT;
+		if (worker->owner->plan.plan)
+			in->packet->flags |= VRX_PACKET_GENERATED;
+		vrx_argument_input_t *args = (void *)(out + 1);
+		*args                      = (vrx_argument_input_t){.version = d->arguments, .offset = d->argument_offset};
+	}
 	return true;
 }
 
@@ -366,7 +474,7 @@ bool vrx_graph_draw_array(vrx_encoder_t e, const vrx_graph_array_t *d)
 {
 	if (!d)
 		return false;
-	vrx_draw_input_t *in = draw(e, VRX_ARRAY, &d->bindings, &d->color, d->id);
+	vrx_draw_input_t *in = draw(e, VRX_ARRAY, &d->bindings, &d->color, d->id, false);
 	if (!in)
 		return false;
 	in->mesh              = (vrx_mesh_t){.vertices = d->vertices};
@@ -413,6 +521,66 @@ vrx_buffer_slice_t *slice, const vrx_input_t **result)
 	slice->byte_offset += range.first * a->array.layout.stride;
 	slice->byte_size = (range.count ? range.count : a->array.count - range.first) * a->array.layout.stride;
 	return true;
+}
+
+/* Trace a range to the actual producer mapping. A replacement has a
+ * different version, even if its parent used the very same allocation. */
+static bool host_source(const join_t *j, vrx_version_id_t id, vrx_buffer_slice_t range, uint32_t *source)
+{
+	uint32_t k = lookup(j, id);
+	if (k == UINT32_MAX)
+		return false;
+	const vrx_input_t *in = j->arrays[k];
+	if (!in || in->id != id || in->origin != VRX_HOST_WRITE || in->array.kind != VRX_ALLOC_STORAGE)
+		return false;
+	const vrx_upload_request_t *r      = j->r->ring->uploads->requests + in->request;
+	uint32_t                    offset = range.byte_offset - r->destination_offset;
+	if (offset > r->bytes || range.byte_size > r->bytes - offset)
+		return false;
+	*source = r->source_offset + offset;
+	return true;
+}
+
+static bool resolve_argument(const join_t *j, vrx_argument_input_t *input, const vrx_draw_input_t *d)
+{
+	uint32_t k = lookup(j, input->version);
+	if (k == UINT32_MAX || j->versions[k].extent.kind != VRX_BUFFER_RANGE)
+		return false;
+	vrx_buffer_slice_t b = j->versions[k].extent.buffer;
+	if (j->definition) {
+		const vrx_prefix_t   *p    = vrx_indexed_prefix(j->definition, k);
+		vrx_indexed_packet_t *draw = (void *)(d->packet + 1);
+		if (!p || p->instances != d->instances || d->records.first || d->records.count ||
+		    p->index_count != draw->geometry.count || p->capacity > draw->instance_count)
+			return false;
+		d->packet->flags |= p->mode << VRX_PACKET_MODE_SHIFT;
+		input->arguments = b;
+		input->records   = j->versions[lookup(j, p->records)].extent.buffer;
+		if (input->records.byte_size != (uint64_t)p->capacity * p->stride)
+			return false;
+		draw->instance_count = p->capacity;
+		return true;
+	}
+	if (input->offset > b.byte_size || sizeof(vrx_indexed_arguments_t) > b.byte_size - input->offset)
+		return false;
+	b.byte_offset += input->offset;
+	b.byte_size      = sizeof(vrx_indexed_arguments_t);
+	input->arguments = b;
+	if (host_source(j, input->version, b, &input->source))
+		return true;
+	for (uint32_t i = 0; i < j->r->group_count; i++) {
+		const vrx_work_t *op = j->work + i;
+		if (op->kind != VRX_WORK_COPY || op->accesses[1].version != input->version)
+			continue;
+		vrx_buffer_slice_t src = op->accesses[0].range.buffer, dst = op->accesses[1].range.buffer;
+		uint32_t           delta = b.byte_offset - dst.byte_offset;
+		if (delta > dst.byte_size || b.byte_size > dst.byte_size - delta || src.byte_size != dst.byte_size)
+			continue;
+		src.byte_offset += delta;
+		src.byte_size = b.byte_size;
+		return host_source(j, op->accesses[0].version, src, &input->source);
+	}
+	return false;
 }
 
 static bool resolve_draw(const join_t *j, vrx_draw_input_t *d, const vrx_device_t *device)
@@ -466,10 +634,23 @@ static bool resolve_draw(const join_t *j, vrx_draw_input_t *d, const vrx_device_
 		draw->instance_count       = selected.byte_size / a->array.layout.stride;
 		draw->instance_offset      = selected.byte_offset;
 		draw->instance_bytes       = selected.byte_size;
-		draw->instance_owner       = a->owner;
+		if (a->owner & VRX_RESIDENT_OWNER) {
+			const vrx_table_binding_t *t = &j->r->ring->uploads->tables[a->owner - VRX_RESIDENT_OWNER];
+			for (uint32_t n = 0; n < draw->instance_count; n++)
+				if (!d->generation || t->generations[d->records.first + n] != d->generation)
+					return vrx_logical_fail("stale table occupant", w, d->instances, NULL, 0);
+		} else if (d->generation)
+			return vrx_logical_fail("unexpected frame occupant", w, d->instances, NULL, 0);
+		draw->instance_owner = a->owner;
 	} else {
 		g.count                                 = g.vertices.byte_size / g.vertex_stride;
 		((vrx_gcmd_array_t *)(p + 1))->geometry = g;
+	}
+	if (p->flags & VRX_PACKET_INDIRECT) {
+		vrx_argument_input_t *input = (void *)((vrx_indexed_packet_t *)(p + 1) + 1);
+		if (!resolve_argument(j, input, d))
+			return vrx_logical_fail("unproven indirect argument", w, input->version, NULL, 0);
+		++render->reads;
 	}
 	if (render->last)
 		render->last->next = d;
@@ -613,6 +794,14 @@ static bool publish(join_t *j, uint32_t k, vrx_input_t *in)
 		in->extent = v->extent;
 	} else
 		*v = (vrx_version_t){.id = in->id, .extent = in->extent, .origin = in->origin, .previous = in->previous};
+	if (in->array.kind == VRX_ALLOC_INSTANCE && in->origin != VRX_HOST_WRITE) {
+		const vrx_table_binding_t *t = vrx_registry_table(j->r->resources, in->extent.buffer.buffer, true);
+		if (!t)
+			return vrx_logical_fail("unavailable resident table", NULL, in->id, NULL, 0);
+		uint32_t slot                     = t->handle.id & 255u;
+		j->r->ring->uploads->tables[slot] = *t;
+		in->owner                         = VRX_RESIDENT_OWNER | slot;
+	}
 	if (!in->previous)
 		j->arrays[k] = in;
 	return true;
@@ -863,6 +1052,10 @@ bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const v
 			if (a->kind == DISPATCH && !resolve_dispatch(&j, j.work + k++, &a->dispatch))
 				return false;
 		}
+	}
+	/* Every copy declaration must be resolved, including later workers. */
+	for (size_t i = 0; i < r->limits.workers; i++) {
+		vrx_worker_t *w = r->workers + i;
 		for (uint32_t p = 0; p < w->count; p++)
 			if (!resolve_draw(&j, w->log->draws + p, &snapshot->device))
 				return false;

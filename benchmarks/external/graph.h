@@ -69,9 +69,9 @@ static inline void *bind_scene(const SceneInput *s, vrx_encoder_t e, const vrx_b
 	return vrx_graph_alloc(e, MATRICES, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, s->count, model_layout});
 }
 
-static inline void graph_draw(vrx_encoder_t e, Binding b, unsigned first, unsigned count, bool batch)
+static inline void graph_draw(vrx_encoder_t e, Binding b, unsigned first, unsigned count, bool batch, unsigned argument)
 {
 	vrx_version_id_t sample = SAMPLE_BASE + b.material;
 	CHECK(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){
-	                                .id = 1, .bindings = {.slots.material = b.material, .sequence = first, .samples = &sample, .sample_count = 1}, .mesh = {VERTEX_DATA, INDEX_DATA}, .instances = MATRICES, .vertex_range = {3 * b.mesh, 3}, .index_range = {3 * b.mesh, 3}, .instance_range = {first, count}, .flags = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0}));
+	                                .id = 1, .bindings = {.slots.material = b.material, .sequence = first, .samples = &sample, .sample_count = 1}, .mesh = {VERTEX_DATA, INDEX_DATA}, .instances = MATRICES, .vertex_range = {3 * b.mesh, 3}, .index_range = {3 * b.mesh, 3}, .instance_range = {first, count}, .arguments = argument ? SAMPLE_BASE + MATERIALS : 0, .argument_offset = argument ? (argument - 1) * 20 : 0, .flags = batch && !argument ? VRX_GCMD_INDEXED_BATCHABLE : 0}));
 }

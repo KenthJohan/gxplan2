@@ -46,9 +46,9 @@ typedef struct {
 	VkFence            fence;
 	vkx_buffer_t       staging, local, uniforms;
 	vkx_upload_stats_t uploads;
-	uint32_t           uniform_capacity, material_capacity, dispatch_capacity;
+	uint32_t           uniform_capacity, material_capacity, dispatch_capacity, generated_capacity;
 	VkDescriptorPool   descriptors;
-	VkDescriptorSet    storage_set, uniform_set, *materials;
+	VkDescriptorSet    storage_sets[VRX_BUFFER_SLOTS], uniform_set, *materials;
 } vkx_slot_t;
 
 typedef struct {
@@ -142,5 +142,5 @@ void                           vkx_destroy_material(void *, void *);
 bool                           vkx_prepare(vkx_t *, vkx_slot_t *, const vrx_validated_frame_t *);
 bool                           vkx_replay(const vrx_backend_t *, const vrx_validated_frame_t *, const vkx_image_t *);
 void                           vkx_transfer_barrier(VkCommandBuffer);
-bool                           vkx_bind_storage(vkx_t *, vkx_slot_t *, VkPipelineLayout, VkBuffer);
+bool                           vkx_bind_storage(vkx_t *, vkx_slot_t *, VkPipelineLayout, uint32_t, VkBuffer, VkBuffer);
 bool                           vkx_bind_material(vkx_t *, vkx_slot_t *, VkPipelineLayout, uint32_t);

@@ -1,0 +1,16 @@
+--- a/vendor/vrx/src/compiler/schedule.c
++++ b/vendor/vrx/src/compiler/schedule.c
+@@ -100 +100 @@
+-			flags |= packet->flags & (VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE);
++			flags |= packet->flags;
+@@ -105,0 +106 @@
++				cursor += sizeof(*packet) + sizeof(*draw) + ((packet->flags & VRX_PACKET_INDIRECT) ? sizeof(vrx_argument_input_t) : 0);
+@@ -107,0 +109 @@
++				cursor += sizeof(*packet) + sizeof(vrx_gcmd_array_t);
+@@ -115,3 +116,0 @@
+-			cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
+-			if (packet->flags & VRX_PACKET_INDIRECT)
+-				cursor += sizeof(vrx_argument_input_t);
+@@ -124 +123 @@
+-	s->has_boundaries   = flags != 0;
++	s->has_boundaries   = (flags & (VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE)) != 0;

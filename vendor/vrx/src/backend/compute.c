@@ -99,7 +99,7 @@ bool vrx_backend_release_compute(vrx_backend_t *b, vrx_compute_handle_t pipeline
 	return vrx_pool_release(&b->state->compute.pool, pipeline.id);
 }
 
-bool vrx_check_dispatch(const vrx_snapshot_t *s, const vrx_t2cmd_dispatch_t *cmd, const vrx_scheduled_dispatch_t *expected, uint32_t *buffers)
+bool vrx_check_dispatch(const vrx_snapshot_t *s, const vrx_t2cmd_dispatch_t *cmd, const vrx_scheduled_dispatch_t *expected, uint32_t *buffers, uint32_t *writes)
 {
 	const vrx_compute_registry_t *c    = s->device.compute;
 	unsigned                      slot = vrx_binding_slot(cmd->pipeline.id);
@@ -113,6 +113,8 @@ bool vrx_check_dispatch(const vrx_snapshot_t *s, const vrx_t2cmd_dispatch_t *cmd
 		if (!vrx_registry_compute(s, slice, c->limits.storage_bytes))
 			return false;
 		*buffers |= vrx_buffer_pin(slice.buffer);
+		if (i >= c->reads[slot] && vrx_buffer_pin(slice.buffer))
+			++writes[slice.buffer.id & 255u];
 	}
 	return true;
 }

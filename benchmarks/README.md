@@ -14,6 +14,26 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 | `support/` | Vulkan measurement layer, shared grid, simulation and shaders |
 | `tools/` | Sample checks and summaries |
 
+## GPU-driven rendering
+
+Use the [matched table controls](../docs/benchmarks/driven.md#reproduction).
+The [runner](vrx/gpu/driven/run.py) separates image and buffer inspection
+from CPU and GPU timing. Use the [incremental sweep](../docs/benchmarks/driven.md#incremental-updates)
+to compare exact, rounded and scatter uploads. Replay its samples with
+[audit_updates.py](vrx/gpu/driven/audit_updates.py) to check transferred
+bytes and copy counts independently.
+The [indexed indirect controls](external/README.md#indexed-indirect-controls)
+keep full uploads and visibility fixed across direct, instanced and
+indirect draws on VRX and the independent Vulkan reference.
+The [two-view comparison](../docs/benchmarks/visibility.md#reproduction)
+adds fixed-count GPU generation, separate post-completion audits, and
+a [runner](vrx/gpu/driven/visibility.py) for both orders and counter settings.
+
+The [multi-draw experiments](../docs/benchmarks/runs.md#reproduction)
+compare individual, fixed, compacted and device-counted commands. The
+[runner](vrx/gpu/driven/runs.py) audits both views and tests occlusion
+on a separate single-command workload.
+
 ## CPU baseline
 
 ```sh

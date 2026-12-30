@@ -9,6 +9,22 @@
 /** @brief Stable owner of one recording and its outstanding submissions. */
 typedef struct vrx_renderer vrx_renderer_t;
 
+/** @brief A dense GPU array with stable slots and immutable occupant identities. */
+typedef struct {
+	vrx_layout_t    layout;      /**< Nonzero shader layout with a whole-word stride. */
+	uint32_t        count;       /**< Total capacity including vacant records. */
+	const uint32_t *generations; /**< One generation per slot, zero for vacant. Copied. */
+} vrx_table_desc_t;
+
+/** @brief Setup. Create a resident table. Release with vrx_renderer_release_buffer.
+ * @param renderer Idle managed renderer.
+ * @param desc Layout and current occupant identities.
+ * @param data Optional full initial contents. Produce missing bytes before reading.
+ * @param[out] out Allocation identity, valid through release.
+ * @return True on successful creation and optional setup upload.
+ */
+bool vrx_renderer_table(vrx_renderer_t *renderer, const vrx_table_desc_t *desc, const void *data, vrx_buffer_handle_t *out);
+
 /** @brief Setup options. Zero capacity fields select the documented defaults. */
 typedef struct {
 	vrx_frame_limits_t    limits;                 /**< Per-slot budgets. */

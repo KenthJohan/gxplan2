@@ -4,6 +4,46 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9. Add GPU-driven rendering incrementally
+
+Verified 2026-12-30 at `0a50051` through 9.6 with an [independent review](docs/benchmarks/integrated-9-review.md#acceptance-and-verdict) ([original objectives](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#9-add-gpu-driven-rendering-incrementally), [final acceptance criteria](https://github.com/KenthJohan/gxplan2/blob/678ff78/TODO.md#9-add-gpu-driven-rendering-incrementally)). Required 9.1–9.6, both backends, correct generated outputs, repeatable benefits by workload, explicit deferrals and the shared checks. The [integrated audit](docs/benchmarks/integrated-9.md#acceptance-audit) and [permanent controls](docs/benchmarks/integrated-9.md#permanent-external-comparisons) passed. Keep the application in control of visibility, grouping and generation. No automatic policy or temporal selection was introduced. SDL device counts remain unsupported. Validation and small-write investigations remain [independent](TODO.md#direct-costs-after-9).
+
+## 9.1 Persistent GPU tables and resident instance addressing
+
+Verified 2026-12-29 at `0991518` and `ff7a2b0` with a [binding proof correction](docs/benchmarks/driven.md#independent-review-and-correction) ([original checklist](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#91-persistent-gpu-tables-and-resident-instance-addressing)). [Contracts](vendor/vrx/README.md#resident-gpu-tables) · [Verification and measurements](docs/benchmarks/driven.md#resident-tables) · [Evidence](docs/data/vrx-9/tables/)
+
+Required versioned GPU tables and independently validated direct and instanced payload selection with the same IDs, ordering, effects, full images and records as frame repacking. Both modes and both RTX backends passed through three slots, cancellation, release during sealed retry, replacement, acquisition skips and failed waits. Stale occupants and binding swaps were rejected. Layouts are application-defined. Retaining three 100k-transform copies cost 20.4 MB and 4.2–5.8 ms of setup. After the correction static reuse exceeded 3,400 FPS versus about 1,680 repacked and below 1,580 for full uploads with one draw. Keep the direct path. The paired Vulkan validation loss remains under investigation at 9.6. Incremental uploads and indirect work remain separate.
+
+## 9.2 Incremental GPU table updates
+
+Verified 2026-12-29 at `23b318a` ([original criteria](https://github.com/KenthJohan/gxplan2/blob/537d503/TODO.md#92-incremental-gpu-table-updates)). [Contract](vendor/vrx/README.md#incremental-gpu-table-updates) · [Results and verification](docs/benchmarks/driven.md#incremental-updates) · [Raw evidence](docs/data/vrx-9/updates/)
+
+Required per-destination changes, unchanged bytes and full images through skipped and failed updates and reuse on both backends. Checked all 8B rates at 100k transforms, including 1,274 edits from step 2 to 5. Rebuild on occupancy change or unknown contents. Sorted disjoint writers cut the 7,919-run compile from 327–339 ms to about 2.6 ms. Keep 64-record pages for the measured sparse clustered workloads. Scattered changes favored repacking on RTX even when scatter reduced device time. Retain both full controls and separate CPU extraction policy.
+
+## 9.3 CPU-generated indirect draws
+
+Verified 2026-12-29 at `76a9887` with an [independent review and measurement check](docs/benchmarks/driven.md#independent-review-of-93) ([original checklist](https://github.com/KenthJohan/gxplan2/blob/56a0bcb/TODO.md#93-cpu-generated-indirect-draws)). [Contract](vendor/vrx/README.md#cpu-generated-indexed-indirect-draws) · [Verification and measurements](docs/benchmarks/driven.md#cpu-generated-indirect-draws) · [Raw evidence](docs/data/vrx-9/indirect/)
+
+Required full uploads, independent validation before unmap and equivalent geometry, IDs, order, effects, images and buffer contents through retry and retirement. Frame-local graphs on SDL GPU and Vulkan fetch one indexed argument per call from an upload or a covering copy. Both compile modes passed including overwrites, invalid commands and sealed release. All 30 reference checks passed. At fixed visibility the 2,001 mixed and 10k unique draws lost 15–21% and 19–29% completed FPS against instancing with counters off. Keep direct instancing and the measured CPU indirect control. GPU generation, reusable indirect plans and multi-draw remain open. Track the [direct costs](docs/benchmarks/driven.md#direct-costs-after-93) in 9.6.
+
+## 9.4 Compute visibility and argument generation
+
+Verified 2026-12-29 at `da63781` with [independent review and measurement correction](docs/benchmarks/visibility.md#independent-review-of-94) at `b687378` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/a3c5b97/TODO.md#94-compute-visibility-and-argument-generation)). [Contract](vendor/vrx/README.md#compute-generated-indexed-draws) · [Verification and measurements](docs/benchmarks/visibility.md) · [Raw evidence](docs/data/vrx-9/visibility/)
+
+Required two independently culled views on one reusable plan, fixed calls, bounded variable counts, observable overflow, stable IDs, order, effects, full images and defined buffer contents. SDL GPU and Vulkan matched CPU references across full, empty, partial and overflowing frames in every slot. Guarded reads prevented stale consumption through overwrites. Binding rejection, retry, failed waits and fence retirement passed. With full uploads and two populated batches, compute gained 26–44% completed FPS over CPU indirect without draw counters on RTX, at higher GPU time. Keep it optional. Sparse results varied and larger block counts need a different scaling test. The [direct validation costs](docs/benchmarks/visibility.md#direct-rendering-with-compute-disabled) remain open for 9.6. Desktop minimization timed out. Isolated virtual window checks passed.
+
+## 9.5 Multi-draw indirect, GPU counts and occlusion
+
+Verified 2026-12-30 at `2996dda` with a [review and draw contract correction](docs/benchmarks/runs.md#independent-review-of-95) at `2ffd8f3` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion)). [Contract](vendor/vrx/README.md#compatible-indexed-runs) · [Results and verification](docs/benchmarks/runs.md) · [Raw evidence](docs/data/vrx-9/runs/)
+
+Required matched individual, grouped and device-counted work, independent bounds, ordering, effects, overwrites and separate conservative occlusion. All RTX images and defined outputs matched, including the 65,535-slot boundary. Native Radeon images agreed. SDL Vulkan supports fixed runs. GPU counts require native support. The advertised native maximum exceeds the addressable argument range. On RTX, fixed grouping won all 84 light pairs. Device counts gained 25.3% median on sparse unique geometry but little across the mixed empty sweep. Keep repeated instancing and application-specific occlusion controls. No automatic selection. [Validation and upload costs](docs/benchmarks/runs.md#disabled-costs) remain open.
+
+## 9.6 Integrated verification and strategy selection
+
+Verified 2026-12-30 at `0a50051` with an [independent review](docs/benchmarks/integrated-9-review.md) against [678ff78 and its checklist](https://github.com/KenthJohan/gxplan2/blob/678ff78/TODO.md#96-integrated-verification-and-strategy-selection). Required matched rendering and disabled costs, full-upload CPU plan, scalable scans, occupancy and coverage controls, isolated optional features, rejection and retirement, complete five-path comparisons and a decision by workload. [Report](docs/benchmarks/integrated-9.md) · [Raw evidence](docs/data/vrx-9/integrated/) · [Reproduction](docs/benchmarks/integrated-9.md#reproducing-the-experiments).
+
+Use one generated instanced draw per populated repeated view, fixed compatible mixed runs and device counts for large sparse unique runs on capable Vulkan. Keep sparse and sorted CPU controls. Hierarchical prefixes won at 1,025 blocks on native RADV, with no consistent RTX crossover. The direct arena stride proof won 27/32 completed 100k pairs. Defer automatic selection, general occlusion, descriptor and mesh policies. Tail variation, hardware limits and remaining direct costs are recorded separately.
+
 ## Proposed API for out-of-order recording across windows
 
 Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)
@@ -267,7 +307,7 @@ Verified 2026-12-20 on `e1d8961` plus this change. [Contracts](vendor/vrx/README
 
 Freeze copies, dispatches and render groups in live order. Validate exact bindings, pipeline generations, queue and device limits, usage and ordered T2 independently. Both modes on SDL GPU and Vulkan read 20 and 3 between adjacent updates without a render pass and left 20 and 30 in place. Copies, successive writes and a draw consuming generated matrices matched the expected bytes and images with clean synchronization validation. Missing and reordered commands failed. Pins survived release, recompilation and failed waits through completion.
 
-[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](#7f-integrated-verification).
+[Missing presentation images](docs/benchmarks/compute.md#submission-outcomes) skipped the entire graph, returned false and fenced an empty submission. Readbacks, successful acquisition, target-free compute and copy submissions and slot reuse passed. All 128 shuffled indirect cases preserved overlapping dependencies and disjoint reads. The 7D controls and shared checks passed, including both placement suites and the five-path comparison. Execution uses one queue. Asynchronous work needs cross-queue synchronization and measured overlap. Native indirect execution remains in [9](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally) and integrated costs in [7F](#7f-integrated-verification).
 
 ## 7D. Scheduled copies
 

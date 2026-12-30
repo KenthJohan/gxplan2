@@ -127,7 +127,7 @@ static bool state_run(const vrx_entry_t *a, size_t n)
 		if (p->tag != VRX_INDEXED || p->depth || (p->flags & VRX_SIDE_EFFECT))
 			return false;
 		const vrx_indexed_packet_t *d = vrx_payload(p);
-		if (d->instance_count != 1 || d->flags != first->flags || !vrx_same_geometry(&first->geometry, &d->geometry))
+		if (d->instance_count != 1 || d->flags != first->flags || !vrx_same_payload(first->instance_owner, d->instance_owner) || !vrx_same_geometry(&first->geometry, &d->geometry))
 			return false;
 	}
 	return true;
@@ -166,7 +166,7 @@ bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 		if (inputs->has_boundaries) {
 			end = start + 1;
 			if (!(phase->entries[start].packet->flags & VRX_SIDE_EFFECT))
-				while (end < n && !phase->entries[end].packet->flags)
+				while (end < n && !(phase->entries[end].packet->flags & (VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE)))
 					++end;
 		}
 		if (local && inputs->has_boundaries)

@@ -36,8 +36,8 @@ typedef struct {
 	uint32_t reservations;   /**< All joined producer requests, including dead branches. */
 	uint32_t useful_bytes;   /**< Producer payload, excluding tails and gaps. */
 	uint32_t entry_bytes;    /**< Producer bytes in the upload prefix, including tails. */
-	uint32_t tables;         /**< Generated requests for live indexed draws. */
-	uint32_t table_bytes;    /**< Complete generated records, excluding alignment gaps. */
+	uint32_t tables;         /**< CPU table requests for live indexed draws. */
+	uint32_t table_bytes;    /**< CPU table bytes, excluding alignment gaps. */
 	uint32_t occupied_bytes; /**< Staging high water summed over active partitions. */
 } vrx_upload_stats_t;
 
@@ -46,7 +46,7 @@ typedef struct {
 	uint32_t              input_draws;       /**< T1 draws. */
 	uint32_t              emitted_draws;     /**< T2 draws. */
 	uint32_t              batches;           /**< Runs combining two or more draws. */
-	uint64_t              instances;         /**< Total instances including array draws. */
+	uint64_t              instances;         /**< Total instances including arrays, using capacity for GPU prefixes. */
 	uint32_t              pipeline_changes;  /**< Pipeline binds. */
 	uint32_t              material_changes;  /**< Material binds. */
 	uint64_t              sampler_changes;   /**< Bound fragment texture/sampler pairs. */

@@ -9,6 +9,17 @@
 extern _Thread_local uint64_t vrx_failed_exchanges;
 #endif
 
+/* Each frame owner needs at least four bytes in one of three uint32
+ * partitions. The upper half of the 30-bit owner space names pinned tables. */
+enum { VRX_BUFFER_SLOTS = 32,
+	VRX_RESIDENT_OWNER  = 1u << 29 };
+typedef struct {
+	vrx_buffer_handle_t handle;
+	vrx_layout_t        layout;
+	uint32_t            count;
+	const uint32_t     *generations;
+} vrx_table_binding_t;
+
 /* Private registry slots for the three partitioned allocations. */
 typedef enum {
 	VRX_FRAME_VERTEX,
@@ -41,7 +52,8 @@ typedef struct {
 
 /* A single pipeline and immutable generation own the cache. */
 typedef struct {
-	uint32_t id, start, end;
+	uint32_t            id, start, end;
+	vrx_buffer_handle_t binding; /* Zero during compilation. Reset on each T2 payload bind. */
 } vrx_owner_cache_t;
 
 /* In ordered input space. Splitting one packet creates no extra entries. */
@@ -58,6 +70,15 @@ typedef struct {
 	uint32_t       instances;
 	uint16_t       pipeline, material;
 } vrx_frozen_draw_t;
+
+typedef struct {
+	vrx_buffer_slice_t arguments, records; /* Zero records for CPU-generated arguments. */
+	union {
+		uint32_t            source;
+		vrx_indirect_mode_t mode;
+	};
+	uint32_t draw;
+} vrx_indirect_source_t;
 
 typedef struct {
 	uint32_t owners;
@@ -130,17 +151,21 @@ struct vrx_upload_plan {
 	vrx_frame_limits_t  limits;
 	vrx_buffer_handle_t buffers[VRX_FRAME_ARENAS];
 	/* Quotas bound slot-relative offsets. GPU slot strides stay immutable. */
-	bool                  partitioned;
-	uint32_t              source_base[VRX_FRAME_ARENAS];
-	uint32_t              capacity[VRX_FRAME_ARENAS];
-	atomic_bool           busy;
-	vrx_frame_usage_t     used, producers;
-	vrx_upload_request_t *requests;
-	vrx_instance_owner_t *owners;
-	vrx_selection_t      *selections;
-	uint32_t              selection_count, selection_capacity;
-	vrx_frozen_draw_t    *draws;
-	uint32_t              draw_count, draw_capacity;
+	bool                   partitioned;
+	uint32_t               source_base[VRX_FRAME_ARENAS];
+	uint32_t               capacity[VRX_FRAME_ARENAS];
+	atomic_bool            busy;
+	vrx_frame_usage_t      used, producers;
+	vrx_upload_request_t  *requests;
+	vrx_instance_owner_t  *owners;
+	vrx_table_binding_t    tables[VRX_BUFFER_SLOTS];
+	vrx_selection_t       *selections;
+	uint32_t               selection_count, selection_capacity;
+	vrx_frozen_draw_t     *draws;
+	uint32_t               draw_count, draw_capacity;
+	vrx_indirect_source_t *indirect;
+	uint32_t               indirect_count;
+	size_t                 indirect_capacity;
 	/* One recorded matrix per checked array draw, including repeats. */
 	float (*models)[16];
 	uint32_t model_count, model_capacity;
@@ -163,7 +188,7 @@ struct vrx_upload_plan {
 
 static inline size_t vrx_frozen_draw_capacity_bytes(const vrx_upload_plan_t *plan)
 {
-	return plan->draw_capacity * sizeof(*plan->draws) + plan->model_capacity * sizeof(*plan->models);
+	return plan->indirect_capacity * sizeof(*plan->indirect) + plan->draw_capacity * sizeof(*plan->draws) + plan->model_capacity * sizeof(*plan->models);
 }
 
 static inline bool vrx_uploads_empty(const vrx_upload_plan_t *plan)
@@ -184,12 +209,30 @@ static inline bool vrx_pipeline_layout(vrx_layout_t layout)
 	return layout.stride && vrx_alignment_valid(layout.alignment) && !(layout.stride & (layout.alignment - 1));
 }
 
-/* The index locates the candidate. A hit saves only layout and original
- * request resolution. Every address still has to start a complete record. */
-static inline bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout,
-uint32_t id, uint32_t offset, vrx_owner_cache_t *cache)
+static inline vrx_buffer_handle_t vrx_payload_buffer(const vrx_upload_plan_t *plan, uint32_t id)
 {
-	if (cache->id != id) {
+	return id & VRX_RESIDENT_OWNER ? plan->tables[id - VRX_RESIDENT_OWNER].handle : plan->buffers[VRX_FRAME_STORAGE];
+}
+
+static inline bool vrx_same_payload(uint32_t a, uint32_t b)
+{
+	return !((a | b) & VRX_RESIDENT_OWNER) || a == b;
+}
+
+/* Resolve the whole typed owner. A generated draw authorizes this
+ * range once. Host records additionally validate each address below. */
+static inline bool vrx_resolve_owner(const vrx_upload_plan_t *plan, vrx_layout_t layout,
+uint32_t id, vrx_owner_cache_t *cache)
+{
+	if (id & VRX_RESIDENT_OWNER) {
+		uint32_t slot = id - VRX_RESIDENT_OWNER;
+		if (slot >= VRX_BUFFER_SLOTS)
+			return false;
+		const vrx_table_binding_t *t = &plan->tables[slot];
+		if (!t->handle.id || t->layout.id != layout.id || t->layout.stride != layout.stride || t->layout.alignment != layout.alignment)
+			return false;
+		*cache = (vrx_owner_cache_t){id, 0, t->count * layout.stride, cache->binding};
+	} else {
 		if (id - 1 >= plan->used.owners)
 			return false;
 		const vrx_instance_owner_t *owner  = plan->owners + (id - 1);
@@ -197,8 +240,20 @@ uint32_t id, uint32_t offset, vrx_owner_cache_t *cache)
 		if (actual.id != layout.id || actual.stride != layout.stride || actual.alignment != layout.alignment)
 			return false;
 		const vrx_upload_request_t *r = plan->requests + owner->request;
-		*cache                        = (vrx_owner_cache_t){id, r->destination_offset, r->destination_offset + r->bytes};
+		*cache                        = (vrx_owner_cache_t){id, r->destination_offset, r->destination_offset + r->bytes, cache->binding};
 	}
+	if (cache->binding.id && cache->binding.id != vrx_payload_buffer(plan, id).id) {
+		cache->id = 0;
+		return false;
+	}
+	return true;
+}
+
+static inline bool vrx_instance_range(const vrx_upload_plan_t *plan, vrx_layout_t layout,
+uint32_t id, uint32_t offset, vrx_owner_cache_t *cache)
+{
+	if (cache->id != id && !vrx_resolve_owner(plan, layout, id, cache))
+		return false;
 	return offset >= cache->start && offset < cache->end && (offset - cache->start) % layout.stride == 0;
 }
 

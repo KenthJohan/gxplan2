@@ -14,8 +14,8 @@ typedef struct {
 	uint8_t  tag, flags;
 } vrx_packet_t;
 
-/* The encoder authenticates the only legal storage handle before dropping
- * it. All other slices retain their complete generational identity. */
+/* Explicit recording authenticates frame storage. Graph joins can also
+ * select a pinned typed table by its owner ID. */
 typedef struct {
 	vrx_geometry_t geometry;
 	uint32_t       instance_offset, instance_bytes, instance_count;
@@ -44,6 +44,32 @@ static inline const vrx_geometry_t *vrx_packet_geometry(const vrx_packet_t *pack
 	return &((const vrx_indexed_packet_t *)vrx_payload(packet))->geometry;
 }
 
+/* An indirect draw appends a producer selection after its indexed payload.
+ * The header flag is private and has no ordering semantics. */
+enum { VRX_PACKET_INDIRECT = 1u << 7,
+	VRX_PACKET_GENERATED   = 1u << 6,
+	VRX_PACKET_MODE_SHIFT  = 4 };
+
+static inline vrx_indirect_mode_t vrx_packet_mode(const vrx_packet_t *p)
+{
+	return (p->flags >> VRX_PACKET_MODE_SHIFT) & 3u;
+}
+typedef struct {
+	vrx_version_id_t   version;
+	vrx_buffer_slice_t arguments;
+	union {
+		struct {
+			uint32_t offset, source;
+		}; /* Frame-local CPU upload. */
+		vrx_buffer_slice_t records; /* Whole generated prefix in a plan. */
+	};
+} vrx_argument_input_t;
+_Static_assert(sizeof(vrx_indexed_arguments_t) == 20, "indexed ABI");
+static inline const vrx_argument_input_t *vrx_argument_input(const vrx_packet_t *p)
+{
+	return (const void *)((const vrx_indexed_packet_t *)vrx_payload(p) + 1);
+}
+
 typedef struct vrx_worker {
 	struct vrx_recording *owner;
 	uint8_t              *arena;
@@ -51,6 +77,14 @@ typedef struct vrx_worker {
 	size_t                bytes;
 	uint32_t              count;
 } __attribute__((aligned(64))) vrx_worker_t;
+
+/* No padding between packets. A direct indexed packet is the unique
+ * minimum, so equality proves the stride of every packet in the arena. */
+_Static_assert(sizeof(vrx_gcmd_array_t) > sizeof(vrx_indexed_packet_t), "minimum T1 payload");
+static inline bool vrx_worker_direct_indexed(const vrx_worker_t *w)
+{
+	return w->bytes == w->count * (sizeof(vrx_packet_t) + sizeof(vrx_indexed_packet_t));
+}
 
 typedef struct vrx_recording {
 	vrx_bindings_t        *bindings;

@@ -52,14 +52,14 @@ unsigned plan_draws(const SceneInput *s, Draw *draws, void *storage)
 		return bin_opaque(s, draws, storage, false);
 	for (unsigned j = 0; j < n; j++)
 		memcpy(records + 4 * j, (uint32_t[]){j * 64, 0, 0, 0}, 16);
-	if (s->resident && s->kind == MIXED) {
+	if (s->resident && s->batch && s->kind == MIXED) {
 		unsigned unique = n / 5;
 		for (unsigned i = 0; i < unique; ++i)
 			draws[i] = (Draw){i + 1, 0, i, 1};
 		draws[unique] = (Draw){0, 0, unique, n - unique};
 		return unique + 1;
 	}
-	if (s->resident && s->kind == REPEATED) {
+	if (s->resident && s->batch && s->kind == REPEATED) {
 		draws[0] = (Draw){0, 0, 0, n};
 		return 1;
 	}

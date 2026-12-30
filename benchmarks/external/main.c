@@ -110,6 +110,15 @@ int __wrap_posix_memalign(void **ptr, size_t align, size_t bytes)
 static Controls experiment(const char *name, Workload scene, int api, bool resident)
 {
 	Controls c = {.addressing = resident ? PACKED : SLICES};
+	if (!strcmp(name, "indirect") || !strcmp(name, "single") || !strcmp(name, "instanced")) {
+		REQUIRE((api == 0 || api == 5 || api == 6) && resident && (scene == REPEATED || scene == MIXED || scene == UNIQUE_MESH));
+		c.indirect   = !strcmp(name, "indirect");
+		c.single     = !strcmp(name, "single");
+		c.addressing = SLICES;
+		if (api != 5)
+			c.recording = FRESH_GRAPH;
+		return c;
+	}
 	if (!strcmp(name, "fresh") || !strcmp(name, "plan")) {
 		REQUIRE(api == 0 || api == 6);
 		c.recording = !strcmp(name, "fresh") ? FRESH_GRAPH : REUSED_PLAN;
@@ -306,6 +315,8 @@ int main(int argc, char **argv)
 
 	s.controls       = experiment(argv[6], s.kind, which, s.resident);
 	s.controls.audit = audit;
+	if (s.controls.single)
+		s.batch = false;
 	if (argc == 11) {
 		s.controls.workers  = atoi(argv[9]);
 		s.controls.threaded = atoi(argv[10]);
@@ -440,6 +451,8 @@ int main(int argc, char **argv)
 	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];
 #ifdef VRX_DIRECT_VULKAN
+		if (s.controls.indirect)
+			printf("argument_ns=%" PRIu64 " ", o.argument_ns);
 		printf("instance_ns=%" PRIu64 " host_regions=%u host_B=%u direct_regions=%u direct_B=%u staging_flags=%u storage_flags=%u ",
 		o.instance, o.uploads.host_regions, o.uploads.host_bytes, o.uploads.direct_regions, o.uploads.direct_bytes, o.staging_flags, o.storage_flags);
 		printf("emit_ns=%" PRIu64 " validation_ns=%" PRIu64 " replay_ns=%" PRIu64 " wait_ns=%" PRIu64 " digest=%" PRIu64 " ", o.emit, o.validate, o.replay, o.wait, o.digest);

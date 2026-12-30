@@ -75,6 +75,7 @@ void vrx_gring_allocator_fini(vrx_gring_allocator_t *ring)
 		free(ring->uploads->models);
 		free(ring->uploads->draws);
 		free(ring->uploads->selections);
+		free(ring->uploads->indirect);
 		free(ring->uploads->operations);
 		free(ring->uploads->order);
 		free(ring->uploads->owners);

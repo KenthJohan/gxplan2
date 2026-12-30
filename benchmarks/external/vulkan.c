@@ -216,10 +216,10 @@ static void assets(const SceneInput *s)
 {
 	vertices       = buffer(s->vertices_B, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
 	indices        = buffer(s->indices_B, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
-	unsigned bytes = 80 * s->count;
+	unsigned bytes = (s->controls.indirect ? 100 : 80) * s->count;
 	destinations   = s->controls.slots ? SLOTS : 1;
 	for (unsigned i = 0; i < destinations; i++)
-		storage[i] = buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+		storage[i] = buffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | (s->controls.indirect ? VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT : 0), LOCAL);
 	const Placement staging[] = {[HOST_CACHED] = CACHED_HOST, [HOST_UNCACHED] = UNCACHED_HOST, [DEVICE_MAPPED] = MAPPED_LOCAL, [DEVICE_COPY] = MAPPED_LOCAL};
 	if (s->controls.staging == DEVICE_COPY) {
 		scratch = malloc(bytes);
@@ -300,11 +300,7 @@ static void write_uniform(Slot *slot, unsigned page)
 static void bindings(const SceneInput *s)
 {
 	Controls c                     = s->controls;
-	unsigned n                     = !s->resident ? s->count : s->kind == ROCKS    ? MESHES :
-	                                                           s->kind == VARIED   ? MATERIALS :
-	                                                           s->kind == REPEATED ? 1 :
-	                                                           s->kind == MIXED    ? s->count / 5 + 1 :
-	                                                                                 s->count;
+	unsigned n                     = draw_capacity(s);
 	pages                          = c.push ? 0 : (n + per_page - 1) / per_page;
 	unsigned             materials = c.cache_material ? MATERIALS : SLOTS * (s->kind == ROCKS || s->kind == VARIED || s->kind == PAINTER ? n : 1);
 	VkDescriptorPoolSize sizes[]   = {
@@ -405,8 +401,10 @@ static void init(const SceneInput *s)
 
 static void upload(VkCommandBuffer cmd, Buffer src, Buffer dst, unsigned offset, unsigned bytes, bool broad, VkAccessFlags access)
 {
-	VkPipelineStageFlags  shader  = broad ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : access == VK_ACCESS_SHADER_READ_BIT ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT :
-	                                                                                                                   VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+	VkPipelineStageFlags shader = broad ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : access == VK_ACCESS_SHADER_READ_BIT ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT :
+	                                                                                                                 VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+	if (access & VK_ACCESS_INDIRECT_COMMAND_READ_BIT)
+		shader = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
 	VkPipelineStageFlags  copy    = broad ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
 	VkBufferMemoryBarrier barrier = {INFO(BUFFER_MEMORY_BARRIER), .buffer = dst.handle, .size = bytes,
 	.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -434,10 +432,22 @@ static void render_scene(const SceneInput *s, Observation *o)
 	for (unsigned j = 0; j < s->count; j++)
 		models[j] = s->items[j].model;
 	o->draws = plan_draws(s, draws, models);
+	REQUIRE(o->draws <= draw_capacity(s));
 	if (scratch) {
 		memcpy(mapped, scratch, 80 * s->count);
 		o->uploads.host_regions = 1;
 		o->uploads.host_bytes   = 80 * s->count;
+	}
+	unsigned      payload = 80 * s->count;
+	VkAccessFlags access  = VK_ACCESS_SHADER_READ_BIT;
+	if (s->controls.indirect) {
+		uint64_t                      before = SDL_GetTicksNS();
+		VkDrawIndexedIndirectCommand *a      = (void *)(mapped + payload);
+		for (unsigned j = 0; j < o->draws; j++)
+			a[j] = (VkDrawIndexedIndirectCommand){3, draws[j].count, 0, 0, 0};
+		payload += o->draws * sizeof(*a);
+		access |= VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+		o->argument_ns = SDL_GetTicksNS() - before;
 	}
 	uint64_t packed = SDL_GetTicksNS();
 
@@ -447,7 +457,7 @@ static void render_scene(const SceneInput *s, Observation *o)
 		upload(cmd, slot->upload, vertices, 0, s->vertices_B, false, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
 		upload(cmd, slot->upload, indices, s->vertices_B, s->indices_B, false, VK_ACCESS_INDEX_READ_BIT);
 	}
-	upload(cmd, slot->upload, data, mapped - (char *)slot->upload.mapped, 80 * s->count, c.broad, VK_ACCESS_SHADER_READ_BIT);
+	upload(cmd, slot->upload, data, mapped - (char *)slot->upload.mapped, payload, c.broad, access);
 	VkClearValue clear = {.color.float32 = {0, 0, 0, 1}};
 	vkCmdBeginRenderPass(cmd, &(VkRenderPassBeginInfo){INFO(RENDER_PASS_BEGIN_INFO), .renderPass = pass, .framebuffer = framebuffer, .renderArea.extent = {WIDTH, HEIGHT}, .clearValueCount = 1, .pClearValues = &clear}, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -486,7 +496,10 @@ static void render_scene(const SceneInput *s, Observation *o)
 			memcpy((char *)slot->uniforms[page].mapped + offset, &record, sizeof record);
 		}
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 4, sets, !c.push, &offset);
-		vkCmdDrawIndexed(cmd, 3, d.count, first ? 3 * d.mesh : 0, base ? (int32_t)(3 * d.mesh) : 0, 0);
+		if (c.indirect)
+			vkCmdDrawIndexedIndirect(cmd, data.handle, 80 * s->count + j * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
+		else
+			vkCmdDrawIndexed(cmd, 3, d.count, first ? 3 * d.mesh : 0, base ? (int32_t)(3 * d.mesh) : 0, 0);
 	}
 	vkCmdEndRenderPass(cmd);
 	uint64_t recorded = SDL_GetTicksNS();
