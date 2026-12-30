@@ -4,7 +4,7 @@ Implement and verify the requested milestone or subsection. If asked to continue
 
 ## Establish scope
 
-Read [agent instructions](../../AGENTS.md) and the [active checklist](../../TODO.md). Use the requested rendering behavior to select the relevant sections of the [contracts](../../vendor/vrx/README.md), [architecture](../architecture.md), [engineering findings](../engineering-findings.md), [prior decisions](../../TODO-DONE.md) and [benchmark controls](../benchmarks.md).
+Read [agent instructions](../../AGENTS.md) and the [active checklist](../../TODO.md). Use the behavior under test to select the relevant sections of the [renderer contracts](../../vendor/vrx/README.md), [architecture](../architecture.md), [engineering findings](../engineering-findings.md), [prior decisions](../../TODO-DONE.md) and [benchmark controls](../benchmarks.md).
 
 Inspect the working tree and preserve unrelated changes. Identify dependencies, acceptance criteria and applicable shared checks. Follow the first-principles review in AGENTS.md before proposing edits.
 
@@ -23,4 +23,4 @@ When resuming a named subsection, check its entry in [TODO.md](../../TODO.md) an
 3. Use `bake` from the repository root and run the applicable [shared checks](../../TODO.md#implementation-and-verification-checklist). For performance experiments, compare equivalent workloads and verify outputs. Save raw samples, reproducible commands, timing boundaries and limitations.
 4. Before the final reply, update the roadmap and engineering findings. Replace the completed checklist and progress note with the verified archive entry and evidence links. Keep unfinished parents active. Follow the [retention policy](../../AGENTS.md#vrx-benchmark-retention) for saved results. Leave unverified tasks unchecked and explain what remains.
 
-Report the changes, checks run, measured tradeoffs, rejected experiments and blockers. Identify the next ready task without starting it.
+Report the changes, checks run, measured tradeoffs, rejected experiments and blockers. If implementation or verification challenges a roadmap assumption, [propose a revision](../../AGENTS.md#roadmap-critique). Identify the next ready task without starting it.

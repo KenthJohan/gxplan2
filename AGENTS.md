@@ -4,7 +4,7 @@
 
 [VRX](README.md) is a C graphics renderer. Workers record draw packets (T1). The compiler orders them and emits a command stream (T2) for SDL GPU or native Vulkan. Renderer tests deliberately change recorded commands to check that submission rejects incorrect draws and that valid frames reproduce reference images and buffers.
 
-For VRX implementation work, start by naming the requested subsection and the rendering behavior it must preserve. Keep the work within that scope, including the required verification.
+For implementation work, start by naming the requested subsection and the behavior it must preserve. For the work compiler, state the observable inputs, outputs and effects. For VRX, name the rendering behavior. Keep the work within that scope, including the required verification.
 
 ## Core Directive
 Do NOT default to minimal, surface-level patches or wrappers around flawed abstractions. When an API, schema, spec, or architecture is broken, inconsistent, or fighting the actual problem, fix the root cause from the ground up.
@@ -87,7 +87,8 @@ bake run examples/triangle
 ## Repository ownership
 
 - Keep `examples/` focused on examples using public APIs. Shared SDL pipelines and shaders live in `support/rendering/`.
-- Keep library correctness checks in `vendor/vrx/tests/`. When the library suite is in scope, run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
+- Keep renderer correctness and integration checks in `vendor/vrx/tests/`. When the renderer suite is in scope, run `bash vendor/vrx/tests/run.sh` independently of benchmarks.
+- Keep the [proposed work compiler](docs/architecture.md#proposed-work-compiler) and its unit tests independent of VRX. Place the executable reference with the work package's tests. Keep renderer fixtures on the VRX side of the dependency.
 - Keep performance workloads and probes in `benchmarks/`. Follow the [runner instructions](benchmarks/README.md) and [Flecs controls](benchmarks/flecs/README.md). Run `bake rebuild benchmarks/flecs` explicitly when verifying that target.
 - Keep historical reports and raw data under `docs/`. Reproduction commands run from the repository root unless specified.
 
@@ -103,11 +104,26 @@ Use the template matching the requested session. Resolve progress from the roadm
 
 When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
 
-1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished milestone whose dependencies are satisfied. Preserve existing milestone numbers and give new milestones unused numbers.
+1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished task whose dependencies are satisfied. Refer to active work by name. Preserve existing numbers and give new milestones unused numbers in the [ID lookup](TODO.md#milestone-id-lookup).
 2. Keep unfinished work, dependencies, parent completion criteria and shared checks in TODO.md. Check a task only after implementation and verification. For partial or blocked work, keep one current note beside the unchecked item so work can [resume from disk](docs/sessions/implementation.md#checkpoints-and-recovery) if a session ends early.
-3. Before closing a milestone or independently verifiable subsection, confirm each acceptance criterion, run applicable shared checks and update vendor/vrx/README.md for changed contracts. Record failed or unavailable checks and leave the work open if required verification is missing.
+3. Before closing a milestone or independently verifiable subsection, confirm each acceptance criterion, run applicable shared checks and update the owning package's contract documentation. Record failed or unavailable checks and leave the work open if required verification is missing.
 4. In the same change, replace the completed checklist with a concise entry in TODO-DONE.md. Preserve the number, title, verification date, acceptance criteria, outcome, limitations and evidence links. Include a revision when available. Keep unfinished parents active with a link to verified subsections. Close the parent only after its own criteria and shared checks pass.
 5. Keep each detailed task in one place. Update links and progress summaries, report blockers and add follow-ups beside their dependencies without rewriting historical results. Keep design references in [docs/research.md](docs/research.md).
+
+### Roadmap critique
+
+During architecture, implementation and evaluation sessions, challenge the relevant roadmap assumptions,
+dependencies, priorities and acceptance criteria when evidence warrants it. Raise material concerns even
+when the user has not asked for a review. A passing checklist can still leave the original question unanswered.
+
+- Name the affected task. Cite the contract, code, failing case or matched measurements that challenge it.
+  Distinguish the observation from its interpretation and explain the impact on the next decision.
+- Propose a specific change to the task, its order or its completion criteria. State the tradeoff and what
+  evidence would reverse the recommendation. If the evidence is inconclusive, propose the smallest test
+  that would distinguish the alternatives. Avoid speculative additions to the backlog.
+- In read-only sessions, report the proposal. When revising the roadmap within scope, update the affected
+  item, dependencies and summary together. Keep the original criteria visible when evaluating completed
+  work. Never weaken a failed check to close a task or silently redirect the user's requested work.
 
 ## VRX benchmark retention
 

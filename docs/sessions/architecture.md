@@ -14,11 +14,11 @@ Keep startup read-only. Work from the repository even if the conversation contai
 2. Check the working tree and recent commits for work from other sessions. Identify the latest verified subsection and the earliest unfinished task with satisfied dependencies. Refer to active work by its roadmap name. A parent milestone may still be active. Consult the [archive](../../TODO-DONE.md) for completed work.
 3. Check consequential claims against the implementation, tests and [benchmark evidence](../benchmarks.md). If sources disagree, describe the discrepancy and its effect on readiness. A checked box alone cannot establish correctness.
 
-Open with a concise assessment of the current architecture, decisions supported by evidence, leading bottlenecks by workload and unresolved risks. State whether the roadmap remains appropriate and whether the next task is ready. Explain any recommended change in priority. Leave implementation to a separate session unless requested.
+Open with a concise assessment of the current architecture, decisions supported by evidence, leading bottlenecks by workload and unresolved risks. State whether the roadmap remains appropriate and whether the next task is ready. Use the [roadmap critique guidance](../../AGENTS.md#roadmap-critique) to propose changes when evidence challenges the plan. Leave implementation to a separate session unless requested.
 
 ## Challenge the design
 
-Start with the data, ownership and invariants. Trace a representative frame through recording, scheduling, compilation, allocation, backend replay and GPU completion. Identify where ordering becomes fixed, which operations may legally move or merge and who owns each resource until retirement.
+Start with the data, ownership and invariants. For the work model, trace a small program through its reads, writes and effects. For rendering, trace a representative frame through recording, scheduling, compilation, allocation, backend replay and GPU completion. Identify where ordering becomes fixed, which operations may legally move or merge and who owns each resource until retirement.
 
 Question earlier recommendations, including your own. Identify obsolete assumptions and redundant work before proposing a new abstraction. Compare alternatives against the same constraints. Prefer the simplest design that preserves correctness and meets measured needs. Explain what evidence would change your recommendation.
 

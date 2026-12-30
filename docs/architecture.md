@@ -32,9 +32,43 @@ introducing a generic runtime representation for every draw.
 See the [roadmap](../TODO.md), [library contracts](../vendor/vrx/README.md)
 and [storage inventory](vrx-storage.md) for active work, the current API and ownership.
 
+## Proposed work compiler
+
+**Target design.** Keep two independently testable C packages in this repository.
+`vendor/work` is a provisional name. VRX would be its first specialization.
+The [work compiler roadmap](../TODO.md#work-compiler) starts with a model and
+an executable reference before moving production code.
+
+Arrows point to dependencies. The reference and the optimized compiler share
+the meaning of inputs and observations. Each computes its answers independently.
+
+```mermaid
+flowchart TD
+    Tests[Work unit tests] --> Reference[Exhaustive reference for small programs]
+    Tests --> Work[Work compiler]
+    Reference --> Model[Work model and observations]
+    Work --> Model
+    VRX[VRX rendering specialization] --> Work
+    Integration[VRX equivalence tests] --> VRX
+    Integration --> Reference
+    VRX --> Backends[SDL GPU and Vulkan]
+```
+
+| Owner | Responsibility |
+|---|---|
+| Work package | Define operations, versioned regions, required outputs, effects and ordering constraints. Analyze dependencies, liveness, feasible groups and storage lifetimes. Test with standard C and small data sets. |
+| VRX | Derive accesses and permissions from draws, copies and dispatches. Apply phase rules, shader contracts and device limits. Keep typed packets, specialized loops, command emission, validation and GPU retirement here. |
+| Test reference | Enumerate legal orders and groupings on bounded inputs. Compare observations with the work compiler and with expanded VRX commands. Keep the reference out of production builds. |
+
+For example, A1 observes an old value, B produces its replacement and A2
+observes the new value. The observations must occur in that order. If B
+overwrites the old storage, only A1, B, A2 works. With separate storage,
+B, A1, A2 also works. This tests whether A1 and A2 can be adjacent.
+Combining them requires a separate compatibility rule.
+
 ## Repository dependencies
 
-Arrows point to code used at build time. VRX and its tests can be built from
+**Current implementation.** Arrows point to code used at build time. VRX and its tests can be built from
 the package alone. Examples use the public API. Only experiments that inspect
 internal state need private headers. Example pipeline setup and shader assets live
 in `support/rendering/` so neither examples nor benchmarks own the other.
