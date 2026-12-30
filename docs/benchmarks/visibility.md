@@ -532,7 +532,7 @@ The full external matrix, desktop failure and shared builds use the
 implementation session's logs. The review did not rerun those workloads.
 
 **Architecture verdict.** The fixed-call path is ready as a control
-for [9.5](../../TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion).
+for [9.5](../../TODO-DONE.md#95-multi-draw-indirect-gpu-counts-and-occlusion).
 Its host savings accompany more device work. Vary empty batches at
 fixed visible work before varying occlusion. Separate plan reuse from
 visibility generation and repeat disabled-path controls in 9.6.

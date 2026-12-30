@@ -28,6 +28,12 @@ Verified 2026-12-29 at `da63781` with [independent review and measurement correc
 
 Required two independently culled views on one reusable plan, fixed calls, bounded variable counts, observable overflow, stable IDs, order, effects, full images and defined buffer contents. SDL GPU and Vulkan matched CPU references across full, empty, partial and overflowing frames in every slot. Guarded reads prevented stale consumption through overwrites. Binding rejection, retry, failed waits and fence retirement passed. With full uploads and two populated batches, compute gained 26–44% completed FPS over CPU indirect without draw counters on RTX, at higher GPU time. Keep it optional. Sparse results varied and larger block counts need a different scaling test. The [direct validation costs](docs/benchmarks/visibility.md#direct-rendering-with-compute-disabled) remain open for 9.6. Desktop minimization timed out. Isolated virtual window checks passed.
 
+## 9.5 Multi-draw indirect, GPU counts and occlusion
+
+Verified 2026-12-30 on `milestone-9` following `d729bb7` ([original checklist](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion)). [Contract](vendor/vrx/README.md#compatible-indexed-runs) · [Results and verification](docs/benchmarks/runs.md) · [Raw evidence](docs/data/vrx-9/runs/)
+
+Required matched individual, grouped and device-counted work, independent bounds, ordering, effects, overwrites and separate conservative occlusion. All RTX images and defined outputs matched, including the 65,535-slot boundary. Native Radeon images agreed. SDL Vulkan supports fixed runs. GPU counts require native support. The advertised native maximum exceeds the addressable argument range. On RTX, fixed grouping won all 84 light pairs. Device counts gained 25.3% median on sparse unique geometry but little across the mixed empty sweep. Keep repeated instancing and application-specific occlusion controls. No automatic selection. [Validation and upload costs](docs/benchmarks/runs.md#disabled-costs) remain open.
+
 ## Proposed API for out-of-order recording across windows
 
 Verified 2026-12-28 in the working tree following `1e695ee`. [Contract](vendor/vrx/README.md#recording-across-windows) · [Flecs example](examples/flecs_modules/src/Vrx.c) · [Image checks](docs/data/vrx-windows/windows.log) · [Measurements and reproduction](docs/benchmarks/windows.md) · [Shared checks](docs/data/vrx-windows/checks.log)

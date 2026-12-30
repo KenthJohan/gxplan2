@@ -204,7 +204,7 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules, v
 	for (uint32_t i = 0; i < l->desc->work_count; ++i) {
 		const vrx_work_group_t *group = l->groups + i;
 		const vrx_work_t       *w     = group->work;
-		if (group->requirements & ~(w->kind == VRX_WORK_COMPUTE ? VRX_REQUIRE_COMPUTE : w->render ? VRX_REQUIRE_INDIRECT :
+		if (group->requirements & ~(w->kind == VRX_WORK_COMPUTE ? VRX_REQUIRE_COMPUTE : w->render ? (VRX_REQUIRE_INDIRECT | VRX_REQUIRE_INDIRECT_COUNT) :
 		                                                                                            0))
 			return vrx_logical_fail("unsupported requirements", w, 0, NULL, 0);
 		if (!w->render) {
@@ -218,6 +218,7 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules, v
 				return false;
 			continue;
 		}
+		bool counted = false;
 		for (uint32_t j = 0; j < w->access_count; ++j) {
 			const vrx_access_t *a = group->accesses + j;
 			uint32_t            n = vrx_version_index(l, a->version);
@@ -226,10 +227,13 @@ static bool operations(const vrx_logical_t *l, const vrx_plan_buffer_t *rules, v
 				const vrx_prefix_t *prefix = vrx_indexed_prefix(l, k);
 				if (!prefix || w->accesses[j].range.kind != VRX_WHOLE_VERSION || (a->intent == VRX_READ_PREFIX && a->version != prefix->records))
 					return vrx_logical_fail("invalid indexed prefix read", w, a->version, NULL, 0);
+				counted |= a->role == VRX_ACCESS_INDIRECT && prefix->mode == VRX_INDIRECT_COUNTED;
 			}
 			if (!draw_input(a, rules[n].layout, l->desc->versions + n, target))
 				return vrx_logical_fail("invalid draw access", w, a->version, NULL, 0);
 		}
+		if (!counted && (group->requirements & VRX_REQUIRE_INDIRECT_COUNT))
+			return vrx_logical_fail("missing counted run", w, 0, NULL, 0);
 	}
 	return true;
 }

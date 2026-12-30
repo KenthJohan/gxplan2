@@ -33,12 +33,20 @@ typedef struct {
 } Frustum;
 typedef struct {
 	unsigned              count, capacity, groups, sizes[4];
-	bool                  reuse;
+	unsigned              commands, width, meshes;
+	vrx_indirect_mode_t   mode;
+	bool                  reuse, compact_empty;
 	vrx_execution_plan_t *plan;
 	vrx_compute_handle_t  classify, compact;
 	vrx_buffer_handle_t   buffers[VRX_FRAMES_IN_FLIGHT][4];
 } Visibility;
 
+static const uint32_t runs_code[] =
+#include "runs_spv.h"
+;
+static const uint32_t scatter_runs_code[] =
+#include "scatter_runs_spv.h"
+;
 static const uint32_t classify_code[] =
 #include "visibility_spv.h"
 ;
@@ -64,7 +72,7 @@ static inline vrx_buffer_slice_t output_range(const Visibility *s, unsigned slot
 
 static vrx_execution_plan_t *visibility_plan(const Visibility *s, unsigned invalid)
 {
-	vrx_version_t       versions[17] = {plan_buffer(VERTICES_ID, 1, 24, VRX_IMPORTED_INITIALIZED), plan_buffer(INDICES_ID, 2, 6, VRX_IMPORTED_INITIALIZED), plan_image(SAMPLE_ID, 3, VRX_IMPORTED_INITIALIZED)};
+	vrx_version_t       versions[17] = {plan_buffer(VERTICES_ID, 1, 24 * s->meshes, VRX_IMPORTED_INITIALIZED), plan_buffer(INDICES_ID, 2, 6 * s->meshes, VRX_IMPORTED_INITIALIZED), plan_image(SAMPLE_ID, 3, VRX_IMPORTED_INITIALIZED)};
 	vrx_plan_buffer_t   rules[]      = {{1, {0, 8, 4}, 0}, {2, {0, 2, 2}, 0}, {VIEW_A, {1, 64, 64}, 0}, {VIEW_B, {1, 64, 64}, 0}};
 	vrx_work_t          work[6];
 	vrx_access_t        inputs[2][3], reads[2][6];
@@ -92,7 +100,7 @@ static vrx_execution_plan_t *visibility_plan(const Visibility *s, unsigned inval
 		inputs[i][0] = plan_device(id, false, VRX_READ);
 		inputs[i][1] = plan_device(id + CAMERA_PLANES, false, VRX_READ);
 		inputs[i][2] = plan_device(id + MASK, false, VRX_WRITE);
-		prefixes[i]  = (vrx_prefix_t){.records = id + RECORDS, .count = id + COMMAND, .overflow = id + FLAG, .capacity = s->capacity, .stride = 16, .index_count = 3, .instances = id};
+		prefixes[i]  = (vrx_prefix_t){.records = id + RECORDS, .count = id + COMMAND, .overflow = id + FLAG, .capacity = s->capacity, .stride = 16, .index_count = 3 * s->meshes, .instances = id, .mode = s->mode, .command_capacity = s->commands};
 		reads[i][0]  = plan_read(1, VRX_ACCESS_VERTEX);
 		reads[i][1]  = plan_read(2, VRX_ACCESS_INDEX);
 		reads[i][2]  = plan_read(3, VRX_ACCESS_SAMPLED);
@@ -115,20 +123,29 @@ static vrx_execution_plan_t *visibility_plan(const Visibility *s, unsigned inval
 	if (invalid == 4)
 		reads[0][5] = plan_read(VIEW_A + RECORDS, VRX_ACCESS_STORAGE);
 	if (invalid == 5)
-		work[0].requirements = VRX_REQUIRE_INDIRECT_COUNT;
+		work[0].requirements = s->mode ? VRX_REQUIRE_STORAGE_IMAGE : VRX_REQUIRE_INDIRECT_COUNT;
+	if (invalid == 7)
+		prefixes[0].command_capacity = UINT32_MAX;
+	if (invalid == 8)
+		prefixes[0].mode = (vrx_indirect_mode_t)4;
+	if (invalid == 9)
+		prefixes[0].stride = 20;
+	if (invalid == 10)
+		prefixes[0].command_capacity = s->mode ? 0 : 1;
 	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = 17, .buffers = rules, .buffer_count = 4, .work = work, .work_count = 6, .passes = &pass, .pass_count = 1, .edges = &overwrite, .edge_count = s->reuse, .choices = choices, .choice_count = 1 + (invalid == 6)});
 }
 
-static void visibility_setup(Visibility *s, vrx_renderer_t *r, unsigned count, unsigned capacity, bool reuse)
+static void visibility_buffers(Visibility *s, vrx_renderer_t *r, unsigned count, unsigned capacity, bool reuse,
+vrx_indirect_mode_t mode, unsigned commands, unsigned width, unsigned meshes)
 {
 	unsigned groups = (count + 127) / 128;
-	*s              = (Visibility){.count = count, .capacity = capacity, .groups = groups, .sizes = {4 * (count + groups + 2), 20, 4, 16 * capacity}, .reuse = reuse};
-	s->plan         = visibility_plan(s, 0);
-	if (!s->plan)
-		SDL_Log("visibility plan %s", vrx_logical_error());
-	assert(s->plan);
-	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){classify_code, sizeof classify_code, 2, 1}, &s->classify));
-	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){compact_code, sizeof compact_code, 1, 3}, &s->compact));
+	*s              = (Visibility){.count = count, .capacity = capacity, .groups = groups, .sizes = {4 * (count + groups + 2), 20, 4, 16 * capacity}, .reuse = reuse, .mode = mode, .compact_empty = mode == VRX_INDIRECT_COUNTED, .commands = commands, .width = width, .meshes = meshes};
+	if (mode) {
+		assert(width && 128 % width == 0 && meshes);
+		s->sizes[0] = 4 * (4 + 2 * groups + 4 * count);
+		s->sizes[1] = 8 + 20 * commands;
+		s->sizes[2] = 8;
+	}
 	for (unsigned slot = 0; slot < VRX_FRAMES_IN_FLIGHT; slot++)
 		for (unsigned j = MASK; j <= RECORDS; j++) {
 			vrx_buffer_usage_t usage = VRX_BUFFER_COMPUTE | (j == COMMAND ? VRX_BUFFER_INDIRECT : j == RECORDS ? VRX_BUFFER_STORAGE :
@@ -138,11 +155,19 @@ static void visibility_setup(Visibility *s, vrx_renderer_t *r, unsigned count, u
 		}
 }
 
+static void visibility_setup(Visibility *s, vrx_renderer_t *r, const uint32_t *classifier, size_t bytes)
+{
+	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){s->mode ? runs_code : classifier, s->mode ? sizeof runs_code : bytes, 2, 1}, &s->classify));
+	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){s->mode ? scatter_runs_code : compact_code, s->mode ? sizeof scatter_runs_code : sizeof compact_code, 1, 3}, &s->compact));
+}
+
 static void visibility_release(Visibility *s, vrx_renderer_t *r)
 {
-	vrx_plan_release(s->plan);
-	assert(vrx_renderer_release_compute(r, s->classify));
-	assert(vrx_renderer_release_compute(r, s->compact));
+	if (s->plan) {
+		vrx_plan_release(s->plan);
+		assert(vrx_renderer_release_compute(r, s->classify));
+		assert(vrx_renderer_release_compute(r, s->compact));
+	}
 	for (unsigned slot = 0; slot < VRX_FRAMES_IN_FLIGHT; slot++)
 		for (unsigned j = 0; j < 4; j++)
 			assert(vrx_renderer_release_buffer(r, s->buffers[slot][j]));
@@ -243,6 +268,64 @@ static void visibility_draw(vrx_encoder_t e, vrx_render_draw_t draw, unsigned vi
 		                                 .flags          = VRX_GCMD_INDEXED_LOGICAL_IDS,
 		                                 .arguments      = indirect ? id + COMMAND : 0}));
 	}
+}
+
+/* The oracle walks the original candidate order. No workgroup scan or
+ * device count participates in reconstructing the expected stream. */
+static unsigned audit_run(const Visibility *s, vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferBuffer *download,
+unsigned slot, unsigned view, vrx_buffer_slice_t payload, const uint32_t *ids, unsigned requested)
+{
+	uint32_t              *mask = calloc(1, s->sizes[0]), *words = calloc(1, s->sizes[1]);
+	vrx_instance_record_t *records = malloc(s->sizes[3]);
+	assert(mask && words && records);
+	mask[0]          = payload.byte_offset;
+	mask[1]          = sequence_base(view);
+	mask[2]          = s->width;
+	mask[3]          = s->meshes;
+	unsigned visible = 0, commands = 0, drawn = 0;
+	for (unsigned first = 0; first < s->count; first += s->width) {
+		unsigned  start  = visible;
+		unsigned *block  = mask + 4 + 2 * (first / 128);
+		unsigned  before = block[0];
+		for (unsigned i = first; i < first + s->width && i < s->count; ++i) {
+			unsigned *row = mask + 4 + 2 * s->groups + 4 * i;
+			if (visible < requested && ids[visible] == i) {
+				row[0] = ++block[0];
+				if (visible < s->capacity)
+					records[visible] = (vrx_instance_record_t){payload.byte_offset + 64 * i, sequence_base(view), visible, 0};
+				visible++;
+			}
+			row[2] = before;
+			row[3] = visible - start;
+			if ((i + 1 == first + s->width || i + 1 == s->count) && (visible > start || !s->compact_empty)) {
+				row[1] = ++block[1];
+				if (commands < s->commands && start < s->capacity && visible > start) {
+					unsigned                n    = (visible < s->capacity ? visible : s->capacity) - start;
+					unsigned                mesh = (first / s->width) % s->meshes;
+					vrx_indexed_arguments_t a    = {3, n, 3 * mesh, 0, start};
+					memcpy(words + 2 + 5 * commands, &a, sizeof a);
+					drawn += n;
+				}
+				commands++;
+			}
+		}
+	}
+	assert(visible == requested);
+	words[0] = commands < s->commands ? commands : s->commands;
+	words[1] = visible < s->capacity ? visible : s->capacity;
+	check_bytes(r, device, download, output_range(s, slot, view, MASK), mask);
+	check_bytes(r, device, download, output_range(s, slot, view, FLAG), (uint32_t[]){commands > s->commands, visible > s->capacity});
+	if (!s->reuse || view) {
+		check_bytes(r, device, download, output_range(s, slot, view, COMMAND), words);
+		vrx_buffer_slice_t range = output_range(s, slot, view, RECORDS);
+		range.byte_size          = 16 * words[1];
+		if (range.byte_size)
+			check_bytes(r, device, download, range, records);
+	}
+	free(mask);
+	free(words);
+	free(records);
+	return drawn;
 }
 
 /* Inspect all defined words after completion. Deliberately leave old

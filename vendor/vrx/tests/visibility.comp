@@ -55,6 +55,21 @@ void main() {
             keep = keep && dot(plane.xyz, sphere.xyz) + plane.w >= -sphere.w;
         }
     }
+#ifdef OCCLUSION
+    // The final opaque right triangle is always drawn last. Convert its
+    // inner bounds to pixel coordinates for the orthographic view.
+    if (keep && i+1 < size.x/16) {
+        mat4 cover = objects[start.x/16 + size.x/16 - 1];
+        vec2 lo = (cover[3].xy - cover[0].xy + vec2(1,.5))*128;
+        vec2 extent = cover[0].xy*384;
+        vec2 p = (objects[start.x/16+i][3].xy + vec2(1,.5))*128 - lo;
+        p.x += planes[start.y/4].w;
+        // Strictly contain even the far corner of a two-pixel box.
+        bool inside = all(greaterThan(p,vec2(1))) &&
+            dot(p+1, extent.yx) < extent.x*extent.y;
+        keep = !inside;
+    }
+#endif
     // Inclusive rank within the block. The last lane also covers a partial block.
     scan[lane] = uint(keep);
     barrier();

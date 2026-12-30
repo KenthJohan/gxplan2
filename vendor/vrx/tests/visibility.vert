@@ -7,7 +7,18 @@ layout(set=1,binding=0) uniform Base { uint base; };
 void main() {
     uvec4 ref = records[base + gl_InstanceIndex];
     mat4 object = objects[ref.x / 64];
+#ifdef OCCLUSION
+    // The first object carries the background translation for this view.
+    if (object[1].z == 0)
+        object[3].x += objects[ref.x/64 - uint(object[1].x)][1].y / 128;
+    // Surviving objects keep their application ID as their ranks change.
+    uint sequence = ref.y + uint(object[1].x);
+#else
     uint sequence = ref.y + ref.z;
+#endif
+#ifdef RUNS
+    sequence += uint(gl_VertexIndex / 3)*13;
+#endif
     float view = sequence >= 1000000 ? 1 : 0;
     // Make both order and object identity observable at overlapping pixels.
     valid = ref.w == 0 && ref.z == gl_InstanceIndex ?

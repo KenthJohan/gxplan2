@@ -8,13 +8,14 @@
 
 /** @brief SDL setup with independent portable renderer settings. */
 typedef struct {
-	vrx_renderer_desc_t renderer;         /**< Shared budgets and compilation policy. */
-	SDL_Window         *window;           /**< Application window. */
-	SDL_GPUDevice      *device;           /**< Borrow with claimed window or leave null to create and claim. */
-	SDL_GPUShaderFormat formats;          /**< New device shader formats. Defaults to SPIR-V. */
-	const char         *driver;           /**< Optional new device driver. */
-	bool                debug;            /**< Request new device debugging. */
-	SDL_GPUTexture     *offscreen_target; /**< Optional borrowed color target on the supplied device. */
+	vrx_renderer_desc_t renderer;                /**< Shared budgets and compilation policy. */
+	SDL_Window         *window;                  /**< Application window. */
+	SDL_GPUDevice      *device;                  /**< Borrow with claimed window or leave null to create and claim. */
+	SDL_GPUShaderFormat formats;                 /**< New device shader formats. Defaults to SPIR-V. */
+	const char         *driver;                  /**< Optional new device driver. */
+	bool                debug;                   /**< Request new device debugging. */
+	SDL_GPUTexture     *offscreen_target;        /**< Optional borrowed color target on the supplied device. */
+	bool                indirect_first_instance; /**< Borrowed Vulkan device has drawIndirectFirstInstance enabled. */
 } vrx_sdlgpu_desc_t;
 
 /** @brief Fragment sampler bindings for one material.

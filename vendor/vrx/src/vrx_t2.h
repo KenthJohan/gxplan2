@@ -26,12 +26,18 @@ typedef enum {
 	VRX_T2OP_DRAW_INDEXED,
 	VRX_T2OP_DRAW_ARRAY,
 	VRX_T2OP_NEXT_GRAPH_GROUP,
+	VRX_T2OP_DRAW_INDEXED_RUN,
 } vrx_t2op_t;
 
 typedef struct {
 	uint32_t            op, offset;
 	vrx_buffer_handle_t buffer;
 } vrx_t2cmd_indirect_t;
+
+typedef struct {
+	vrx_t2cmd_indirect_t fetch;
+	uint32_t             mode, capacity, stride, count_offset;
+} vrx_t2cmd_run_t;
 
 /** @brief Command header without operands. */
 typedef struct {

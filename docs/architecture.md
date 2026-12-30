@@ -336,7 +336,8 @@ flowchart TD
     JoinPlans --> Allocate[Reserve a CPU suffix only for host-generated tables]
     Allocate --> Snapshot[Save indexed selections, emitted geometry, array matrices and group counts]
     Snapshot -->|CPU| Instances[Gather into disjoint table ranges]
-    Snapshot -->|GPU| Copies
+    Snapshot -->|GPU| Command[Freeze argument and record ranges with the execution mode]
+    Command --> Copies
     Instances --> Copies[Join writers, freeze operations and plan physical copies]
     Copies --> PolicyT2{Planned draws and workers}
     PolicyT2 -->|Small| Inline[Encode once with checked growth]
@@ -387,7 +388,7 @@ Phase plan on x86-64
   64 B          entry and scratch spans | order | result vector | combined count | table bytes and count
   20 B per draw first, end, skipped instances, emitted instances, request index:u32
   56 B per emitted graph draw   geometry | instance count | pipeline | material
-  40 B per indirect draw        argument and record slices | CPU source offset | draw ordinal
+  40 B per indirect draw        argument and record slices | CPU source offset or run mode | draw ordinal
   64 B per graph array draw     model matrix in emitted array order
   16 B per live indexed input   owner + ID mode | count | first byte offset | sequence
   16 B per instance in storage   payload byte offset | sequence or zero | local ID or zero | zero
@@ -572,6 +573,19 @@ The vertex shader consumes only the prefix selected by the instance count.
 Both reads constrain later writes. The compiler snapshots the candidate
 selection and generated bindings independently of the emitted commands.
 The device determines the actual count.
+
+For a [compatible run](../vendor/vrx/README.md#compatible-indexed-runs)
+the same read covers the count pair and the full command allocation.
+The application packs geometry, declares one ordered stream and chooses
+its execution mode from enabled features. Neither the compiler nor replay
+searches arbitrary draws for compatible state. Relative first index selects
+the mesh and first instance addresses a contiguous segment of the shared
+record stream. Logical IDs come from that stream. T2 holds a 32-byte run
+instead of a 16-byte single fetch. Submission checks the frozen range,
+mode, both offsets, packed stride and maximum width before replay.
+Application shaders own the device contents. The same allocation pin and
+indirect stage protect the header and every argument through overwrite
+and retirement. No host count or per-frame readback drives execution.
 
 SDL records separate copy, compute and render passes without destination
 cycling. Vulkan makes transfer writes visible to indirect command reads

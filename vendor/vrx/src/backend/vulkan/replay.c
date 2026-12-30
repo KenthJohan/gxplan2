@@ -273,6 +273,19 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 			offset += s->alignment;
 			break;
 		}
+		case VRX_T2OP_DRAW_INDEXED_RUN: {
+			vrx_t2cmd_run_t run;
+			memcpy(&run, data, sizeof run);
+			VkBuffer args = buffer(b, run.fetch.buffer);
+			if (run.mode == VRX_INDIRECT_COUNTED)
+				vkCmdDrawIndexedIndirectCount(cmd, args, run.fetch.offset, args, run.count_offset, run.capacity, run.stride);
+			else if (run.mode == VRX_INDIRECT_FIXED)
+				vkCmdDrawIndexedIndirect(cmd, args, run.fetch.offset, run.capacity, run.stride);
+			else
+				for (uint32_t i = 0; i < run.capacity; ++i)
+					vkCmdDrawIndexedIndirect(cmd, args, run.fetch.offset + i * run.stride, 1, run.stride);
+			break;
+		}
 		case VRX_T2OP_DRAW_INDEXED_INDIRECT: {
 			vrx_t2cmd_indirect_t fetch;
 			memcpy(&fetch, data, sizeof fetch);

@@ -346,11 +346,13 @@ vrx_validated_frame_t *validated)
 			instance_index_base   = cmd.index;
 			break;
 		}
+		case VRX_T2OP_DRAW_INDEXED_RUN:
 		case VRX_T2OP_DRAW_INDEXED_INDIRECT:
 		case VRX_T2OP_DRAW_INDEXED:
 		case VRX_T2OP_DRAW_ARRAY: {
 			bool indexed  = op.op != VRX_T2OP_DRAW_ARRAY;
-			bool indirect = op.op == VRX_T2OP_DRAW_INDEXED_INDIRECT;
+			bool run      = op.op == VRX_T2OP_DRAW_INDEXED_RUN;
+			bool indirect = run || op.op == VRX_T2OP_DRAW_INDEXED_INDIRECT;
 			if (indirect != (next_indirect < plan->indirect_count && plan->indirect[next_indirect].draw == next_draw))
 				return "Invalid VRX draw strategy";
 			vrx_t2cmd_draw_t          cmd;
@@ -358,11 +360,23 @@ vrx_validated_frame_t *validated)
 			if (indirect) {
 				vrx_t2cmd_indirect_t fetch;
 				memcpy(&fetch, data, sizeof fetch);
-				const vrx_indirect_source_t *src = &plan->indirect[next_indirect++];
-				vrx_buffer_slice_t           b   = src->arguments;
-				if (!backend->state->caps.max_indirect_draws || b.buffer.id != fetch.buffer.id || b.byte_offset != fetch.offset ||
-				    b.byte_size != sizeof(vrx_indexed_arguments_t) || !vrx_registry_indirect(&snapshot, b))
+				const vrx_indirect_source_t *src  = &plan->indirect[next_indirect++];
+				vrx_buffer_slice_t           b    = src->arguments;
+				const vrx_capabilities_t    *caps = &backend->state->caps;
+				if (!caps->max_indirect_draws || b.buffer.id != fetch.buffer.id || !vrx_registry_indirect(&snapshot, b))
 					return "Invalid VRX indirect binding";
+				if (run) {
+					vrx_t2cmd_run_t list;
+					memcpy(&list, data, sizeof list);
+					if (!src->records.buffer.id || !src->mode || list.mode != src->mode || !list.capacity ||
+					    list.stride != sizeof(vrx_indexed_arguments_t) || list.count_offset != b.byte_offset ||
+					    fetch.offset != (uint64_t)b.byte_offset + 8 || b.byte_size != 8 + (uint64_t)list.capacity * list.stride)
+						return "Invalid VRX indirect run";
+					if (!caps->indirect_first_instance || (list.mode != VRX_INDIRECT_INDIVIDUAL && list.capacity > caps->max_indirect_draws) ||
+					    (list.mode == VRX_INDIRECT_COUNTED && !caps->indirect_count))
+						return "Unsupported VRX indirect run";
+				} else if (b.byte_offset != fetch.offset || b.byte_size != sizeof(vrx_indexed_arguments_t))
+					return "Invalid VRX single indirect binding";
 				result.buffers |= vrx_buffer_pin(b.buffer);
 				if (src->records.buffer.id) {
 					/* Device words are not readable yet. Validate the entire

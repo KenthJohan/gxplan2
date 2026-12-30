@@ -178,7 +178,12 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 	vrx_t2cmd_draw_t draw = {indexed ? VRX_T2OP_DRAW_INDEXED : VRX_T2OP_DRAW_ARRAY, g->count, batch->instances};
 	out->instances += draw.instance_count;
 	if (packet->flags & VRX_PACKET_INDIRECT) {
-		vrx_buffer_slice_t   a   = vrx_argument_input(packet)->arguments;
+		vrx_buffer_slice_t  a    = vrx_argument_input(packet)->arguments;
+		vrx_indirect_mode_t mode = vrx_packet_mode(packet);
+		if (mode) {
+			vrx_t2cmd_run_t run = {{VRX_T2OP_DRAW_INDEXED_RUN, a.byte_offset + 8, a.buffer}, mode, (a.byte_size - 8) / sizeof(vrx_indexed_arguments_t), sizeof(vrx_indexed_arguments_t), a.byte_offset};
+			return emit(out, &run, sizeof run);
+		}
 		vrx_t2cmd_indirect_t cmd = {VRX_T2OP_DRAW_INDEXED_INDIRECT, a.byte_offset, a.buffer};
 		return emit(out, &cmd, sizeof cmd);
 	}

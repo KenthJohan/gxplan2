@@ -551,8 +551,9 @@ static bool resolve_argument(const join_t *j, vrx_argument_input_t *input, const
 		const vrx_prefix_t   *p    = vrx_indexed_prefix(j->definition, k);
 		vrx_indexed_packet_t *draw = (void *)(d->packet + 1);
 		if (!p || p->instances != d->instances || d->records.first || d->records.count ||
-		    p->index_count != draw->geometry.count || p->capacity > draw->instance_count || b.byte_size != sizeof(vrx_indexed_arguments_t))
+		    p->index_count != draw->geometry.count || p->capacity > draw->instance_count)
 			return false;
+		d->packet->flags |= p->mode << VRX_PACKET_MODE_SHIFT;
 		input->arguments = b;
 		input->records   = j->versions[lookup(j, p->records)].extent.buffer;
 		if (input->records.byte_size != (uint64_t)p->capacity * p->stride)

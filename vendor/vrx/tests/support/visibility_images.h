@@ -28,7 +28,7 @@ void *__wrap_realloc(void *ptr, size_t n)
 
 static void check_visibility_schedule(Visibility *s)
 {
-	for (unsigned invalid = 1; invalid <= 6; invalid++)
+	for (unsigned invalid = 1; invalid <= 10; invalid++)
 		assert(!visibility_plan(s, invalid));
 	vrx_plan_frame_t   frame = vrx_plan_acquire(s->plan, 0);
 	const vrx_graph_t *g     = frame.schedule->graph;
@@ -67,6 +67,33 @@ static void reject_visibility(vrx_renderer_t *r)
 		case VRX_T2OP_DISPATCH:
 			copy[pos + offsetof(vrx_t2cmd_dispatch_t, buffers[0].byte_offset)] ^= 16;
 			break;
+		case VRX_T2OP_DRAW_INDEXED_RUN: {
+			const size_t fields[] = {offsetof(vrx_t2cmd_run_t, fetch.offset), offsetof(vrx_t2cmd_run_t, fetch.buffer), offsetof(vrx_t2cmd_run_t, mode), offsetof(vrx_t2cmd_run_t, capacity), offsetof(vrx_t2cmd_run_t, stride), offsetof(vrx_t2cmd_run_t, count_offset)};
+			for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
+				copy[pos + fields[i]] ^= 4;
+				reject_commands(r, copy, list->head);
+				copy[pos + fields[i]] ^= 4;
+			}
+			vrx_t2cmd_run_t run;
+			memcpy(&run, copy + pos, sizeof run);
+			vrx_capabilities_t *caps      = &r->backend.state->caps;
+			vrx_capabilities_t  saved     = *caps;
+			caps->indirect_first_instance = false;
+			reject_commands(r, copy, list->head);
+			*caps = saved;
+			if (run.mode != VRX_INDIRECT_INDIVIDUAL) {
+				caps->max_indirect_draws = run.capacity - 1;
+				reject_commands(r, copy, list->head);
+				*caps = saved;
+			}
+			if (run.mode == VRX_INDIRECT_COUNTED) {
+				caps->indirect_count = false;
+				reject_commands(r, copy, list->head);
+				*caps = saved;
+			}
+			copy[pos] = VRX_T2OP_DRAW_INDEXED_INDIRECT;
+			break;
+		}
 		case VRX_T2OP_DRAW_INDEXED_INDIRECT:
 			copy[pos + offsetof(vrx_t2cmd_indirect_t, offset)] ^= 4;
 			break;
@@ -88,19 +115,26 @@ static void reject_visibility(vrx_renderer_t *r)
 	free(copy);
 }
 
-static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, bool reuse)
+static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, bool reuse, vrx_indirect_mode_t mode)
 {
 	enum { COUNT = 197,
 		LIMIT    = 131,
-		STEPS    = 15 };
+		STEPS    = 21 };
 	Candidate objects[COUNT];
 	candidates(objects, COUNT, SIDE);
 	vrx_material_views_t m;
 	assert(vrx_renderer_material_views(r, paint, &m));
-	vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_render_draw_t  draw  = {.pipeline = make_pipeline(r, !device, visibility_vertex, sizeof visibility_vertex, (vrx_layout_t){1, 64, 64}), .material = paint};
+	vrx_texture_view_t color     = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	vrx_render_draw_t  draw      = {.pipeline = make_pipeline(r, !device, visibility_vertex, sizeof visibility_vertex, (vrx_layout_t){1, 64, 64}), .material = paint};
+	uint32_t           max_draws = r->backend.state->caps.max_indirect_draws;
 	Visibility         s;
-	visibility_setup(&s, r, COUNT, LIMIT, reuse);
+	visibility_buffers(&s, r, COUNT, LIMIT, reuse, mode, mode ? 3 : 0, 64, 1);
+	s.plan = visibility_plan(&s, 0);
+	assert(s.plan);
+	visibility_setup(&s, r, classify_code, sizeof classify_code);
+	if (mode)
+		for (unsigned i = 0; i < COUNT; i++)
+			objects[i].m[8] = i;
 	check_visibility_schedule(&s);
 	unsigned seen[2][4] = {{0}};
 	uint8_t  reference[STEPS][BYTES];
@@ -129,14 +163,31 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 			Frustum  frusta[2];
 			for (int i = 1; i >= 0; i--) {
 				unsigned phase = step < 0 || retire ? 0u : (unsigned)step / 3;
-				unsigned state = phase == 4 ? 1 : (phase + 2 * i) % 4;
+				unsigned state = phase >= 4 ? 1 : (phase + 2 * i) % 4;
 				unsigned n     = ((unsigned[]){LIMIT, 0, 63, COUNT})[state];
-				frusta[i]      = camera(i, i ? COUNT - n : 0, n);
+				unsigned first = i ? COUNT - n : 0;
+				if (mode) {
+					// Three slots at the command ceiling. Exceed just the
+					// instance bound, then both, then only the command bound.
+					if (phase == 3 && !i)
+						n = 180;
+					if (phase == 4)
+						n = COUNT;
+					if (phase == 5)
+						n = LIMIT;
+					first = phase == 5 ? 63 : 0;
+				}
+				frusta[i]         = camera(i, first, n);
+				frusta[i].draw[1] = s.width;
+				frusta[i].draw[2] = s.meshes;
+				frusta[i].draw[3] = mode == VRX_INDIRECT_COUNTED;
 				if (state == 2)
 					frusta[i].plane[3][3] = 13;
 				requested[i] = visible_ids(objects, COUNT, frusta + i, ids[i]);
 				kept[i]      = requested[i] > LIMIT ? LIMIT : requested[i];
 				assert(state == 2 ? (requested[i] > 0 && requested[i] < n) : requested[i] == n);
+				if (mode && phase == 5)
+					kept[i] = 129;
 				if (gpu && step >= 0)
 					seen[i][state] |= 1u << slot;
 				upload_candidates(e, i, objects, COUNT, frusta + i, ids[i], gpu ? 0 : kept[i]);
@@ -175,6 +226,8 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 				assert(r->commands.stats.emitted_draws == 2u + mixed && r->commands.stats.dispatches == 4 && r->commands.stats.uploads.tables == mixed);
 				if (!step)
 					reject_visibility(r);
+				if (mode)
+					r->backend.state->caps.max_indirect_draws = 3;
 				if (step == STEPS + 2)
 					visibility_release(&s, r);
 				assert(vrx_renderer_compile(r));
@@ -209,7 +262,10 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 				unsigned j = 2 * (1 - i);
 				check_bytes(r, device, download, uploads[j].extent.buffer, objects);
 				check_bytes(r, device, download, uploads[j + 1].extent.buffer, frusta + i);
-				audit_visibility(&s, r, device, download, slot, i, uploads[j].extent.buffer, ids[i], requested[i]);
+				if (mode) {
+					assert(audit_run(&s, r, device, download, slot, i, uploads[j].extent.buffer, ids[i], requested[i]) == kept[i]);
+				} else
+					audit_visibility(&s, r, device, download, slot, i, uploads[j].extent.buffer, ids[i], requested[i]);
 			}
 		}
 	}
@@ -233,6 +289,7 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 1, .observable = true, .color.output = 2}));
 		assert(vrx_renderer_end(r));
 	}
+	r->backend.state->caps.max_indirect_draws = max_draws;
 	assert(vrx_renderer_release_pipeline(r, draw.pipeline));
-	SDL_Log("visibility %s overwrite=%u slots=3 frames=%d mixed, retry, rejection and retirement passed", device ? "SDL" : "Vulkan", reuse, STEPS);
+	SDL_Log("visibility %s mode=%u overwrite=%u slots=3 frames=%d mixed, retry, rejection and retirement passed", device ? "SDL" : "Vulkan", mode, reuse, STEPS);
 }

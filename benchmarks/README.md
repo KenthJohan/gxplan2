@@ -29,6 +29,11 @@ The [two-view comparison](../docs/benchmarks/visibility.md#reproduction)
 adds fixed-count GPU generation, separate post-completion audits, and
 a [runner](vrx/gpu/driven/visibility.py) for both orders and counter settings.
 
+The [multi-draw experiments](../docs/benchmarks/runs.md#reproduction)
+compare individual, fixed, compacted and device-counted commands. The
+[runner](vrx/gpu/driven/runs.py) audits both views and tests occlusion
+on a separate single-command workload.
+
 ## CPU baseline
 
 ```sh

@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9.4 Compute visibility and argument generation**, [independently reviewed](benchmarks/visibility.md#independent-review-of-94) 2026-12-29 at `da63781` and `b687378`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
+Evidence through **9.5 Multi-draw indirect, GPU counts and occlusion**, [measured](benchmarks/runs.md) 2026-12-30 against `d729bb7`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
 
@@ -170,6 +170,27 @@ matched RTX pixels on these scenes. Performance evidence remains RTX-only.
 Keep per-view records, guard and overflow from the same update when
 retaining results across frames.
 
+**Group only a producer's compatible commands.** With fixed state,
+[2,500 or 20,000 command slots](benchmarks/runs.md#repeatability-and-selection)
+and two RTX views, fixed multi-draw beat individual calls in all 84
+light pairs across SDL Vulkan, native VRX and direct Vulkan. Per-view
+instancing still beat splitting repeated geometry in all eight pairs.
+For 20,000 unique slots with 2,496 occupied, compaction alone lost 6.9%
+at the median. Fetching the GPU count gained 25.3% over fixed with the
+same 1.04 MB per slot. At the same empty fraction with 2,500 slots the
+gain was inconsistent. Keep fixed and counted controls separate. Keep
+the count, arguments, records, payload and both overflow flags from
+one update. Preserve state, order, effects and stable application IDs.
+
+**Charge occlusion for producing its evidence.** One [projected opaque
+triangle](benchmarks/runs.md#occlusion-results) needed no depth producer.
+Medium and high coverage lowered device time in all RTX light pairs
+against frustum-only, with variable delivery and tails. Low coverage
+provided no repeatable gain. A stale coverage mask missed 14,470 pixels
+across a camera cut. Keep the current-frame test application-specific.
+Other scenes must include depth, hierarchy and synchronization costs
+where needed.
+
 **Measure the direct path after adding command variants.** Passing whole
 access records by value raised [fresh graph compile time](benchmarks/driven.md#implied-requirements-and-expansion-cost)
 by 28–29% on 10k unique draws. Writing in place and sharing requirement
@@ -181,8 +202,11 @@ moved the per-record check out of line under GCC 15.3. Separating owner
 resolution recovered most of the one-draw regression. At 50k unique
 inputs the [paired loss](benchmarks/visibility.md#direct-rendering-with-compute-disabled)
 with simulation disappeared in idle repeats, while Vulkan validation
-still cost more. Vary packet traversal and validation separately at
-fixed work before changing layout or selection.
+still cost more. The [grouped command change](benchmarks/runs.md#disabled-costs)
+preserved the inlined check. Validation rose for repeated geometry and
+10k explicit SDL draws but fell at 50k with simulation. Vary packet
+traversal and validation separately at fixed work before changing
+layout or selection.
 
 **Separate backend costs.** [Direct SDL](benchmarks/replay.md#direct-sdl-recording)
 explained most of the replay increase from 1k to 100k unique draws. At
@@ -353,9 +377,9 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   being tested. [Overlapping materials and camera translation](benchmarks/temporal.md#retained-views)
   made reversed depth and stale camera change 40 and 176 pixels on both devices.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
-  still need grouped indirect controls. Both [CPU](benchmarks/driven.md#final-indirect-comparison)
-  and [compute](benchmarks/visibility.md#what-one-plan-guarantees) paths
-  issue one call per draw. Hold visibility fixed to measure state selection.
+  have [grouped indirect controls](benchmarks/runs.md#grouping-and-count-results)
+  at fixed state. Hold visibility, command density and packing fixed
+  to measure state selection.
   The two-dispatch scan sums all preceding blocks per block. Compare a
   hierarchical scan at the intended scale before measuring work expansion.
 

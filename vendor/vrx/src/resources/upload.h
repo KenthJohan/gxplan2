@@ -73,7 +73,11 @@ typedef struct {
 
 typedef struct {
 	vrx_buffer_slice_t arguments, records; /* Zero records for CPU-generated arguments. */
-	uint32_t           source, draw;
+	union {
+		uint32_t            source;
+		vrx_indirect_mode_t mode;
+	};
+	uint32_t draw;
 } vrx_indirect_source_t;
 
 typedef struct {

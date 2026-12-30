@@ -66,9 +66,10 @@ static bool freeze_inputs(const vrx_workspace_t *w, vrx_upload_plan_t *plan, siz
 					vrx_indirect_source_t      *source = plan->indirect + plan->indirect_count++;
 					const vrx_argument_input_t *arg    = vrx_argument_input(packet);
 					*source                            = (vrx_indirect_source_t){.arguments = arg->arguments, .draw = plan->draw_count};
-					if (packet->flags & VRX_PACKET_GENERATED)
+					if (packet->flags & VRX_PACKET_GENERATED) {
 						source->records = arg->records;
-					else
+						source->mode    = vrx_packet_mode(packet);
+					} else
 						source->source = arg->source;
 				}
 				plan->draws[plan->draw_count++] = (vrx_frozen_draw_t){*vrx_packet_geometry(packet), batch->instances, packet->pipeline, packet->material};

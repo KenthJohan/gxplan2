@@ -57,6 +57,8 @@ if [[ ${1:-} == --gpu || ${1:-} == --offscreen || ${1:-} == --placement ]]; then
     glslc -mfmt=c -DINCREMENT tests/buffer.comp -o "$build/increment_spv.h"
     glslc -mfmt=c tests/visibility.comp -o "$build/visibility_spv.h"
     glslc -mfmt=c -DCOMPACT tests/visibility.comp -o "$build/compact_spv.h"
+    glslc -mfmt=c tests/runs.comp -o "$build/runs_spv.h"
+    glslc -mfmt=c -DCOMPACT tests/runs.comp -o "$build/scatter_runs_spv.h"
     glslc -mfmt=c tests/visibility.vert -o "$build/visibility_vert.h"
     glslc -mfmt=c tests/instances.vert -o "$build/instances_spv.h"
     glslc -mfmt=c tests/minimap.vert -o "$build/minimap_spv.h"

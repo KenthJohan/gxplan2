@@ -308,6 +308,12 @@ vrx_sdlgpu_state_t *vrx_sdlgpu_open(const vrx_sdlgpu_desc_t *d, bool managed)
 	}
 	s->base.ops  = &vrx_sdlgpu_ops;
 	s->base.caps = (vrx_capabilities_t){.presentation = true, .offscreen = true, .max_instances_per_draw = UINT32_MAX, .max_indirect_draws = 1};
+	/* SDL Vulkan enables multi-draw when available and expands otherwise.
+	 * The Vulkan minimum with multiDrawIndirect is 65535. */
+	if ((s->owned || d->indirect_first_instance) && !strcmp(SDL_GetGPUDeviceDriver(s->device), "vulkan")) {
+		s->base.caps.max_indirect_draws      = 65535;
+		s->base.caps.indirect_first_instance = true;
+	}
 	/* SDL owns queue selection. Use Vulkan's guaranteed floor only when
 	 * the backend accepts the common SPIR-V compute interface. */
 	if (SDL_GetGPUShaderFormats(s->device) & SDL_GPU_SHADERFORMAT_SPIRV)

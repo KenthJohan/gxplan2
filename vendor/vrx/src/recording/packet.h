@@ -47,7 +47,13 @@ static inline const vrx_geometry_t *vrx_packet_geometry(const vrx_packet_t *pack
 /* An indirect draw appends a producer selection after its indexed payload.
  * The header flag is private and has no ordering semantics. */
 enum { VRX_PACKET_INDIRECT = 1u << 7,
-	VRX_PACKET_GENERATED   = 1u << 6 };
+	VRX_PACKET_GENERATED   = 1u << 6,
+	VRX_PACKET_MODE_SHIFT  = 4 };
+
+static inline vrx_indirect_mode_t vrx_packet_mode(const vrx_packet_t *p)
+{
+	return (p->flags >> VRX_PACKET_MODE_SHIFT) & 3u;
+}
 typedef struct {
 	vrx_version_id_t   version;
 	vrx_buffer_slice_t arguments;

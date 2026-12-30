@@ -1,0 +1,120 @@
+#version 450
+// A batch divides a 128-candidate block. Only the final batch may be short.
+// Produce deterministic ranks for both outputs before scattering either.
+layout(local_size_x=128) in;
+layout(set=2,binding=0,std140) uniform Ranges { uvec4 start, size; };
+shared uvec2 scan[128];
+#ifdef COMPACT
+layout(set=0,binding=0,std430) readonly buffer Visibility { uint mask[]; };
+layout(set=1,binding=0,std430) writeonly buffer Command { uint args[]; };
+layout(set=1,binding=1,std430) writeonly buffer Flags { uint flags[]; };
+layout(set=1,binding=2,std430) writeonly buffer Indices { uvec4 records[]; };
+
+void command(uint index, uint mesh, uint first, uint count) {
+    uint a = start.y + 2 + 5 * index;
+    args[a] = count == 0 ? 0 : 3;
+    args[a+1] = count;
+    args[a+2] = count == 0 ? 0 : mesh*3;
+    args[a+3] = 0;
+    args[a+4] = count == 0 ? 0 : first;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationID.x, group = gl_WorkGroupID.x;
+    uint blocks = gl_NumWorkGroups.x, i = gl_GlobalInvocationID.x;
+    uint head = start.x + 4;
+    uvec2 total = uvec2(0);
+    for (uint j = lane; j < group; j += 128)
+        total += uvec2(mask[head+2*j], mask[head+2*j+1]);
+    scan[lane] = total;
+    barrier();
+    for (uint step = 64; step > 0; step >>= 1) {
+        if (lane < step) scan[lane] += scan[lane+step];
+        barrier();
+    }
+    uint commands = (size.y-2)/5, instances = size.w/4;
+    uint offset = head + 2*blocks + 4*i;
+    if (offset < start.x + size.x) {
+        uint rank = mask[offset], dst = scan[0].x + rank - 1;
+        if (rank != 0 && dst < instances)
+            records[start.w/4+dst] = uvec4(mask[start.x]+64*i,mask[start.x+1],dst,0);
+        uint slot = mask[offset+1], index = scan[0].y + slot - 1;
+        if (slot != 0 && index < commands) {
+            uint first = min(instances, scan[0].x + mask[offset+2]);
+            uint mesh = (i / mask[start.x+2]) % mask[start.x+3];
+            command(index, mesh, first, min(instances-first, mask[offset+3]));
+        }
+    }
+    if (group+1 == blocks) {
+        uvec2 requested = scan[0] + uvec2(mask[head+2*group],mask[head+2*group+1]);
+        if (lane == 0) {
+            args[start.y] = min(requested.y, commands);
+            args[start.y+1] = min(requested.x, instances);
+            flags[start.z] = uint(requested.y > commands);
+            flags[start.z+1] = uint(requested.x > instances);
+        }
+        for (uint j = requested.y + lane; j < commands; j += 128)
+            command(j, 0, 0, 0);
+    }
+}
+#else
+layout(set=0,binding=0,std430) readonly buffer Objects { mat4 objects[]; };
+layout(set=0,binding=1,std430) readonly buffer View { vec4 planes[]; };
+layout(set=1,binding=0,std430) writeonly buffer Visibility { uint mask[]; };
+
+void prefix(uint lane, uint field) {
+    barrier();
+    for (uint step = 1; step < 128; step <<= 1) {
+        uint left = lane >= step ? scan[lane-step][field] : 0;
+        barrier();
+        scan[lane][field] += left;
+        barrier();
+    }
+}
+void main() {
+    uint i = gl_GlobalInvocationID.x, lane = gl_LocalInvocationID.x;
+    uint n = size.x / 16;
+    uvec4 params = uvec4(planes[start.y/4+6]);
+    bool keep = i < n;
+    if (keep) {
+        vec4 sphere = objects[start.x/16+i][2];
+        for (uint p = 0; p < 6; ++p) {
+            vec4 plane = planes[start.y/4+p];
+            keep = keep && dot(plane.xyz, sphere.xyz) + plane.w >= -sphere.w;
+        }
+    }
+    scan[lane] = uvec2(uint(keep),0);
+    prefix(lane, 0);
+    uint first = lane - lane % params.y;
+    uint before = first == 0 ? 0 : scan[first-1].x;
+    uint count = scan[lane].x - before;
+    bool emit = i < n && ((i+1)%params.y == 0 || i+1 == n) && (params.w == 0 || count != 0);
+    barrier();
+    scan[lane].y = uint(emit);
+    // Fixed slots need no second scan. Include a short final batch.
+    if (params.w != 0)
+        prefix(lane, 1);
+    else {
+        uint end = min(lane+1, n - gl_WorkGroupID.x*128);
+        scan[lane].y = (end + params.y - 1) / params.y;
+    }
+    uint head = start.z + 4;
+    if (i == 0) {
+        mask[start.z] = start.x*4;
+        mask[start.z+1] = params.x;
+        mask[start.z+2] = params.y;
+        mask[start.z+3] = params.z;
+    }
+    if (lane == 127) {
+        mask[head+2*gl_WorkGroupID.x] = scan[lane].x;
+        mask[head+2*gl_WorkGroupID.x+1] = scan[lane].y;
+    }
+    if (i < n) {
+        uint offset = head + 2*gl_NumWorkGroups.x + 4*i;
+        mask[offset] = keep ? scan[lane].x : 0;
+        mask[offset+1] = emit ? scan[lane].y : 0;
+        mask[offset+2] = before;
+        mask[offset+3] = count;
+    }
+}
+#endif

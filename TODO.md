@@ -4,7 +4,7 @@ See [completed milestones](TODO-DONE.md), [design references](docs/research.md),
 
 Worker recording order can vary. Establish legal order before optimizing. Preserve declared outputs and side effects.
 
-**Next → [9.5 Multi-draw indirect, GPU counts and occlusion](#95-multi-draw-indirect-gpu-counts-and-occlusion).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
+**Next → [9.6 Integrated verification and strategy selection](#96-integrated-verification-and-strategy-selection).** [8D](TODO-DONE.md#8d-consolidate-internal-data-structures) is verified. After [9](#9-add-gpu-driven-rendering-incrementally), [9A](#9a-evaluate-gpu-bound-temporal-scheduling) revisits temporal scheduling independently of [10](#10-evaluate-gpu-generated-commands-and-dynamic-state-selection) and [11](#11-evaluate-gpu-work-graphs-and-dynamic-work-expansion).
 
 The highest independent performance priority is [separating Flecs extraction from revision costs](#flecs-extraction-and-revision-costs). The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows) are verified. The [remaining frame costs](#follow-up-from-8b) and [Radeon image discrepancy](#follow-up-from-7h4) can proceed independently.
 
@@ -26,15 +26,7 @@ Requires [8D](TODO-DONE.md#8d-consolidate-internal-data-structures). Keep [8B pe
 
 **Verified [9.4 Compute visibility and argument generation](TODO-DONE.md#94-compute-visibility-and-argument-generation).**
 
-### 9.5 Multi-draw indirect, GPU counts and occlusion
-
-Requires [9.4](TODO-DONE.md#94-compute-visibility-and-argument-generation).
-
-- [ ] Extend direct Vulkan and VRX with supported [multi-draw indirect](docs/research.md#gpu-generated-work) and GPU-supplied draw counts. Vary draw counts on one plan. Compare single draws, fixed command counts and device counts at equal visibility. Repeat the bounded output and overwrite checks at device limits.
-- [ ] Start with the [9.4 fixed-call control](docs/benchmarks/visibility.md#results-at-fixed-command-count). Vary the fraction of empty batches at fixed visible work. Isolate combining compatible calls from compacting the command list. Preserve per-view IDs, strict order and effect boundaries. Check full-to-empty slot reuse with separate command and instance capacities and observable overflow for each. Measure count generation and synchronization separately from rendering.
-- [ ] Evaluate occlusion separately against frustum culling with identical cameras and scenes. Verify full images and required effects against a reference with culling disabled. Isolate bindless resources and meshlets in separate comparisons.
-
-**Done when** matched repeats establish the cost and benefit of each supported strategy by workload. Report submitted commands, executed draws, visible instances, generation and replay costs, GPU time, scratch and completed frame time.
+**Verified [9.5 Multi-draw indirect, GPU counts and occlusion](TODO-DONE.md#95-multi-draw-indirect-gpu-counts-and-occlusion).**
 
 ### 9.6 Integrated verification and strategy selection
 

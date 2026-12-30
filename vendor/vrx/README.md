@@ -400,8 +400,9 @@ Each access specifies a stage, role and read or write intent. Separate
 the old-version read from the new-version write for read-modify-write.
 A potential write establishes no valid bytes. A complete write guarantees
 the declared range. A compute prefix output guarantees a count and a
-distinct overflow flag even on empty input. For an indexed prefix, write
-the entire command containing that count. Count is min(requested, capacity).
+distinct overflow flag even on empty input. For an indexed prefix,
+initialize the entire command or command run including its guard.
+Count is min(requested, capacity).
 Overflow is one exactly when requested exceeds capacity and is an
 observable result. Declare a readback or export root for the flag.
 Only the first count records are valid. No reader may
@@ -518,9 +519,9 @@ Declare a buffer rule per typed input version. Use zero layout ID and
 the vertex stride or index width for geometry, and the pipeline layout
 for vertex-stage instance reads. Raw copy and compute buffers may omit the
 rule when their lengths are fixed. Use fragment-stage sampled reads for
-borrowed image subresources. Render storage writes, explicit scratch,
-device draw counts and standalone count words remain analysis-only.
-Plans support indexed prefixes as described under Compute-generated indexed draws.
+borrowed image subresources. Render storage writes, explicit scratch
+and standalone count words remain analysis-only. Plans support indexed
+prefixes and GPU-counted runs as described under Compatible indexed runs.
 Copy and compute operands use word-aligned byte ranges. Export and readback
 roots for execution select produced versions.
 
@@ -1091,7 +1092,7 @@ upload. Set `arguments` and the relative `argument_offset`. Reserve 20 bytes
 per command, aligned to four bytes. Declare GPU allocations and imports
 with `VRX_BUFFER_INDIRECT` for argument reads. Frame storage supports that
 role. Vulkan uses `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT` and SDL GPU uses
-`SDL_GPU_BUFFERUSAGE_INDIRECT`. Both expose one indexed command per call.
+`SDL_GPU_BUFFERUSAGE_INDIRECT`. CPU generation uses one indexed command per call.
 Check `max_indirect_draws` for availability. Zero rejects indirect commands
 before unmap and leaves direct submission available.
 Each indirect selection adds 40 bytes to the 64-byte indexed payload
@@ -1143,6 +1144,44 @@ absolute payload offsets, logical sequence and local IDs or zero according
 to the pipeline, and a zero reserved word. Do not fetch the unused tail.
 Verify device contents after completion. No GPU words are mapped at submit.
 Keep allocations alive until the last reader or writer retires.
+
+### Compatible indexed runs
+
+One plan prefix may instead specify a positive `command_capacity` and an
+execution mode. A run is one ordered, indivisible packet with one pipeline,
+material, geometry binding, payload, record base and effect boundary. Never
+merge independent packets. `index_count` covers the **bound index slice**.
+Each tightly packed indexed command selects a subrange by first index and
+count with zero vertex offset. Use local indices into the bound vertex
+slice. Nonzero first instance selects the next contiguous record relative
+to the pushed base. Use SPIR-V InstanceIndex for that address and the
+record for application IDs. Do not rely on DrawIndex or a per-call reset.
+The producer guarantees these contents and stable order.
+
+| Output | Layout in uint32 words |
+|---|---|
+| count | Generated command count, valid record count, then five words per command slot |
+| overflow | Command overflow, instance overflow, independently observable |
+| records | As above, guarded by word one of count |
+
+Fully initialize both counts, all command slots and both flags on every
+update. Clamp each count independently to its declared capacity. Zero
+unused slots. Only reference records inside the initialized prefix.
+`VRX_INDIRECT_INDIVIDUAL` and `VRX_INDIRECT_FIXED` consume every slot,
+including empty commands and zero padding. `VRX_INDIRECT_COUNTED` consumes the compact
+prefix using word zero as a device count. The entire argument allocation
+is one indirect read including the count, so fetches share dependencies,
+validation and fence ownership. T2 and compiler statistics count one
+logical run. Native calls and executed commands are separate measures.
+
+Check `indirect_first_instance` for all runs, `max_indirect_draws` for
+group width and `indirect_count` for device counts. Owned Vulkan devices
+enable supported features. Borrowed native devices keep the single path
+because enabled features are unknown. SDL Vulkan uses a conservative
+65,535 command ceiling and may expand fixed calls internally. Borrowers
+must attest to first-instance support. SDL has no device count operation.
+Unsupported requests fail before replay. Applications can retain the
+original zero-base single path independently.
 
 ## Incremental GPU table updates
 

@@ -190,9 +190,13 @@ static bool prefix(builder_t *b, const vrx_work_t *w)
 {
 	const vrx_prefix_t  *p       = w->prefix;
 	const vrx_version_t *records = version(b, p->records), *count = version(b, p->count), *overflow = version(b, p->overflow);
-	if (!p->capacity || !p->stride || !output_size(records, (uint64_t)p->capacity * p->stride) ||
+	bool                 run   = p->mode != VRX_INDIRECT_SINGLE;
+	uint64_t             bytes = run ? 8 + (uint64_t)p->command_capacity * sizeof(vrx_indexed_arguments_t) : p->index_count ? sizeof(vrx_indexed_arguments_t) :
+	                                                                                                                          4;
+	if ((unsigned)p->mode > VRX_INDIRECT_COUNTED || run != !!p->command_capacity || (run && !p->index_count) ||
+	    !p->capacity || !p->stride || !output_size(records, (uint64_t)p->capacity * p->stride) ||
 	    !!p->index_count != !!p->instances || (p->index_count && (p->stride != 16 || !version(b, p->instances))) ||
-	    !output_size(count, p->index_count ? sizeof(vrx_indexed_arguments_t) : 4) || !output_size(overflow, 4) ||
+	    !output_size(count, bytes) || !output_size(overflow, run ? 8 : 4) ||
 	    (count->extent.buffer.byte_offset | overflow->extent.buffer.byte_offset) % 4 ||
 	    records == count || records == overflow || count == overflow ||
 	    overlap(records, count) || overlap(records, overflow) || overlap(count, overflow))
@@ -338,6 +342,11 @@ static bool add(expansion_t *e, vrx_access_t a)
 			return vrx_logical_fail("invalid bounded access", e->group->work, a.version, writer, a.count);
 	} else if (a.count || a.intent == VRX_READ_PREFIX || a.intent == VRX_WRITE_PREFIX)
 		return vrx_logical_fail("undeclared prefix", e->group->work, a.version, NULL, a.count);
+	if (a.role == VRX_ACCESS_INDIRECT && b->commands) {
+		const vrx_prefix_t *p = b->commands[v - b->desc->versions];
+		if (p && p->mode == VRX_INDIRECT_COUNTED)
+			e->group->requirements |= VRX_REQUIRE_INDIRECT_COUNT;
+	}
 	record_requirements(e, &a);
 	e->items[e->used++] = a;
 	return true;
