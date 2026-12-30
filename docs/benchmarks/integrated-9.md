@@ -8,6 +8,9 @@ workload information that the compiler lacks, sometimes until after
 execution. No measured decision rule merits a per-frame search or
 readback. The compiler now proves a fixed stride for uniform direct packet arenas. The public API and worker allocation path are unchanged.
 
+The [independent review](integrated-9-review.md) checks the committed
+revision against both checklists and repeats the image and CPU plan controls.
+
 ## Selection by workload
 
 | Application knowledge | SDL GPU on Vulkan | Owned native Vulkan on RTX | Permanent comparison |
