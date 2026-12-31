@@ -25,7 +25,10 @@ typedef enum {
 	TOO_LARGE,
 	DUPLICATE,
 	INTERIOR,
-	MIXED_EFFECT
+	MIXED_EFFECT,
+	REPEATED,
+	MEMBER_SPLIT,
+	GAPS
 } Scenario;
 
 typedef struct {
@@ -58,6 +61,13 @@ static const Draw readers[] = {
 {.sequence = 3, .slot = 1, .count = 1}};
 
 static const Case cases[] = {
+#ifdef VRX_TEST_GROUPING
+{"repeat-merge", VRX_PHASE_STRICT, 2, REPEATED, 4, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .count = 1}, {.sequence = 3, .count = 1}, {.sequence = 4, .count = 1}}},
+{"member-split", VRX_PHASE_STRICT, 2, MEMBER_SPLIT, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 3}}},
+{"gaps", VRX_PHASE_STRICT, 1, GAPS, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 3, .count = 1}}},
+{"opaque-aba", VRX_PHASE_OPAQUE, 3, UI, 3, meshes},
+{"same-owner-aba", VRX_PHASE_UNORDERED, 2, RELAXED, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .mesh = 1, .count = 1}, {.sequence = 3, .slot = 2, .count = 1}}},
+#endif
 {"strict-ui", VRX_PHASE_STRICT, 3, UI, 3, meshes},
 {"unordered", VRX_PHASE_UNORDERED, 2, RELAXED, 3, meshes},
 {"front-ties", VRX_PHASE_FRONT_TO_BACK, 3, TIES, 4, depths},
@@ -275,7 +285,11 @@ static vrx_execution_plan_t *draw_plan(const Case *c)
 	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = buffers + n, .buffers = rules, .buffer_count = buffers, .passes = &pass, .pass_count = 1, .work = work, .work_count = n + replacement(c), .choices = &set, .choice_count = 1, .edges = &edge, .edge_count = c->scenario == EARLY});
 }
 
-static void record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vrx_frame_t *frame, Device device, vrx_execution_plan_t *plan)
+#ifdef VRX_TEST_GROUPING
+#include "../grouping/producer.h"
+#endif
+
+static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vrx_frame_t *frame, Device device, vrx_execution_plan_t *plan)
 {
 	vrx_phase_desc_t   phase  = {c->order};
 	vrx_pass_desc_t    pass   = {.phases = &phase, .phase_count = 1};
@@ -308,6 +322,9 @@ static void record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 		for (unsigned k = 0; k < REF_CELLS * STRIDE / sizeof(*data); ++k)
 			data[k] = values[i][k * sizeof(*data) / STRIDE];
 	}
+#ifdef VRX_TEST_GROUPING
+	return compact_record(c, path, layout, frame, mesh, arrays);
+#else
 	for (unsigned i = c->n; i-- > 0;) {
 		Draw          d     = c->draw[i];
 		vrx_encoder_t enc   = worker(frame, layout, i, c->n);
@@ -334,6 +351,8 @@ static void record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 			CHECK(vrx_encoder_indexed(enc, meta, &indexed));
 		}
 	}
+	return true;
+#endif
 }
 
 static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers, vrx_execution_plan_t *plan)
@@ -345,11 +364,11 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	vrx_frame_t frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, REF_OPS, 1024}));
 	CHECK(vrx_backend_begin(&b));
-	Device device = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
-	b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
-	record(c, path, layout, &b, &frame, device, plan);
+	Device           device   = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
+	            b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
+	bool             recorded = record(c, path, layout, &b, &frame, device, plan);
 	vrx_t2cmd_list_t list     = {0};
-	bool             compiled = vrx_frame_compile(&frame, &list, mode);
+	bool             compiled = recorded && vrx_frame_compile(&frame, &list, mode);
 	if (answers->verdict != REF_OK || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT) {
 		CHECK(!compiled && !list.head);
 		if (c->scenario == TOO_LARGE)
@@ -363,6 +382,10 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		report(answers, NULL);
 	} else {
 		CHECK(compiled && answers->verdict == REF_OK);
+#ifdef VRX_TEST_GROUPING
+		if (c->scenario == GAPS)
+			reject_member(&frame, layout, path, mode, &list);
+#endif
 		for (unsigned i = 0; i < 2; ++i) {
 			vrx_version_t v;
 			CHECK(vrx_upload_version(&list, i, FIRST + i, &v));
@@ -382,6 +405,9 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		Expansion actual;
 		decode(&list, device, &actual);
 		report(answers, &actual);
+#ifdef VRX_TEST_GROUPING
+		compact_check(c, path, mode, &b, &list, &actual, &frame);
+#endif
 		switch (c->scenario) {
 		case UI:
 			exercise(CHANGE_MESH, &list, device, answers, &actual);
@@ -399,6 +425,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		case EQUAL_WRITE:
 			exercise(EARLY_COPY, &list, device, answers, &actual);
 			break;
+		case MEMBER_SPLIT:
 		case SPLIT:
 			exercise(RESET_LOCAL, &list, device, answers, &actual);
 			break;

@@ -10,6 +10,16 @@ if [[ ${1:-} == --equivalence ]]; then
     cc "${flags[@]}" -I../work/tests tests/equivalence/*.c ../work/tests/reference.c \
         tests/support/test_gpu.c "${sources[@]}" src/backend/sdlgpu/*.c "${sdl[@]}" -o "$build/equivalence"
     "$build/equivalence"
+    echo "Early grouping experiment"
+    bash tests/grouping/variant.sh "$build/group"
+    cp -R tests "$build/group"
+    (
+        cd "$build/group"
+        cc "${flags[@]}" -I"$OLDPWD/include" -I"$OLDPWD/../work/include" -I"$OLDPWD/../work/tests" \
+            -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "$OLDPWD/../work/tests/reference.c" \
+            tests/support/test_gpu.c "${sources[@]}" src/backend/sdlgpu/*.c "${sdl[@]}" -o ../grouping
+        ../grouping
+    )
     exit 0
 fi
 sources+=(tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)

@@ -138,7 +138,7 @@ uses two calls and two distinct vertex ranges require at least two. Painter
 order forbids that move. The other reference-mode gaps follow its deliberate
 individual-call policy. No timings were taken. A geometry comparison in the
 ordering pass could itself cost more than a saved call. Keep both A B A
-orders as controls for [early grouping](../TODO.md#early-draw-grouping).
+orders as controls for [early grouping](benchmarks/grouping.md#separating-reordering-from-draw-reduction).
 
 ### Storage and rejected inputs
 
@@ -241,3 +241,43 @@ Across all paths 54 streams exceeded the minimum. The separate cycle
 diagnostic check retries a sealed frame in each mode and contributes no
 stream to these counts. See the [native checks](benchmarks/specialization.md#renderer-checks)
 for the image, buffer and retirement tests.
+
+## Early draw grouping
+
+The input to the oracle is the **original** list of operations, before
+worker assignment or grouping. Keep the binding, capacity, phase, group,
+export and effect observations above. A producer may factor a shared state
+out of several inputs if expanding the result recovers a permitted trace
+and partition for that same invocation.
+
+1. Establish unique sequences before grouping. Concatenate worker lists
+   only when they cover consecutive ranges in order. Interleaved lists
+   need a merge by sequence. Split at boundaries and isolate effects
+   before applying the phase rule. A stable material bin preserves an
+   equal-depth tie. It cannot move mesh A ahead of B at that tie in
+   an opaque phase. Only the unordered comparison grants that freedom.
+2. Share a header only across compatible direct draws in the same
+   interval, work group and typed source array. Keep a member's original
+   sequence, first element and count. The array provides the owner,
+   generation, version, base and stride. Check each range separately.
+   The bounding interval of two disjoint reads would also read the gap.
+3. Keep the selection of every original input through submission. With
+   capacity two, expanding one instance then three into two calls gives
+   local IDs `0 0 | 1 2`. Neither the header nor a new physical call
+   starts the second input again. Check actual uploads, bindings, bases
+   and cuts with the independent decoder. A correct image alone cannot
+   distinguish the two owners of the value seven.
+
+The [historical producers](benchmarks/external.md#grouping-before-recording)
+can give a combined run one new sequence or scatter the matrices into
+different slots. These controls have a weaker observation contract. Keep
+them separate from a comparison with observable IDs and fixed addresses.
+
+The [private comparison](benchmarks/grouping.md#equivalence-before-measurement)
+checked 330 legal streams, 88 expected rejections and 216 detected
+faults. The production comparison above retains its original inputs and
+counts. In the variant, reference execution emits one call per header
+subject to capacity. The oracle still observes every original input.
+Only unordered A B A may become A A B in the equal-state fixtures.
+The [frame measurements](benchmarks/grouping.md#same-order-same-draws)
+separate that change in order from sharing state at fixed order.

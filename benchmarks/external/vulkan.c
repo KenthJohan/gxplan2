@@ -511,6 +511,21 @@ static void render_scene(const SceneInput *s, Observation *o)
 	o->record  = recorded - packed;
 }
 
+#ifdef VRX_BENCH_GROUPING
+void grouping_download(void *storage, unsigned offset, const void *expected, unsigned bytes)
+{
+	Slot           *slot = slots + slot_index;
+	VkCommandBuffer cmd  = begin(slot);
+	VkMemoryBarrier read = {INFO(MEMORY_BARRIER), .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &read, 0, NULL, 0, NULL);
+	vkCmdCopyBuffer(cmd, ((vkx_buffer_t *)storage)->handle, download.handle, 1, &(VkBufferCopy){.srcOffset = offset, .size = bytes});
+	VkMemoryBarrier ready = {INFO(MEMORY_BARRIER), .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &ready, 0, NULL, 0, NULL);
+	submit(slot, true);
+	REQUIRE(!memcmp(download.mapped, expected, bytes));
+}
+#endif
+
 static void read_target(uint32_t *pixels, bool native)
 {
 	Slot           *slot = slots + slot_index;
@@ -543,8 +558,19 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	vkGetPhysicalDeviceMemoryProperties(context->gpu.physical, &memory);
 	vkGetDeviceQueue(device, context->gpu.family, 0, &queue);
 	create_commands(context->gpu.family);
-	target.handle = context->target.image;
-	download      = buffer(PIXELS * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
+	target.handle             = context->target.image;
+	unsigned        bytes     = PIXELS * 4;
+	const uint32_t *code      = native_vert;
+	size_t          code_size = sizeof native_vert;
+#ifdef VRX_BENCH_GROUPING
+	if (s->controls.audit)
+		bytes = SDL_max(bytes, 80 * s->count);
+	if (logical(s)) {
+		code      = grouping_vert;
+		code_size = grouping_size;
+	}
+#endif
+	download = buffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
 	material_images();
 	static vrx_vulkan_pair_t     pairs[MATERIALS];
 	static vrx_vulkan_material_t bindings[MATERIALS];
@@ -554,7 +580,7 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	}
 	static vrx_vulkan_pipeline_t      graphics;
 	VkVertexInputAttributeDescription attributes[] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(vertex_t, position)}, {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(vertex_t, color)}};
-	REQUIRE(vrx_vulkan_build_pipeline(b, &(vrx_vulkan_pipeline_desc_t){native_vert, sizeof native_vert, fragment, sizeof fragment, attributes, 2, sizeof(vertex_t), 1, {1, 64, 64}}, &graphics));
+	REQUIRE(vrx_vulkan_build_pipeline(b, &(vrx_vulkan_pipeline_desc_t){code, code_size, fragment, sizeof fragment, attributes, 2, sizeof(vertex_t), 1, {1, 64, 64}}, &graphics));
 	pipeline             = graphics.pipeline;
 	*vrx_vulkan_views(b) = (vrx_vulkan_views_t){&graphics, 1, bindings, MATERIALS};
 	if (s->resident) {

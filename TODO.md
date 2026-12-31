@@ -10,20 +10,19 @@
 
 ## Where to start
 
-**Next — [Early draw grouping](#early-draw-grouping).**
-The [work compiler](TODO-DONE.md#12-work-compiler) and
-[rendering specialization](TODO-DONE.md#124-rendering-specialization)
-are verified. Keep the [bounded observations](docs/work-equivalence.md#reusable-plans)
-and [matched controls](docs/benchmarks/specialization.md) for subsequent
-comparisons.
+**Next — [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates).**
+The [work compiler](TODO-DONE.md#12-work-compiler), [rendering specialization](TODO-DONE.md#124-rendering-specialization)
+and [early draw grouping study](TODO-DONE.md#9b2-early-draw-grouping)
+are verified. [Grouping and scheduling](#grouping-and-scheduling) remains open.
+Keep the [bounded observations](docs/work-equivalence.md#reusable-plans)
+and [matched controls](docs/benchmarks/grouping.md#permanent-controls) for subsequent comparisons.
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Early draw grouping](#early-draw-grouping) | Ready | At the same draw count, when does recording shared state once pay off while preserving selections, IDs and required order? |
-| [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready independently | Which operations can stay together, and which groups can we update incrementally? |
+| [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready | Which operations can stay together, and which groups can we update incrementally? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
@@ -54,81 +53,51 @@ includes the combined dependency diagnostic from 7F.2.
 ## Grouping and scheduling
 
 The [GPU-driven rendering controls](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally)
-are verified. In the [materials experiment](docs/research.md#what-early-grouping-saved),
-recording common state once cut 10,000 packets to 256 at the same draw count.
-That producer could renumber inputs. The open question is how much work we can
-save while preserving each original selection. Keep the experiments separate
-from production policy and public contracts.
+are verified. Keep experiments separate from production policy and public contracts.
 
 **Verified — [9B.1 Work equivalence](TODO-DONE.md#9b1-work-equivalence).**
-For [meshes A B A at equal pipeline and material](docs/work-equivalence.md#batch-counts),
-both modes used three calls. The unordered minimum was two and strict UI required three.
-
-**Complete when** both remaining studies have reproducible results,
-the [applicable checks](#implementation-and-verification-checklist) pass and a report recommends which
-transformations to implement or defer. Give assumptions, counterexamples and measured costs for each
-recommendation.
+Both production modes used three calls for [meshes A B A](docs/work-equivalence.md#batch-counts).
+The unordered minimum was two and strict UI required three.
 
 <a name="9b2-compare-early-grouping-and-compact-draw-records"></a>
+<a name="early-draw-grouping"></a>
 
-### Early draw grouping
+**Verified — [9B.2 Early draw grouping](TODO-DONE.md#9b2-early-draw-grouping).**
+[Compact recording](docs/benchmarks/grouping.md#hashed-materials) retained 10,000
+selections in 143,144 B at the same order and 256 draws. Ordinary recording
+won on unique geometry and strict UI. The [disabled plan cost](docs/benchmarks/grouping.md#disabled-costs)
+keeps the implementation experimental.
 
-Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). This is the first
-[renderer performance priority](#renderer-performance-priorities).
-
-Capture fresh controls at `cc82332` before changing recording. In the
-[paired materials runs](docs/benchmarks/specialization.md#paired-graph-runs),
-explicit Vulkan emitted 256 draws while binning cut
-[T1 bytes from 800,000 to 20,480](docs/data/vrx-12.4/paired/after/summary.csv.gz).
-Keep the existing bins as a control for producers allowed to renumber inputs.
-
-- [ ] **Check selections before timing.** Give the independent oracle the original draws.
-  Check the [worker merge law](docs/research.md#ordering-and-grouping-laws) across contiguous,
-  interleaved and shuffled worker assignments. Decode the [actual commands](docs/work-equivalence.md#observation-boundary)
-  to verify source owner and element, sequence, local instance ID, order, effects and cuts.
-  Check that the [oracle detects](docs/work-equivalence.md#fault-controls-and-verification)
-  both a wrong source with the same value and a reset local ID.
-- [ ] **Compare recording strategies.** Extend the
-  [producer grouping comparison](docs/benchmarks/external.md#grouping-before-recording) from 10k instances
-  and 256 materials to varying material counts and input orders. Compare one packet per input,
-  [consecutive runs](benchmarks/external/sdl.c), producer bins and a compact group that retains each input
-  selection. Keep clustered asteroids, unique geometry and strict UI as controls.
-  Include [A B A](docs/work-equivalence.md#batch-counts) at equal pipeline and material with capacity two.
-  Check that two calls suffice when unordered and three are necessary in painter order.
-  Charge any additional geometry comparisons to preparation.
-- [ ] **Measure the full cost.** Hold the graph schedule fixed. First compare ordinary and compact
-  recording with logical IDs exposed, the same instance order and the same emitted draw count.
-  Measure gains from legal reordering or fewer draws separately. Compare CPU packing, counting,
-  scattering, recording, compilation, validation and retained bytes. For promising candidates, repeat the
-  [permanent comparisons](#permanent-external-comparisons) in both orders on both backends. Report T1
-  bytes, emitted draws, uploads, GPU time, completed FPS and latency tails. Verify images, buffers, IDs,
-  effects and rejection behavior outside timing.
-
-**Done when** the report identifies where early grouping pays for its preparation, where ordinary recording
-wins and which input guarantees each strategy requires. Recommend a production change only for repeatable frame
-gains with equivalent results.
+**Complete when** all three studies have reproducible results, the
+[applicable checks](#implementation-and-verification-checklist) pass and a report recommends which
+transformations to implement or defer. Give assumptions, counterexamples and measured costs for each
+recommendation. The graph study and parent synthesis remain open.
 
 <a name="9b3-check-graph-contraction-and-incremental-updates"></a>
 
 ### Graph contraction and incremental updates
 
-Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). The two studies can proceed independently of
-[Early draw grouping](#early-draw-grouping).
+Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). The two models can use the
+[selection and ordering checks](docs/work-equivalence.md#early-draw-grouping) independently
+of the experimental packet format. The [disabled plan regression](docs/benchmarks/grouping.md#disabled-costs)
+affects adoption of that format and does not block this study.
 
 - [ ] **Check which groups can stay together.** Reproduce the
   [quotient graph check](docs/research.md#contiguous-blocks-in-a-dependency-graph) with an independent
-  enumeration of contiguous topological orders through five vertices. Compare a sparse edge implementation
-  with the Boolean formulation. Test the [pass adjacency cases](#pass-adjacency) against the
-  smallest-ready-ID schedule. Report feasible blocks, legal physical merges and any limitations from
-  synchronization or longer lifetimes separately.
+  enumeration of contiguous topological orders through five vertices (54,253 graph and partition pairs).
+  Compare a sparse edge implementation with the Boolean formulation. For the [pass adjacency cases](#pass-adjacency),
+  preserve ordering through culled work and include storage hazards before testing blocks. Compare a
+  feasible order with the smallest-ready-ID schedule. Report feasibility, [legal physical merges](vendor/vrx/README.md#physical-render-passes)
+  and any limitations from synchronization or longer lifetimes separately.
 - [ ] **Check incremental membership and order.** Model per-view groups as materialized views for the
   [Flecs comparison](#flecs-extraction-and-revision-costs). Compare insertion, removal, material change and
-  slot replacement with a full rebuild. Keep extraction and publication measurements independent of this
-  study.
+  slot replacement with a full rebuild after each edit. Compare ordered members and original selections
+  per view. Include an [equal-valued replacement](docs/work-equivalence.md#storage-and-rejected-inputs)
+  that changes the source identity. Keep extraction and publication measurements independent of this study.
 
 **Done when** each model agrees with its independent reference on the documented cases and the report
 identifies which follow-ups justify a timed experiment. Keep graph representations and selection policies
-experimental.
+experimental. The linked pass adjacency and Flecs timing studies remain separate follow-ups.
 
 ## GPU experiments
 
@@ -261,7 +230,7 @@ This ranking applies to renderer performance. The frame scheduling study is inde
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | [Early draw grouping](#early-draw-grouping) | In the [10k resident materials test](docs/benchmarks/integrated-9.md#permanent-external-comparisons), grouping raised explicit Vulkan from 2,305 to 5,174 host FPS against 4,112 for sequential bgfx. Both VRX paths emitted 256 draws. |
+| 1 | Isolate the [compact producer](docs/benchmarks/grouping.md#decision) before any adoption | Gains with observable IDs repeated for materials and asteroids. The [disabled plan comparison](docs/benchmarks/grouping.md#disabled-costs) still lost 1–2% host FPS. Require equivalent results, repeated gains and recovery on the paired ordinary paths before changing policy. |
 | 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
 | 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
@@ -633,7 +602,7 @@ and reports. They do not set the order of work.
 | 12.4 | [Rendering specialization](TODO-DONE.md#124-rendering-specialization) |
 | 9B | [Grouping and scheduling](#grouping-and-scheduling) |
 | 9B.1 | [Work equivalence](TODO-DONE.md#9b1-work-equivalence) |
-| 9B.2 | [Early draw grouping](#early-draw-grouping) |
+| 9B.2 | [Early draw grouping](TODO-DONE.md#9b2-early-draw-grouping) |
 | 9B.3 | [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) |
 | 9A | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) |
 | 10 | [GPU-generated commands](#gpu-generated-commands) |

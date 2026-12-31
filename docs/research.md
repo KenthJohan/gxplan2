@@ -37,7 +37,7 @@ The [9.6 resident materials comparison](benchmarks/integrated-9.md#permanent-ext
 
 From the [archived graph trials](data/vrx-9/integrated/graphs/summary.csv.gz), select `phase=time`, `api=vrx-vulkan`, `scene=materials`, modes `resident` and `binned`, variants `slices`, `fresh` and `plan`. Take the median across both orders of each 101-frame window's stage P50 and host FPS through final drain. See the [build and timing method](benchmarks/integrated-9.md#what-was-measured).
 
-The [producer](../benchmarks/external/sdl.c) can repack matrices and renumber inputs because these shaders do not observe logical IDs. [Clustered asteroids](benchmarks/external.md#grouping-before-recording) already have long runs and can lose the saving to packing. The open question is how much repeated state can be removed while keeping each original selection independently checkable.
+The [producer](../benchmarks/external/sdl.c) can repack matrices and renumber inputs because these shaders do not observe logical IDs. [Clustered asteroids](benchmarks/external.md#grouping-before-recording) already have long runs and can lose the saving to packing. In [9B.2](benchmarks/grouping.md#hashed-materials), a compact header and 12-byte members retained all 10,000 original selections in 143,144 B of T1. The [singleton experiment](benchmarks/grouping.md#separating-reordering-from-draw-reduction) also found a benefit from fewer binding changes at a fixed call count. Preserve the order proof separately from the cost comparison. The [disabled plan cost](benchmarks/grouping.md#disabled-costs) argues against putting the prototype in every recording path.
 
 ### Ordering and grouping laws
 

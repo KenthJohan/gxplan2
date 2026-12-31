@@ -5,6 +5,12 @@
 #include "../flecs/src/Vrx.h"
 #include "../support/gpu/grid.h"
 
+enum { VERTEX_DATA = 1,
+	INDEX_DATA,
+	MATRICES,
+	COLOR,
+	SAMPLE_BASE };
+
 typedef enum { REPEATED,
 	UNIQUE_MESH,
 	VARIED,
@@ -39,7 +45,23 @@ typedef struct {
 #ifdef VRX_BENCH_ELEMENTS
 	unsigned imports;
 #endif
-	Controls           controls;
+	Controls controls;
+#ifdef VRX_BENCH_GROUPING
+	enum { ORDINARY,
+		STAGED,
+		LINEAR,
+		COMPACT,
+		MESH_ORDER,
+		RUNS,
+		BINS } method;
+	enum { HASH,
+		SORTED,
+		BLOCKS,
+		ABA } order;
+	unsigned  materials, cap;
+	void     *members;
+	unsigned *counts, *cursor;
+#endif
 	Workload           kind;
 	bool               resident, batch, binned;
 	Pool              *pool;
@@ -79,6 +101,11 @@ typedef struct {
 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;
+#ifdef VRX_BENCH_GROUPING
+	uint64_t counting, scatter, packet_check, retained, scratch;
+	uint64_t resolve, gather, partition, sort, batch_ns;
+	unsigned packets, selections, verified, rejects, requests;
+#endif
 #ifdef VRX_BENCH_ELEMENTS
 	uint64_t group;
 	unsigned packets, ids;
@@ -116,4 +143,15 @@ extern Observation *measuring;
 
 #ifdef VRX_BENCH_ELEMENTS
 unsigned element_audit(const SceneInput *s, const vrx_t2cmd_list_t *list);
+#endif
+
+#ifdef VRX_BENCH_GROUPING
+extern const uint32_t grouping_vert[];
+extern const size_t   grouping_size;
+static inline bool    logical(const SceneInput *s) { return s->resident && s->method < RUNS; }
+void                  grouping_init(SceneInput *s, const char *args);
+void                  grouping_record(const SceneInput *s, vrx_encoder_t e, const vrx_buffer_slice_t *geometry, vrx_gring_slice_t matrices, Observation *o);
+void                  grouping_measure(const SceneInput *s, const vrx_frame_t *frame, const vrx_t2cmd_list_t *list, Observation *o);
+void                 *grouping_audit(const SceneInput *s, const vrx_backend_t *backend, const vrx_t2cmd_list_t *list, const vrx_buffer_slice_t *geometry, Observation *o, unsigned *offset);
+void                  grouping_download(void *storage, unsigned offset, const void *expected, unsigned bytes);
 #endif

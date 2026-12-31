@@ -3,7 +3,6 @@
 #include "../support/gpu/vrx_gpu_assets.h"
 #include "../support/gpu/direct_draw.h"
 #include "graph.h"
-
 static SDL_GPUDevice               *device;
 static SDL_Window                  *window;
 static SDL_GPUTexture              *target;
@@ -21,7 +20,31 @@ static const uint32_t        shader[] =
 #include "../flecs/src/scaling_spv.h"
 ;
 
-static void init_graphics(bool managed)
+static vrx_backend_t backend;
+#ifdef VRX_BENCH_GROUPING
+
+static void check_storage(unsigned offset, const void *expected, unsigned bytes)
+{
+	void *storage = vrx_registry_frame(backend.resources, VRX_FRAME_STORAGE);
+	if (!device) {
+		grouping_download(storage, offset, expected, bytes);
+		return;
+	}
+	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+	CHECK(cmd);
+	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
+	CHECK(pass);
+	SDL_DownloadFromGPUBuffer(pass, &(SDL_GPUBufferRegion){storage, offset, bytes},
+	&(SDL_GPUTransferBufferLocation){download, 0});
+	SDL_EndGPUCopyPass(pass);
+	CHECK(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device));
+	const void *data = SDL_MapGPUTransferBuffer(device, download, false);
+	CHECK(data && !memcmp(data, expected, bytes));
+	SDL_UnmapGPUTransferBuffer(device, download);
+}
+#endif
+
+static void init_graphics(bool managed, const SceneInput *s)
 {
 	REQUIRE(SDL_Init(SDL_INIT_VIDEO));
 	window = SDL_CreateWindow("Renderer comparison", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN);
@@ -33,9 +56,26 @@ static void init_graphics(bool managed)
 #else
 	REQUIRE(format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM || format == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
 #endif
-	target   = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){.type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1});
-	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = PIXELS * 4});
+	target         = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){.type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1});
+	unsigned bytes = PIXELS * 4;
+#ifdef VRX_BENCH_GROUPING
+	if (s->controls.audit)
+		bytes = SDL_max(bytes, 80 * s->count);
+#else
+	(void)s;
+#endif
+	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = bytes});
 	REQUIRE(target && download);
+#ifdef VRX_BENCH_GROUPING
+	if (logical(s)) {
+		const vertex_shader_t vertex = {grouping_vert, grouping_size, model_layout, false};
+		SDL_GPUShader        *fs     = triangle_fragment_shader(device, shader, sizeof shader, 1);
+		CHECK(fs);
+		pipeline = create_triangle_pipeline(device, window, &vertex, fs);
+		CHECK(pipeline);
+		SDL_ReleaseGPUShader(device, fs);
+	} else
+#endif
 	if (!managed)
 		pipeline = grid_pipeline(device, window, shader, sizeof shader, 1);
 	create_materials(device, pairs, materials);
@@ -81,7 +121,7 @@ static void upload(SDL_GPUCommandBuffer *cmd, SDL_GPUTransferBuffer *src, unsign
 
 static void setup(const SceneInput *s, bool direct, bool managed)
 {
-	init_graphics(managed);
+	init_graphics(managed, s);
 	sizes[0] = s->vertices_B;
 	sizes[1] = s->indices_B;
 	sizes[2] = 80 * s->count;
@@ -118,7 +158,6 @@ static void teardown(void)
 	fini_graphics();
 }
 
-static vrx_backend_t      backend;
 static vrx_frame_t        frame;
 static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
@@ -143,7 +182,10 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 	unsigned           workers  = s->pool ? s->controls.workers : 1;
 	unsigned           capacity = (s->count + workers - 1) / workers;
 	vrx_encoder_desc_t encoders = {workers, capacity, capacity * sizeof(vrx_gcmd_indexed_t)};
-	vrx_frame_limits_t limits   = {v + i + m, v, i, m, s->count + 3};
+#ifdef VRX_BENCH_GROUPING
+	encoders.payload_bytes = capacity * 96;
+#endif
+	vrx_frame_limits_t limits = {v + i + m, v, i, m, s->count + 3};
 	if (s->controls.recording) {
 		/* Size the selection arena for sampled packets and up to 256 imports. */
 		encoders.payload_bytes = 256 * capacity + 128 * 1024;
@@ -259,6 +301,10 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	if (renderer)
 		CHECK(vrx_renderer_begin(renderer, &desc));
 	else {
+#ifdef VRX_BENCH_GROUPING
+		if (s->cap)
+			backend.max_instances_per_draw = s->cap;
+#endif
 		CHECK(vrx_backend_begin(&backend));
 		if (plan)
 			CHECK(vrx_frame_begin_plan(&frame, backend.resources, &backend.ring, plan, 0, color_view));
@@ -307,6 +353,11 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		o->argument_ns = SDL_GetTicksNS() - before;
 	}
 	uint64_t packed = SDL_GetTicksNS();
+#ifdef VRX_BENCH_GROUPING
+	if (logical(s))
+		grouping_record(s, vrx_frame_encoder(&frame, 0), geometry, m, o);
+	else
+#endif
 	if (s->binned) {
 		vrx_encoder_t encoder = renderer ? vrx_renderer_encoder(renderer, 0) : vrx_frame_encoder(&frame, 0);
 		for (unsigned j = 0; j < num_bins; j++) {
@@ -357,7 +408,19 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		if (s->controls.audit)
 			o->ids = element_audit(s, &list);
 #endif
+#ifdef VRX_BENCH_GROUPING
+		unsigned offset   = 0;
+		void    *expected = s->controls.audit && s->resident ? grouping_audit(s, &backend, &list, geometry, o, &offset) : NULL;
+		grouping_measure(s, &frame, &list, o);
+#endif
 		CHECK(vrx_backend_submit(&backend, &list));
+#ifdef VRX_BENCH_GROUPING
+		if (expected) {
+			check_storage(offset, expected, 80 * s->count);
+			free(expected);
+			o->verified = s->count;
+		}
+#endif
 		stats = list.stats;
 		if (s->controls.recording)
 			CHECK(stats.live_groups == 1 && stats.render_groups == 1 && stats.render_passes == 1 && stats.instances == s->count);

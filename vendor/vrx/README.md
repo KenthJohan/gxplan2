@@ -1627,6 +1627,16 @@ from incorrect observations. Each reusable definition is compiled once and
 tested across worker layouts and both modes. Structural failures at plan
 setup are counted once.
 
+The [early grouping experiment](../../docs/work-equivalence.md#early-draw-grouping)
+uses a disposable build of the private compiler. It shares draw state
+while retaining each original selection. A graph still checks each
+selected range against its named version. The ordinary indexed API
+describes one contiguous input with one sequence. Replacing several
+inputs with one such draw changes the logical IDs even if the image
+stays the same. Production recording and the reference mode keep their
+existing contracts. See the [experiment and its limits](../../docs/benchmarks/grouping.md#decision)
+for timing and the disabled path cost.
+
 The GPU suite also checks resident tables against frame repacking, swaps
 pinned payload bindings, and exercises failed waits and skipped writes.
 The [indirect cases](tests/support/table_images.h) compare uploaded and

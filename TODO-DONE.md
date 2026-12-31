@@ -4,6 +4,35 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9B.2 Early draw grouping
+
+Verified 2026-12-31 on `work-model` following `b905e21`, with unchanged
+`cc82332` controls captured before implementation. [Report](docs/benchmarks/grouping.md) ·
+[Evidence](docs/data/vrx-9b2/) · [Open parent](TODO.md#grouping-and-scheduling)
+
+Required agreement with the independent oracle on original selections,
+IDs, worker merges, order, effects, cuts and rejection before timing.
+Compare ordinary, consecutive, binned and compact recording across
+material counts and orders, asteroids, unique meshes, strict UI and
+capacity-two A B A. Hold the schedule fixed, separate representation,
+ordering and draw reduction, and include preparation, retention, GPU,
+completed frames and tails on both backends in both orders.
+
+- [Bounded comparison](docs/benchmarks/grouping.md#equivalence-before-measurement)
+  passed 330 legal streams, 88 expected rejections and 216 detected
+  faults. Unordered A A B achieved two calls. Painter order required three.
+- [Matched frames](docs/benchmarks/grouping.md#same-order-same-draws)
+  kept 10,000 selections and 256 draws in 143,144 B of T1, down from
+  800,000 B. Explicit Vulkan on RTX rose from 2,384 to 4,384 host FPS.
+  Unique geometry and strict UI favored ordinary packets.
+  [Order alone](docs/benchmarks/grouping.md#separating-reordering-from-draw-reduction)
+  saved bindings even with every header and call retained.
+- [Shared checks](docs/benchmarks/grouping.md#verification) and
+  [permanent comparisons](docs/benchmarks/grouping.md#permanent-controls)
+  passed. The private prototype carries a [disabled plan regression](docs/benchmarks/grouping.md#disabled-costs).
+  Defer adoption. No change to production recording, public APIs or the
+  work package. Active timings cover one worker and one RTX device.
+
 ## 12 Work compiler
 
 Verified 2026-12-31 on `work-model` at `cc82332`. All five prerequisites passed.

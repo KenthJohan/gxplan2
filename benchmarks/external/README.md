@@ -578,3 +578,78 @@ The [8.1.3 repeat](../../docs/benchmarks/reuse.md#reproduction) uses
 times selection reservation and traversal separately from packet and
 submission validation. Omit BUILD from the Python runner to replay the
 saved evidence. The owner-only build is a measurement control.
+
+## Early draw grouping
+
+The [9B.2 experiment](../../docs/benchmarks/grouping.md) uses a separate
+executable, a private compiler copy and an ID-observing shader. Use the
+pinned dependencies [above](#reproduction), `glslangValidator` and
+`spirv-val`. Keep the background GPU idle. The paths in this example
+are fresh directories under one temporary root. Set the target ICD
+and SDL video driver before collection.
+
+```sh
+set -e
+o=$(mktemp -d)
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
+mkdir "$o"/{base,before,disabled,after}
+git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/base"
+cp -R "$o/base/." "$o/disabled/"
+(
+    cd "$o/base"
+    bash vendor/vrx/tests/run.sh --equivalence
+    bash benchmarks/run.sh --gpu
+    bash benchmarks/external/build.sh "$o/old" --vulkan --controls
+    for g in graphs core threads scale; do
+        python3 -B benchmarks/external/integrated.py "$g" "$o/before/$g" "$o/old"
+    done
+)
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/grouping/variant.sh "$o/lib"
+cp -R "$o/lib/src" "$o/disabled/vendor/vrx/"
+(
+    cd "$o/disabled"
+    bash benchmarks/external/build.sh "$o/new" --vulkan --controls
+    for g in graphs core threads scale; do
+        python3 -B benchmarks/external/integrated.py "$g" "$o/after/$g" "$o/new"
+    done
+)
+bash benchmarks/external/grouping.sh "$o/active" "$o/old"
+for g in sweep repeat; do
+    python3 -B benchmarks/external/grouping.py "$g" "$o/$g" "$o/active"
+done
+bash benchmarks/external/grouping.sh "$o/singletons" "$o/old" --singletons
+python3 -B benchmarks/external/grouping.py order "$o/order" "$o/singletons"
+for g in graphs threads; do
+    python3 -B benchmarks/external/paired_graphs.py "$o/pair-$g" "$o/old" "$o/new" \
+        --group "$g" --recheck "docs/data/vrx-9b2/pairs/$g.txt"
+done
+bash benchmarks/external/grouping-stages.sh "$o/stages"
+python3 -B benchmarks/external/paired_graphs.py "$o/pair-stages" "$o/stages/before" "$o/stages/after" \
+    --recheck docs/data/vrx-9b2/pairs/stages.txt
+```
+
+The runner finishes all image, buffer and rejection probes before its
+first timing window. The `audit` group runs just the sweep probes.
+The `repeat` group runs its own probes then removes draw counters for
+four alternating orders. The `order` group requires the singleton build.
+It compares mesh ordering with material ordering in both directions twice
+while holding the packet count and T1 bytes constant. To replay the archived measurements without
+a GPU, run the following from the repository root.
+
+```sh
+d=docs/data/vrx-9b2
+for g in sweep repeat order; do
+    python3 -B benchmarks/external/grouping.py "$g" "$d/$g"
+done
+for g in graphs core threads scale; do
+    python3 -B benchmarks/external/specialization.py "$g" "$d/before/$g" "$d/after/$g" --replay
+    python3 -B benchmarks/external/specialization.py "$g" "docs/data/vrx-12.4/after/$g" "$d/before/$g" --replay
+done
+for g in graphs threads; do
+    python3 -B benchmarks/external/specialization.py "$g" "$d/pairs/$g/before" "$d/pairs/$g/after" \
+        --replay --recheck "$d/pairs/$g.txt"
+done
+python3 -B benchmarks/external/grouping_stages.py "$d/pairs"
+python3 -B -m unittest discover -s benchmarks/external
+```
