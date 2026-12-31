@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **14.1 [Isolated compact recording](benchmarks/compact-recording.md)**,
+Evidence through **14.2 [Whole-frame recording choice](benchmarks/frame-recording.md)**,
 reviewed 2026-12-31. Four RTX cost comparisons remain open in
 **10.4 [Measure end-to-end costs](benchmarks/generated-costs.md)**.
 Four mandatory margins remain open in
@@ -316,15 +316,23 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   ID. Holding member order, rank and 256 calls fixed on 10k hashed inputs
   gave 35 µs of Vulkan recording with shared headers, 248 µs with private
   singletons and 138 µs with ordinary packets. T1 fell from 800,000 to 143,144 B.
-  Even after four-worker merge, preparation through compile fell on sorted
-  materials and asteroids. Instance generation cost more. Inline asteroid
-  submission validation rose 14–19% and reversed on four workers. Keep
-  ordinary packets for unique geometry and strict UI.
+  With the [format fixed at begin](benchmarks/frame-recording.md#fixed-physical-work),
+  preparation through compile fell in 72/72 material, asteroid and split
+  pairs across SDL and Vulkan, including four-worker merge. Generation
+  cost more in all 72. The earlier 14–19% inline asteroid validation
+  increase persisted on plans (16–20%), shrank on explicit draws (2–3%)
+  and reversed with four workers. One SDL split P99 rose 89%. Keep ordinary
+  packets for unique geometry and strict UI.
   [Optional members in ordinary loops](benchmarks/grouping-review.md#disabled-regression)
   slowed all 24 plan pairs. [Linking separate code](benchmarks/compact-recording.md#ordinary-paths-against-cc82332)
   cost 37,888 B of text and lost 8/24 on compilation, with no consistent
-  penalty across layouts. This tests an unused implementation. Require
-  the same controls on any integrated entry point.
+  penalty across layouts. In the [integrated experiment](benchmarks/frame-recording.md#ordinary-packets-against-cc82332)
+  choosing permissions per group raised partition time in 23/24 pairs.
+  Specializing one plan source preserved ordinary planner bytes and
+  brought plan compile increases to 12/24 against 14/24 for self. Keep
+  the choice private. [Fresh Vulkan bins](benchmarks/frame-recording.md#targeted-repeats)
+  still compiled slower in 8/8 rotated release pairs, 3/8 normal.
+  Isolate layout before widening the comparison.
   [Matrix bins](benchmarks/external.md#grouping-before-recording)
   require permission to renumber. They can lose to existing runs on clustered asteroids. [Retaining simple keys](benchmarks/elements.md#holding-the-plan-fixed)
   cost 646 kB and 5.4% completed FPS in binned 10k materials on both

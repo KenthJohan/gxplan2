@@ -1,29 +1,14 @@
-#include "runs.h"
+#include "lower.h"
 #include <stdlib.h>
 #include <string.h>
 
-/* Reserve the complete variable tail before publishing any header, pin
- * or graph event. The existing typed encoder owns all binding checks. */
-bool run_record(vrx_encoder_t encoder, const vrx_graph_indexed_t *graph, vrx_draw_t meta,
-const vrx_gcmd_indexed_t *cmd, const Member *members, uint32_t length, bool distributed)
+void run_store(vrx_indexed_packet_t *draw, RunInput input)
 {
-	vrx_worker_t *w = encoder.worker;
-	if (!w || !members || !length || !!cmd == !!graph ||
-	    (graph && (graph->arguments || graph->argument_offset || graph->generation)))
-		return false;
-	size_t used = w->bytes - w->count * sizeof(vrx_packet_t);
-	size_t tail = run_bytes(length);
-	if (sizeof(vrx_indexed_packet_t) + tail > w->owner->limits.payload_bytes - used)
-		return false;
-	vrx_packet_t *p = (void *)(w->arena + w->bytes);
-	if (!(graph ? vrx_graph_draw_indexed(encoder, graph) : vrx_encoder_indexed(encoder, meta, cmd)))
-		return false;
-	p->flags |= RUN_PACKET | (distributed ? DISTRIBUTED : 0);
-	Run *run    = (void *)(w->arena + w->bytes);
-	run->length = length;
-	memcpy(run->members, members, length * sizeof(*members));
-	w->bytes += tail;
-	return true;
+	vrx_packet_t *p = (vrx_packet_t *)draw - 1;
+	p->flags |= RUN_PACKET | (input.distributed ? DISTRIBUTED : 0);
+	Run *run    = (void *)(draw + 1);
+	run->length = input.length;
+	memcpy(run->members, input.members, input.length * sizeof(Member));
 }
 
 /* Called after graph resolution but before any graph analysis or culling.
@@ -33,7 +18,7 @@ bool run_resolve(vrx_packet_t *p, const vrx_recording_t *r, size_t remaining)
 {
 	size_t fixed = sizeof(*p) + sizeof(vrx_indexed_packet_t);
 	if (remaining < fixed + sizeof(Run) || p->tag != VRX_INDEXED || !(p->flags & RUN_PACKET) ||
-	    (p->flags & VRX_PACKET_INDIRECT))
+	    (p->flags & ~(RUN_PACKET | DISTRIBUTED | VRX_BOUNDARY_BEFORE | VRX_SIDE_EFFECT)))
 		return false;
 	vrx_indexed_packet_t    *d    = (void *)(p + 1);
 	Run                     *run  = (void *)(d + 1);
@@ -119,6 +104,29 @@ bool run_order(const vrx_phase_plan_t *phase, uint64_t *next)
 		*next = (uint64_t)run->members[run->length - 1].sequence + 1;
 	}
 	return true;
+}
+
+size_t run_selection_count(const vrx_workspace_t *w)
+{
+	size_t n = 0;
+	for (uint32_t p = 0; p < w->schedule.phase_count; ++p)
+		for (uint32_t j = 0; j < w->phases[p].count; ++j)
+			n += run_of(w->phases[p].entries[j].packet)->length;
+	return n;
+}
+
+void run_freeze(const vrx_phase_plan_t *phase, vrx_upload_plan_t *plan)
+{
+	for (uint32_t j = 0; j < phase->count; ++j) {
+		const vrx_packet_t         *packet = phase->entries[j].packet;
+		const vrx_indexed_packet_t *draw   = vrx_payload(packet);
+		const Run                  *run    = run_of(packet);
+		for (uint32_t i = 0; i < run->length; ++i) {
+			Member m                                  = run->members[i];
+			plan->selections[plan->selection_count++] = (vrx_selection_t){
+			.owner = draw->instance_owner, .logical = true, .count = m.count, .first = draw->instance_offset + m.first * run->stride, .sequence = m.sequence};
+		}
+	}
 }
 
 /* The CPU table suffix is dense across physical cuts. Generate from T1,

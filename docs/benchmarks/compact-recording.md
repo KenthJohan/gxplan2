@@ -13,6 +13,10 @@ did not repeat with separate code. Forcing a shared-header format on
 unique geometry and strict UI still lost. The comparison covers a private
 entry point, one machine and selected inputs. The integration gate is open.
 
+The code and build links below describe revision `cba5df1`. The
+[whole-frame comparison](frame-recording.md) replaces the private
+compiler copy in subsequent builds.
+
 ## Representation
 
 The previous implementation put an optional member list inside ordinary

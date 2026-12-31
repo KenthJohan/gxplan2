@@ -86,9 +86,11 @@ frozen draw or expected selection to supply a missing observation.
 The original comparison below was verified 2026-12-30 on `work-model`
 following `f208eb2`. The same command now also runs the
 [reusable plan comparison](#reusable-plans), [private grouping](#early-draw-grouping),
-[moving boundaries](#moving-interval-boundaries) and
-[compiler command counts](#compiler-command-counts). Run from the
-repository root with SDL3 development files, pkg-config and a GNU C11 compiler.
+[moving boundaries](#moving-interval-boundaries),
+[compiler command counts](#compiler-command-counts) and
+[whole-frame recording choice](#whole-frame-recording-choice). Run from
+the repository root with SDL3 development files, pkg-config, pthreads,
+GNU `patch` and a GNU C11 compiler.
 
 ```sh
 bash vendor/vrx/tests/run.sh --equivalence
@@ -381,7 +383,7 @@ native call counts, GPU results or timing claims.
 
 Run from the repository root with the [compiler test prerequisites](#batch-counts)
 and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
-production, early grouping and [isolated compact recording](#isolated-compact-recording) in turn.
+production, early grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.
 
 ```sh
 bash vendor/vrx/tests/run.sh --vulkan-commands
@@ -495,7 +497,7 @@ See the [three-way graph comparison](benchmarks/contraction.md#three-independent
 
 ## Isolated compact recording
 
-Verified 2026-12-31 from `4a9059d`. Both command targets now also link the
+Verified 2026-12-31 from `4a9059d`. At `cba5df1` both command targets linked the
 [private run compiler](../vendor/vrx/tests/compact/) beside production.
 The runner executes the extended fixtures twice in that binary. Only
 optimized indexed inputs switch to runs. Both executions use the same
@@ -531,3 +533,38 @@ the extended reports with address and undefined behavior checks and leak
 detection disabled. The additional private assertions above are outside
 the shared fault totals. See the [separate device comparison](benchmarks/compact-recording.md#fixed-physical-work)
 for image, storage, command digest and performance checks.
+
+## Whole-frame recording choice
+
+Verified 2026-12-31 from `cba5df1`. Run
+`bash vendor/vrx/tests/run.sh --equivalence` and
+`bash vendor/vrx/tests/run.sh --vulkan-commands`. Both targets repeat the
+[extended fixtures](#isolated-compact-recording) in one private build
+with the format fixed at begin. Reference compilation uses ordinary packets.
+The [producer](../vendor/vrx/tests/compact/producer.h) attempts incompatible
+writes on each worker. The [reuse checks](../vendor/vrx/tests/compact/choice.h)
+alternate four generations on each explicit, fresh graph and plan path.
+They reject invalid formats, forged run flags, changing the choice during
+recording, stale encoders, writing after sealing and compiling after
+cancellation. A run frame rejects reference and parallel compilation
+before dispatch, including
+a one-worker executor. A failed recompile clears a previously valid list
+and revision. A serial retry and recompilation validate with increasing
+revisions. A missing run marker also fails before decoding.
+
+Six additional explicit recordings use three concurrent writers. Each
+worker in turn tries the wrong representation in each direction. Only
+that worker fails, consumes no bytes or packet slots and can retry after
+the join. All three original IDs and addresses survive the split into
+two draws. These assertions are separate from the fault counts below.
+
+| Private result per execution | Legality | Optimization and accounting |
+|---|---|---|
+| [Compiler](data/vrx-14.2/checks/final-equivalence.log.gz) | 456 legal streams, 88 expected rejections and 252 detected correctness faults | 99 count faults detected. Nine known unordered and 126 reference cases above minimum remain allowed. |
+| [Vulkan](data/vrx-14.2/checks/final-vulkan-commands.log.gz) | 456 fixture replays, 12 supported and 12 unsupported indexed cases, 949 argument or binding and 600 dependency faults detected | 18 redundant binds failed only efficiency. Eighteen alternate orders and 18 alternate cuts passed. |
+
+Each execution checks observations before bounds. Only then does the
+runner require the two reports to match. Both targets and both formats
+also [matched under ASan and UBSan](data/vrx-14.2/checks/sanitize.log.gz)
+with leak detection disabled. See the [device measurements](benchmarks/frame-recording.md)
+for the separate fixed-work comparisons.

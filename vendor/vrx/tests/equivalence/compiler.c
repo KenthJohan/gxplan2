@@ -386,12 +386,21 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 	vrx_pass_desc_t    pass   = {.phases = &phase, .phase_count = 1};
 	bool               graph  = path != EXPLICIT;
 	vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+#ifdef VRX_TEST_COMPACT
+	vrx_frame_desc_t     desc  = {&pass, 1};
+	vrx_recording_desc_t input = {.format = runs ? VRX_RUNS : VRX_PACKETS, .passes = graph ? NULL : &desc, .graph = graph ? &target : NULL, .plan = plan};
+	CHECK(vrx_begin_recording(frame, b->resources, &b->ring, input));
+	input.format = runs ? VRX_PACKETS : VRX_RUNS;
+	CHECK(!vrx_begin_recording(frame, b->resources, &b->ring, input));
+	CHECK(uses_runs(frame->recording) == runs);
+#else
 	if (path == PLAN)
 		CHECK(vrx_frame_begin_plan(frame, b->resources, &b->ring, plan, 0, target));
 	else if (graph)
 		CHECK(vrx_frame_begin_graph(frame, b->resources, &b->ring, target));
 	else
 		CHECK(vrx_frame_begin(frame, b->resources, &b->ring, &(vrx_frame_desc_t){&pass, 1}));
+#endif
 	vrx_encoder_t  e    = vrx_frame_encoder(frame, 0);
 	vrx_geometry_t mesh = {.vertices = {device.vertices, 0, 2 * TRIANGLE}, .indices = {device.indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
 	if (graph) {
@@ -414,6 +423,9 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 			data[k] = values[i][k * sizeof(*data) / STRIDE];
 	}
 #ifdef VRX_TEST_COMPACT
+	if (c->scenario == SEAM)
+		for (unsigned w = 0; w < 3; ++w)
+			reject_draw(vrx_frame_encoder(frame, w), path, runs, mesh, arrays);
 	if (runs)
 		return record_runs(c, path, layout, frame, mesh, arrays);
 #else
@@ -452,6 +464,10 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 #endif
 }
 
+#ifdef VRX_TEST_COMPACT
+#include "../compact/choice.h"
+#endif
+
 static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers, vrx_execution_plan_t *plan)
 {
 	describe(c->name, path, layout, mode);
@@ -487,14 +503,8 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	bool             recorded = record(c, path, layout, &b, &frame, device, plan, runs);
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = false;
-	if (recorded) {
-#ifdef VRX_TEST_COMPACT
-		if (runs)
-			compiled = run_compile(&frame, &list);
-		else
-#endif
-			compiled = vrx_frame_compile(&frame, &list, mode);
-	}
+	if (recorded)
+		compiled = vrx_frame_compile(&frame, &list, mode);
 	if (answers->verdict != REF_OK || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT) {
 		CHECK(!compiled && !list.head);
 		if (c->scenario == TOO_LARGE)
@@ -599,6 +609,10 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 void test_compiler(void)
 {
 	static RefAnswers answers;
+#ifdef VRX_TEST_COMPACT
+	check_workers();
+	puts("Frame choice: rejected and retried each incompatible worker across six concurrent recordings");
+#endif
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
 		const Case *c = &cases[i];
 		for (int path = EXPLICIT; path <= PLAN; ++path) {
@@ -615,6 +629,10 @@ void test_compiler(void)
 				continue;
 			}
 			CHECK(path != PLAN || plan);
+#ifdef VRX_TEST_COMPACT
+			if (c->scenario == SEAM)
+				check_choice(c, path, plan);
+#endif
 			for (int layout = 0; layout < LAYOUTS; ++layout)
 				for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode)
 					run(c, path, layout, mode, &answers, plan);

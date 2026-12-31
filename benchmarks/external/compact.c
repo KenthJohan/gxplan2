@@ -48,7 +48,7 @@ static void record(const Job *job, vrx_encoder_t e, unsigned rank, Binding b, co
 	if (s->controls.recording) {
 		vrx_version_id_t    sample = SAMPLE_BASE + b.material;
 		vrx_graph_indexed_t g      = {.id = 1, .bindings = {.slots.material = b.material, .sequence = rank, .samples = &sample, .sample_count = 1}, .mesh = {VERTEX_DATA, INDEX_DATA}, .instances = MATRICES, .vertex_range = {3 * b.mesh, 3}, .index_range = {3 * b.mesh, 3}, .instance_range = {first, count}, .flags = flags};
-		REQUIRE(members ? run_record(e, &g, meta, NULL, members, n, s->order == HASH) : vrx_graph_draw_indexed(e, &g));
+		REQUIRE(members ? vrx_graph_draw_run(e, &g, (RunInput){members, n, s->order == HASH}) : vrx_graph_draw_indexed(e, &g));
 	} else {
 		const vrx_buffer_slice_t *geometry = job->geometry;
 		vrx_gring_slice_t         m        = job->matrices;
@@ -62,7 +62,7 @@ static void record(const Job *job, vrx_encoder_t e, unsigned rank, Binding b, co
 		            .instance_owner = m.instance_owner,
 		            .instance_count = count,
 		            .flags          = flags};
-		REQUIRE(members ? run_record(e, NULL, meta, &cmd, members, n, s->order == HASH) : vrx_encoder_indexed(e, meta, &cmd));
+		REQUIRE(members ? vrx_encoder_run(e, meta, &cmd, (RunInput){members, n, s->order == HASH}) : vrx_encoder_indexed(e, meta, &cmd));
 	}
 }
 

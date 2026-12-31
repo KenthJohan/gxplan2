@@ -683,7 +683,94 @@ done
 python3 -B benchmarks/external/grouping_review.py | cmp - <(gzip -dc "$d/checks/recomputed.log.gz")
 ```
 
+## Whole-frame recording choice
+
+[14.2 comparison](../../docs/benchmarks/frame-recording.md) ·
+[Command checks](../../docs/work-equivalence.md#whole-frame-recording-choice)
+
+Use the [pinned dependencies](#reproduction), GNU binutils, `patch`,
+`glslangValidator` and `spirv-val`. Run from the repository root in Bash.
+Use absolute paths to the dependency trees. Use a fresh output directory.
+The original runs reused an existing manifest-verified `old` directory.
+
+```sh
+set -eo pipefail
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
+o=$(mktemp -d)
+old=$o/old
+mkdir "$o/base" "$o/start"
+git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/base"
+(cd "$o/base" && bash benchmarks/external/build.sh "$old" --vulkan --controls)
+(cd "$old" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
+git archive cba5df1 vendor benchmarks support | tar -xf - -C "$o/start"
+(cd "$o/start" && bash benchmarks/external/grouping.sh "$o/pre" "$old" --isolated)
+taskset -c 0-7 python3 -B benchmarks/external/compact.py before "$o/controls" "$old" "$o/pre"
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/run.sh --vulkan-commands
+bash benchmarks/external/compact.sh "$o/pair" "$old"
+bash benchmarks/external/grouping.sh "$o/id" "$old" --isolated
+diff -rq --exclude='*.o' "$o/pair/ab/choice/vendor/vrx/src" "$o/id/tree/vendor/vrx/src"
+for probe in gate stages; do
+    for layout in normal rotated; do
+        d=$probe-$layout
+        taskset -c 0-7 python3 -B benchmarks/external/compact.py "$probe" "$o/$d" "$o/pair"/{ab,ba}/{base,choice}/"$d"
+    done
+done
+taskset -c 0-7 python3 -B benchmarks/external/compact.py choice "$o/choice" "$o/id"
+for layout in normal rotated; do
+    taskset -c 0-7 python3 -B benchmarks/external/compact.py confirm "$o/confirm-$layout" "$o/pair"/{ab,ba}/{base,choice}/"gate-$layout"
+done
+for layout in normal rotated; do
+    taskset -c 0-7 python3 -B benchmarks/external/compact.py resolve "$o/resolve-$layout" "$o/pair"/{ab,ba}/{base,choice}/"stages-$layout"
+done
+python3 -B benchmarks/external/compact_summary.py "$o"
+```
+
+The pair builder verifies the normal release executable and compares the
+independently rebuilt executables byte for byte. The two builds per layout
+supply repeats 1–2 and 3–4 respectively. Keep the four binary arguments in
+the order shown. The ID build exercises both formats on SDL and Vulkan
+with serial compilation. The `--isolated` option builds the experimental
+source tree outside production. Its implementation depends on the revision.
+Recheck only SDL repeated plans and fresh Vulkan asteroid bins using the
+original release executables, then both SDL plans with stage reporting.
+
+The first experiment chose permissions per render group. To reproduce
+that build, use a separate checkout of the 14.2 revision. From its root
+run the following command and repeat the pair build through the ID
+measurements in a new directory. Omit the confirmation runs.
+The delta restores the earlier renderer and build scripts. The final
+headless tests also exercise concurrent writers and missing markers.
+
+```sh
+gzip -dc docs/data/vrx-14.2/shared/per-group.patch.gz | patch --batch --fuzz=0 -p1
+```
+
+For strict replay without a device use the same commands without build
+arguments. Check the summaries and the complete paired statistics.
+
+```sh
+set -eo pipefail
+d=docs/data/vrx-14.2
+python3 -B benchmarks/external/compact.py before "$d/controls"
+for layout in normal rotated; do
+    python3 -B benchmarks/external/compact.py confirm "$d/confirm-$layout"
+    python3 -B benchmarks/external/compact.py resolve "$d/resolve-$layout"
+done
+for src in "$d/shared" "$d"; do
+    for probe in gate stages; do
+        for layout in normal rotated; do
+            python3 -B benchmarks/external/compact.py "$probe" "$src/$probe-$layout"
+        done
+    done
+    python3 -B benchmarks/external/compact.py choice "$src/choice"
+    python3 -B benchmarks/external/compact_summary.py "$src" | cmp - <(gzip -dc "$src/checks/analysis.log.gz")
+done
+```
+
 ## Isolated compact recording
+
+Use revision `cba5df1` for the following historical builds and commands.
 
 [14.1 results and boundaries](../../docs/benchmarks/compact-recording.md) ·
 [Command checks](../../docs/work-equivalence.md#isolated-compact-recording)

@@ -1,4 +1,4 @@
-#include "runs.h"
+#include <runs.h>
 #include "backend/internal.h"
 #include "../grouping/merge.h"
 #include <stdlib.h>
@@ -50,10 +50,12 @@ vrx_geometry_t mesh, const vrx_gring_slice_t arrays[RESERVATIONS])
 			Member over[80];
 			for (unsigned j = 0; j < 80; ++j)
 				over[j] = (Member){j + 1, 0, 1};
-			CHECK(!run_record(e, g, meta, cmd, over, 80, false));
+			RunInput full = {over, 80, false};
+			CHECK(!(g ? vrx_graph_draw_run(e, g, full) : vrx_encoder_run(e, meta, cmd, full)));
 			CHECK(!e.worker->count && !e.worker->bytes);
 		}
-		CHECK(run_record(e, g, meta, cmd, members, end - i, scatter));
+		RunInput selection = {members, end - i, scatter};
+		CHECK(g ? vrx_graph_draw_run(e, g, selection) : vrx_encoder_run(e, meta, cmd, selection));
 		i = end;
 	}
 	return true;
@@ -89,51 +91,54 @@ static void check_runs(const Case *c, Path path, Layout layout, vrx_frame_t *fra
 	if (c->scenario == GAPS || c->scenario == SEAM || c->scenario == RUN_CUT || c->scenario == DISTRIBUTION) {
 		vrx_packet_t *p   = (void *)worker(frame, layout, 0, c->n).worker->arena;
 		Run          *run = (void *)run_of(p);
+		p->flags &= ~RUN_PACKET;
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		p->flags |= RUN_PACKET;
 		CHECK(run->length == 2);
 		Member saved = run->members[1];
 		run->length  = 0;
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		run->length = UINT32_MAX;
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		run->length = 2;
 		/* Keep the two headers distinct. Duplicate an ID hidden in
 		 * another header, or a duplicate inside the only header. */
 		run->members[1].sequence = c->scenario == GAPS ? 1 : (c->scenario == DISTRIBUTION ? 2 : 3);
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		run->members[1]       = saved;
 		run->members[1].count = 0;
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		run->members[1].count = UINT32_MAX;
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		run->members[1]       = saved;
 		run->members[1].first = REF_CELLS;
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		run->members[1] = saved;
 		p->flags |= VRX_SIDE_EFFECT;
-		CHECK(!run_compile(frame, list) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 		p->flags &= ~VRX_SIDE_EFFECT;
 		if (c->scenario == GAPS) {
 			p->flags |= DISTRIBUTED;
-			CHECK(!run_compile(frame, list) && !list->head);
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 			p->flags &= ~DISTRIBUTED;
 		}
 		if (c->scenario == GAPS && path == PLAN) {
 			run->members[1].first = 1;
-			CHECK(!run_compile(frame, list) && !list->head && strstr(vrx_logical_error(), "undeclared plan draw read"));
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head && strstr(vrx_logical_error(), "undeclared plan draw read"));
 			run->members[1] = saved;
 		}
 		if (c->scenario == DISTRIBUTION) {
 			p->depth = 1;
-			CHECK(!run_compile(frame, list) && !list->head);
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 			p->depth = 0;
 			p->flags |= VRX_BOUNDARY_BEFORE;
-			CHECK(!run_compile(frame, list) && !list->head);
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
 			p->flags &= ~VRX_BOUNDARY_BEFORE;
 		}
-		CHECK(run_compile(frame, list) && !vrx_validate_commands(b, list, &checked));
+		CHECK(vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !vrx_validate_commands(b, list, &checked));
 	}
 	if (c->scenario == GAPS && path == GRAPH) {
-		vrx_logical_t *expanded = run_expand(frame->recording->joined);
+		vrx_logical_t *expanded = vrx_expand_recording(frame->recording);
 		CHECK(expanded && expanded->desc->work_count == 1);
 		unsigned                mask = 0, reads = 0;
 		const vrx_work_group_t *g = expanded->groups;
@@ -148,4 +153,40 @@ static void check_runs(const Case *c, Path path, Layout layout, vrx_frame_t *fra
 		CHECK(mask == 9 && reads == 2);
 		vrx_logical_free(expanded);
 	}
+}
+
+/* Exercise both draw APIs against the same valid inputs, before and after
+ * other workers publish. A failed draw cannot consume a header or tail. */
+static void reject_draw(vrx_encoder_t e, Path path, bool runs, vrx_geometry_t mesh, const vrx_gring_slice_t *array)
+{
+	vrx_worker_t *w      = e.worker;
+	size_t        bytes  = w->bytes;
+	uint32_t      count  = w->count;
+	Member        member = {1, 0, 1};
+	RunInput      input  = {&member, 1, false};
+	if (path == EXPLICIT) {
+		vrx_gcmd_indexed_t cmd  = {.geometry = mesh, .instances = array->destination, .instance_owner = array->instance_owner, .instance_count = 1, .flags = VRX_GCMD_INDEXED_LOGICAL_IDS};
+		vrx_draw_t         meta = {.sequence = 1};
+		if (runs) {
+			CHECK(!vrx_encoder_indexed(e, meta, &cmd));
+			CHECK(!vrx_encoder_array(e, meta, &(vrx_gcmd_array_t){.geometry.vertices = mesh.vertices, .instance_count = 1}));
+		} else {
+			CHECK(!vrx_encoder_run(e, meta, &cmd, input));
+			meta.flags = RUN_PACKET;
+			CHECK(!vrx_encoder_indexed(e, meta, &cmd));
+		}
+	} else {
+		vrx_graph_indexed_t g = {.id = 10, .bindings.sequence = 1, .mesh = {VERTICES, INDICES}, .instances = FIRST, .flags = VRX_GCMD_INDEXED_LOGICAL_IDS};
+		if (runs) {
+			CHECK(!vrx_graph_draw_indexed(e, &g));
+			CHECK(!vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 10, .vertices = VERTICES}));
+			g.arguments = FIRST;
+			CHECK(!vrx_graph_draw_indexed(e, &g) && !vrx_graph_draw_run(e, &g, input));
+		} else {
+			CHECK(!vrx_graph_draw_run(e, &g, input));
+			g.bindings.flags = RUN_PACKET;
+			CHECK(!vrx_graph_draw_indexed(e, &g));
+		}
+	}
+	CHECK(w->bytes == bytes && w->count == count);
 }

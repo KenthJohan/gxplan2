@@ -6,8 +6,8 @@ base=$(realpath "${2:?unchanged --vulkan --controls build}")
 options=()
 extra=()
 case ${3:-} in
-    --isolated) options+=(-DVRX_BENCH_ISOLATED -Ivendor/vrx/tests/compact)
-        extra+=(benchmarks/external/compact.c "$out/run/compact.o") ;;
+    --isolated) options+=(-DVRX_BENCH_ISOLATED)
+        extra+=(benchmarks/external/compact.c) ;;
     --singletons) options+=(-DVRX_BENCH_SINGLETONS) ;;
     "") ;;
     *) echo "Expected --singletons or --isolated" >&2; exit 2 ;;
@@ -15,9 +15,7 @@ esac
 mkdir "$out"
 mkdir -p "$out/tree/vendor" "$out/tree/benchmarks"
 if [[ ${3:-} == --isolated ]]; then
-    bash vendor/vrx/tests/compact/build.sh "$out/run" -O3 -DNDEBUG
-    mkdir "$out/tree/vendor/vrx"
-    cp -R vendor/vrx/src "$out/tree/vendor/vrx/"
+    bash vendor/vrx/tests/compact/build.sh "$out/tree/vendor/vrx"
 else
     bash vendor/vrx/tests/grouping/variant.sh "$out/tree/vendor/vrx"
 fi

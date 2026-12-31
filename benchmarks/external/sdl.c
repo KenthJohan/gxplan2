@@ -309,12 +309,21 @@ static void render_vrx(const SceneInput *s, Observation *o)
 			backend.max_instances_per_draw = s->cap;
 #endif
 		CHECK(vrx_backend_begin(&backend));
+#ifdef VRX_BENCH_ISOLATED
+		vrx_recording_desc_t input = {
+		.format = logical(s) && s->method != ORDINARY ? VRX_RUNS : VRX_PACKETS,
+		.passes = s->controls.recording ? NULL : &desc,
+		.graph  = s->controls.recording ? &color_view : NULL,
+		.plan   = plan};
+		CHECK(vrx_begin_recording(&frame, backend.resources, &backend.ring, input));
+#else
 		if (plan)
 			CHECK(vrx_frame_begin_plan(&frame, backend.resources, &backend.ring, plan, 0, color_view));
 		else if (s->controls.recording == FRESH_GRAPH)
 			CHECK(vrx_frame_begin_graph(&frame, backend.resources, &backend.ring, color_view));
 		else
 			CHECK(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
+#endif
 	}
 	uint64_t begun = SDL_GetTicksNS();
 	if (!s->resident && !s->controls.recording) {
@@ -398,15 +407,12 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		o->t2                         = measured.command_bytes;
 	} else {
 		vrx_compile_mode_t mode = s->controls.reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
-#ifdef VRX_BENCH_ISOLATED
 		/* Match serial compile across producer counts. */
-		if (logical(s) && s->method != ORDINARY)
-			CHECK(run_compile(&frame, &list));
-#else
+#ifndef VRX_BENCH_ISOLATED
 		if (s->pool)
 			CHECK(vrx_frame_compile_parallel(&frame, &list, mode, executor(s->pool)));
-#endif
 		else
+#endif
 			CHECK(vrx_frame_compile(&frame, &list, mode));
 #ifndef VRX_OWNERSHIP
 		o->compile = SDL_GetTicksNS() - recorded;

@@ -10,17 +10,18 @@
 
 ## Where to start
 
-**Next — [Whole-frame recording choice](#whole-frame-recording-choice) in [Compact recording](#compact-recording).**
-[Isolated runs](TODO-DONE.md#141-isolated-compact-recording) passed at
-fixed physical work. Verify format safety and measure both paths through
-the proposed entry point before widening the comparison. Keep grouped indirect
-draws while the [four RTX comparisons](docs/benchmarks/generated-costs.md#open-comparisons)
+**Next — [Isolate draw validation](#isolate-draw-validation) under [Draw validation and packet traversal](#draw-validation-and-packet-traversal).**
+Keep ordinary packets. [Whole-frame recording choice](TODO-DONE.md#142-whole-frame-recording-choice)
+recovered plan compilation, but fresh Vulkan asteroid bins still regressed
+in one release layout. Hold [compact recording adoption](#compact-recording-adoption).
+Keep grouped indirect draws while the
+[four RTX comparisons](docs/benchmarks/generated-costs.md#open-comparisons)
 remain open.
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Compact recording](#compact-recording) | Verify the [whole-frame choice](#whole-frame-recording-choice) before the wider adoption checks. |
-| 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Isolate validation costs while preserving every rejection check. |
+| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Isolate submission validation first. Measure compiler traversal separately. Preserve every rejection check. |
+| On hold | [Compact recording](#compact-recording) | Resolve the [ordinary fresh graph result](docs/benchmarks/frame-recording.md#targeted-repeats) before widening the comparison. |
 | Deferred | [GPU-generated commands](#gpu-generated-commands) | No repeatable gain at equal work. Revisit only with a specific change to resolve the open cases. |
 | Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
 | Deferred | [Dynamic work expansion](#dynamic-work-expansion) | Requires compatible hardware and tools. |
@@ -289,8 +290,8 @@ when deciding whether to integrate a change.
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | [Compact recording](#compact-recording) | [Separate code](docs/benchmarks/compact-recording.md) preserved material and asteroid gains. The earlier 24/24 plan slowdown did not repeat. The cost of the integrated path remains unknown. |
-| 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
+| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
+| 2 | [Compact recording](#compact-recording) | Hold adoption. [Whole-frame runs](docs/benchmarks/frame-recording.md) preserved eligible gains. Fresh binned Vulkan compilation rose in 8/8 rotated release pairs. |
 | 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
 | 5 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching upload placement](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
@@ -333,34 +334,25 @@ and both projection controls when comparing insertion order.
 
 #### Compact recording
 
+<a name="whole-frame-recording-choice"></a>
+
 [14.1 Isolated compact recording](TODO-DONE.md#141-isolated-compact-recording)
-verified consecutive runs and stable material distribution at fixed order
-and physical draws. The [private build](docs/benchmarks/compact-recording.md#ordinary-paths-against-cc82332)
-linked an unused compiler without changing ordinary loops. It cannot
-establish the cost of choosing a representation in an integrated frame.
-
-##### Whole-frame recording choice
-
-- [ ] Choose one format per frame. Prevent mixing recorders or decoding a
-  frame with the wrong compiler, including across worker joins and frame
-  reuse. Keep ordinary packet processing unchanged. Extend the
-  [command checks](docs/work-equivalence.md#isolated-compact-recording)
-  to verify these guarantees. Check legality and command bounds separately.
-- [ ] Measure ordinary frames through the candidate entry point against
-  `cc82332`. Interleave identical-binary controls on the
-  [five disputed inputs](docs/benchmarks/grouping-review.md#disabled-regression)
-  with fixed affinity, both build orders and repeated link layouts.
-  Compare stages and completed frames against self variation.
-- [ ] Measure both formats at fixed physical order and calls. Include the
-  choice itself, selection, worker merge, splitting, scratch and latency.
-  Retain singleton headers, unique geometry and strict UI as controls.
-  Recheck the [inline asteroid validation increase](docs/benchmarks/compact-recording.md#fixed-physical-work)
-  and split latency tails on both backends.
+verified consecutive runs and stable material distribution.
+[14.2 Whole-frame recording choice](TODO-DONE.md#142-whole-frame-recording-choice)
+verified one representation per generation and measured both paths through
+the same entry point. Production packets remain unchanged.
 
 ##### Compact recording adoption
 
+**On hold after 14.2.** [Fresh Vulkan asteroid bins](docs/benchmarks/frame-recording.md#targeted-repeats)
+compiled slower in all eight rotated release pairs, with mixed results
+in the normal layout. Before reconsidering, match ordinary code placement
+and vary layout independently of the recording choice on that input.
+Require recovery in both layouts and repeat the five ordinary controls.
+Keep the [plan validation, generation and tail controls](docs/benchmarks/frame-recording.md#instance-generation-and-submission-validation).
+
 - [ ] Require repeatable material and asteroid gains and recovery of ordinary
-  paths in the [whole-frame comparison](#whole-frame-recording-choice)
+  paths in the [whole-frame comparison](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332)
   before repeating the [wider matrices](#permanent-external-comparisons).
   Require the [shared checks](#shared-renderer-checks) at closure.
   If ordinary paths still regress beyond variation, keep the current
@@ -370,18 +362,34 @@ establish the cost of choosing a representation in an integrated frame.
 
 #### Draw validation and packet traversal
 
-- [ ] **Isolate validation.** Resolve the
-  [10k unique and populated validation costs](docs/benchmarks/integrated-9.md#disabled-direct-paths).
-  Include 10k mixed inputs with 2,001 emitted draws. Pair the full owner and logical-ID walk with the
-  sealed host probe at fixed records, owners, physical calls, compilation and placement. Time
-  [compiler packet traversal](docs/benchmarks/integrated-9.md#correcting-traversal) separately with 100k
-  repeated inputs and four extra workers. Test a representation change only if all record, offset, lifetime
-  and rejection guarantees survive and the gain repeats across layouts and completed frames. The operand
-  experiment alone did not explain the regression.
-- [ ] **Control for contention.** Keep the
-  [one-worker 50k contention controls](docs/benchmarks/integrated-9.md#disabled-direct-paths) alongside the
-  direct baseline. Separate driver replay, residency and independent simulation from validation. Include
-  the 10k repeated latency control and both counter settings when revisiting packet traversal.
+Keep ordinary packets and the full submission validator as controls.
+Any representation change must preserve every record, offset, lifetime
+and rejection guarantee. Require repeatable gains across layouts and
+completed frames before adoption.
+
+##### Isolate draw validation
+
+- [ ] Resolve the [10k unique](docs/benchmarks/integrated-9.md#disabled-direct-paths)
+  and [populated two-view](docs/benchmarks/integrated-9.md#host-validation-and-placement)
+  submission validation costs. Include 10k mixed inputs with 2,001 emitted
+  draws. Pair the full owner and logical-ID walk with the
+  [sealed host probe](benchmarks/vrx/gpu/driven/host.c) at fixed records,
+  owners, physical calls, compilation and placement. The operand experiment
+  alone did not explain the regression.
+- [ ] Keep the [one-worker 50k contention controls](docs/benchmarks/integrated-9.md#disabled-direct-paths)
+  alongside the direct baseline. Separate driver replay, residency and
+  independent simulation from validation. Compare both backends and
+  counter settings, alternating run order and checking identical binaries
+  for variation across layouts. Report which costs reproduce outside
+  the host probe and which remain unexplained.
+
+##### Check compiler packet traversal
+
+- [ ] Time [compiler packet traversal](docs/benchmarks/integrated-9.md#correcting-traversal)
+  separately with 100k repeated inputs and four extra workers. Use the
+  existing fixed-stride proof as the baseline. Retain the mixed-worker
+  arena checks, 10k repeated latency control and both counter settings.
+  Distinguish gather time from submission validation and completed frames.
 
 <a name="follow-up-from-8b"></a>
 
@@ -713,9 +721,12 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |
+| 15.1 | [Isolate draw validation](#isolate-draw-validation) |
+| 15.2 | [Check compiler packet traversal](#check-compiler-packet-traversal) |
 | 14 | [Compact recording](#compact-recording) |
 | 14.1 | [Isolated compact recording](TODO-DONE.md#141-isolated-compact-recording) |
-| 14.2 | [Whole-frame recording choice](#whole-frame-recording-choice) |
+| 14.2 | [Whole-frame recording choice](TODO-DONE.md#142-whole-frame-recording-choice) |
 | 13 | [Deterministic command tests](TODO-DONE.md#13-deterministic-command-tests) |
 | 13.1 | [Compiler command counts](TODO-DONE.md#131-compiler-command-counts) |
 | 13.2 | [Vulkan command recording](TODO-DONE.md#132-vulkan-command-recording) |

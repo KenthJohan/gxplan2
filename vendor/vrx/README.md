@@ -1708,8 +1708,15 @@ separates header sharing, binding reuse and draw reduction. The prototype
 adds compilation cost even on ordinary plan frames. Keep the existing
 packet representation and smallest-ready-ID schedule as the controls.
 
-The [isolated compact recording experiment](tests/compact/) links a
-second optimized compiler into the command tests. A compact frame accepts
+The [private whole-frame experiment](tests/compact/) chooses ordinary
+packets or compact runs when claiming a mapped generation. The choice
+applies to every worker, including workers used only after another worker
+finishes. Only the selected draw API accepts the generation. Graph declarations
+and allocations remain available to both. Failed begins cannot replace
+the choice. Joining, sealing, failed compilation and recompilation retain
+it. Cancel and begin again to change it. The same compiler reads the choice
+from the recording. Run frames require optimized serial compilation and
+reject reference and parallel requests. A compact frame accepts
 only direct indexed runs over typed frame slices with logical IDs. Each
 member retains its own sequence, relative first element and positive count.
 Only adjacent compatible selections can share state. An effect or indivisible
@@ -1719,12 +1726,13 @@ uncut, zero-depth opaque or unordered interval with a checked dense permutation
 and stable ties. No mesh key participates. Each member contributes one exact
 read and one independent frozen selection. The instance table remains dense
 across physical splits. Ordinary frames and reference compilation use the
-unchanged packet path. This is a private comparison, with no public encoder
-or production dispatch. The caller must pair the run recorder and run
-compiler for the entire frame. The [command checks](../../docs/work-equivalence.md#isolated-compact-recording)
-use GNU `ld`, `objcopy` and `patch` in a temporary directory. They compare
+ordinary packet path. The private build specializes reusable plan permissions
+from one source and selects the implementation once per plan. There is no
+public run encoder or production dispatch. The
+[command checks](../../docs/work-equivalence.md#whole-frame-recording-choice)
+use GNU `patch` in a temporary directory. They compare
 the same fixtures with ordinary packets and runs after checking legality,
-efficiency and accounting separately. The [cost comparison](../../docs/benchmarks/compact-recording.md)
+efficiency and accounting separately. The [cost comparison](../../docs/benchmarks/frame-recording.md)
 keeps unique geometry and strict UI as negative controls.
 
 The GPU suite also checks resident tables against frame repacking, swaps

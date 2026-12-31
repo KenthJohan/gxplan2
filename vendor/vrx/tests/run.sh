@@ -34,10 +34,15 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
             "${sources[@]}" "${sdl[@]}" -o ../grouping
         ../grouping
     )
-    echo "Isolated compact recording"
-    bash tests/compact/build.sh "$build/runs" -O2
-    cc "${flags[@]}" -Isrc -I../work/tests -DVRX_TEST_COMPACT tests/equivalence/*.c ../work/tests/reference.c \
-        "${sources[@]}" "$build/runs/compact.o" "${sdl[@]}" -o "$build/compact"
+    echo "Whole-frame recording choice"
+    bash tests/compact/build.sh "$build/choice"
+    cp -R tests "$build/choice"
+    (
+        cd "$build/choice"
+        cc "${flags[@]}" -I"$OLDPWD/include" -I"$OLDPWD/../work/include" -I"$OLDPWD/../work/tests" \
+            -DVRX_TEST_COMPACT -Isrc tests/equivalence/*.c "$OLDPWD/../work/tests/reference.c" \
+            "${sources[@]}" src/compiler/{runs,run_plan}.c "${sdl[@]}" -o ../compact
+    )
     env -u VRX_TEST_RUNS "$build/compact" > "$build/packets.log"
     VRX_TEST_RUNS=1 "$build/compact" | tee "$build/runs.log"
     # Both sides passed the independent oracle and bounds. Compare the

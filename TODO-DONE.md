@@ -4,6 +4,38 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 14.2 Whole-frame recording choice
+
+Verified 2026-12-31 on `work-model` starting at `cba5df1`.
+[Active parent](TODO.md#compact-recording) ·
+[Command checks](docs/work-equivalence.md#whole-frame-recording-choice) ·
+[Measurements and limits](docs/benchmarks/frame-recording.md) ·
+[Raw controls and repeats](docs/data/vrx-14.2/)
+
+Required one format across workers, joins, reuse and retries with no
+caller-selected decoder or optional member processing in ordinary loops.
+Both command targets passed independent legality and efficiency checks
+on 456 extended fixtures per execution. Concurrent misuse, cancellations,
+failed recompilation and corrected retries passed, including ASan and
+UBSan. The private compiler specializes plan permissions from one source.
+The ordinary planner object matches `cc82332` in both build orders.
+
+Timed the choice, selection, merge, splitting, scratch and latency at
+fixed order and calls on SDL and Vulkan. Preparation through compile fell
+in 72/72 material, asteroid and split pairs. Singleton headers, unique
+geometry and strict UI lost. Generation cost more. Asteroid plan
+validation rose 16–20% and one SDL split P99 worsened.
+
+Compared stages and completed frames on all five disputed ordinary inputs
+against `cc82332`, with fixed affinity, interleaved identical controls,
+both build orders and two layouts. Rejected per-group dispatch after
+23/24 partition increases. With per-plan dispatch ordinary plan compilation
+rose in 12/24 release pairs versus 14/24 self. Fresh binned Vulkan
+compilation rose in 8/8 rotated release pairs including a targeted repeat,
+versus 3/8 in normal layout. The library rebuilt and sample replay matched.
+Only the private comparison closes. Keep production packets and hold
+wider adoption checks pending recovery on that input.
+
 ## 14.1 Isolated compact recording
 
 Verified 2026-12-31 on `work-model` starting at `4a9059d`.

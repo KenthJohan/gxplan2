@@ -70,6 +70,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 10.3 | [Verify execution](benchmarks/generated-execution.md) | Independent sequence and draw counts, order-sensitive images, preprocessing dependencies and fenced scratch reuse |
 | 10.4 | [Measure end-to-end costs](benchmarks/generated-costs.md) | Grouped indirect versus explicit generated execution at equal work, 44 losses and four open RTX cases |
 | 14.1 | [Isolated compact recording](benchmarks/compact-recording.md) | Consecutive runs and stable material distribution at fixed commands, worker merge, splitting, memory and interleaved ordinary controls |
+| 14.2 | [Whole-frame recording choice](benchmarks/frame-recording.md) | Format choice and retries, per-group and per-plan dispatch against the pinned renderer, matched SDL and Vulkan stages and tails |
 
 ## Using saved samples
 
