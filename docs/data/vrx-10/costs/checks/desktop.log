@@ -1,0 +1,34 @@
+2026-12-31T21:30:11+01:00
+total 0
+lrwxrwxrwx 1 root root  8 Dec 31 10:54 pci-0000:01:00.0-card -> ../card2
+lrwxrwxrwx 1 root root 13 Dec 31 10:54 pci-0000:01:00.0-render -> ../renderD129
+lrwxrwxrwx 1 root root  8 Dec 31 10:54 pci-0000:11:00.0-card -> ../card1
+lrwxrwxrwx 1 root root 13 Dec 31 10:54 pci-0000:11:00.0-render -> ../renderD128
+/sys/class/drm/card1-DP-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card1-HDMI-A-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card1-Writeback-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card2-DP-2/enabled enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-DP-3/enabled disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-DP-4/enabled disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-HDMI-A-2/enabled enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+pci.bus_id, name, driver_version, display_active, utilization.gpu [%]
+00000000:01:00.0, NVIDIA GeForce RTX 5080, 620.85.02, Enabled, 0 %
+2026-12-31T21:30:13,478734724+01:00 nvidia start /usr/share/vulkan/icd.d/nvidia_icd.json taskset -c 4-7
+2026-12-31T21:31:05,969383529+01:00 nvidia stop 0
+2026-12-31T21:31:05,972943757+01:00 radeon start /usr/share/vulkan/icd.d/radeon_icd.json taskset -c 4-7
+2026-12-31T21:31:41,652322164+01:00 radeon stop 0
+2026-12-31T21:31:43+01:00
+total 0
+lrwxrwxrwx 1 root root  8 Dec 31 10:54 pci-0000:01:00.0-card -> ../card2
+lrwxrwxrwx 1 root root 13 Dec 31 10:54 pci-0000:01:00.0-render -> ../renderD129
+lrwxrwxrwx 1 root root  8 Dec 31 10:54 pci-0000:11:00.0-card -> ../card1
+lrwxrwxrwx 1 root root 13 Dec 31 10:54 pci-0000:11:00.0-render -> ../renderD128
+/sys/class/drm/card1-DP-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card1-HDMI-A-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card1-Writeback-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card2-DP-2/enabled enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-DP-3/enabled disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-DP-4/enabled disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-HDMI-A-2/enabled enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+pci.bus_id, name, driver_version, display_active, utilization.gpu [%]
+00000000:01:00.0, NVIDIA GeForce RTX 5080, 620.85.02, Enabled, 18 %

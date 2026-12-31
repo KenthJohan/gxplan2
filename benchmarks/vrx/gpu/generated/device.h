@@ -20,6 +20,11 @@ static const uint32_t fragment[] =
 #include "fragment_spv.h"
 ;
 
+typedef enum { CHECK_LAYOUTS,
+	CHECK_EXECUTION,
+	MEASURE } Mode;
+static uint32_t                                             timestamp_bits;
+static float                                                timestamp_period;
 static VkDevice                                             device;
 static VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT limits = {TYPE(PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_PROPERTIES_EXT)};
 static VkPipelineLayout                                     layout;
@@ -130,6 +135,9 @@ static bool open_device(VkPhysicalDevice physical, bool verify)
 		puts("unsupported queue=graphics+compute");
 		return false;
 	}
+
+	timestamp_bits   = families[family].timestampValidBits;
+	timestamp_period = props.limits.timestampPeriod;
 
 	/* Do not pass queried feature chains through to vkCreateDevice. */
 	VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT generated = {TYPE(PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT), .deviceGeneratedCommands = true};
@@ -299,7 +307,7 @@ static VkIndirectExecutionSetEXT pipeline_set(VkPipeline first, VkPipeline secon
 	return set;
 }
 
-static int run(void (*experiment)(void), bool verify)
+static int run(void (*experiment)(void), Mode mode)
 {
 	const char                        *layer = "VK_LAYER_KHRONOS_validation", *utils = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
 	VkDebugUtilsMessengerCreateInfoEXT debug = {
@@ -310,23 +318,27 @@ static int run(void (*experiment)(void), bool verify)
 	VkApplicationInfo    app  = {TYPE(APPLICATION_INFO), .apiVersion = VK_API_VERSION_1_3};
 	VkInstanceCreateInfo info = {TYPE(INSTANCE_CREATE_INFO), .pNext = &debug, .pApplicationInfo = &app, .enabledLayerCount = 1, .ppEnabledLayerNames = &layer, .enabledExtensionCount = 1, .ppEnabledExtensionNames = &utils};
 	VkInstance           instance;
+	if (mode == MEASURE)
+		info = (VkInstanceCreateInfo){TYPE(INSTANCE_CREATE_INFO), .pApplicationInfo = &app};
 	VK(vkCreateInstance(&info, NULL, &instance));
 	PFN_vkCreateDebugUtilsMessengerEXT  create  = (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT");
 	PFN_vkDestroyDebugUtilsMessengerEXT destroy = (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT");
 	VkDebugUtilsMessengerEXT            messenger;
-	VK(create(instance, &debug, NULL, &messenger));
-	printf("validation=%s headers=%u requested=1.3\n", layer, VK_HEADER_VERSION);
+	if (mode != MEASURE)
+		VK(create(instance, &debug, NULL, &messenger));
+	printf("validation=%s headers=%u requested=1.3\n", mode == MEASURE ? "off" : layer, VK_HEADER_VERSION);
 	uint32_t n;
 	VK(vkEnumeratePhysicalDevices(instance, &n, NULL));
 	if (n != 1) {
 		fprintf(stderr, "Expected one Vulkan device, found %u. Select a single ICD with VK_DRIVER_FILES.\n", n);
-		destroy(instance, messenger, NULL);
+		if (mode != MEASURE)
+			destroy(instance, messenger, NULL);
 		vkDestroyInstance(instance, NULL);
 		return 1;
 	}
 	VkPhysicalDevice physical;
 	VK(vkEnumeratePhysicalDevices(instance, &n, &physical));
-	bool supported = open_device(physical, verify);
+	bool supported = open_device(physical, mode == CHECK_EXECUTION);
 	if (supported) {
 		graphics_sets[0] = bindings(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT, 2);
 		graphics_sets[1] = bindings(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT, 1);
@@ -339,7 +351,8 @@ static int run(void (*experiment)(void), bool verify)
 		vkDestroyDevice(device, NULL);
 	} else
 		puts("unsupported=deviceProfile");
-	destroy(instance, messenger, NULL);
+	if (mode != MEASURE)
+		destroy(instance, messenger, NULL);
 	vkDestroyInstance(instance, NULL);
 	printf("validationErrors=%u\n", errors);
 	if (errors)

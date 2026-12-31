@@ -52,6 +52,9 @@ work. The [untimed execution controls](vrx/gpu/generated/README.md#102-isolate-s
 compare CPU-grouped and generated Vulkan commands, including deliberate
 selection swaps. The [generated-only checks](vrx/gpu/generated/README.md#103-verify-execution)
 exercise bounded execution, order and scratch retirement. All run separately from the timing harness.
+Use the [bounded comparison](vrx/gpu/generated/README.md#104-measure-end-to-end-costs)
+for costs on the two physical profiles. It requires fresh validation and
+an independent scene replay before collecting any pairs.
 
 ## CPU baseline
 

@@ -4,6 +4,29 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 10.4 Measure end-to-end costs
+
+**Verified cases only, 2026-12-31.** On `work-model` starting at `4225f40`
+with the unchanged `cc82332` renderer.
+[Report](docs/benchmarks/generated-costs.md) ·
+[Evidence](docs/data/vrx-10/costs/) ·
+[Reproduction](benchmarks/vrx/gpu/generated/README.md#cost-capture-and-replay)
+
+Required independent checks of both paths at identical ordered ranges,
+counts, tails, flags and output before timing. Compare both views, fixed
+and supported counted fetch and all supported state distributions.
+Measure completed FPS, CPU and GPU stages, synchronization, storage and
+tails. Require all four alternating pairs to clear the largest of four
+interleaved identical-pair differences in the same direction.
+
+The original controls reproduced byte for byte and 768 independent
+images and producers matched. Explicit generated execution lost in 28
+RTX and 16 RADV cases. No repeatable gain. The [four unresolved RTX
+comparisons](docs/benchmarks/generated-costs.md#open-comparisons) keep
+[10.4](TODO.md#measure-end-to-end-costs) and its parent open. RADV
+graphics sets excluded. Collection stopped at the bound. Keep grouped
+execution and defer adoption.
+
 ## 10.3 Verify execution
 
 Verified 2026-12-31 on `work-model` starting at `269bb02` with the unchanged

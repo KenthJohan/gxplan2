@@ -1,0 +1,2 @@
+nvidia verified 32 cases, 512 independent images and producer outputs, 128 generated scratch reuses
+radeon verified 16 cases, 256 independent images and producer outputs, 64 generated scratch reuses

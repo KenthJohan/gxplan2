@@ -1,7 +1,8 @@
 # Check device support for generated commands
 
-For command submission see [10.2 Isolate state changes](#102-isolate-state-changes)
-and [10.3 Verify execution](#103-verify-execution).
+For command submission see [10.2 Isolate state changes](#102-isolate-state-changes),
+[10.3 Verify execution](#103-verify-execution) and
+[10.4 Measure end-to-end costs](#104-measure-end-to-end-costs).
 
 This headless Vulkan probe stops after layout creation, execution set
 updates and preprocessing memory queries. It creates no command buffer,
@@ -257,3 +258,107 @@ execution directly. Later peer fences may already be signaled.
 | Twelve indexed argument records, including live unused tails | 240 |
 | Four base words and 24 logical IDs | 112 |
 | Complete 32 × 32 RGBA8 image | 4,096 |
+
+## 10.4 Measure end-to-end costs
+
+Use the two physical profiles and the [10.2 partition](#102-isolate-state-changes).
+One case fixes device, scene, fetch, view and state. That gives 32 RTX cases
+and 16 RADV cases. Exclude the 16 unsupported RADV graphics set cases.
+Keep resident inputs, fixed group offsets, every empty group and the same
+draw capacities. Build the CPU group list once from the known periods and
+time its construction separately. Replay the list every frame. Regenerate
+arguments, records and any group counts every frame on both arms. Only
+generated execution writes tokens and explicitly preprocesses them, using
+the rendering command buffer's state as in [10.3](#103-verify-execution).
+
+Before timing, rerun the original controls and independently check each
+new path with synchronization validation, ordinary and diagnostic shaders.
+Check actual ordered calls or tokens, counts, tails, effects and images
+against the scene. Require the separate overlap and lifetime tests.
+Timing uses ordinary shaders, two fence-owned slots, one queue submit
+per frame and no validation, image or buffer readback, diagnostic
+overlap or host gate.
+
+### Fixed collection and decision rule
+
+Use **64 warm-ups, drain, then 1,024 completed frames per run**. Use
+one continuous interval through the last execution fence including
+recording, submission and waits. Pair request start with observation of
+its own fence. That latency includes time spent submitting the peer.
+Measure device stages on one frame in eight, alternating slots. Read
+timestamps after the final drain. Record desktop and GPU clients during
+the experiment. Keep observations with missing utilization marked unknown.
+
+For each case use the following order once. G means grouped, D generated.
+Two identical runs use the same path and settings. Do not retry noisy
+cases or add pairs.
+
+| Round | First pair | Second pair |
+|---|---|---|
+| 1 | GD | GG |
+| 2 | DD | DG |
+| 3 | GD | DD |
+| 4 | GG | DG |
+
+For each pair use the symmetric percent difference in completed FPS,
+200 × (D − G) / (D + G) for matched runs. For controls use the absolute
+difference of the two runs with the same normalization. Call a gain
+or loss only if **all four** matched differences have that sign and each
+absolute difference strictly exceeds the largest of the four controls
+for that case. Missing controls, disagreement or overlap leave it open.
+Keep results separate by view and fetch. A repeatable gain still needs
+to justify storage, preprocessing and request tails before adoption.
+
+### Cost capture and replay
+
+Use the [10.3 prerequisites](#execution-capture-and-replay), Linux
+`taskset`, `setsid`, `stdbuf`, `fuser`, NVIDIA SMI and gzip. The scripts
+target the archived drivers, PCI devices, CPU set and DRM mapping. Keep
+one fresh directory for both phases. The [first phase](costs.sh) compares
+the original captures byte for byte, builds [cost.c](cost.c) with the
+same shader headers and checks the new recordings with [costs.py](costs.py).
+The [second phase](time.sh) rechecks inputs, executable hash, validation
+status and the offline audit before reserving the timing directory.
+It runs each device once. Keep the logs and exit status outside the data
+tables. Do not run a second series to resolve an open case.
+
+```bash
+set -eu
+s=benchmarks/vrx/gpu/generated
+out=$(mktemp -d)
+status=0
+bash "$s/costs.sh" audit "$out/run" > "$out/audit.log" 2>&1 || status=$?
+echo "$status" > "$out/audit.status"
+test "$status" = 0
+bash "$s/time.sh" "$out/run" > "$out/time.log" 2>&1 || status=$?
+echo "$status" > "$out/time.status"
+test "$status" = 0
+```
+
+For offline verification use the [saved series](../../../../docs/benchmarks/generated-costs.md).
+The [reducer](results.py) checks schedule order, profile, slot retirement,
+raw intervals and allocation deltas. It checks existing summaries against
+a fresh reduction and creates missing ones.
+
+```bash
+s=benchmarks/vrx/gpu/generated
+python3 -B -m unittest discover -s "$s" -v
+python3 -B "$s/results.py" docs/data/vrx-10/costs
+```
+
+Each audit frame uses the [10.2 sections](#reading-the-captures) for
+one path only. Grouped frames omit the generated stream. Generated frames
+omit the CPU calls. Each ends with a single complete image. Frame 2
+reuses frame 0's slot and frame 3 reuses frame 1's slot. The separate
+[10.3 capture](#generated-only-readbacks) checks changing data and
+order-sensitive effects.
+
+The timing logs give case, path, process CPU and elapsed nanoseconds,
+grouping time outside the frame loop, and two-slot allocation totals.
+Scratch and token sizes are per slot. Each raw CSV row identifies its
+run and zero-based frame. Host fields from `request` to `complete` are
+monotonic nanoseconds relative to the first request. The last four fields
+are raw device ticks or blank. Convert differences with `bits` and
+`nsPerTick` from the device log. Subtract within a frame before taking
+nearest-rank percentiles. The two middle stamps are adjacent on G.
+D records explicit preprocessing and its dependency between them.

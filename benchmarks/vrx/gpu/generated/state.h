@@ -20,10 +20,15 @@ typedef struct {
 	VkIndirectCommandsLayoutEXT commands;
 } Plan;
 
+/* Immutable CPU partition for the resident scene. Offsets are in slots. */
+typedef struct {
+	uint32_t slot, capacity, pipeline, bank;
+} Group;
+
 typedef struct {
 	VkBuffer        handle;
 	VkDeviceMemory  memory;
-	VkDeviceSize    size;
+	VkDeviceSize    size, allocated;
 	VkDeviceAddress address;
 	uint32_t        memory_type;
 	void           *mapped;
@@ -32,6 +37,7 @@ typedef struct {
 	VkImage        image;
 	VkImageView    view;
 	VkDeviceMemory memory;
+	VkDeviceSize   allocated;
 } Image;
 
 typedef struct {

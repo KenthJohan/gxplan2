@@ -1,0 +1,81 @@
+Renderer, work package and original inputs preserved. No changes to historical evidence.
+benchmarks/vrx/gpu/generated/cost.c: OK
+benchmarks/vrx/gpu/generated/execute.c: OK
+benchmarks/vrx/gpu/generated/support.c: OK
+benchmarks/vrx/gpu/generated/verify.c: OK
+benchmarks/vrx/gpu/generated/device.h: OK
+benchmarks/vrx/gpu/generated/execution.h: OK
+benchmarks/vrx/gpu/generated/matched.h: OK
+benchmarks/vrx/gpu/generated/resources.h: OK
+benchmarks/vrx/gpu/generated/state.h: OK
+benchmarks/vrx/gpu/generated/build.sh: OK
+benchmarks/vrx/gpu/generated/capture.sh: OK
+benchmarks/vrx/gpu/generated/costs.sh: OK
+benchmarks/vrx/gpu/generated/execute.sh: OK
+benchmarks/vrx/gpu/generated/verify.sh: OK
+benchmarks/vrx/gpu/generated/bounded.comp: OK
+benchmarks/vrx/gpu/generated/groups.comp: OK
+benchmarks/vrx/gpu/generated/sequences.comp: OK
+benchmarks/vrx/gpu/generated/order.vert: OK
+benchmarks/vrx/gpu/generated/selection.vert: OK
+benchmarks/vrx/gpu/generated/order.frag: OK
+benchmarks/vrx/gpu/generated/selection.frag: OK
+benchmarks/vrx/gpu/generated/audit.py: OK
+benchmarks/vrx/gpu/generated/check.py: OK
+benchmarks/vrx/gpu/generated/costs.py: OK
+benchmarks/vrx/gpu/generated/replay.py: OK
+benchmarks/vrx/gpu/generated/test_audit.py: OK
+benchmarks/vrx/gpu/generated/test_replay.py: OK
+vendor/vrx/tests/runs.comp: OK
+vendor/vrx/tests/visibility.vert: OK
+vendor/vrx/tests/ids.frag: OK
+benchmarks/vrx/gpu/generated/time.sh: OK
+benchmarks/vrx/gpu/generated/results.py: OK
+benchmarks/vrx/gpu/generated/test_costs.py: OK
+cost: OK
+nvidia audit and frame data restored byte for byte. Deterministic gzip verified.
+radeon audit and frame data restored byte for byte. Deterministic gzip verified.
+clang-format version 18.1.8
+Bash syntax and C formatting passed
+mypy 2.5.0 (compiled: yes)
+Success: no issues found in 8 source files
+test_bounds_and_dependencies (test_audit.ExecutionTest.test_bounds_and_dependencies) ... ok
+test_command_and_effect_corruption (test_audit.ExecutionTest.test_command_and_effect_corruption) ... ok
+test_overlapping_scratch_and_premature_reuse (test_audit.ExecutionTest.test_overlapping_scratch_and_premature_reuse) ... ok
+test_stale_slot_on_both_empty_transitions (test_audit.ExecutionTest.test_stale_slot_on_both_empty_transitions) ... ok
+test_whole_group_reversal_with_all_ids_intact (test_audit.ExecutionTest.test_whole_group_reversal_with_all_ids_intact) ... ok
+test_conflict_and_largest_control (test_costs.CostsTest.test_conflict_and_largest_control) ... ok
+test_orders (test_costs.CostsTest.test_orders) ... ok
+test_retirement (test_costs.CostsTest.test_retirement) ... ok
+test_bad_field (test_replay.CaptureTest.test_bad_field) ... ok
+test_bounds (test_replay.CaptureTest.test_bounds) ... ok
+test_same_wrong_selection_on_both_paths (test_replay.CaptureTest.test_same_wrong_selection_on_both_paths) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.401s
+
+OK
+nvidia verified 32 cases, 512 independent images and producer outputs, 128 generated scratch reuses
+nvidia 512 runs, 524288 frames, 65536 stamped
+radeon verified 16 cases, 256 independent images and producer outputs, 64 generated scratch reuses
+radeon 256 runs, 262144 frames, 32768 stamped
+{'loss': 44, 'open': 4}
+nvidia 32 cases independently recomputed from elapsed ns with exact fractions Counter({'loss': 28, 'open': 4})
+nvidia 39182467 restored frame bytes verified
+radeon 16 cases independently recomputed from elapsed ns with exact fractions Counter({'loss': 16})
+radeon 18933525 restored frame bytes verified
+CSV size checks passed
+All numeric cells in the five decision, stage, storage and open case tables checked against cases.csv
+TODO.md OK
+TODO-DONE.md OK
+docs/benchmarks.md OK
+docs/engineering-findings.md OK
+docs/benchmarks/generated-costs.md OK
+benchmarks/README.md OK
+benchmarks/vrx/gpu/generated/README.md OK
+63 new internal links checked
+9A and 13 checklists unchanged, 10.4 open, 13.1 next
+New sources and report free of trailing whitespace
+git diff --check passed
+The first strict type check flagged a prior-wait variable and the types of summary rows and synthetic rates. Corrected before timing.
+Report verification corrected three double-rounded tenths of a microsecond in the example tables. No data or decisions changed.

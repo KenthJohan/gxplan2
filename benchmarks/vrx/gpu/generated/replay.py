@@ -1,4 +1,4 @@
-"""Reconstruct the complete 10.2 captures from the scene, without Vulkan."""
+"""Reconstruct the paired or single-path 10.2 workloads from the scene."""
 
 from collections import Counter
 from functools import cache
@@ -7,7 +7,7 @@ import lzma
 from pathlib import Path
 from struct import pack
 import sys
-from typing import NamedTuple, Protocol
+from typing import Literal, NamedTuple, Protocol
 
 from check import fields
 
@@ -128,10 +128,15 @@ def expect(data: Readback, label: str, expected: bytes | bytearray) -> None:
         raise AssertionError(f"{label} mismatch at byte {first}")
 
 
-def verify(c: Case, row: dict[str, int], data: Readback) -> None:
+def verify(c: Case, row: dict[str, int], data: Readback,
+           arm: Literal["pair", "grouped", "generated"] = "pair") -> None:
     ref = reference(c.scene, c.view, c.counted)
     cpu, generated, changed = image(c, ref.ids)
-    assert row["records"] == len(ref.ids) and row["changed"] == changed
+    assert row["records"] == len(ref.ids)
+    if arm == "pair":
+        assert row["changed"] == changed
+    else:
+        assert c.swap == 0
     # Rebuild maximal contiguous intervals by comparing each adjacent
     # source batch. Empty batches remain in the declared ordered domain.
     width = N // len(ref.slots)
@@ -148,7 +153,8 @@ def verify(c: Case, row: dict[str, int], data: Readback) -> None:
         bank = selected[j] >> 2
         call = pack("<4Q2I", row["args"] + 20 * run[0], row["counter"] + 4 * j if c.counted else 0,
                     row["vb"] + bank * vb, row["ib"] + bank * ib, selected[j] & 1, len(run))
-        expect(data, f"CPU group {j}", call)
+        if arm != "generated":
+            expect(data, f"CPU group {j}", call)
     expect(data, "ranks and block totals", ref.mask)
     expect(data, "counts and commands", ref.raw)
     expect(data, "overflow", bytes(8))
@@ -179,14 +185,20 @@ def verify(c: Case, row: dict[str, int], data: Readback) -> None:
     assert row["groups"] == len(runs) and row["draws"] == max(map(len, runs))
     assert row["groups"] * row["draws"] < 2**24
     assert row["stride"] * len(runs) == len(stream)
-    assert row["scratch"] == row["bytes"] > 0 and row["types"] > 0
-    assert row["alignment"] > 0 and row["address"] > 0 and row["address"] % row["alignment"] == 0
+    if arm == "grouped":
+        assert all(row[k] == 0 for k in ("scratch", "bytes", "types", "alignment", "address"))
+    else:
+        assert row["scratch"] == row["bytes"] > 0 and row["types"] > 0
+        assert row["alignment"] > 0 and row["address"] > 0 and row["address"] % row["alignment"] == 0
     if c.counted and len(runs) > 1:
         expect(data, "per-group counts", pack(f"<{len(runs)}I", *counts))
         expect(data, "grouped commands", grouped)
-    expect(data, "generated stream", stream)
-    expect(data, "CPU-grouped image", cpu)
-    expect(data, "generated image", generated)
+    if arm != "grouped":
+        expect(data, "generated stream", stream)
+    if arm != "generated":
+        expect(data, "CPU-grouped image", cpu)
+    if arm != "grouped":
+        expect(data, "generated image", generated)
 
 
 def replay(root: Path, driver: str) -> None:

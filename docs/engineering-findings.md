@@ -1,7 +1,8 @@
 # VRX engineering findings
 
-Evidence through **10.3 [Verify execution](benchmarks/generated-execution.md)**,
-reviewed 2026-12-31. Four mandatory margins remain open in
+Evidence through **10.4 [Measure end-to-end costs](benchmarks/generated-costs.md)**,
+reviewed 2026-12-31. Four RTX cost comparisons remain open.
+Four mandatory margins remain open in
 **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
 after the [private display control](benchmarks/admission.md#private-display-control).
 Earlier coverage includes
@@ -486,7 +487,21 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   requests. [Two prepared slots](benchmarks/generated-execution.md#preprocessing-and-retirement)
   remained live through their execution fences. Reusing the ranges
   with fresh generation passed 72 times on one queue. Keep host gates
-  and ordered diagnostics outside timing. Frame cost remains open.
+  and ordered diagnostics outside timing.
+- **Keep grouped indirect draws when the CPU knows the state partition.**
+  With 10,000 resident candidates, identical ordered groups and two
+  slots, [explicit generated execution](benchmarks/generated-costs.md#decision-by-distribution)
+  lost completed FPS beyond control variation in 28 RTX and 16 RADV
+  cases. No repeatable gain. In RTX scene 3 low with 40 groups
+  changing both pipeline and geometry, replay fell from 10.45 to 5.62 µs.
+  Preprocessing took 47.22 µs and two slots added 611,392 B. Request
+  P99 through fence observation rose from 237 to 520 µs. The
+  [four open RTX cases](benchmarks/generated-costs.md#open-comparisons)
+  include identical grouped runs with nearly unchanged execution time
+  but generation medians of 124 and 47 µs. Client isolation could test
+  contention. Reconsider adoption only with repeated completed gains
+  that justify preprocessing, storage and tails. This comparison leaves
+  implicit preprocessing costs and GPU-only knowledge of state untested.
 - [Work Graphs](research.md#gpu-generated-work) address expansion.
   Neither [hardware driver](benchmarks/integrated-9-review.md#hardware-inventory-for-follow-up)
   exposed shader enqueue.

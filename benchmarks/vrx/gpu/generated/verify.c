@@ -354,7 +354,7 @@ int main(int argc, char **argv)
 	capture = fopen(argv[1], "wbx");
 	require(capture != NULL, "Cannot open readback file");
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	int result = run(experiment, true);
+	int result = run(experiment, CHECK_EXECUTION);
 	require(fclose(capture) == 0, "Cannot close readback file");
 	return result;
 }

@@ -36,6 +36,7 @@ static Buffer buffer(VkDeviceSize size, VkBufferUsageFlags2KHR usage, uint32_t t
 	VK(vkCreateBuffer(device, &info, NULL, &b.handle));
 	VkMemoryRequirements req;
 	vkGetBufferMemoryRequirements(device, b.handle, &req);
+	b.allocated = req.size;
 	req.memoryTypeBits &= types;
 	b.memory = allocate(req, scratch ? 0 : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true, &b.memory_type);
 	VK(vkBindBufferMemory(device, b.handle, b.memory, 0));
@@ -69,7 +70,8 @@ static Image                         image(uint32_t side, VkImageUsageFlags usag
 	VK(vkCreateImage(device, &info, NULL, &result.image));
 	VkMemoryRequirements req;
 	vkGetImageMemoryRequirements(device, result.image, &req);
-	result.memory = allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, NULL);
+	result.allocated = req.size;
+	result.memory    = allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, NULL);
 	VK(vkBindImageMemory(device, result.image, result.memory, 0));
 	VkImageViewCreateInfo view = {TYPE(IMAGE_VIEW_CREATE_INFO), .image = result.image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = info.format, .subresourceRange = color};
 	VK(vkCreateImageView(device, &view, NULL, &result.view));

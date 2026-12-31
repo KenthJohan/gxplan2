@@ -68,6 +68,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 10.1 | [Check device support](benchmarks/generated.md) | Vulkan feature enablement, indexed layouts, execution sets and limits on RTX, RADV and software llvmpipe |
 | 10.2 | [Isolate state changes](benchmarks/generated-state.md) | Untimed direct Vulkan execution, matched fixed and counted groups, independent images and valid selection swaps |
 | 10.3 | [Verify execution](benchmarks/generated-execution.md) | Independent sequence and draw counts, order-sensitive images, preprocessing dependencies and fenced scratch reuse |
+| 10.4 | [Measure end-to-end costs](benchmarks/generated-costs.md) | Grouped indirect versus explicit generated execution at equal work, 44 losses and four open RTX cases |
 
 ## Using saved samples
 

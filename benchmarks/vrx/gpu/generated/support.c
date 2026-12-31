@@ -56,4 +56,4 @@ static void probe(void)
 	}
 }
 
-int main(void) { return run(probe, false); }
+int main(void) { return run(probe, CHECK_LAYOUTS); }
