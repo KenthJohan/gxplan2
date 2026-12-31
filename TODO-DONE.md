@@ -6,8 +6,7 @@ Each entry below records a verified scope. To audit the original tasks, verifica
 
 ## 12 Work compiler
 
-Verified 2026-12-31 on `work-model` in the working tree following
-`3584321`. All five prerequisites passed.
+Verified 2026-12-31 on `work-model` at `cc82332`. All five prerequisites passed.
 [12.1](#121-work-model) specifies the model,
 [12.2](#122-reference-execution) executes the independent reference,
 [9B.1](#9b1-work-equivalence) defines renderer observations,
@@ -25,7 +24,7 @@ reference stays test-only. No claim of global cost optimality.
 
 ## 12.4 Rendering specialization
 
-Verified 2026-12-31 on `work-model` against unchanged `3584321`.
+Verified 2026-12-31 on `work-model` at `cc82332` against unchanged `3584321`.
 [Contract](vendor/vrx/README.md#dependencies-and-liveness) ·
 [Comparison](docs/benchmarks/specialization.md) ·
 [Raw controls](docs/data/vrx-12.4/) · [Parent](#12-work-compiler)

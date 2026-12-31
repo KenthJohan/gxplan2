@@ -22,7 +22,7 @@ can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Early draw grouping](#early-draw-grouping) | Ready | Can we record shared state once while preserving each selection and required draw order? |
+| [Early draw grouping](#early-draw-grouping) | Ready | At the same draw count, when does recording shared state once pay off while preserving selections, IDs and required order? |
 | [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready independently | Which operations can stay together, and which groups can we update incrementally? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
@@ -76,18 +76,30 @@ recommendation.
 Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). This is the first
 [renderer performance priority](#renderer-performance-priorities).
 
+Capture fresh controls at `cc82332` before changing recording. In the
+[paired materials runs](docs/benchmarks/specialization.md#paired-graph-runs),
+explicit Vulkan emitted 256 draws while binning cut
+[T1 bytes from 800,000 to 20,480](docs/data/vrx-12.4/paired/after/summary.csv.gz).
+Keep the existing bins as a control for producers allowed to renumber inputs.
+
+- [ ] **Check selections before timing.** Give the independent oracle the original draws.
+  Check the [worker merge law](docs/research.md#ordering-and-grouping-laws) across contiguous,
+  interleaved and shuffled worker assignments. Decode the [actual commands](docs/work-equivalence.md#observation-boundary)
+  to verify source owner and element, sequence, local instance ID, order, effects and cuts.
+  Check that the [oracle detects](docs/work-equivalence.md#fault-controls-and-verification)
+  both a wrong source with the same value and a reset local ID.
 - [ ] **Compare recording strategies.** Extend the
   [producer grouping comparison](docs/benchmarks/external.md#grouping-before-recording) from 10k instances
   and 256 materials to varying material counts and input orders. Compare one packet per input,
   [consecutive runs](benchmarks/external/sdl.c), producer bins and a compact group that retains each input
-  selection. Check the [worker merge law](docs/research.md#ordering-and-grouping-laws) against the oracle.
-  Keep clustered asteroids, unique geometry and strict UI as controls.
-  Include [A B A](docs/work-equivalence.md#batch-counts) at equal pipeline and material.
+  selection. Keep clustered asteroids, unique geometry and strict UI as controls.
+  Include [A B A](docs/work-equivalence.md#batch-counts) at equal pipeline and material with capacity two.
   Check that two calls suffice when unordered and three are necessary in painter order.
   Charge any additional geometry comparisons to preparation.
-- [ ] **Measure the full cost.** Hold the graph schedule fixed. Compare CPU packing, counting, scattering,
-  recording, compilation, validation and retained bytes. Separate the existing benchmark's permission to
-  renumber from cases that expose logical IDs. For promising candidates, repeat the
+- [ ] **Measure the full cost.** Hold the graph schedule fixed. First compare ordinary and compact
+  recording with logical IDs exposed, the same instance order and the same emitted draw count.
+  Measure gains from legal reordering or fewer draws separately. Compare CPU packing, counting,
+  scattering, recording, compilation, validation and retained bytes. For promising candidates, repeat the
   [permanent comparisons](#permanent-external-comparisons) in both orders on both backends. Report T1
   bytes, emitted draws, uploads, GPU time, completed FPS and latency tails. Verify images, buffers, IDs,
   effects and rejection behavior outside timing.
