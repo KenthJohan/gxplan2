@@ -1,6 +1,7 @@
 /* Mutate bytes on the producer side of the observer. The original trace is
  * used only to prove what stayed equal, never to decode the new stream. */
 #include "observations.h"
+#include "../../src/backend/internal.h"
 
 static size_t find(const vrx_t2cmd_list_t *list, unsigned wanted, unsigned skip)
 {
@@ -49,6 +50,46 @@ static uint8_t *record(const vrx_t2cmd_list_t *list, unsigned index)
 	}
 	CHECK(false);
 	return NULL;
+}
+
+/* Mutate the live mapping. A cloned ring would fail the generation
+ * check before reaching the record under test. Never replay a fault. */
+static void reject_word(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, uint8_t *word, uint32_t mask)
+{
+	vrx_validated_frame_t checked = {0};
+	uint32_t              saved;
+	memcpy(&saved, word, sizeof(saved));
+	uint32_t changed = saved ^ mask;
+	memcpy(word, &changed, sizeof(changed));
+	CHECK(vrx_validate_commands(backend, list, &checked) && !checked.list);
+	memcpy(word, &saved, sizeof(saved));
+	CHECK(!vrx_validate_commands(backend, list, &checked) && checked.list == list);
+}
+
+void check_submission(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, const Counts *counts)
+{
+	vrx_validated_frame_t checked;
+	CHECK(!vrx_validate_commands(backend, list, &checked));
+	for (unsigned i = 0; i < counts->instances; ++i) {
+		uint8_t *p = record(list, i);
+		/* Valid but unselected addresses within the same owner and
+		 * across adjacent owners, then misalignment and all ID words. */
+		reject_word(backend, list, p, STRIDE);
+		reject_word(backend, list, p, REF_CELLS * STRIDE);
+		for (unsigned j = 0; j < 4; ++j)
+			reject_word(backend, list, p + j * sizeof(uint32_t), 1);
+	}
+	uint8_t bytes[ARENA];
+	CHECK(list->head <= sizeof(bytes));
+	memcpy(bytes, list->buffer, list->head);
+	vrx_t2cmd_list_t modified = *list;
+	modified.buffer           = bytes;
+	modified.capacity         = sizeof(bytes);
+	for (unsigned i = 0; i < counts->draws; ++i) {
+		uint8_t *push = bytes + find(list, VRX_T2OP_PUSH_LOGICAL_ID_OFFSET, i);
+		reject_word(backend, &modified, push + offsetof(vrx_t2cmd_instance_index_offset_t, index), 1);
+		reject_word(backend, &modified, push, VRX_T2OP_PUSH_LOGICAL_ID_OFFSET ^ VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET);
+	}
 }
 
 static void insert(vrx_t2cmd_list_t *list, uint8_t *bytes, size_t at, size_t extra)

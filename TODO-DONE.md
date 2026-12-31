@@ -4,6 +4,35 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 15.1 Isolate draw validation
+
+Verified 2027-01-01 on `work-model` starting at `9af4e82`.
+[Active parent](TODO.md#draw-validation-and-packet-traversal) ·
+[Measurements and limits](docs/benchmarks/draw-validation.md) ·
+[Reproduction](benchmarks/vrx/gpu/validation/README.md) ·
+[Controls, repeats and checks](docs/data/vrx-15.1/)
+
+Required 10k unique, populated two-view and 2,001-draw mixed controls,
+full sealed and submitting walks on identical mappings at fixed commands
+and placement, and separate owner, logical ID, record and draw costs.
+Kept one extra worker at 50k, separating residency, competing simulation
+and driver replay. Tested SDL and Vulkan with fixed affinity, both
+counter settings, reversed builds and runs, identical executables and
+multiple layouts.
+
+Unique Vulkan validation rose 10.3% against pre-9.1 in the historical
+rebuild and 9.6% at the starting revision. The two-view increase scaled
+with records. Both increases survived replay-free walks. The exact
+instruction cause remains open. A private range proof cut the two-view
+walk by 70% but lost all 32 unique and all 32 singleton mixed pairs.
+Grouped mixed results depended on layout. Keep the full production
+validator. No candidate completed-frame gain is established.
+
+Both deterministic command targets passed legality and separate bounds,
+including live mutations, as did planning, lifetime and retry checks on
+both validators. The package rebuilt and replay verified 704 host cases,
+760 timing processes and 120,672 paired mappings. Only 15.1 closes.
+
 ## 14.2 Whole-frame recording choice
 
 Verified 2026-12-31 on `work-model` starting at `cba5df1`.

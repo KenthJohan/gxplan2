@@ -543,6 +543,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		}
 		Expansion actual;
 		decode(&list, device, &actual);
+		check_submission(&b, &list, &actual.counts);
 		report(answers, &profile, &actual, &list);
 #ifdef VRX_TEST_VULKAN
 		check_vulkan_draws(&b, &list, device, answers, &profile);

@@ -1,12 +1,13 @@
 # VRX engineering findings
 
-Evidence through **14.2 [Whole-frame recording choice](benchmarks/frame-recording.md)**,
-reviewed 2026-12-31. Four RTX cost comparisons remain open in
+Evidence through **15.1 [Isolate draw validation](benchmarks/draw-validation.md)**,
+reviewed 2027-01-01. Four RTX cost comparisons remain open in
 **10.4 [Measure end-to-end costs](benchmarks/generated-costs.md)**.
 Four mandatory margins remain open in
 **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
 after the [private display control](benchmarks/admission.md#private-display-control).
-Earlier coverage includes **13.2 [Vulkan command recording](work-equivalence.md#vulkan-command-recording)**,
+Earlier coverage includes **14.2 [Whole-frame recording choice](benchmarks/frame-recording.md)**,
+**13.2 [Vulkan command recording](work-equivalence.md#vulkan-command-recording)**,
 **9A.2 [Fix the rendering strategy](benchmarks/strategy.md)** and **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
 ([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
 and [Graph contraction and incremental updates](benchmarks/contraction.md)),
@@ -239,12 +240,22 @@ with four workers regained about 7% of compilation and 2% of completed
 FPS across two campaigns. A single input of 10k instances showed no
 repeatable gain. The [in-place requirement fix](benchmarks/driven.md#implied-requirements-and-expansion-cost)
 and [owner resolution split](benchmarks/visibility.md#validation-regression-and-correction)
-removed separate graph and compiler costs. Direct 10k unique Vulkan
-validation was still 9% slower than pre-9.1. Populated CPU instancing
-rose from 20.2 to 21.9 µs in all paired repeats. [Isolated operands](benchmarks/integrated-9.md#host-validation-and-placement)
-and code offsets shifted the result. A register edit cannot explain
-it across layouts. Keep replay, reference small writes and simulation
-contention separate from the record loop.
+removed separate graph and compiler costs.
+
+**Count records, selections, owner changes and physical draws separately.**
+[Full submission and repeated walks](benchmarks/draw-validation.md#the-same-mapping-before-replay)
+both reproduced the 10k unique Vulkan and populated two-view increases.
+The first has one owner. On sealed streams, each additional draw of the
+same mesh cost about 10 ns and changing geometry added about 12 ns.
+With two views the increase scaled with records at fixed calls. Alternating
+owners added 60 µs for 10k inputs in one draw. Keep driver replay,
+residency and independent simulation separate. [Proving the range once per
+input fragment](benchmarks/draw-validation.md#a-proof-per-input-fragment)
+while comparing every word cut the two-view walk by 70% but lost all
+unique and ungrouped mixed pairs on real mappings. Keep the current
+walk. Any new approach needs both mixed producers at 2,001 draws,
+multiple layouts and completed frames. The precise code generation
+cause remains open.
 
 **Separate backend costs.** [Direct SDL](benchmarks/replay.md#direct-sdl-recording)
 explained most of the replay increase from 1k to 100k unique draws. At
@@ -299,7 +310,7 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 | Decision | Evidence and limits |
 |---|---|
 | Keep reusable geometry resident when memory allows. | [100k uploads](benchmarks/staging.md#resident-geometry-and-dynamic-updates) fell from 14.6 to 8.0 MB. Identical GPU time dropped from 588 to 340 µs. Unique CPU time barely moved. Include initial setup and resident bytes. |
-| Reuse unchanged transforms when their lifetime justifies storage. | With [100k transforms in one draw](benchmarks/driven.md#full-uploads-and-unchanged-records) on RTX, keeping three copies plus generations cost 20.4 MB and cut uploads from 8 to 1.6 MB. Completed FPS rose from about 1,680 to over 3,400 after [caching the binding proof](benchmarks/driven.md#independent-review-and-correction). A full table copy moved 14.4 MB including the extra device copy and fell below 1,580 FPS. Check the remaining Vulkan validation cost with unique geometry. Separate the per-view index stream, validate every selection and measure updates against repacking. |
+| Reuse unchanged transforms when their lifetime justifies storage. | With [100k transforms in one draw](benchmarks/driven.md#full-uploads-and-unchanged-records) on RTX, keeping three copies plus generations cost 20.4 MB and cut uploads from 8 to 1.6 MB. Completed FPS rose from about 1,680 to over 3,400 after [caching the binding proof](benchmarks/driven.md#independent-review-and-correction). A full table copy moved 14.4 MB including the extra device copy and fell below 1,580 FPS. [Unique geometry](benchmarks/draw-validation.md#what-a-full-walk-costs) still pays for each draw and binding change. Separate the per-view index stream, validate every selection and measure updates against repacking. |
 | Track edits per physical table and measure page size on the GPU path. | With three outstanding revisions, the [1% trace](benchmarks/driven.md#incremental-updates) touches 1,274 slots instead of 1,000. Skips can widen the gap. Replacement needs a new generation and allocation. Keep CPU extraction thresholds independent. Sorted disjoint writes remove quadratic coverage checks. Replay still scales with range count. At 10% scattered, 7,919 ranges remained and compute scatter halved GPU time but lost 11–14% FPS to CPU packing. At 1–25% clustered, pages of 64 gained 11–49% completed FPS on RTX. At 50% the [earlier 3–6% gain](benchmarks/integrated-9.md#final-compiler-confirmation) disappeared in [longer paired traces](benchmarks/strategy.md#table-and-visibility-results) despite 29% less GPU time. Keep pages at 10% clustered and repack at 50%, full rewrite or 10% scattered. Audit the [full measured edit trace](benchmarks/strategy.md#table-equivalence) for exact image signatures. |
 | Mirror when all destinations fit. Share staging for unknown demand. | [Another 256 B](benchmarks/staging.md#placement-boundary-and-small-writes) at the 851,968 B threshold cut 8,192 interleaved copies to two. [Known producer bounds](benchmarks/upload-budgets.md#scheduled-quotas) let adaptive quotas lower median and P99 latency on both devices and backends. At 3 MiB fixed thirds rejected 300/500 manifests, then failed 50 live suffix allocations. [Combined execution](benchmarks/integration-8.md#cost-of-each-choice) saved three regions only with coalescing. Keep quotas private. Retain all entry writes if any work survives. Size records after scheduling. [Repacking](benchmarks/staging.md#repacking-crossover) at 8 MiB and 128 writes helped Radeon and hurt RTX. |
 | Cache CPU-read records. Restrict direct placement to write-only experiments. | [Reading mapped local records](benchmarks/placement.md#fixed-asteroids) cost 125–152 ms on RTX and about 18 ms on Radeon. [Fixed bins with recorded inputs](benchmarks/upload-budgets.md#native-placement) isolate packing and submission from Flecs. Direct matrices kept peak Vulkan allocation flat and cut physical transfers from 4 to 0.8 MB. Recorded throughput rose 19% on RTX and 16% on Radeon. RTX completion P99 increased in both orders. Direct entry stores cannot replace scheduled overwrites. |

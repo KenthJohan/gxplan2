@@ -1,0 +1,43 @@
+--- a/src/backend/validate.c
++++ b/src/backend/validate.c
+@@ -453 +453,3 @@
+-				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
++				/* Prove the full progression on each encounter, including
++				 * after a split or rebind. Compare every mapped word. */
++				for (uint32_t i = 0; i < cmd.instance_count;) {
+@@ -456,3 +458,4 @@
+-					const vrx_selection_t       *input  = plan->selections + selection;
+-					const vrx_instance_record_t *record = records + i;
+-					if (!vrx_instance_range(plan, inputs.instances, input->owner, record->byte_offset, &owner))
++					const vrx_selection_t *input  = plan->selections + selection;
++					uint32_t               stride = inputs.instances.stride;
++					if (!vrx_instance_range(plan, inputs.instances, input->owner, input->first, &owner) ||
++					    (uint64_t)input->count * stride > owner.end - input->first)
+@@ -460,7 +463 @@
+-					/* The compiler proved this entire progression fits in one
+-					 * request. Reconstruct it from the frozen input, even when
+-					 * the hardware draw begins partway through that input. */
+-					if (record->byte_offset != input->first + local * inputs.instances.stride ||
+-					    input->logical != (layout == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET) ||
+-					    record->sequence != (input->logical ? input->sequence : 0) ||
+-					    record->local_id != (input->logical ? local : 0) || record->reserved)
++					if (local >= input->count || input->logical != (layout == VRX_T2OP_PUSH_LOGICAL_ID_OFFSET))
+@@ -468 +465,17 @@
+-					if (++local == input->count) {
++					uint32_t n = input->count - local;
++					if (n > cmd.instance_count - i)
++						n = cmd.instance_count - i;
++					uint32_t offset   = input->first + local * stride;
++					uint32_t sequence = input->logical ? input->sequence : 0;
++					uint32_t id       = input->logical ? local : 0;
++					for (uint32_t j = 0; j < n; ++j) {
++						const vrx_instance_record_t *record = records + i + j;
++						if (record->byte_offset != offset || record->sequence != sequence ||
++						    record->local_id != id || record->reserved)
++							return "Invalid VRX instance selection";
++						offset += stride;
++						id += input->logical;
++					}
++					i += n;
++					local += n;
++					if (local == input->count) {

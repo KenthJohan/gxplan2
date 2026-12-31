@@ -1,0 +1,51 @@
+--- a/benchmarks/external/sdl.c
++++ b/benchmarks/external/sdl.c
+@@ -248,0 +249,10 @@
++/* Both orders use exactly two equal adjacent payload reservations.
++ * Keep sequence and grid position in original input order. */
++static vrx_gring_slice_t right;
++static unsigned factors;
++
++static unsigned position(unsigned rank)
++{
++	return factors & 1 ? (rank & 1) * 5000 + rank / 2 : rank;
++}
++
+@@ -250,0 +261,8 @@
++	unsigned slot = first;
++	if (batch) {
++		slot = position(first);
++		if (slot >= 5000) {
++			m = right;
++			slot -= 5000;
++		}
++	}
+@@ -257 +275 @@
+-	.instances      = {m.destination.buffer, m.destination.byte_offset + 64 * first, 64 * count},
++	.instances      = {m.destination.buffer, m.destination.byte_offset + 64 * slot, 64 * count},
+@@ -260 +278 @@
+-	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0};
++	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE | (factors & 2 ? VRX_GCMD_INDEXED_LOGICAL_IDS : 0) : 0};
+@@ -283,3 +300,0 @@
+-		if (s->resident && s->batch)
+-			while (end < stop && b.mesh == s->items[end].binding.mesh && b.material == s->items[end].binding.material)
+-				end++;
+@@ -342,0 +358 @@
++	CHECK(!renderer && !s->pool && !s->controls.recording && !s->binned && s->count == 10000 && s->resident == s->batch);
+@@ -346,0 +363,7 @@
++	} else if (s->resident) {
++		CHECK(getenv("VRX_WALK_CASE"));
++		factors = atoi(getenv("VRX_WALK_CASE"));
++		vrx_allocation_t half = {VRX_ALLOC_INSTANCE, 5000, model_layout};
++		CHECK(vrx_gring_alloc(&backend.ring, &half, &m));
++		CHECK(vrx_gring_alloc(&backend.ring, &half, &right));
++		CHECK(right.destination.byte_offset == m.destination.byte_offset + 5000 * 64);
+@@ -354 +377,7 @@
+-	else
++	else if (s->resident) {
++		for (unsigned j = 0; j < s->count; ++j) {
++			unsigned slot = position(j);
++			Matrix *dst = slot < 5000 ? m.cpu_ptr : right.cpu_ptr;
++			dst[slot % 5000] = s->items[j].model;
++		}
++	} else

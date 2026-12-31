@@ -10,7 +10,7 @@
 
 ## Where to start
 
-**Next — [Isolate draw validation](#isolate-draw-validation) under [Draw validation and packet traversal](#draw-validation-and-packet-traversal).**
+**Next — [Check compiler packet traversal](#check-compiler-packet-traversal) under [Draw validation and packet traversal](#draw-validation-and-packet-traversal).**
 Keep ordinary packets. [Whole-frame recording choice](TODO-DONE.md#142-whole-frame-recording-choice)
 recovered plan compilation, but fresh Vulkan asteroid bins still regressed
 in one release layout. Hold [compact recording adoption](#compact-recording-adoption).
@@ -20,7 +20,7 @@ remain open.
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Isolate submission validation first. Measure compiler traversal separately. Preserve every rejection check. |
+| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Keep the [verified full validator](TODO-DONE.md#151-isolate-draw-validation). Measure compiler traversal separately. |
 | On hold | [Compact recording](#compact-recording) | Resolve the [ordinary fresh graph result](docs/benchmarks/frame-recording.md#targeted-repeats) before widening the comparison. |
 | Deferred | [GPU-generated commands](#gpu-generated-commands) | No repeatable gain at equal work. Revisit only with a specific change to resolve the open cases. |
 | Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
@@ -290,7 +290,7 @@ when deciding whether to integrate a change.
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
+| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [Submission costs](docs/benchmarks/draw-validation.md) reproduced before replay. Check the [fixed-stride compiler baseline](docs/benchmarks/integrated-9.md#correcting-traversal) independently. |
 | 2 | [Compact recording](#compact-recording) | Hold adoption. [Whole-frame runs](docs/benchmarks/frame-recording.md) preserved eligible gains. Fresh binned Vulkan compilation rose in 8/8 rotated release pairs. |
 | 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
@@ -367,21 +367,12 @@ Any representation change must preserve every record, offset, lifetime
 and rejection guarantee. Require repeatable gains across layouts and
 completed frames before adoption.
 
-##### Isolate draw validation
-
-- [ ] Resolve the [10k unique](docs/benchmarks/integrated-9.md#disabled-direct-paths)
-  and [populated two-view](docs/benchmarks/integrated-9.md#host-validation-and-placement)
-  submission validation costs. Include 10k mixed inputs with 2,001 emitted
-  draws. Pair the full owner and logical-ID walk with the
-  [sealed host probe](benchmarks/vrx/gpu/driven/host.c) at fixed records,
-  owners, physical calls, compilation and placement. The operand experiment
-  alone did not explain the regression.
-- [ ] Keep the [one-worker 50k contention controls](docs/benchmarks/integrated-9.md#disabled-direct-paths)
-  alongside the direct baseline. Separate driver replay, residency and
-  independent simulation from validation. Compare both backends and
-  counter settings, alternating run order and checking identical binaries
-  for variation across layouts. Report which costs reproduce outside
-  the host probe and which remain unexplained.
+[15.1 Isolate draw validation](TODO-DONE.md#151-isolate-draw-validation)
+reproduced both increases. Keep the current walk. The
+[private range proof](docs/benchmarks/draw-validation.md#a-proof-per-input-fragment)
+helped long selections but regressed on unique geometry and singleton
+mixed inputs. For any future validation change, check both mixed
+producers at 2,001 draws before measuring completed frames.
 
 ##### Check compiler packet traversal
 
@@ -722,7 +713,7 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |
-| 15.1 | [Isolate draw validation](#isolate-draw-validation) |
+| 15.1 | [Isolate draw validation](TODO-DONE.md#151-isolate-draw-validation) |
 | 15.2 | [Check compiler packet traversal](#check-compiler-packet-traversal) |
 | 14 | [Compact recording](#compact-recording) |
 | 14.1 | [Isolated compact recording](TODO-DONE.md#141-isolated-compact-recording) |

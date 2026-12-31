@@ -33,10 +33,10 @@ def series() -> list[tuple[int, int, int, int]]:
             for scene, api, strategy in (CASES if repeat == 1 else reversed(CASES))]
 
 
-def summary(data: bytes, light: bool) -> bytes:
+def summary(data: bytes, light: bool, cases: list[tuple[int, int, int, int]] | None = None) -> bytes:
     rows: list[dict[str, int | float]] = []
     adapter = ""
-    for case, group in zip(series(), data.decode().split("case=")[1:], strict=True):
+    for case, group in zip(series() if cases is None else cases, data.decode().split("case=")[1:], strict=True):
         name, *lines = group.splitlines()
         scene, api, strategy, repeat = case
         check(name == ",".join(map(str, case)), name)

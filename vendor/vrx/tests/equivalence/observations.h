@@ -143,6 +143,7 @@ void            reject_fault(const RefAnswers *answers, const Expansion *actual,
 void            cut(Expansion *actual);
 size_t          command_size(const vrx_t2cmd_list_t *list, size_t at, uint32_t *op);
 void            decode(const vrx_t2cmd_list_t *list, Device device, Expansion *actual);
+void            check_submission(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, const Counts *counts);
 typedef enum {
 	CHANGE_SEQUENCE,
 	RESET_LOCAL,

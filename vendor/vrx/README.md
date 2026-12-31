@@ -1383,6 +1383,15 @@ ranges. Only the producer can guarantee the addresses written on device.
 One cached range proof covers one owner, pipeline and effective payload
 binding. A new binding invalidates the proof even if the offset stays the
 same. Every record still needs a complete, aligned, selected address.
+For CPU draws the frozen selection fixes the owner, first byte, count,
+ID mode and sequence independently of the mapped table. Each address
+must equal the first byte plus the input-local index times the bound
+stride. Restart the index only at an input boundary. At each physical
+draw, check the exact table destination and size and read from its
+own staging source. A valid address elsewhere in the owner, a nonzero
+unused word or a changed ID fails while the frame is still mapped.
+Only a successful full validation publishes the pins and commands for
+replay. A repeated walk of that same mapping is a profiling control.
 
 Array draws retain one inline model matrix
 and execute individually. Array shaders receive that matrix in vertex uniform
@@ -1671,6 +1680,15 @@ each input separate subject to capacity. At capacity two the only allowed
 optimized excess is one draw for the production unordered A B A case
 when the two A draws remain separated. A legal two-draw order passes.
 The private grouping build also checks individual calls per input header.
+
+Both command targets also [corrupt the live mapping](tests/equivalence/faults.c)
+one record word at a time. Exercise aligned substitutions, other owners,
+misalignment, sequence, local ID, reserved words and each physical draw's
+base and ID mode. Require rejection before publishing the list, restore
+the field and validate again before replay. These assertions are separate
+from the oracle fault counts and efficiency limits. The
+[draw validation experiment](../../docs/benchmarks/draw-validation.md)
+retains the production walk on every real submission.
 
 Run `bash vendor/vrx/tests/run.sh --vulkan-commands` for
 [Vulkan command recording](../../docs/work-equivalence.md#vulkan-command-recording).

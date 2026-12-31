@@ -71,6 +71,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 10.4 | [Measure end-to-end costs](benchmarks/generated-costs.md) | Grouped indirect versus explicit generated execution at equal work, 44 losses and four open RTX cases |
 | 14.1 | [Isolated compact recording](benchmarks/compact-recording.md) | Consecutive runs and stable material distribution at fixed commands, worker merge, splitting, memory and interleaved ordinary controls |
 | 14.2 | [Whole-frame recording choice](benchmarks/frame-recording.md) | Format choice and retries, per-group and per-plan dispatch against the pinned renderer, matched SDL and Vulkan stages and tails |
+| 15.1 | [Draw validation](benchmarks/draw-validation.md) | Historical controls, sealed and submitting walks, draw and owner costs, mixed producers and rejection of the private validator |
 
 ## Using saved samples
 
