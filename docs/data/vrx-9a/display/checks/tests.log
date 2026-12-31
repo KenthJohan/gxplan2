@@ -1,0 +1,18 @@
+test_negative_does_not_buy_work (test_admission.Accounting.test_negative_does_not_buy_work) ... ok
+test_only_optional_repeats (test_admission.Accounting.test_only_optional_repeats) ... ok
+test_priority_and_equality (test_admission.Accounting.test_priority_and_equality) ... ok
+test_resolution (test_admission.Accounting.test_resolution) ... ok
+test_projected_outputs (test_admission.Observations.test_projected_outputs) ... ok
+test_timing (test_admission.Observations.test_timing) ... ok
+test_refusal_from_frames (test_display.Display.test_refusal_from_frames) ... ok
+test_same_frame (test_display.Display.test_same_frame) ... ok
+test_schedule (test_display.Display.test_schedule) ... ok
+test_two_stamp_work (test_display.Display.test_two_stamp_work) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.313s
+
+OK
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+mypy 2.5.0 (compiled: yes)
+Success: no issues found in 11 source files

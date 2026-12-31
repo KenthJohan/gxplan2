@@ -1,0 +1,60 @@
+Source control
+work-model
+e2190cd6dc697a2e04e83bf6ed1313768f880782
+cc8233222b1eb8a4573dc6fe181baa017d2c79e5
+Unchanged renderer, work compiler, timing layer, original sources and archives
+benchmarks/vrx/gpu/admission/display.py: OK
+benchmarks/vrx/gpu/admission/display_time.sh: OK
+benchmarks/vrx/gpu/admission/boundary.py: OK
+benchmarks/vrx/gpu/bottleneck/build.sh: OK
+benchmarks/vrx/gpu/admission/README.md: OK
+benchmarks/vrx/gpu/admission/collect.py: OK
+benchmarks/vrx/gpu/admission/crosscheck.py: OK
+benchmarks/vrx/gpu/admission/decide.py: OK
+benchmarks/vrx/gpu/admission/observations.py: OK
+benchmarks/vrx/gpu/admission/profile.h: OK
+benchmarks/vrx/gpu/admission/report.py: OK
+benchmarks/vrx/gpu/admission/smoke.py: OK
+benchmarks/vrx/gpu/admission/test_admission.py: OK
+benchmarks/vrx/gpu/bottleneck/main.c: OK
+benchmarks/vrx/gpu/bottleneck/audit.h: OK
+benchmarks/vrx/gpu/bottleneck/device.h: OK
+benchmarks/vrx/gpu/bottleneck/plan.h: OK
+benchmarks/vrx/gpu/bottleneck/scene.h: OK
+probe: OK
+timing.so: OK
+classify.spv: OK
+expand.spv: OK
+filter.spv: OK
+heavy.spv: OK
+light.spv: OK
+lighting.spv: OK
+prefix.spv: OK
+scan.spv: OK
+scatter.spv: OK
+shadows.spv: OK
+view.spv: OK
+8cb83ddd8af1bb3b8aff2ad1ed8df383b33b0efe2b6c483d1abab79076d469e5  probe
+d6a7ce2935c8aeca69816aaae91506b7dcd82d29edd98d9c33efb5483441f51f  timing.so
+private/audit.log deterministic round trip {b'trial': 8, b'frame': 0, b'gpu_frame': 0}
+private/time.log deterministic round trip {b'trial': 32, b'frame': 7392, b'gpu_frame': 3696}
+private/boundary.log deterministic round trip {b'trial': 32, b'frame': 7392, b'gpu_frame': 7392}
+desktop/audit.log deterministic round trip {b'trial': 8, b'frame': 0, b'gpu_frame': 0}
+desktop/time.log deterministic round trip {b'trial': 32, b'frame': 7392, b'gpu_frame': 3696}
+desktop/boundary.log deterministic round trip {b'trial': 32, b'frame': 7392, b'gpu_frame': 7392}
+boundary-clients.csv 98726 bytes
+boundary-gpu.csv 20362 bytes
+choices.csv 26607 bytes
+comparison.csv 5908 bytes
+decision.csv 495 bytes
+main.csv 21900 bytes
+time-clients.csv 98567 bytes
+time-gpu.csv 20351 bytes
+windows.csv 33742 bytes
+Initial monitor hashes, excluded marker series and both observer streams verified
+desktop checked 1848 audited frames
+private checked 1848 audited frames
+Display table matches measured medians
+111 affected local links and anchors verified
+Shell syntax and new source whitespace passed
+Retained tables and display report reproduced

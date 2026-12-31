@@ -10,12 +10,17 @@
 
 ## Where to start
 
-**Next — [Check whether shared costs change admission](#check-whether-shared-costs-change-admission)**
-in [GPU-bound frame scheduling](#gpu-bound-frame-scheduling). Hold the
-[verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
-The [admission replay](docs/benchmarks/admission.md#admission-results)
-selected identical views. Resume with the four heavy SDL 4K cases at
-8.33 ms where the main view's budget margin remains uncertain.
+**Next GPU experiment depends on RTX availability.** Check the active
+display connections and GPU clients before collecting more timings.
+
+- **RTX free of desktop work.** Resume [9A.3 Check whether shared costs change admission](#check-whether-shared-costs-change-admission)
+  for the four heavy SDL 4K cases at 8.33 ms. Hold the
+  [verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
+- **RTX shared or isolation unverified.** Leave 9A.3 open and start
+  [Check device support](#check-device-support) under [10 GPU-generated commands](#gpu-generated-commands).
+  The [private display repeat](docs/benchmarks/admission.md#private-display-control)
+  already tested two X servers on the shared RTX.
+
 [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
 Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
 and [unchanged renderer controls](docs/benchmarks/grouping-review.md#historical-controls).
@@ -27,8 +32,8 @@ can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four admission cases open. Policy comparisons blocked pending a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
-| [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
+| [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four cases await an unshared RTX. Policy comparisons require a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
+| [GPU-generated commands](#gpu-generated-commands) | [Check device support](#check-device-support) independently of frame timing. | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
 
 For independent work, start with [Flecs extraction and revision costs](#flecs-extraction-and-revision-costs).
@@ -108,21 +113,22 @@ controls. Only the six-view configurations qualify for the next experiment.
   selected work, budget margins and sensitivity to unchanged-run variation. Report a repeatable
   changed choice, identical choices throughout, or insufficient precision for each case.
   A trace with identical choices cannot distinguish the estimates. Keep uncertain cases open.
-  - **Open, 2026-12-31.** [Replay](docs/benchmarks/admission.md#admission-results)
-    from `786d840` with `cc82332` matched both controls. No selected view
-    changed in 288 paired replays. [68/72 cases](docs/data/vrx-9a/admission/decision.csv)
-    were stable. Heavy SDL 4K at 8.33 ms selected just the main view
-    across both layouts and filter settings. Its mandatory margin
-    [depends on the clock](docs/benchmarks/admission.md#unresolved-mandatory-cost)
-    even with the internal markers removed. Preserve the 68 stable cases.
-    Repeat only the four disputed cases on an isolated display. Record
-    competing GPU activity and compare with the saved shared-desktop runs.
-    Keep the [same bounds](benchmarks/vrx/gpu/admission/README.md#measurement-and-decision-rule),
-    both orders and layer-on and layer-off controls. Report GPU duration,
-    consecutive completion spacing and host frame spacing separately.
-    Resolve each case only when the selected prefix and mandatory overrun
-    agree across repeats and bounds. If isolation is unavailable or the
-    measurements still disagree, record the limitation and keep it open.
+  - **Open, 2026-12-31.** The [original replay](docs/benchmarks/admission.md#admission-results)
+    reproduced all 288 pairs with no changed choice. Preserve the
+    [68 stable cases](docs/data/vrx-9a/admission/decision.csv).
+    The [display repeat](docs/benchmarks/admission.md#private-display-control)
+    from `e2190cd` matched the `cc82332` controls. Both estimates kept
+    only view 0. All four heavy SDL 4K margins at 8.33 ms remain
+    [uncertain on both displays](docs/data/vrx-9a/display/decision.csv).
+    Xvfb still shared the RTX with active clients. Repeat only these
+    cases with the desktop absent or served by another GPU. Verify the
+    adapter and client activity before and during collection. Missing
+    utilization readings cannot establish isolation.
+    Keep [both orders and instrument controls](benchmarks/vrx/gpu/admission/display.md),
+    including the separate two-stamp check. Report duration, completion
+    spacing and host spacing separately. Require agreement on prefix
+    and mandatory overrun across repeats and the [original bounds](benchmarks/vrx/gpu/admission/README.md#measurement-and-decision-rule).
+    If gaps disappear, restore sharing and repeat before assigning cause.
     Resolving the main-view margin alone cannot qualify policy timing.
 - [ ] **Compare policies.** Start with a [repeatable change in admission](#check-whether-shared-costs-change-admission)
   before attributing delivery differences to shared costs. The [current trace](docs/benchmarks/admission.md#roadmap-decision)
@@ -164,6 +170,8 @@ Compare [Vulkan device-generated commands](docs/research.md#gpu-generated-work) 
 where state changes **within a view** split otherwise profitable runs. The
 [previous comparison](docs/benchmarks/integrated-9.md#separating-occupancy-from-capacity) changed state between
 views that already required separate calls.
+
+<a name="check-device-support"></a>
 
 - [ ] **Check device support.** Inspect enabled features, execution set stages, input modes, token counts,
   stride, sequence and pipeline limits on the actual device. The

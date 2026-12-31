@@ -1,0 +1,15 @@
+Vulkan Instance Version: 1.4.357
+GPU id : 0 (NVIDIA GeForce RTX 5080) [VK_KHR_xcb_surface, VK_KHR_xlib_surface]:
+	deviceName        = NVIDIA GeForce RTX 5080
+		timestampValidBits          = 64
+		present support             = true
+		timestampValidBits          = 64
+		present support             = false
+		timestampValidBits          = 64
+		present support:
+		timestampValidBits          = 32
+		present support             = false
+		timestampValidBits          = 32
+		present support             = false
+		timestampValidBits          = 64
+		present support             = false

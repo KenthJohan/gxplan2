@@ -1,7 +1,8 @@
 # VRX engineering findings
 
 Evidence through **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**,
-reviewed 2026-12-31 with four mandatory margins open. Earlier coverage includes
+including the [private display control](benchmarks/admission.md#private-display-control)
+reviewed 2026-12-31. Four mandatory margins remain open. Earlier coverage includes
 **9A.2 [Fix the rendering strategy](benchmarks/strategy.md)** and **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
 ([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
 and [Graph contraction and incremental updates](benchmarks/contraction.md)),
@@ -440,10 +441,15 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   of GPU preparation on RTX. Only 10/32 increments cleared variation
   on the whole command buffer. Counting once changed no selected views
   at 8.33 or 16.67 ms on either backend. Keep policy timing blocked.
-  [Heavy SDL 4K](benchmarks/admission.md#unresolved-mandatory-cost)
-  left the mandatory margin uncertain at 8.33 ms. All 16 main-view GPU
-  medians fit, while 15/16 uninstrumented host spacings exceeded budget.
-  Keep device demand, delivery spacing and request latency separate.
+- **Isolate competing work on the adapter.** On [heavy SDL 4K](benchmarks/admission.md#private-display-control)
+  a private X server still shared the RTX with active clients. All 16
+  main-view GPU duration medians fit 8.33 ms. All 16 completion spacing
+  medians and all 16 host spacing medians without the layer exceeded it.
+  The [gaps between buffers](benchmarks/admission.md#locating-the-gap)
+  often alternated despite early host submission. Subtract intervals for
+  the same frame before summarizing. These stamps cannot identify which
+  client ran. Keep the mandatory margin open pending an unshared GPU.
+  Separate device demand, delivery spacing and request latency.
   Measure request latency through completion of that same frame.
   On [heavy SDL 4K](benchmarks/strategy.md#implications-for-scheduling)
   the P99 completion gap was 20.22 ms. Observing retirement at slot

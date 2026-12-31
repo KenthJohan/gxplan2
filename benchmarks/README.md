@@ -127,7 +127,8 @@ The [strategy comparison](vrx/gpu/strategy/README.md) keeps selection
 off and pairs both scans, table policies and draw paths by workload.
 The [admission replay](vrx/gpu/admission/README.md) prices fixed sets
 of current exports with optional visibility producers. Only offline
-accounting changes between estimates.
+accounting changes between estimates. Use the [display control](vrx/gpu/admission/display.md)
+to reproduce the four open SDL 4K cases and check competing GPU activity.
 
 Run the [8C comparisons](vrx/gpu/temporal/README.md) separately from the
 [permanent controls](external/README.md#integrated-controls). Only the

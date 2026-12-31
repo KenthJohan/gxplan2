@@ -1,0 +1,21 @@
+pinned 8cb83ddd8af1bb3b8aff2ad1ed8df383b33b0efe2b6c483d1abab79076d469e5  probe
+76814814969e976840a6e5ff53e447c989ed0735e2d85c889551b426a38fd37a  timing.so
+
+2026-12-31T19:16:00.744173+01:00 desktop 0,2160,2,0,0,0,0 reverse 0 stamps 0
+2026-12-31T19:16:11.506035+01:00 private 0,2160,2,0,0,0,0 reverse 0 stamps 0
+2026-12-31T19:16:22.263869+01:00 desktop 0,2160,2,0,1,0,0 reverse 1 stamps 0
+2026-12-31T19:16:36.223907+01:00 private 0,2160,2,0,1,0,0 reverse 1 stamps 0
+2026-12-31T19:16:50.226098+01:00 desktop 0,2160,2,1,0,0,0 reverse 0 stamps 0
+2026-12-31T19:17:01.025716+01:00 private 0,2160,2,1,0,0,0 reverse 0 stamps 0
+2026-12-31T19:17:11.843525+01:00 desktop 0,2160,2,1,1,0,0 reverse 1 stamps 0
+2026-12-31T19:17:25.910475+01:00 private 0,2160,2,1,1,0,0 reverse 1 stamps 0
+2026-12-31T19:17:39.911426+01:00 desktop 0,2160,6,0,0,0,0 reverse 0 stamps 0
+2026-12-31T19:17:48.065992+01:00 private 0,2160,6,0,0,0,0 reverse 0 stamps 0
+2026-12-31T19:17:56.315652+01:00 desktop 0,2160,6,0,1,0,0 reverse 1 stamps 0
+2026-12-31T19:18:07.082415+01:00 private 0,2160,6,0,1,0,0 reverse 1 stamps 0
+2026-12-31T19:18:17.825738+01:00 desktop 0,2160,6,1,0,0,0 reverse 0 stamps 0
+2026-12-31T19:18:26.034401+01:00 private 0,2160,6,1,0,0,0 reverse 0 stamps 0
+2026-12-31T19:18:34.299070+01:00 desktop 0,2160,6,1,1,0,0 reverse 1 stamps 0
+2026-12-31T19:18:45.006647+01:00 private 0,2160,6,1,1,0,0 reverse 1 stamps 0
+Both displays match the 8 archived audits byte for byte
+2026-12-31T19:18:55.750813+01:00 completed audit

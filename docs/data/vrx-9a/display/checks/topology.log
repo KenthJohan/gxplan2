@@ -1,0 +1,18 @@
+2026-12-31T19:18:35+01:00
+index, name, driver_version, pci.bus_id, display_active, clocks.current.graphics [MHz], utilization.gpu [%], temperature.gpu
+0, NVIDIA GeForce RTX 5080, 620.85.02, 00000000:01:00.0, Enabled, 2752 MHz, 9 %, 60.50
+/sys/class/drm/card1-DP-1/status disconnected disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0
+/sys/class/drm/card1-HDMI-A-1/status disconnected disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0
+/sys/class/drm/card1-Writeback-1/status unknown disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0
+/sys/class/drm/card2-DP-2/status connected enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0
+/sys/class/drm/card2-DP-3/status disconnected disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0
+/sys/class/drm/card2-DP-4/status disconnected disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0
+/sys/class/drm/card2-HDMI-A-2/status connected enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0
+Desktop
+DP-2 connected primary 3840x2160+0+0 (normal left inverted right x axis y axis) 940mm x 530mm
+   3840x2160     59.98*+
+HDMI-2 connected 2560x1440+3840+0 (normal left inverted right x axis y axis) 600mm x 340mm
+   2560x1440     59.91*+
+Private
+screen connected 1280x1024+0+0 0mm x 0mm
+   1280x1024      0.00*

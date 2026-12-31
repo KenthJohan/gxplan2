@@ -7,8 +7,9 @@
 paired replays.** Of [72 cases](../data/vrx-9a/admission/decision.csv),
 68 gave stable identical decisions. Four heavy SDL 4K cases at 8.33 ms
 selected just the required view but could not establish whether that
-view fit. Keep 9A.3 open. This trace cannot distinguish the estimates
-for a policy comparison.
+view fit. The [private display repeat](#private-display-control) reproduced
+the disagreement on the same shared GPU. Keep 9A.3 open. This trace
+cannot distinguish the estimates for a policy comparison.
 
 ## What is actually optional
 
@@ -276,18 +277,120 @@ additional markers do not explain the disagreement. This check also
 removes dispatch counting, so it cannot price a timestamp instruction
 in isolation. See the [recalculation](../data/vrx-9a/admission/checks/diagnostic.log).
 
+## Private display control
+
+**Changing X servers did not remove the gaps.** On 2026-12-31, starting
+at `e2190cd`, we repeated just the four disputed cases with the
+[same hardware and build](#measurement-boundaries). No change to
+requests, declared effects, shaders, producer, queue or timing layer.
+The [offscreen path](../../vendor/vrx/src/backend/sdlgpu/submit.c)
+skips swapchain acquisition. SDL claimed its hidden window on either
+the desktop X server or a fresh Xvfb server. The exported main image
+remained 3840×2160 on both. We reversed display order halfway through
+the [four pairs](../data/vrx-9a/display/checks/time.log), balancing
+traversal and layer order. Compare within each setting.
+
+The [connector inventory](../data/vrx-9a/display/checks/topology.log)
+shows both physical displays on the only RTX 5080. The desktop remained
+active throughout [device sampling](../data/vrx-9a/display/time-gpu.csv).
+[Process samples](../data/vrx-9a/display/time-clients.csv) showed positive
+SM utilization by another client in 49/107 observations containing the
+desktop probe and 42/104 containing the private probe. That covered
+27/32 processes on **each** display. A missing reading cannot establish
+idleness. Both observers ran outside CPUs 4–7 on both arms. One-second
+sampling cannot locate competing work inside any particular gap. The
+original run had only device snapshots before and after timing.
+
+### What crossed the budget
+
+Each cell spans four [main-view window medians](../data/vrx-9a/display/main.csv)
+in ms. GPU observations use the four-stamp layer. Host spacing is between
+frame starts, including slot waits. The two host columns keep both arms.
+
+| X server | Readers | Filter | GPU duration | Completion spacing | Host spacing, on | Host spacing, off |
+|---|---:|---|---:|---:|---:|---:|
+| Desktop | 2 | Off | 8.234–8.321 | 8.484–8.853 | 8.486–8.935 | 8.397–8.926 |
+| Desktop | 2 | On | 8.280–8.324 | 8.604–8.630 | 8.582–8.879 | 8.616–8.893 |
+| Desktop | 6 | Off | 8.279–8.335 | 8.566–8.856 | 8.573–8.870 | 8.549–8.630 |
+| Desktop | 6 | On | 8.281–8.327 | 8.606–8.870 | 8.568–8.864 | 8.801–8.880 |
+| Private | 2 | Off | 8.271–8.323 | 8.562–8.955 | 8.542–8.890 | 8.567–8.645 |
+| Private | 2 | On | 8.280–8.322 | 8.339–8.853 | 8.353–8.878 | 8.578–8.875 |
+| Private | 6 | Off | 8.280–8.324 | 8.539–8.610 | 8.354–8.611 | 8.575–8.607 |
+| Private | 6 | On | 8.282–8.325 | 8.397–8.859 | 8.363–8.861 | 8.558–8.858 |
+
+All 16 private GPU medians fit by 4.5–58.8 µs. On the desktop one
+six-reader unfiltered repeat exceeded budget by 5.2 µs. Active host
+medians stayed below 126 µs. All 32 GPU completion spacing medians and all
+64 host spacing medians exceeded budget. The [paired display changes](../data/vrx-9a/display/comparison.csv)
+in completion spacing ranged from −291 to +313 µs. Only six readers
+without filtering improved in all four pairs. Its smallest improvement
+of 27 µs fell inside the 290 µs unchanged range.
+
+The [original replay](../../benchmarks/vrx/gpu/admission/decide.py)
+uses duration and active host cost, then separately tests the extremes
+of host spacing. Completion spacing remains diagnostic. Both estimates
+kept view 0 alone in all [144 fresh selections](../data/vrx-9a/display/choices.csv)
+including the median and sensitivity bounds. Even the cheapest two-view
+candidate exceeded budget by 2.22 ms. The mandatory overrun changed
+within every [case on each display](../data/vrx-9a/display/decision.csv).
+The 68 original stable cases stand.
+
+### Locating the gap
+
+In the [desktop](../data/vrx-9a/display/desktop/time.log.gz) and
+[private](../data/vrx-9a/display/private/time.log.gz) repeats respectively,
+177 and 192 of 352 measured main frames fit by duration and missed by
+completion spacing, versus 176 originally. The gap reached 666 and
+673 µs. It lies between the previous bottom and the current top.
+The [layer](../../benchmarks/support/gpu/vrx_gpu_time.c) records a
+query reset before the top and reports only render buffers. This
+interval need not be GPU idle time.
+
+The gaps often alternate. For each frame of the second measured
+cycle compare the gap with earlier gaps. On the private display
+the median absolute change was **573 µs one frame back and 4.9 µs
+two frames back**, taking medians within each window then across
+16 windows. Returning to the same slot (three frames) gave 571 µs
+and to the same scene step (eleven) 541 µs. This exploratory check
+suggests that neither slot nor scene identity alone explains the
+pattern. Eleven long and eleven short gaps can put the window median
+between clusters. Keep the original window length and rule.
+
+Late application submission also looks unlikely. At nominal clock
+rates, anchor the first GPU top at the earliest possible instant,
+entry to the first submit. Accumulate device intervals, then compare
+the previous bottom with the current submit return. Across both fresh
+primary arms with stamps, submit returned at least 15.18 ms before
+that lower bound for every measured main frame. All available
+[slot reuse bounds](../../benchmarks/vrx/gpu/admission/display.md#replay-without-a-gpu)
+were consistent. This uses elapsed times without calibrated clocks.
+It cannot tell when the driver dispatched work or which client ran.
+
+The [separate marker check](../data/vrx-9a/display/checks/boundary.log)
+reproduced the split in all 32 four-stamp windows. With two stamps
+the duration fit while spacing exceeded budget in 15/16 windows on
+the [desktop](../data/vrx-9a/display/desktop/boundary.log.gz) and
+14/16 on the [private display](../data/vrx-9a/display/private/boundary.log.gz).
+One duration exceeded budget on each display. In one private filtered
+two-reader window both medians fit even though eight individual
+frames crossed the budget between stamps. Removing the internal
+markers did not reliably remove the gaps. Other clients still registered
+[activity](../data/vrx-9a/display/boundary-clients.csv) on the
+[same device](../data/vrx-9a/display/boundary-gpu.csv).
+
 ## Roadmap decision
 
 Keep **9A.3 and 9A open**. There are two separate limits on the next
 decision.
 
-1. Repeat the four disputed cases with the same jobs and both
-   observation settings on an isolated display. Preserve the existing
-   boundaries. This costs a controlled run but can test whether the
-   gaps persist without competing desktop work. Agreement on whether
-   the required view fits across the bounds would resolve the open
-   margins. A repeat on this shared desktop already reproduced the
-   disagreement. No evidence here assigns the gaps to another process.
+1. Require **adapter isolation** for the desktop contention test.
+   The private X server still shared the RTX. Repeat these four cases
+   with the desktop absent or served by another GPU, verifying client
+   activity. This requires a separate session. Persistence of the gaps
+   would show that desktop competition is unnecessary. If they disappear,
+   restore sharing and repeat before attributing the difference. Keep
+   both orders and probe controls. Require agreement on selected work
+   and mandatory overrun across repeats and bounds for each case.
 2. Keep [policy comparisons](../../TODO.md#gpu-bound-frame-scheduling)
    blocked. The main view cannot benefit from sharing with optional
    readers. Even if its mandatory margin is resolved, the existing
@@ -344,3 +447,46 @@ strict checking without changing measurements. The original 9A.1 and
 control. This benchmark changes no renderer implementation, public
 header, shader, work compiler or production selection. Shared renderer
 closure checks remain due at the parent milestone.
+
+### Display repeat verification
+
+Follow the [display protocol](../../benchmarks/vrx/gpu/admission/display.md#reproduction).
+The [original replay](../data/vrx-9a/display/checks/controls.log)
+reproduced the 72 decisions, 576 repeat selections, 6,912 margins and
+the marker diagnostic before timing. The [first rebuild](../data/vrx-9a/display/checks/build-compare.log)
+embedded a different temporary directory in assertion messages. Mapping
+that path in GCC reproduced the [original binary, layer and shader hashes](../data/vrx-9a/display/checks/pinned.log).
+Only matching binaries ran. The [Xvfb preflight](../data/vrx-9a/display/checks/xvfb-preflight.log.gz)
+is excluded. A [type check](../data/vrx-9a/display/checks/pre-types.log)
+after the audit prompted an explicit boolean conversion of the display
+environment check before timing.
+
+The [desktop](../data/vrx-9a/display/desktop/audit.log.gz) and
+[private](../data/vrx-9a/display/private/audit.log.gz) audits matched
+the original observations byte for byte, including commands in both
+orders. The CPU oracle checked 3,696 frames and 12,672 images in all.
+The [primary series](../data/vrx-9a/display/windows.csv) covers 224
+paired plan windows. Each of the two timing series used 64 fresh
+processes, 4,928 warm frames and 9,856 measured frames across all
+plans. The main view contributes 352 measured frames per display and
+instrument setting in each series. Validation and readback ran only
+in the audits.
+
+The [initial monitor script](../data/vrx-9a/display/extra-polling/checks/initial.sha256)
+stopped `stdbuf` but its two NVIDIA samplers outlived the primary
+series. The primary trials had one monitor pair throughout. Split
+off the continuing samples after 19:23:00 local time, before the next
+series. The first marker diagnostic therefore had two pairs. Keep
+[that run and both polling streams](../data/vrx-9a/display/extra-polling/)
+separate and exclude them from comparisons. The [cleanup change](../data/vrx-9a/display/extra-polling/checks/cleanup.diff)
+gives each observer its own process group and verifies termination.
+After a [cleanup test](../data/vrx-9a/display/checks/observer-test.log)
+we repeated the entire marker diagnostic with [one pair](../data/vrx-9a/display/checks/protocol.sha256)
+and identical probe hashes.
+
+See the [recalculation](../data/vrx-9a/display/checks/report.log),
+[tests](../data/vrx-9a/display/checks/tests.log),
+[exit statuses](../data/vrx-9a/display/checks/status.txt) and
+[archive checks](../data/vrx-9a/display/checks/verification.log).
+Only the benchmark tools and documentation changed. The original
+9A.1, 9A.2 and 9A.3 snapshots and decision code are unchanged.

@@ -1,0 +1,31 @@
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+Both displays match the 8 archived audits byte for byte
+224 fresh paired plan windows, 144 choices and 8 within-display verdicts
+Display differences beyond variation []
+time 233 device samples, display states ['Enabled']
+time desktop other positive SM samples 49 of 107 with probe, in 27 of 32 processes
+time private other positive SM samples 42 of 104 with probe, in 27 of 32 processes
+boundary 233 device samples, display states ['Enabled']
+boundary desktop other positive SM samples 37 of 107 with probe, in 20 of 32 processes
+boundary private other positive SM samples 38 of 108 with probe, in 26 of 32 processes
+original time 4 stamps, 16 windows above budget {'gpu': 0, 'interval': 14, 'cadence': 14}
+Crossings 176 of 352 switches 228 minimum nominal lead and fence slack 15164444 574211
+original time 0 stamps, 16 windows above budget {'cadence': 15}
+original boundary 4 stamps, 16 windows above budget {'gpu': 0, 'interval': 14, 'cadence': 15}
+Crossings 195 of 352 switches 190 minimum nominal lead and fence slack 15328369 599099
+original boundary 2 stamps, 16 windows above budget {'gpu': 0, 'interval': 16, 'cadence': 16}
+Crossings 204 of 352 switches 219 minimum nominal lead and fence slack 15375705 593551
+desktop time 4 stamps, 16 windows above budget {'gpu': 1, 'interval': 16, 'cadence': 16}
+Crossings 177 of 352 switches 226 minimum nominal lead and fence slack 15188778 629664
+desktop time 0 stamps, 16 windows above budget {'cadence': 16}
+desktop boundary 4 stamps, 16 windows above budget {'gpu': 0, 'interval': 16, 'cadence': 16}
+Crossings 186 of 352 switches 204 minimum nominal lead and fence slack 15448548 583932
+desktop boundary 2 stamps, 16 windows above budget {'gpu': 1, 'interval': 16, 'cadence': 16}
+Crossings 181 of 352 switches 200 minimum nominal lead and fence slack 15262852 587261
+private time 4 stamps, 16 windows above budget {'gpu': 0, 'interval': 16, 'cadence': 16}
+Crossings 192 of 352 switches 237 minimum nominal lead and fence slack 15518793 582936
+private time 0 stamps, 16 windows above budget {'cadence': 16}
+private boundary 4 stamps, 16 windows above budget {'gpu': 0, 'interval': 16, 'cadence': 16}
+Crossings 186 of 352 switches 204 minimum nominal lead and fence slack 15378217 605241
+private boundary 2 stamps, 16 windows above budget {'gpu': 1, 'interval': 15, 'cadence': 15}
+Crossings 178 of 352 switches 189 minimum nominal lead and fence slack 15513479 603022

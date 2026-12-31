@@ -1,0 +1,2 @@
+benchmarks/vrx/gpu/admission/display.py:65: error: Argument 1 to "check" has incompatible type "Literal[''] | bool | None"; expected "bool"  [arg-type]
+Found 1 error in 1 file (checked 9 source files)

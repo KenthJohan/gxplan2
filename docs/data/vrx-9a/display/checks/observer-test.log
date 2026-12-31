@@ -1,0 +1,35 @@
++ set -euo pipefail
++ o=/tmp/vrx9a3-display.Xbykl3Ex/observer-test
++ phase=time
++ [[ time == time ]]
++ dir=/tmp/vrx9a3-display.Xbykl3Ex/observer-test/data
++ test '!' -e /tmp/vrx9a3-display.Xbykl3Ex/observer-test/data/time-gpu.csv
++ test '!' -e /tmp/vrx9a3-display.Xbykl3Ex/observer-test/time-pmon.log
++ clients=159814
++ setsid taskset -c 0-3 stdbuf -oL nvidia-smi pmon -i 0 -o DT
++ device=159815
++ trap stop_observers EXIT
++ sleep 2
++ setsid taskset -c 0-3 stdbuf -oL nvidia-smi -i 0 -l 1 --format=csv,nounits --query-gpu=timestamp,name,driver_version,display_active,utilization.gpu,clocks.gr,temperature.gpu
++ sleep 1
++ sleep 2
++ trap - EXIT
++ stop_observers
++ kill -TERM -- -159814 -159815
++ for pid in "$clients" "$device"
++ wait 159814
++ test 143 = 143
++ for attempt in {1..50}
++ kill -0 -- -159814
++ sleep 0.1
++ for attempt in {1..50}
++ kill -0 -- -159814
++ break
++ kill -0 -- -159814
++ for pid in "$clients" "$device"
++ wait 159815
++ test 143 = 143
++ for attempt in {1..50}
++ kill -0 -- -159815
++ break
++ kill -0 -- -159815

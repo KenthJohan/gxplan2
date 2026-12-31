@@ -1,0 +1,9 @@
+api,height,readers,post,cost,display,budget,independent,once,overrun,structural,differing_pairs,status
+0,2160,2,0,1,desktop,8330000,1,1,0,0,0,uncertain
+0,2160,2,1,1,desktop,8330000,1,1,0,0,0,uncertain
+0,2160,6,0,1,desktop,8330000,1,1,0,1,0,uncertain
+0,2160,6,1,1,desktop,8330000,1,1,0,1,0,uncertain
+0,2160,2,0,1,private,8330000,1,1,0,0,0,uncertain
+0,2160,2,1,1,private,8330000,1,1,0,0,0,uncertain
+0,2160,6,0,1,private,8330000,1,1,0,1,0,uncertain
+0,2160,6,1,1,private,8330000,1,1,0,1,0,uncertain

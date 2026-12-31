@@ -1,0 +1,63 @@
+work-model
+e2190cd6dc697a2e04e83bf6ed1313768f880782
+cc8233222b1eb8a4573dc6fe181baa017d2c79e5
+7.3.0-27-generic
+Model name:                              AMD Ryzen 7 7800X3D 8-Core Processor
+cc (Ubuntu 15.3.0-4ubuntu1) 15.3.0
+shaderc 2026.3-1
+spirv-tools
+glslang 16.2.0-2
+
+Target: SPIR-V 1.0
+1.4.357
+3.5.0
+benchmarks/vrx/gpu/admission/README.md: OK
+benchmarks/vrx/gpu/admission/collect.py: OK
+benchmarks/vrx/gpu/admission/crosscheck.py: OK
+benchmarks/vrx/gpu/admission/decide.py: OK
+benchmarks/vrx/gpu/admission/observations.py: OK
+benchmarks/vrx/gpu/admission/profile.h: OK
+benchmarks/vrx/gpu/admission/report.py: OK
+benchmarks/vrx/gpu/admission/smoke.py: OK
+benchmarks/vrx/gpu/admission/test_admission.py: OK
+benchmarks/vrx/gpu/bottleneck/main.c: OK
+benchmarks/vrx/gpu/bottleneck/audit.h: OK
+benchmarks/vrx/gpu/bottleneck/device.h: OK
+benchmarks/vrx/gpu/bottleneck/plan.h: OK
+benchmarks/vrx/gpu/bottleneck/scene.h: OK
+probe: OK
+timing.so: OK
+classify.spv: OK
+expand.spv: OK
+filter.spv: OK
+heavy.spv: OK
+light.spv: OK
+lighting.spv: OK
+prefix.spv: OK
+scan.spv: OK
+scatter.spv: OK
+shadows.spv: OK
+view.spv: OK
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+1024 paired windows, 40 optional producer estimates, 72 decisions {'identical': 68, 'uncertain': 4}
+576 repeat choices and 6912 per-axis margins reproduced from raw observations
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+Original API 0 duration fits but spacing exceeds budget 176 of 352 min and max gap in ns 4832 653888
+Original API 1 duration fits but spacing exceeds budget 46 of 352 min and max gap in ns 5664 15328
+2 timestamps, windows above 8.33 ms {'gpu': 0, 'interval': 16, 'cadence': 16}
+4 timestamps, windows above 8.33 ms {'gpu': 0, 'interval': 14, 'cadence': 15}
+32 main-view windows. Four minus two markers, ns
+gpu -5136 168.0 3936
+interval -245456 -8736.0 279248
+cadence -259539 -53082.5 269443
+test_negative_does_not_buy_work (__main__.Accounting.test_negative_does_not_buy_work) ... ok
+test_only_optional_repeats (__main__.Accounting.test_only_optional_repeats) ... ok
+test_priority_and_equality (__main__.Accounting.test_priority_and_equality) ... ok
+test_resolution (__main__.Accounting.test_resolution) ... ok
+test_projected_outputs (__main__.Observations.test_projected_outputs) ... ok
+test_timing (__main__.Observations.test_timing) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.108s
+
+OK

@@ -64,7 +64,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 9B | [Grouping and scheduling review](benchmarks/grouping-review.md) | [Work equivalence](work-equivalence.md), moving boundaries, recomputed frame costs, disabled and same-binary repeats, feasibility and adoption criteria |
 | 9A.1 | [Establish the bottleneck](benchmarks/bottleneck.md) | Continuous 1440p and 4K completions, shared visibility, matched shader costs and a CPU-limited control |
 | 9A.2 | [Fix the rendering strategy](benchmarks/strategy.md) | Matched table updates, CPU plans, GPU scans and run consumers with selection disabled |
-| 9A.3 | [Check whether shared costs change admission](benchmarks/admission.md) | Required effects, marginal visibility costs and fixed-budget admission replay |
+| 9A.3 | [Check whether shared costs change admission](benchmarks/admission.md) | Required effects, marginal visibility costs, fixed-budget replay and the [private display control](benchmarks/admission.md#private-display-control) |
 
 ## Using saved samples
 
