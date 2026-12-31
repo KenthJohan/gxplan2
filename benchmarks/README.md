@@ -46,6 +46,10 @@ compare individual, fixed, compacted and device-counted commands. The
 [runner](vrx/gpu/driven/runs.py) audits both views and tests occlusion
 on a separate single-command workload.
 
+Use the [device-generated command probe](vrx/gpu/generated/README.md)
+to check logical device enablement and indexed layouts without submitting
+work. This direct Vulkan check runs separately from the timing harness.
+
 ## CPU baseline
 
 ```sh

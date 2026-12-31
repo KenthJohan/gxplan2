@@ -1,8 +1,10 @@
 # VRX engineering findings
 
-Evidence through **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**,
-including the [private display control](benchmarks/admission.md#private-display-control)
-reviewed 2026-12-31. Four mandatory margins remain open. Earlier coverage includes
+Evidence through **10.1 [Check device support](benchmarks/generated.md)**,
+reviewed 2026-12-31. Four mandatory margins remain open in
+**9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
+after the [private display control](benchmarks/admission.md#private-display-control).
+Earlier coverage includes
 **9A.2 [Fix the rendering strategy](benchmarks/strategy.md)** and **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
 ([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
 and [Graph contraction and incremental updates](benchmarks/contraction.md)),
@@ -454,15 +456,21 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   On [heavy SDL 4K](benchmarks/strategy.md#implications-for-scheduling)
   the P99 completion gap was 20.22 ms. Observing retirement at slot
   reuse gave an 80.05 ms upper bound including subsequent host work.
-- [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
-  address different costs. [Two views](benchmarks/integrated-9.md#separating-occupancy-from-capacity)
-  already need two calls. To measure state selection, break compatibility
-  inside a view at fixed visibility, density and packing. Check [binding
-  stages](benchmarks/integrated-9-review.md#hardware-inventory-for-follow-up)
-  separately from extension presence. Only RTX advertised graphics
-  pipeline binding here. Neither Vulkan driver exposed shader enqueue.
+- **Check the bindings required by each candidate.** [Both GPUs](benchmarks/generated.md#what-the-drivers-accepted)
+  accepted indexed layouts with generated geometry. Only RTX allowed
+  vertex and fragment pipeline selection. RADV's 4,096 pipeline slots
+  are compute-only. No draws ran. The largest RTX preprocessing query
+  exceeded 4 GiB. Size scratch in 64 bits for the actual sequence bound.
+  [Two views](benchmarks/integrated-9.md#separating-occupancy-from-capacity)
+  already need two calls. Vary state within a view at fixed visibility,
+  density and packing. Match [uniform descriptors and dynamic vertex
+  stride](benchmarks/generated.md#controls-for-isolating-state-changes)
+  across both arms to isolate selection from binding changes.
+- [Work Graphs](research.md#gpu-generated-work) address expansion.
+  Neither [hardware driver](benchmarks/integrated-9-review.md#hardware-inventory-for-follow-up)
+  exposed shader enqueue.
   Compare irregular expansion against the best supported scan and
   grouped consumer at equal child work. The [meshlet result](benchmarks/integrated-9.md#separate-vulkan-experiments)
-  includes index compression and cannot estimate either benefit.
+  includes index compression and cannot isolate expansion or state selection.
 
 Use [one host clock](benchmarks/contracts.md#verification-and-reproduction) for nested intervals. Combining two monotonic sources made a measured frame exceed its enclosing interval. For each evaluation, compare against matched controls and verify output, native counts, resource lifetimes and rejection paths. Report hardware, warm-up, sample counts, median and tails. Separate serialized latency from continuous throughput. Alternate run order for small differences and inspect repeatability before changing defaults. Record tradeoffs, including aggregate CPU and retained memory. Keep raw evidence in [benchmarks](benchmarks.md) and actionable tasks in the roadmap.

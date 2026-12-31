@@ -1,0 +1,88 @@
+/usr/share/vulkan/icd.d/lvp_icd.json
+'DISPLAY' environment variable not set... skipping surface info
+	apiVersion        = 1.4.354 (4211042)
+	vendorID          = 0x10005
+	deviceID          = 0x0000
+	deviceType        = PHYSICAL_DEVICE_TYPE_CPU
+	deviceName        = llvmpipe (LLVM 22.1.8, 256 bits)
+	maxDrawIndirectCount                            = 4294967295
+VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT:
+-----------------------------------------------------
+	maxIndirectPipelineCount                      = 4096
+	maxIndirectShaderObjectCount                  = 4096
+	maxIndirectSequenceCount                      = 1048576
+	maxIndirectCommandsTokenCount                 = 16
+	maxIndirectCommandsTokenOffset                = 2047
+	maxIndirectCommandsIndirectStride             = 2048
+	supportedIndirectCommandsInputModes: count = 2
+		INDIRECT_COMMANDS_INPUT_MODE_VULKAN_INDEX_BUFFER_EXT
+		INDIRECT_COMMANDS_INPUT_MODE_DXGI_INDEX_BUFFER_EXT
+	supportedIndirectCommandsShaderStages: count = 16
+		SHADER_STAGE_VERTEX_BIT
+		SHADER_STAGE_TESSELLATION_CONTROL_BIT
+		SHADER_STAGE_TESSELLATION_EVALUATION_BIT
+		SHADER_STAGE_GEOMETRY_BIT
+		SHADER_STAGE_FRAGMENT_BIT
+		SHADER_STAGE_COMPUTE_BIT
+		SHADER_STAGE_RAYGEN_BIT_KHR
+		SHADER_STAGE_ANY_HIT_BIT_KHR
+		SHADER_STAGE_CLOSEST_HIT_BIT_KHR
+		SHADER_STAGE_MISS_BIT_KHR
+		SHADER_STAGE_INTERSECTION_BIT_KHR
+		SHADER_STAGE_CALLABLE_BIT_KHR
+		SHADER_STAGE_TASK_BIT_EXT
+		SHADER_STAGE_MESH_BIT_EXT
+		SHADER_STAGE_SUBPASS_SHADING_BIT_HUAWEI
+		SHADER_STAGE_CLUSTER_CULLING_BIT_HUAWEI
+	supportedIndirectCommandsShaderStagesPipelineBinding: count = 16
+		SHADER_STAGE_VERTEX_BIT
+		SHADER_STAGE_TESSELLATION_CONTROL_BIT
+		SHADER_STAGE_TESSELLATION_EVALUATION_BIT
+		SHADER_STAGE_GEOMETRY_BIT
+		SHADER_STAGE_FRAGMENT_BIT
+		SHADER_STAGE_COMPUTE_BIT
+		SHADER_STAGE_RAYGEN_BIT_KHR
+		SHADER_STAGE_ANY_HIT_BIT_KHR
+		SHADER_STAGE_CLOSEST_HIT_BIT_KHR
+		SHADER_STAGE_MISS_BIT_KHR
+		SHADER_STAGE_INTERSECTION_BIT_KHR
+		SHADER_STAGE_CALLABLE_BIT_KHR
+		SHADER_STAGE_TASK_BIT_EXT
+		SHADER_STAGE_MESH_BIT_EXT
+		SHADER_STAGE_SUBPASS_SHADING_BIT_HUAWEI
+		SHADER_STAGE_CLUSTER_CULLING_BIT_HUAWEI
+	supportedIndirectCommandsShaderStagesShaderBinding: count = 16
+		SHADER_STAGE_VERTEX_BIT
+		SHADER_STAGE_TESSELLATION_CONTROL_BIT
+		SHADER_STAGE_TESSELLATION_EVALUATION_BIT
+		SHADER_STAGE_GEOMETRY_BIT
+		SHADER_STAGE_FRAGMENT_BIT
+		SHADER_STAGE_COMPUTE_BIT
+		SHADER_STAGE_RAYGEN_BIT_KHR
+		SHADER_STAGE_ANY_HIT_BIT_KHR
+		SHADER_STAGE_CLOSEST_HIT_BIT_KHR
+		SHADER_STAGE_MISS_BIT_KHR
+		SHADER_STAGE_INTERSECTION_BIT_KHR
+		SHADER_STAGE_CALLABLE_BIT_KHR
+		SHADER_STAGE_TASK_BIT_EXT
+		SHADER_STAGE_MESH_BIT_EXT
+		SHADER_STAGE_SUBPASS_SHADING_BIT_HUAWEI
+		SHADER_STAGE_CLUSTER_CULLING_BIT_HUAWEI
+	deviceGeneratedCommandsTransformFeedback      = true
+	deviceGeneratedCommandsMultiDrawIndirectCount = true
+
+	driverID                                             = DRIVER_ID_MESA_LLVMPIPE
+	driverName                                           = llvmpipe
+	driverInfo                                           = Mesa 26.2.4-1ubuntu1 (LLVM 22.1.8)
+	VK_EXT_device_generated_commands                   : extension revision 1
+	VK_EXT_shader_object                               : extension revision 1
+	VK_KHR_maintenance5                                : extension revision 1
+	multiDrawIndirect                       = true
+	drawIndirectFirstInstance               = true
+	deviceGeneratedCommands        = true
+	dynamicGeneratedPipelineLayout = true
+	shaderObject = true
+	drawIndirectCount                                  = true
+	bufferDeviceAddress                                = true
+	dynamicRendering                                   = true
+	maintenance5                           = true

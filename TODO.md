@@ -16,8 +16,11 @@ display connections and GPU clients before collecting more timings.
 - **RTX free of desktop work.** Resume [9A.3 Check whether shared costs change admission](#check-whether-shared-costs-change-admission)
   for the four heavy SDL 4K cases at 8.33 ms. Hold the
   [verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
-- **RTX shared or isolation unverified.** Leave 9A.3 open and start
-  [Check device support](#check-device-support) under [10 GPU-generated commands](#gpu-generated-commands).
+- **RTX shared or isolation unverified.** Leave 9A.3 open. With
+  [device support verified](TODO-DONE.md#101-check-device-support),
+  [isolate state changes](#isolate-state-changes) under [10 GPU-generated commands](#gpu-generated-commands).
+  Start with untimed controls that can detect a wrong pipeline or geometry
+  binding while the [RTX is shared](docs/benchmarks/generated.md#devices-and-enablement).
   The [private display repeat](docs/benchmarks/admission.md#private-display-control)
   already tested two X servers on the shared RTX.
 
@@ -33,7 +36,7 @@ can run independently.
 | Work | When to start | Question |
 |---|---|---|
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four cases await an unshared RTX. Policy comparisons require a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
-| [GPU-generated commands](#gpu-generated-commands) | [Check device support](#check-device-support) independently of frame timing. | Does selecting state on the GPU help within a view? |
+| [GPU-generated commands](#gpu-generated-commands) | [Isolate state changes](#isolate-state-changes) with matched bindings and observable selections. Test graphics pipeline selection on RTX and fixed-pipeline geometry on both GPUs. | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
 
 For independent work, start with [Flecs extraction and revision costs](#flecs-extraction-and-revision-costs).
@@ -173,20 +176,31 @@ views that already required separate calls.
 
 <a name="check-device-support"></a>
 
-- [ ] **Check device support.** Inspect enabled features, execution set stages, input modes, token counts,
-  stride, sequence and pipeline limits on the actual device. The
-  [inventory](docs/benchmarks/integrated-9-review.md#hardware-inventory-for-follow-up) makes RTX the first
-  graphics pipeline candidate. The tested RADV driver reported compute-only pipeline binding. Keep eligible
-  fixed-pipeline geometry tests separate and report unsupported combinations.
+**Verified — [10.1 Check device support](TODO-DONE.md#101-check-device-support).**
+The [validated layouts](docs/benchmarks/generated.md#what-the-drivers-accepted)
+qualify RTX for vertex and fragment pipeline selection. RADV execution
+sets support compute only. Test generated geometry with a fixed pipeline
+separately on both GPUs. No execution or performance conclusion yet.
+
+<a name="isolate-state-changes"></a>
+
 - [ ] **Isolate state changes.** Establish fixed state on mixed and unique scenes. Start with fixed compatible
   runs and include
   [GPU-counted sparse unique runs](docs/benchmarks/integrated-9.md#final-compiler-confirmation) wherever
   supported. Match visible IDs, packed geometry, shaders, producer, scan, physical command density and
   compatible groups across each pair. Vary pipeline and geometry bindings independently at fixed visible
-  work. Compare the best legal CPU grouping and identical executed work before changing packing, descriptor
-  policy or mesh representation.
+  work. Use [compatible execution set members and matched binding state](docs/benchmarks/generated.md#controls-for-isolating-state-changes).
+  Keep the same fixed-offset uniform descriptor and dynamic vertex stride on both sides of each affected
+  direct Vulkan pair. Retain the unchanged renderer separately. Compare the best legal CPU grouping and
+  identical executed work before varying packing, descriptor policy or mesh representation.
+  The [support probe](docs/benchmarks/generated.md#what-the-drivers-accepted) uses identical shading
+  for both pipelines. In a separate untimed check, make the pipeline and geometry used by each draw
+  observable. Derive expected selections from the scene independently of the generated stream.
+  Show that swapping two valid pipeline selections or geometry bindings within a view changes the
+  observed result. Keep diagnostic shading out of timings.
 - [ ] **Verify execution.** Check empty/full/overflow sequences, preprocessing dependencies and scratch reuse
-  in flight. Audit pipelines, ranges, shader IDs, order, effects and full images. Preserve both VRX paths.
+  in flight. Check the [count product and 64-bit preprocessing requirements](docs/benchmarks/generated.md#what-the-drivers-accepted)
+  at actual capacities. Audit pipelines, ranges, shader IDs, order, effects and full images. Preserve both VRX paths.
 - [ ] **Measure end-to-end costs.** Alternate both orders. Measure CPU grouping and replay, GPU generation,
   preprocessing and execution, synchronization, peak and retained bytes, completed FPS and latency tails.
   Repeat the [disabled controls](#draw-validation-and-packet-traversal) for changes to shared paths.
@@ -626,5 +640,7 @@ and reports. They do not set the order of work.
 | 9A.2 | [Fix the rendering strategy](TODO-DONE.md#9a2-fix-the-rendering-strategy) |
 | 9A.3 | [Check whether shared costs change admission](#check-whether-shared-costs-change-admission) |
 | 10 | [GPU-generated commands](#gpu-generated-commands) |
+| 10.1 | [Check device support](TODO-DONE.md#101-check-device-support) |
+| 10.2 | [Isolate state changes](#isolate-state-changes) |
 | 11 | [Dynamic work expansion](#dynamic-work-expansion) |
 | 8D.5, 8D.6 | [Scoped allocation and in-place heaps](#scoped-allocation-and-in-place-heaps) |

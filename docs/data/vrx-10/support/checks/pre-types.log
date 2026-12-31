@@ -1,0 +1,8 @@
+No warning or error messages in Vulkan probe stderr
+clang-format version 18.1.8
+build.sh syntax and support.c format passed
+Python 3.14.8
+mypy 2.5.0 (compiled: yes)
+benchmarks/vrx/gpu/generated/check.py:79: error: Incompatible types in assignment (expression has type "int", variable has type "str")  [assignment]
+benchmarks/vrx/gpu/generated/check.py:80: error: Argument 1 to "remove" of "set" has incompatible type "tuple[str, str, str]"; expected "tuple[str, int, str]"  [arg-type]
+Found 2 errors in 1 file (checked 1 source file)

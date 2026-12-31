@@ -59,6 +59,13 @@ Prefer cached host memory for transfer sources because submission validation
 reads the mapped instance records before replay.
 The entire three-slot storage buffer must fit maxStorageBufferRange.
 
+The [owned device](src/backend/vulkan/device.c) does not enable
+`VK_EXT_device_generated_commands`. [Compatible indexed runs](#compatible-indexed-runs)
+use ordinary indirect commands. They keep pipeline and geometry bindings
+fixed within a run. The separate [device support probe](../../benchmarks/vrx/gpu/generated/README.md)
+creates its own logical device and pipelines. Its results grant no
+additional capability to VRX on owned or borrowed devices.
+
 The private placement experiment requires mirrored partitions. Producer
 storage and generated records can independently use the regular source,
 a coherent mapped device-local source, or the coherent mapped frame

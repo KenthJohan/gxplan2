@@ -1,0 +1,39 @@
+No warning or error messages in Vulkan probe stderr
+clang-format version 18.1.8
+build.sh syntax and support.c format passed
+Python 3.14.8
+mypy 2.5.0 (compiled: yes)
+Success: no issues found in 1 source file
+Checking capture inputs against build.log
+benchmarks/vrx/gpu/generated/build.sh: OK
+benchmarks/vrx/gpu/generated/support.c: OK
+vendor/vrx/tests/visibility.vert: OK
+vendor/vrx/tests/ids.frag: OK
+Offline checker after renaming the index format label to encoding
+af4fff283b8adacd0308dc31c3eb0913dcc8085115e1c1a96eceae8468565e5a  benchmarks/vrx/gpu/generated/check.py
+nvidia verified 12 layouts, paths fixed select
+radeon verified 6 layouts, paths fixed
+lvp verified 12 layouts, paths fixed select
+nvidia inventory and all common fields match preflight. Archived probe and inventory match final capture.
+radeon inventory and all common fields match preflight. Archived probe and inventory match final capture.
+lvp inventory and all common fields match preflight. Archived probe and inventory match final capture.
+Desktop observations match final preflight capture
+Rejected feature left disabled
+Rejected compute-only pipeline mask replaced with command mask
+Rejected unreported unsupported combination
+Rejected wrong bound stages
+Rejected missing input mode
+Rejected wrong token order
+Rejected incorrect offsets
+Rejected short stride
+Rejected sequence overflow
+Rejected excess pipeline index
+Rejected validation error
+Original renderer, compiler, controls and saved 9 and 9A results unchanged
+60 affected local links and anchors verified
+10 Khronos reference links
+Reproduction shell syntax and whitespace passed
+Reported limits and masks match the three raw device profiles
+Reported token offsets and strides match every created layout
+RTX memory maximum, count product bound and active client evidence verified
+62 affected local links and anchors verified after the 10.2 roadmap clarification

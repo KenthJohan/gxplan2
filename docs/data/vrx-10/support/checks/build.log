@@ -1,0 +1,32 @@
+2026-12-31T20:16:33+01:00
+work-model
+a73a5cf072b3c032b386cc8c463bc708b2ffbb03
+cc8233222b1eb8a4573dc6fe181baa017d2c79e5
+Renderer and work sources, headers and both shaders match cc82332
+Linux 7.3.0-27-generic x86_64
+cc (Ubuntu 15.3.0-4ubuntu1) 15.3.0
+Copyright (C) 2025 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+shaderc 2026.3-1
+spirv-tools
+glslang 16.2.0-2
+
+Target: SPIR-V 1.0
+1.4.357
+        "api_version": "1.4.357",
+9e2fc2f99372b1e35459af50992535614a20e75949540491c4709f9e33008c4b  benchmarks/vrx/gpu/generated/build.sh
+8b62e117df65c52851c19866e4d9a50c545dd70f48a31d86c191a9a1da32a33e  benchmarks/vrx/gpu/generated/support.c
+3ab7978945f503e37a9de8b6e91f5dd36f05c473b3b5e390d94de88176c2202d  benchmarks/vrx/gpu/generated/check.py
+dccf57028977f608e280ff601dc077a2bb2265c5813ba81e4d08a782d9535dcb  vendor/vrx/tests/visibility.vert
+08a4c23339fbbd69c8420aabfa26401d5c2c587d9851ae4c6f8ba95e2a0a33b7  vendor/vrx/tests/ids.frag
++ set -euo pipefail
++ out=/tmp/vrx10.xb9iRBc0/final/build
++ mkdir /tmp/vrx10.xb9iRBc0/final/build
++ glslc -mfmt=c -DRUNS vendor/vrx/tests/visibility.vert -o /tmp/vrx10.xb9iRBc0/final/build/runs_vert.h
++ glslc -mfmt=c vendor/vrx/tests/ids.frag -o /tmp/vrx10.xb9iRBc0/final/build/fragment_spv.h
++ cc -std=c11 -O2 -Wall -Wextra -Werror -I/tmp/vrx10.xb9iRBc0/final/build benchmarks/vrx/gpu/generated/support.c -lvulkan -o /tmp/vrx10.xb9iRBc0/final/build/support
+6bd3d0b457abbc0f4507ae423de5443365a148bde362b0e15b993520df87d7e1  support
+2207b1246398a412cb57f535c1182289b5dfef2900a5bfda502abbd54ca670ac  fragment_spv.h
+228de217d93dea4f51268cd6b4f62576f27869f59f367efdd7c5afca6fad7f88  runs_vert.h

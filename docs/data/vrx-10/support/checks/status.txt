@@ -1,0 +1,11 @@
+build 0
+desktop 0
+nvidia-info 0
+nvidia 0
+radeon-info 0
+radeon 0
+lvp-info 0
+lvp 0
+pre-types 1
+verify 0
+documentation 0

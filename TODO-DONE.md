@@ -4,6 +4,26 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 10.1 Check device support
+
+Verified 2026-12-31 on `work-model` starting at `a73a5cf` with the
+unchanged `cc82332` renderer. [Report](docs/benchmarks/generated.md) ·
+[Evidence](docs/data/vrx-10/support/) · [Reproduction](benchmarks/vrx/gpu/generated/README.md)
+
+Required actual Vulkan feature enablement, execution set stages, index
+input modes, token counts, strides, sequence and pipeline limits by device.
+Distinguish graphics pipeline selection from fixed-pipeline geometry
+generation and record unsupported combinations.
+
+Validated six fixed-pipeline layouts on each physical GPU, including
+Vulkan and DXGI index inputs. RTX 5080 also accepted six layouts with
+pipeline selection and a 16,384-slot set with two entries. RADV restricted pipeline
+and shader object binding to compute. Software llvmpipe accepted all
+twelve. [Verification](docs/benchmarks/generated.md#verification) covers
+logical devices, object creation, updates and memory queries only.
+[GPU-generated commands](TODO.md#gpu-generated-commands) remains open
+for execution checks and matched comparisons.
+
 ## 9A.2 Fix the rendering strategy
 
 Verified 2026-12-31 on `work-model` following `e0cf7b1` with the unchanged
