@@ -1,11 +1,12 @@
 # VRX engineering findings
 
-Evidence through **9B [Grouping and scheduling](benchmarks/grouping-review.md)**,
-including [Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
-and [Graph contraction and incremental updates](benchmarks/contraction.md), following
+Evidence through **9A.1 [Establish the bottleneck](benchmarks/bottleneck.md)**,
+verified 2026-12-31. Earlier coverage includes **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
+([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
+and [Graph contraction and incremental updates](benchmarks/contraction.md)),
 **12 [Work compiler](../TODO-DONE.md#12-work-compiler)** and
-**12.4 [Rendering specialization](benchmarks/specialization.md)**,
-verified 2026-12-31. The [9.6 review](benchmarks/integrated-9-review.md)
+**12.4 [Rendering specialization](benchmarks/specialization.md)**. The
+[9.6 review](benchmarks/integrated-9-review.md)
 covers the preceding renderer at `0a50051`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
 
 ## What the compiler can safely optimize
@@ -410,11 +411,19 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   through completion. Verify that retained-view references expose the faults
   being tested. [Overlapping materials and camera translation](benchmarks/temporal.md#retained-views)
   made reversed depth and stale camera change 40 and 176 pixels on both devices.
-  After [grouping](benchmarks/runs.md#time-and-storage), slot waits can
-  increase as replay shrinks. Vary shader cost at fixed draws and
-  verify a device bottleneck. A [faster CPU path](benchmarks/integrated-9-review.md#material-findings)
-  can spend more of the GPU budget. Hold the producer and consumer
-  fixed when changing the scheduler.
+- Establish the bottleneck by varying shader cost at fixed rendering work.
+  [Continuous RTX frames](benchmarks/bottleneck.md#variation-and-attribution)
+  with six views and three slots increased median completion spacing
+  by at least 7.92 ms at 1440p and 17.96 ms at 4K in both orders on
+  both backends. Unchanged spreads stayed below 0.20 and 0.11 ms.
+  With dense CPU preparation GPU time rose by at least 0.84 ms while
+  completion spacing stayed near 2.05 ms. Slot waits can [grow as replay
+  shrinks](benchmarks/runs.md#time-and-storage). Retest after a strategy
+  change. Synthetic fragment work dominated these offscreen frames.
+  [Widening visibility](benchmarks/bottleneck.md#scene-and-observations)
+  preserved images but raised submitted instances from 27,648 to 42,240.
+  Keep the frustum fixed when testing shared costs and verify that
+  pricing the prerequisite once can change a decision.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
   address different costs. [Two views](benchmarks/integrated-9.md#separating-occupancy-from-capacity)
   already need two calls. To measure state selection, break compatibility

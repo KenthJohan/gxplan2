@@ -121,6 +121,9 @@ element readers through replacement and final release. See the
 
 ## Temporal scheduling
 
+Start with the [bottleneck experiment](vrx/gpu/bottleneck/README.md) for
+continuous delivery at fixed work. It uses no request selection.
+
 Run the [8C comparisons](vrx/gpu/temporal/README.md) separately from the
 [permanent controls](external/README.md#integrated-controls). Only the
 temporal runner enables request selection. It compares whole-frame

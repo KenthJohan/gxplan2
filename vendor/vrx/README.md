@@ -310,6 +310,13 @@ requires a new plan. Replacing compatible descriptions does not.
 
 ## Temporal selection experiment
 
+The separate [GPU bottleneck control](../../benchmarks/vrx/gpu/bottleneck/README.md)
+executes all producers and readers every frame. Several draws may read
+one [generated prefix](#compute-generated-indexed-draws) when each uses
+the same guarded record range, command and candidate table. Each view
+exports its own color. Completion intervals include queue gaps. A slot
+wait alone does not establish a device bottleneck.
+
 The [8C test policy](tests/support/temporal.h) is private to tests and
 [benchmarks](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap). It adds no
 renderer state or public API. The coordinator accepts one update per job

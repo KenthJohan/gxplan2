@@ -10,7 +10,9 @@
 
 ## Where to start
 
-**Next — [GPU-bound frame scheduling](#gpu-bound-frame-scheduling), starting with Establish the bottleneck.**
+**Next — [GPU-bound frame scheduling](#gpu-bound-frame-scheduling), continuing with Fix the rendering strategy.**
+Use the [verified 1440p, 4K and CPU controls](docs/benchmarks/bottleneck.md#results)
+with scheduling disabled. Choose a strategy per workload and backend before comparing policies.
 [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
 Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
 and [unchanged renderer controls](docs/benchmarks/grouping-review.md#historical-controls).
@@ -77,26 +79,30 @@ estimates. Test whether counting shared dependencies once improves delivery when
 costs. Keep selection experimental. The application declares priorities, deadlines, acceptable age,
 invalidations and quality limits.
 
-- [ ] **Establish the bottleneck.** With scheduling disabled, reuse the
-  persistent GPU tables and visibility results in dynamic 1440p and 4K scenes with multiple shadow maps,
-  reflections, secondary cameras and optional post-processing. Vary how many views share a producer.
-  Within each paired comparison, replay the same inputs and hold the strategy, visibility, draws,
-  transfers and expected output fixed. Vary shader cost and repeat in both orders with frames in flight.
-  Measure GPU execution, completion intervals, CPU preparation, submission and waits separately.
-  Identify GPU-bound cases where increasing shader cost repeatedly increases both GPU time and
-  completed frame time beyond unchanged-run variation. Keep a CPU-limited comparison.
-  [Populated visibility](docs/benchmarks/integrated-9-review.md#fresh-runs-and-recomputation) raised
-  throughput while using more GPU time.
+**Verified — [9A.1 Establish the bottleneck](TODO-DONE.md#9a1-establish-the-bottleneck).**
+The [paired controls](docs/benchmarks/bottleneck.md#results) establish GPU-bound
+1440p and 4K rendering on RTX with scheduling off. Keep the CPU-limited control.
+Changing from two to six readers also changes the frustum and submitted instance
+count. Hold that choice fixed within each comparison.
+
 - [ ] **Fix the rendering strategy.** With scheduling disabled, compare the
-  [strategies by workload](docs/benchmarks/integrated-9.md#selection-by-workload) first. Use resident
-  stable data, compare 64-record pages for clustered changes and retain full repacking. Start with CPU
+  [strategies by workload](docs/benchmarks/integrated-9.md#selection-by-workload)
+  on SDL GPU and native Vulkan. The [six-view scene](docs/benchmarks/bottleneck.md#scene-and-observations)
+  uses repeated geometry and rewrites every candidate. Use separate matched controls for clustered edits,
+  sparse ranges, mixed draws and unique geometry. Use resident stable data, compare 64-record pages
+  for clustered changes and retain full repacking. Start with CPU
   instancing on a plan for sparse or known ranges, GPU single for populated repeated views, fixed for
   compatible mixed runs and counted for large sparse unique runs where enabled. Check latency tails against
-  fixed. If the chosen strategy changes, recheck the bottleneck before comparing scheduling policies.
-  Keep the chosen producer, scan, table policy and consumer unchanged across scheduling policies.
+  fixed. Verify equivalent outputs and compare completed frames against unchanged variation in both orders.
   Start with frustum only. Charge any coverage proof, depth work and synchronization to the update. Count
-  each shared prerequisite once.
-- [ ] **Compare policies.** Replay identical bursts and sustained overload at 8.33 ms and 16.67 ms budgets on
+  each shared prerequisite once. Record the producer, scan, table policy and consumer chosen per workload
+  and backend. Repeat the [bottleneck check](benchmarks/vrx/gpu/bottleneck/README.md#decision-rule)
+  for changed configurations intended for scheduling, retaining the CPU control.
+- [ ] **Compare policies.** Hold the chosen rendering strategy fixed. Before timing policies,
+  [check whether charging a shared prerequisite once changes a feasible choice](docs/benchmarks/bottleneck.md#what-this-qualifies)
+  at the target budgets using measured costs and identical requests. If both estimates admit the same
+  work throughout, report that the trace cannot distinguish them. Replay identical bursts and sustained
+  overload at 8.33 ms and 16.67 ms budgets on
   SDL GPU and native Vulkan. Keep multiple frames in flight without waiting for device idle each frame.
   Compare full updates, application intervals, round-robin and application priorities with VRX selection
   before recording. Isolate the effect of counting each shared prerequisite once by repeating the same
@@ -578,6 +584,7 @@ and reports. They do not set the order of work.
 | 9B.2 | [Early draw grouping](TODO-DONE.md#9b2-early-draw-grouping) |
 | 9B.3 | [Graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates) |
 | 9A | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) |
+| 9A.1 | [Establish the bottleneck](TODO-DONE.md#9a1-establish-the-bottleneck) |
 | 10 | [GPU-generated commands](#gpu-generated-commands) |
 | 11 | [Dynamic work expansion](#dynamic-work-expansion) |
 | 8D.5, 8D.6 | [Scoped allocation and in-place heaps](#scoped-allocation-and-in-place-heaps) |

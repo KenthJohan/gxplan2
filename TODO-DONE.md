@@ -4,6 +4,27 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9A.1 Establish the bottleneck
+
+Verified 2026-12-31 on `work-model` following `fa8a6ee` with the unchanged
+`cc82332` renderer. [Report](docs/benchmarks/bottleneck.md) ·
+[Raw evidence](docs/data/vrx-9a/bottleneck/) · [Reproduction](benchmarks/vrx/gpu/bottleneck/README.md)
+
+Required dynamic 1440p and 4K frames with resident tables, shared visibility,
+multiple shadow maps, reflections, secondary cameras and optional filtering.
+Hold inputs, draws, transfers and output fixed within each shader comparison.
+With scheduling off and three slots in flight, separate CPU preparation,
+submission, waits, GPU duration and completion intervals. Require repeated
+device and completion increases beyond unchanged variation in both orders
+and retain a CPU-limited control.
+
+All 64 high-resolution pairs across SDL GPU and native Vulkan passed on
+RTX 5080 with two or six readers. Both CPU controls kept completion P50
+near 2.05 ms despite higher GPU time. Checked 7,128 complete images and
+defined buffers separately from 19,008 measured frames. Synthetic offscreen
+shading on one adapter establishes no strategy or policy advantage.
+[GPU-bound frame scheduling](TODO.md#gpu-bound-frame-scheduling) remains open.
+
 ## 9B Grouping and scheduling
 
 Verified 2026-12-31 on `work-model` in the working tree following

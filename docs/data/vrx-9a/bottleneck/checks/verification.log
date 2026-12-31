@@ -1,0 +1,36 @@
+Verified cc82332 control sources unchanged for VRX, work, visibility shader, test helpers and timing layer
+Build and reproduction shell syntax and C formatting passed
+mypy 2.5.0 (compiled: yes)
+Success: no issues found in 3 source files
+SPIR-V validation passed
+probe: OK
+timing.so: OK
+classify.spv: OK
+expand.spv: OK
+filter.spv: OK
+heavy.spv: OK
+light.spv: OK
+lighting.spv: OK
+scatter.spv: OK
+shadows.spv: OK
+view.spv: OK
+Binary and shader hashes, uncompressed audits, timings and pilots match originals
+test_archive (__main__.ReaderTests.test_archive) ... ok
+test_bad_frames (__main__.ReaderTests.test_bad_frames) ... ok
+test_bad_output (__main__.ReaderTests.test_bad_output) ... ok
+test_device_only (__main__.ReaderTests.test_device_only) ... ok
+test_noise_and_order (__main__.ReaderTests.test_noise_and_order) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.317s
+
+OK
+Independent check passed for 144 processes and 18 decisions
+360 0 GPU P50, interval P50, interval mean, host, pre, wait, prep in us 147.4 2051.152 2056.756 2058.155 42.92 0.305 1955.476
+360 1 GPU P50, interval P50, interval mean, host, pre, wait, prep in us 996.752 2050.72 2057.438 2065.3 42.808 0.338 1974.938
+1440 0 GPU P50, interval P50, interval mean, host, pre, wait, prep in us 855.256 860.552 867.417 886.083 33.808 748.466 37.726
+1440 1 GPU P50, interval P50, interval mean, host, pre, wait, prep in us 8884.632 8891.288 8926.44 9127.669 35.352 8727.459 47.199
+2160 0 GPU P50, interval P50, interval mean, host, pre, wait, prep in us 1855.248 1861.4 1883.169 1924.619 35.072 1723.016 37.866
+2160 1 GPU P50, interval P50, interval mean, host, pre, wait, prep in us 19832.456 19843.048 19797.297 20245.397 35.768 19627.936 47.156
+57 new internal links checked
+Diff and whitespace checks passed
