@@ -58,13 +58,20 @@ static const Draw readers[] = {
 {.sequence = 3, .slot = 1, .count = 1}};
 
 static const Case cases[] = {
-#ifdef VRX_TEST_GROUPING
+#if defined(VRX_TEST_GROUPING) || defined(VRX_TEST_COMPACT)
 /* Declare shared headers independently of the experimental producer. */
 {"repeat-merge", VRX_PHASE_STRICT, 2, REPEATED, 4, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .count = 1, .header = 1}, {.sequence = 3, .count = 1, .header = 1}, {.sequence = 4, .count = 1, .header = 1}}},
 {"member-split", VRX_PHASE_STRICT, 2, MEMBER_SPLIT, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 3, .header = 1}}},
 {"gaps", VRX_PHASE_STRICT, 1, GAPS, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 3, .count = 1, .header = 1}}},
 {"opaque-aba", VRX_PHASE_OPAQUE, 3, UI, 3, meshes},
+#ifdef VRX_TEST_COMPACT
+{"split-seam", VRX_PHASE_STRICT, 2, SEAM, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 2, .header = 1}, {.sequence = 3, .slot = 4, .count = 1}}},
+{"run-cut", VRX_PHASE_STRICT, 3, RUN_CUT, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 2, .header = 1}, {.sequence = 3, .slot = 3, .count = 1, .flags = VRX_BOUNDARY_BEFORE}}},
+{"long-split", VRX_PHASE_STRICT, 4, REPEATED, 4, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 3, .header = 1}, {.sequence = 3, .count = 2, .header = 1}, {.sequence = 4, .count = 2, .header = 1}}},
+{"distribution", VRX_PHASE_OPAQUE, 2, DISTRIBUTION, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 1, .material = 1}, {.sequence = 3, .slot = 3, .count = 1, .header = 1}}},
+#else
 {"same-owner-aba", VRX_PHASE_UNORDERED, 2, UNORDERED_ABA, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .mesh = 1, .count = 1}, {.sequence = 3, .slot = 2, .count = 1, .header = 1}}},
+#endif
 #endif
 {"strict-ui", VRX_PHASE_STRICT, 3, UI, 3, meshes},
 {"unordered", VRX_PHASE_UNORDERED, 2, UNORDERED_ABA, 3, meshes},
@@ -104,7 +111,7 @@ static unsigned copy_source(const Case *c)
 
 static bool intervals(const Case *c)
 {
-	return c->scenario == BOUNDARY || c->scenario == MOVING_CUT || c->scenario == INNER_JOIN;
+	return c->scenario == BOUNDARY || c->scenario == RUN_CUT || c->scenario == MOVING_CUT || c->scenario == INNER_JOIN;
 }
 
 static unsigned group(const Case *c, Path path, Draw d)
@@ -281,6 +288,10 @@ static void graph_groups(const Case *c, vrx_frame_t *frame, Layout layout)
 	vrx_encoder_t e = vrx_frame_encoder(frame, 0);
 	vrx_work_id_t ids[REF_OPS];
 	unsigned      n = render_ids(c, ids);
+	if (c->scenario == RUN_CUT) {
+		vrx_logical_phase_t phase = {1, c->order, ids, n};
+		CHECK(vrx_graph_pass(e, (vrx_logical_pass_t){1, &phase, 1}));
+	}
 	for (unsigned i = n; i-- > 0;) {
 		unsigned           id = ids[i];
 		vrx_graph_render_t g  = {.id = id, .order = c->order, .color.output = 20 + id, .observable = replacement(c) || c->scenario == EFFECTS || c->scenario == MIXED_EFFECT};
@@ -365,9 +376,11 @@ static vrx_execution_plan_t *draw_plan(const Case *c)
 
 #ifdef VRX_TEST_GROUPING
 #include "../grouping/producer.h"
+#elif defined(VRX_TEST_COMPACT)
+#include "../compact/producer.h"
 #endif
 
-static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vrx_frame_t *frame, Device device, vrx_execution_plan_t *plan)
+static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vrx_frame_t *frame, Device device, vrx_execution_plan_t *plan, bool runs)
 {
 	vrx_phase_desc_t   phase  = {c->order};
 	vrx_pass_desc_t    pass   = {.phases = &phase, .phase_count = 1};
@@ -400,6 +413,12 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 		for (unsigned k = 0; k < REF_CELLS * STRIDE / sizeof(*data); ++k)
 			data[k] = values[i][k * sizeof(*data) / STRIDE];
 	}
+#ifdef VRX_TEST_COMPACT
+	if (runs)
+		return record_runs(c, path, layout, frame, mesh, arrays);
+#else
+	(void)runs;
+#endif
 #ifdef VRX_TEST_GROUPING
 	return compact_record(c, path, layout, frame, mesh, arrays);
 #else
@@ -442,8 +461,12 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	vrx_frame_t frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, REF_OPS, 1024}));
 	CHECK(vrx_backend_begin(&b));
-	Device  device  = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
-	  b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
+	Device device = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
+	b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
+	bool   runs   = false;
+#ifdef VRX_TEST_COMPACT
+	runs = mode == VRX_COMPILE_OPTIMIZED && getenv("VRX_TEST_RUNS") != NULL;
+#endif
 	Profile profile = {.scenario = c->scenario, .mode = mode, .copy_size = STRIDE};
 #ifndef VRX_TEST_GROUPING
 	profile.unordered_aba = c->scenario == UNORDERED_ABA;
@@ -451,15 +474,27 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	for (unsigned i = 0; i < c->n; ++i) {
 		Draw d = c->draw[i];
 		CHECK(d.sequence && d.sequence <= REF_OPS && d.header <= REF_OPS);
+#ifdef VRX_TEST_COMPACT
+		if (!runs)
+			d.header = 0;
+#endif
 		profile.packet[d.sequence] = d.header ? d.header : d.sequence;
 	}
 	if (path != EXPLICIT) {
 		vrx_work_id_t ids[REF_OPS];
 		profile.declared_groups = render_ids(c, ids) + replacement(c);
 	}
-	bool             recorded = record(c, path, layout, &b, &frame, device, plan);
+	bool             recorded = record(c, path, layout, &b, &frame, device, plan, runs);
 	vrx_t2cmd_list_t list     = {0};
-	bool             compiled = recorded && vrx_frame_compile(&frame, &list, mode);
+	bool             compiled = false;
+	if (recorded) {
+#ifdef VRX_TEST_COMPACT
+		if (runs)
+			compiled = run_compile(&frame, &list);
+		else
+#endif
+			compiled = vrx_frame_compile(&frame, &list, mode);
+	}
 	if (answers->verdict != REF_OK || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT) {
 		CHECK(!compiled && !list.head);
 		if (c->scenario == TOO_LARGE)
@@ -476,6 +511,9 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 #ifdef VRX_TEST_GROUPING
 		if (c->scenario == GAPS)
 			reject_member(&frame, layout, path, mode, &list);
+#elif defined(VRX_TEST_COMPACT)
+		if (runs)
+			check_runs(c, path, layout, &frame, &list, &b);
 #endif
 		for (unsigned i = 0; i < RESERVATIONS; ++i) {
 			vrx_version_t v;

@@ -470,6 +470,9 @@ int main(int argc, char **argv)
 #ifdef VRX_BENCH_GROUPING
 		printf("resolve_ns=%" PRIu64 " gather_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " requests=%u ",
 		o.resolve, o.gather, o.partition, o.sort, o.batch_ns, o.requests);
+#ifdef VRX_BENCH_ISOLATED
+		printf("allocate_ns=%" PRIu64 " copy_ns=%" PRIu64 " ", o.allocate, o.copy);
+#endif
 		printf("count_ns=%" PRIu64 " scatter_ns=%" PRIu64 " packet_check_ns=%" PRIu64 " retained_B=%" PRIu64 " scratch_B=%" PRIu64 " packets=%u selections=%u verified=%u rejects=%u ",
 		o.counting, o.scatter, o.packet_check, o.retained, o.scratch, o.packets, o.selections, o.verified, o.rejects);
 #endif

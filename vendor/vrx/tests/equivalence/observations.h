@@ -33,7 +33,12 @@ typedef struct {
 } Device;
 
 /* P and Q live in the same word. */
-enum { SEED = 1, P, Q, LEFT, RIGHT, UNUSED };
+enum { SEED = 1,
+	P,
+	Q,
+	LEFT,
+	RIGHT,
+	UNUSED };
 typedef struct {
 	vrx_buffer_handle_t seed, shared, left, right, unused;
 } Buffers;
@@ -74,6 +79,9 @@ typedef enum {
 	REPEATED,
 	MEMBER_SPLIT,
 	GAPS,
+	SEAM,
+	RUN_CUT,
+	DISTRIBUTION,
 	WRITERS
 } Scenario;
 

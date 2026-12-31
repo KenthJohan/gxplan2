@@ -1,0 +1,161 @@
+--- a/compiler/compile.c
++++ b/compiler/compile.c
+@@ -139,7 +138,0 @@
+-static bool instances(void *context, uint32_t i)
+-{
+-	jobs_t  *jobs = context;
+-	uint32_t n    = jobs->workspace->schedule.count;
+-	return vrx_gather_instances(jobs->workspace, jobs->ring, jobs->inputs.snapshot, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
+-}
+-
+@@ -271 +264 @@
+-	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
++	if (plan->used.count > plan->producers.count && !run_instances(w, ring))
+@@ -321 +314 @@
+-bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode)
++bool run_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list)
+@@ -323 +316 @@
+-	return vrx_compile(frame, list, mode, NULL, (vrx_thresholds_t){0});
++	return vrx_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL, (vrx_thresholds_t){0});
+--- a/compiler/graph.c
++++ b/compiler/graph.c
+@@ -48 +48 @@
+-				vrx_phase_plan_t span = {.entries = s->entries + first, .scratch = s->scratch + first, .count = n};
++				vrx_phase_plan_t span = {.order = phase->order, .entries = s->entries + first, .scratch = s->scratch + first, .count = n};
+@@ -50 +50 @@
+-				if (!vrx_sequence(&span, &varying) || span.entries->packet->sequence < next)
++				if (!vrx_sequence(&span, &varying) || !run_order(&span, &next))
+@@ -55 +54,0 @@
+-				next = (uint64_t)span.entries[n - 1].packet->sequence + 1;
+--- a/compiler/instances.c
++++ b/compiler/instances.c
+@@ -10,5 +10,7 @@
+-		if (packet->tag == VRX_ARRAY)
+-			continue;
+-		const vrx_indexed_packet_t *draw          = vrx_payload(packet);
+-		plan->selections[plan->selection_count++] = (vrx_selection_t){
+-		.owner = draw->instance_owner, .logical = !!(draw->flags & VRX_GCMD_INDEXED_LOGICAL_IDS), .count = draw->instance_count, .first = draw->instance_offset, .sequence = packet->sequence};
++		const vrx_indexed_packet_t *draw = vrx_payload(packet);
++		const Run *run = run_of(packet);
++		for (uint32_t i = 0; i < run->length; ++i) {
++			Member m = run->members[i];
++			plan->selections[plan->selection_count++] = (vrx_selection_t){
++			.owner = draw->instance_owner, .logical = true, .count = m.count, .first = draw->instance_offset + m.first * run->stride, .sequence = m.sequence};
++		}
+@@ -20 +22,4 @@
+-	size_t             count               = (plan->table_count || generated) ? w->schedule.count : 0;
++	size_t count = 0;
++	for (uint32_t p = 0; p < w->schedule.phase_count; ++p)
++		for (uint32_t j = 0; j < w->phases[p].count; ++j)
++			count += run_of(w->phases[p].entries[j].packet)->length;
+--- a/compiler/instantiate.c
++++ b/compiler/instantiate.c
+@@ -151,14 +151 @@
+-			const vrx_indexed_packet_t *draw    = vrx_payload(packet);
+-			vrx_buffer_slice_t          records = {in->instance_buffer, draw->instance_offset, draw->instance_bytes};
+-			if (packet->flags & VRX_PACKET_GENERATED) {
+-				const vrx_argument_input_t *arg = vrx_argument_input(packet);
+-				if (!permitted(index, declared, w, arg->version, VRX_ACCESS_INDIRECT, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = arg->arguments}))
+-					return false;
+-				uint32_t i = 0;
+-				while (i < w->access_count && !(w->accesses[i].intent == VRX_READ_PREFIX && w->accesses[i].count == arg->version))
+-					++i;
+-				if (i == w->access_count)
+-					return vrx_logical_fail("missing guarded index read", w, arg->version, NULL, 0);
+-			}
+-			if (!permitted(index, declared, w, in->mesh.indices, VRX_ACCESS_INDEX, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = g->indices}) ||
+-			    !permitted(index, declared, w, in->instances, VRX_ACCESS_STORAGE, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = records}))
++			if (!permitted(index, declared, w, in->mesh.indices, VRX_ACCESS_INDEX, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = g->indices}))
+@@ -165,0 +153,3 @@
++			for (uint32_t j = 0; j < run_of(packet)->length; ++j)
++				if (!permitted(index, declared, w, in->instances, VRX_ACCESS_STORAGE, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = run_read(in, j)}))
++					return false;
+--- a/compiler/schedule.c
++++ b/compiler/schedule.c
+@@ -95,2 +95 @@
+-		const uint8_t      *cursor  = w->arena;
+-		bool                uniform = vrx_worker_direct_indexed(w);
++		uint8_t *cursor = w->arena;
+@@ -98 +97,3 @@
+-			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
++			vrx_packet_t *packet = (void *)cursor;
++			if (!run_resolve(packet, r, w->bytes - (size_t)(cursor - w->arena)))
++				return false;
+@@ -102,8 +103,4 @@
+-			if (uniform || packet->tag == VRX_INDEXED) {
+-				const vrx_indexed_packet_t *draw = vrx_payload(packet);
+-				common_flags &= draw->flags;
+-				layout_flags |= draw->flags;
+-				instance_counts |= draw->instance_count;
+-			} else {
+-				instance_counts = UINT32_MAX;
+-			}
++			const vrx_indexed_packet_t *draw = vrx_payload(packet);
++			common_flags &= draw->flags;
++			layout_flags |= draw->flags;
++			instance_counts |= draw->instance_count;
+@@ -116,7 +113 @@
+-			if (uniform)
+-				cursor += sizeof(*packet) + sizeof(vrx_indexed_packet_t);
+-			else {
+-				cursor += sizeof(*packet) + (packet->tag == VRX_INDEXED ? sizeof(vrx_indexed_packet_t) : sizeof(vrx_gcmd_array_t));
+-				if (packet->flags & VRX_PACKET_INDIRECT)
+-					cursor += sizeof(vrx_argument_input_t);
+-			}
++			cursor += sizeof(*packet) + sizeof(*draw) + run_bytes(run_of(packet)->length);
+@@ -123,0 +115,2 @@
++		if (cursor != w->arena + w->bytes)
++			return false;
+--- a/compiler/sort.c
++++ b/compiler/sort.c
+@@ -161 +161,2 @@
+-	if (!vrx_sequence(phase, &changes))
++	uint64_t next = 0;
++	if (!vrx_sequence(phase, &changes) || !run_order(phase, &next))
+--- a/compiler/validate.c
++++ b/compiler/validate.c
+@@ -49 +49 @@
+-			    bytes > owner.end - offset || bytes % inputs.instances.stride || draw->instance_count > bytes / inputs.instances.stride)
++			    bytes > owner.end - offset || bytes % inputs.instances.stride || run_of(packet)->stride != inputs.instances.stride)
+--- a/recording/logical.c
++++ b/recording/logical.c
+@@ -8,29 +7,0 @@
+-static _Thread_local char diagnostic[512];
+-
+-void vrx_logical_clear(void)
+-{
+-	diagnostic[0] = 0;
+-}
+-
+-const char *vrx_logical_error(void)
+-{
+-	return diagnostic;
+-}
+-
+-bool vrx_logical_fail(const char *reason, const vrx_work_t *a, vrx_version_id_t x,
+-const vrx_work_t *b, vrx_version_id_t y)
+-{
+-	char *p = diagnostic;
+-	p += snprintf(p, 96, "%.90s", reason);
+-	const vrx_work_t *work[]     = {a, b};
+-	vrx_version_id_t  versions[] = {x, y};
+-	for (unsigned i = 0; i < 2; ++i) {
+-		const vrx_work_t *w = work[i];
+-		if (w)
+-			p += snprintf(p, 144, " [%.112s #%" PRIu32 "]", w->name ? w->name : "work", w->id);
+-		if (versions[i])
+-			p += snprintf(p, 48, " version %" PRIu64, versions[i]);
+-	}
+-	return false;
+-}
+-
+@@ -425 +396,2 @@
+-		e->items[e->used++] = (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = {in->instance_buffer, indexed->instance_offset, indexed->instance_bytes}}};
++		for (uint32_t i = 0; i < run_of(p)->length; ++i)
++			e->items[e->used++] = (vrx_access_t){.version = in->instances, .stage = VRX_STAGE_VERTEX, .role = VRX_ACCESS_STORAGE, .range = {.kind = VRX_BUFFER_RANGE, .buffer = run_read(in, i)}};
+@@ -593 +565 @@
+-		if (!ok && !diagnostic[0])
++		if (!ok && !vrx_logical_error()[0])
+@@ -598 +570 @@
+-		if (!ok && !diagnostic[0])
++		if (!ok && !vrx_logical_error()[0])

@@ -4,6 +4,31 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 14.1 Isolated compact recording
+
+Verified 2026-12-31 on `work-model` starting at `4a9059d`.
+[Active parent](TODO.md#compact-recording) ·
+[Command evidence](docs/work-equivalence.md#isolated-compact-recording) ·
+[Measurements and limits](docs/benchmarks/compact-recording.md) ·
+[Raw controls and repeats](docs/data/vrx-compact/)
+
+Required isolation from ordinary packets, known consecutive runs before
+permitted scattered materials, fixed physical order and calls, every
+selection, gap, logical ID and split, and unique geometry and strict UI
+controls. Both headless targets passed with 456 legal extended streams
+and separate legality and efficiency faults. Address and undefined
+behavior checks matched. Real-device audits matched images, buffers
+and command digests. Bake rebuilt VRX and the samples replayed exactly.
+
+At fixed work, material and asteroid recording and compilation improved
+in four alternating orders, including explicit four-worker comparisons.
+Both negative controls regressed when forced through runs. Against
+`cc82332`, ordinary plan compilation rose in 8/24 pairs across two link
+layouts with interleaved identical controls. The historical 24/24 loss
+did not repeat. Inline asteroid submission validation increased.
+Only the private experiment closes. Production, wider comparisons
+and renderer closure remain with the parent.
+
 ## 13 Deterministic command tests
 
 Verified 2026-12-31 on `work-model` starting at `4ed00d0`.

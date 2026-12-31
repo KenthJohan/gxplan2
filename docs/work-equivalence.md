@@ -312,7 +312,7 @@ Earlier rows and production ordering are unchanged.
 ## Compiler command counts
 
 Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root.
-Both builds use the SDL test device at capacity two. The [runner](../vendor/vrx/tests/equivalence/main.c)
+All builds use the SDL test device at capacity two. The [runner](../vendor/vrx/tests/equivalence/main.c)
 checks each result in three stages.
 
 1. **Correctness.** Compare the [decoded T2 and tables](../vendor/vrx/tests/equivalence/decode.c)
@@ -381,7 +381,7 @@ native call counts, GPU results or timing claims.
 
 Run from the repository root with the [compiler test prerequisites](#batch-counts)
 and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
-the production compiler and the disposable private grouping build in turn.
+production, early grouping and [isolated compact recording](#isolated-compact-recording) in turn.
 
 ```sh
 bash vendor/vrx/tests/run.sh --vulkan-commands
@@ -492,3 +492,42 @@ They make no change to the recording or scheduling contract.
 See the [three-way graph comparison](benchmarks/contraction.md#three-independent-checks),
 [renderer cases](benchmarks/contraction.md#renderer-counterexamples) and
 [edit results](benchmarks/contraction.md#ordered-views-after-edits).
+
+## Isolated compact recording
+
+Verified 2026-12-31 from `4a9059d`. Both command targets now also link the
+[private run compiler](../vendor/vrx/tests/compact/) beside production.
+The runner executes the extended fixtures twice in that binary. Only
+optimized indexed inputs switch to runs. Both executions use the same
+ordinary reference path. Each must pass the independent observation
+checks, then command bounds and accounting, before the runner compares
+the complete text reports for the same order, cuts, calls and bytes.
+
+The [producer](../vendor/vrx/tests/compact/producer.h) shares only within
+the same binding, slice, depth and interval after the [worker merge](../vendor/vrx/tests/grouping/merge.h).
+At capacity two the extra cases exercise repeated reads, a split inside
+a member, a split spanning two owners, nonadjacent selections, a boundary
+immediately after a run, an eight-instance run and a stable distribution
+of opaque materials. The gap case reads only cells 0 and 3. Fresh graph
+expansion exposes exactly those two reads and the plan rejects a read
+in the gap. Distribution changes the header rank and preserves the
+original IDs. Mesh A B A keeps its original order, including the known
+unordered excess.
+
+The private checks exhaust the payload budget, corrupt the run length,
+a hidden sequence or member range, introduce an effect, and break the
+distribution proof with strict order, depth or a cut. Failed compilation
+leaves no commands and corrected retries succeed. Changing any address,
+sequence, local ID or reserved word in the generated table must fail
+ordinary submission validation independently of T2 accounting.
+
+| Extended fixture reports | Result per execution |
+|---|---|
+| [Compiler](data/vrx-compact/checks/final-equivalence.log.gz) | 456 legal streams including 210 optimized streams with draws, 88 expected rejections, 252 correctness faults and 99 efficiency or accounting faults detected. Nine optimized unordered cases and 126 reference cases exceeded the global minimum. |
+| [Vulkan](data/vrx-compact/checks/final-vulkan-commands.log.gz) | 456 replays, 949 argument or binding faults and 600 dependency faults detected. Eighteen redundant binds failed only efficiency. The separate 12 indexed runs and 12 unsupported requests were unchanged. |
+
+The [sanitized builds](data/vrx-compact/checks/sanitize.log.gz) matched
+the extended reports with address and undefined behavior checks and leak
+detection disabled. The additional private assertions above are outside
+the shared fault totals. See the [separate device comparison](benchmarks/compact-recording.md#fixed-physical-work)
+for image, storage, command digest and performance checks.

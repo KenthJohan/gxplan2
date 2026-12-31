@@ -10,16 +10,16 @@
 
 ## Where to start
 
-**Next — [Compact recording](#compact-recording).**
-Isolate known consecutive runs at fixed physical work. Use the
-[verified command tests](TODO-DONE.md#13-deterministic-command-tests)
-to check each selection, logical ID and split. Keep grouped indirect
+**Next — [Whole-frame recording choice](#whole-frame-recording-choice) in [Compact recording](#compact-recording).**
+[Isolated runs](TODO-DONE.md#141-isolated-compact-recording) passed at
+fixed physical work. Verify format safety and measure both paths through
+the proposed entry point before widening the comparison. Keep grouped indirect
 draws while the [four RTX comparisons](docs/benchmarks/generated-costs.md#open-comparisons)
 remain open.
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Compact recording](#compact-recording) | Isolate recording savings and recover ordinary paths before adoption. |
+| 1 | [Compact recording](#compact-recording) | Verify the [whole-frame choice](#whole-frame-recording-choice) before the wider adoption checks. |
 | 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Isolate validation costs while preserving every rejection check. |
 | Deferred | [GPU-generated commands](#gpu-generated-commands) | No repeatable gain at equal work. Revisit only with a specific change to resolve the open cases. |
 | Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
@@ -289,7 +289,7 @@ when deciding whether to integrate a change.
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | [Compact recording](#compact-recording) | Material and asteroid gains repeated with observable IDs. [Compilation with grouping disabled](docs/benchmarks/grouping-review.md#disabled-regression) slowed in 24/24 ordinary plan pairs. |
+| 1 | [Compact recording](#compact-recording) | [Separate code](docs/benchmarks/compact-recording.md) preserved material and asteroid gains. The earlier 24/24 plan slowdown did not repeat. The cost of the integrated path remains unknown. |
 | 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
 | 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
@@ -333,18 +333,38 @@ and both projection controls when comparing insertion order.
 
 #### Compact recording
 
-- [ ] Isolate the [compact producer](docs/benchmarks/grouping.md#decision)
-  from ordinary packet processing. Start with known consecutive runs, then
-  group scattered materials only where order permits. Hold physical draws
-  fixed to isolate recording savings. Check each original selection, gap,
-  logical ID and split with the [command tests](#deterministic-command-tests).
-  Retain unique geometry and strict UI as controls.
-- [ ] Before adoption, require repeatable gains on materials and asteroids
-  including selection, worker merge, splitting, scratch and latency costs.
-  Recover ordinary paths against `cc82332`. Interleave identical-binary
-  controls on the [five disputed inputs](docs/benchmarks/grouping-review.md#disabled-regression)
-  before repeating the wider matrices. If ordinary paths still regress
-  beyond variation, keep the current packets and proceed to validation.
+[14.1 Isolated compact recording](TODO-DONE.md#141-isolated-compact-recording)
+verified consecutive runs and stable material distribution at fixed order
+and physical draws. The [private build](docs/benchmarks/compact-recording.md#ordinary-paths-against-cc82332)
+linked an unused compiler without changing ordinary loops. It cannot
+establish the cost of choosing a representation in an integrated frame.
+
+##### Whole-frame recording choice
+
+- [ ] Choose one format per frame. Prevent mixing recorders or decoding a
+  frame with the wrong compiler, including across worker joins and frame
+  reuse. Keep ordinary packet processing unchanged. Extend the
+  [command checks](docs/work-equivalence.md#isolated-compact-recording)
+  to verify these guarantees. Check legality and command bounds separately.
+- [ ] Measure ordinary frames through the candidate entry point against
+  `cc82332`. Interleave identical-binary controls on the
+  [five disputed inputs](docs/benchmarks/grouping-review.md#disabled-regression)
+  with fixed affinity, both build orders and repeated link layouts.
+  Compare stages and completed frames against self variation.
+- [ ] Measure both formats at fixed physical order and calls. Include the
+  choice itself, selection, worker merge, splitting, scratch and latency.
+  Retain singleton headers, unique geometry and strict UI as controls.
+  Recheck the [inline asteroid validation increase](docs/benchmarks/compact-recording.md#fixed-physical-work)
+  and split latency tails on both backends.
+
+##### Compact recording adoption
+
+- [ ] Require repeatable material and asteroid gains and recovery of ordinary
+  paths in the [whole-frame comparison](#whole-frame-recording-choice)
+  before repeating the [wider matrices](#permanent-external-comparisons).
+  Require the [shared checks](#shared-renderer-checks) at closure.
+  If ordinary paths still regress beyond variation, keep the current
+  packets and proceed to [draw validation](#draw-validation-and-packet-traversal).
 
 <a name="direct-costs-after-9"></a>
 
@@ -693,6 +713,9 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 14 | [Compact recording](#compact-recording) |
+| 14.1 | [Isolated compact recording](TODO-DONE.md#141-isolated-compact-recording) |
+| 14.2 | [Whole-frame recording choice](#whole-frame-recording-choice) |
 | 13 | [Deterministic command tests](TODO-DONE.md#13-deterministic-command-tests) |
 | 13.1 | [Compiler command counts](TODO-DONE.md#131-compiler-command-counts) |
 | 13.2 | [Vulkan command recording](TODO-DONE.md#132-vulkan-command-recording) |

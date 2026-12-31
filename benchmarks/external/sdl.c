@@ -3,6 +3,9 @@
 #include "../support/gpu/vrx_gpu_assets.h"
 #include "../support/gpu/direct_draw.h"
 #include "graph.h"
+#ifdef VRX_BENCH_ISOLATED
+#include "runs.h"
+#endif
 static SDL_GPUDevice               *device;
 static SDL_Window                  *window;
 static SDL_GPUTexture              *target;
@@ -355,7 +358,11 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	uint64_t packed = SDL_GetTicksNS();
 #ifdef VRX_BENCH_GROUPING
 	if (logical(s))
+#ifdef VRX_BENCH_ISOLATED
+		compact_record(s, &frame, geometry, m, o);
+#else
 		grouping_record(s, vrx_frame_encoder(&frame, 0), geometry, m, o);
+#endif
 	else
 #endif
 	if (s->binned) {
@@ -391,8 +398,14 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		o->t2                         = measured.command_bytes;
 	} else {
 		vrx_compile_mode_t mode = s->controls.reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
+#ifdef VRX_BENCH_ISOLATED
+		/* Match serial compile across producer counts. */
+		if (logical(s) && s->method != ORDINARY)
+			CHECK(run_compile(&frame, &list));
+#else
 		if (s->pool)
 			CHECK(vrx_frame_compile_parallel(&frame, &list, mode, executor(s->pool)));
+#endif
 		else
 			CHECK(vrx_frame_compile(&frame, &list, mode));
 #ifndef VRX_OWNERSHIP

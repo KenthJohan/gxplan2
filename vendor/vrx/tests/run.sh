@@ -34,6 +34,15 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
             "${sources[@]}" "${sdl[@]}" -o ../grouping
         ../grouping
     )
+    echo "Isolated compact recording"
+    bash tests/compact/build.sh "$build/runs" -O2
+    cc "${flags[@]}" -Isrc -I../work/tests -DVRX_TEST_COMPACT tests/equivalence/*.c ../work/tests/reference.c \
+        "${sources[@]}" "$build/runs/compact.o" "${sdl[@]}" -o "$build/compact"
+    env -u VRX_TEST_RUNS "$build/compact" > "$build/packets.log"
+    VRX_TEST_RUNS=1 "$build/compact" | tee "$build/runs.log"
+    # Both sides passed the independent oracle and bounds. Compare the
+    # actual order, cuts, counts, bytes and fault outcomes at fixed work.
+    cmp "$build/packets.log" "$build/runs.log"
     exit 0
 fi
 sources+=(tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)

@@ -682,3 +682,75 @@ for p in pairs self; do
 done
 python3 -B benchmarks/external/grouping_review.py | cmp - <(gzip -dc "$d/checks/recomputed.log.gz")
 ```
+
+## Isolated compact recording
+
+[14.1 results and boundaries](../../docs/benchmarks/compact-recording.md) ·
+[Command checks](../../docs/work-equivalence.md#isolated-compact-recording)
+
+Use the [pinned dependencies](#reproduction), GNU binutils, `patch`,
+`glslangValidator` and `spirv-val`. Run from the repository root in Bash.
+The ordinary comparison requires the archived `cc82332` release hashes
+and unchanged renderer sources. The original run reused the verified
+`old` directory. To reconstruct the ID control from `4a9059d`, use the
+same shader and harness with the ordinary renderer sources. The script
+below substitutes only the step that normally builds the 9B.2 variant.
+
+```sh
+set -eo pipefail
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
+o=$(mktemp -d)
+old=$o/old
+mkdir "$o/base"
+git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/base"
+(cd "$o/base" && bash benchmarks/external/build.sh "$old" --vulkan --controls)
+(cd "$old" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
+mkdir "$o/start"
+git archive 4a9059d vendor benchmarks support | tar -xf - -C "$o/start"
+(
+    cd "$o/start"
+    sed '/^bash vendor\/vrx\/tests\/grouping\/variant.sh/c\mkdir "$out/tree/vendor/vrx"; cp -R vendor/vrx/src "$out/tree/vendor/vrx/"; cp vendor/vrx/tests/grouping/early.h "$out/tree/vendor/vrx/src/"' benchmarks/external/grouping.sh >"$o/pre.sh"
+    bash "$o/pre.sh" "$o/pre" "$old"
+)
+taskset -c 0-7 python3 -B benchmarks/external/compact.py before "$o/controls" "$old" "$o/pre"
+```
+
+Check ordinary execution first. The first pair must recover the original
+executable byte for byte. Each layout uses one set of ordinary objects.
+Only the linked arm adds the private front end. The second layout rotates
+the renderer objects and reverses link order. Keep the uninstrumented
+comparisons ahead of the additional stage reporting. The two self arms
+run the exact same base binary. The two active producers run inside one
+separate executable with logical IDs observable in the shader.
+
+```sh
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/run.sh --vulkan-commands
+bash benchmarks/external/compact.sh "$o/pair" "$old"
+for probe in gate stages; do
+    for layout in normal rotated; do
+        d=$probe-$layout
+        taskset -c 0-7 python3 -B benchmarks/external/compact.py "$probe" "$o/$d" "$o/pair/$d"/{base,linked}
+    done
+done
+bash benchmarks/external/grouping.sh "$o/id" "$old" --isolated
+cmp "$o"/{pair,id}/run/compact.o
+taskset -c 0-7 python3 -B benchmarks/external/compact.py active "$o/active" "$o/id"
+python3 -B benchmarks/external/compact_summary.py "$o"
+```
+
+To check the archived samples without a device, replay all labels, probes,
+orders, frame checks and summaries, then compare the paired report.
+
+```sh
+set -eo pipefail
+d=docs/data/vrx-compact
+python3 -B benchmarks/external/compact.py before "$d/controls"
+for probe in gate stages; do
+    for layout in normal rotated; do
+        python3 -B benchmarks/external/compact.py "$probe" "$d/$probe-$layout"
+    done
+done
+python3 -B benchmarks/external/compact.py active "$d/active"
+python3 -B benchmarks/external/compact_summary.py "$d" | cmp - <(gzip -dc "$d/checks/analysis.log.gz")
+```

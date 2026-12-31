@@ -1,12 +1,12 @@
 # VRX engineering findings
 
-Evidence through **13.2 [Vulkan command recording](work-equivalence.md#vulkan-command-recording)**,
+Evidence through **14.1 [Isolated compact recording](benchmarks/compact-recording.md)**,
 reviewed 2026-12-31. Four RTX cost comparisons remain open in
 **10.4 [Measure end-to-end costs](benchmarks/generated-costs.md)**.
 Four mandatory margins remain open in
 **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
 after the [private display control](benchmarks/admission.md#private-display-control).
-Earlier coverage includes
+Earlier coverage includes **13.2 [Vulkan command recording](work-equivalence.md#vulkan-command-recording)**,
 **9A.2 [Fix the rendering strategy](benchmarks/strategy.md)** and **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
 ([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
 and [Graph contraction and incremental updates](benchmarks/contraction.md)),
@@ -311,16 +311,20 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   Four-worker asteroid packing took 44–50 µs in bulk versus 4.85–5.30 ms
   per-entity at equal physical copies. Keep [thread placement and grid preparation](benchmarks/flecs.md#isolating-the-6g6-regressions)
   fixed when isolating extraction.
-- [Share repeated draw state](benchmarks/grouping.md#same-order-same-draws) when order permits.
-  Across 10k hashed inputs, 256 calls and identical shader IDs, compact T1
-  fell from 800,000 to 143,144 B. Explicit Vulkan on RTX rose from 2,384
-  to 4,384 host FPS including preparation. Use consecutive groups on
-  sorted inputs. Ordinary packets won on unique geometry and strict UI.
-  The [staged comparison](benchmarks/grouping-review.md#recording-at-fixed-order-and-calls)
-  also changes the rank used for sorting. Isolate the producer before
-  adoption. [Disabled compilation](benchmarks/grouping-review.md#disabled-regression)
-  slowed across all 24 ordinary plan pairs, with host losses in 22.
-  The asteroid validation spike did not repeat reliably.
+- [Share consecutive draw state](benchmarks/compact-recording.md#fixed-physical-work)
+  only where a producer knows compatibility. Keep each selection and logical
+  ID. Holding member order, rank and 256 calls fixed on 10k hashed inputs
+  gave 35 µs of Vulkan recording with shared headers, 248 µs with private
+  singletons and 138 µs with ordinary packets. T1 fell from 800,000 to 143,144 B.
+  Even after four-worker merge, preparation through compile fell on sorted
+  materials and asteroids. Instance generation cost more. Inline asteroid
+  submission validation rose 14–19% and reversed on four workers. Keep
+  ordinary packets for unique geometry and strict UI.
+  [Optional members in ordinary loops](benchmarks/grouping-review.md#disabled-regression)
+  slowed all 24 plan pairs. [Linking separate code](benchmarks/compact-recording.md#ordinary-paths-against-cc82332)
+  cost 37,888 B of text and lost 8/24 on compilation, with no consistent
+  penalty across layouts. This tests an unused implementation. Require
+  the same controls on any integrated entry point.
   [Matrix bins](benchmarks/external.md#grouping-before-recording)
   require permission to renumber. They can lose to existing runs on clustered asteroids. [Retaining simple keys](benchmarks/elements.md#holding-the-plan-fixed)
   cost 646 kB and 5.4% completed FPS in binned 10k materials on both

@@ -1,11 +1,21 @@
 /* Private producer for one work item, one typed array, one phase and no
  * effects. General interval and worker laws are tested in tests/grouping. */
 #include "scene.h"
+#ifndef VRX_BENCH_ISOLATED
 #include "early.h"
+#endif
 #include "compiler/plan.h"
+#include "recording/graph.h"
+#include "vrx_t2.h"
 #include "grouping_vert.h"
 const size_t grouping_size = sizeof grouping_vert;
 
+static bool same(Binding a, Binding b)
+{
+	return a.mesh == b.mesh && a.material == b.material;
+}
+
+#ifndef VRX_BENCH_ISOLATED
 static unsigned keys(const SceneInput *s)
 {
 	if (s->method == MESH_ORDER)
@@ -66,11 +76,6 @@ static void distribute(const SceneInput *s, EarlyMember *members, Observation *o
 	o->scatter = SDL_GetTicksNS() - start;
 }
 
-static bool same(Binding a, Binding b)
-{
-	return a.mesh == b.mesh && a.material == b.material;
-}
-
 void grouping_record(const SceneInput *s, vrx_encoder_t e, const vrx_buffer_slice_t *geometry, vrx_gring_slice_t matrices, Observation *o)
 {
 	EarlyMember *members = s->members;
@@ -111,6 +116,8 @@ void grouping_record(const SceneInput *s, vrx_encoder_t e, const vrx_buffer_slic
 	}
 }
 
+#endif
+
 /* Count the changing arrays and fixed packet arena, not allocator overhead
  * or process memory. Measure RSS and GPU allocations independently. */
 void grouping_measure(const SceneInput *s, const vrx_frame_t *frame, const vrx_t2cmd_list_t *list, Observation *o)
@@ -128,9 +135,15 @@ void grouping_measure(const SceneInput *s, const vrx_frame_t *frame, const vrx_t
 	REQUIRE(list->stats.useful_bytes == list->stats.transferred_bytes);
 	o->packets    = list->stats.input_draws;
 	o->selections = p->selection_count;
+#ifdef VRX_BENCH_ISOLATED
+	o->scratch  = s->scratch;
+	o->allocate = list->stats.allocate_ns;
+	o->copy     = list->stats.copy_ns;
+#else
 	if (s->members)
 		o->scratch = s->count * sizeof(EarlyMember) + keys(s) * 2 * sizeof(unsigned);
-	o->retained = o->scratch + r->limits.payload_bytes + r->limits.draws * sizeof(vrx_packet_t) +
+#endif
+	o->retained = o->scratch + r->limits.workers * (r->limits.payload_bytes + r->limits.draws * sizeof(vrx_packet_t)) +
 	              vrx_graph_capacity(r) + list->capacity + w->schedule.capacity * 2 * sizeof(vrx_entry_t) +
 	              w->schedule.graph_capacity * (sizeof(vrx_pass_t) + sizeof(vrx_phase_desc_t)) +
 	              r->phase_capacity * sizeof(*r->phases) + w->schedule.phase_capacity * sizeof(*w->schedule.offsets) +

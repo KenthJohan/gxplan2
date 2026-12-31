@@ -53,11 +53,15 @@ typedef struct {
 		COMPACT,
 		MESH_ORDER,
 		RUNS,
-		BINS } method;
+		BINS,
+		SINGLE_HEADERS } method;
 	enum { HASH,
 		SORTED,
 		BLOCKS,
 		ABA } order;
+#ifdef VRX_BENCH_ISOLATED
+	size_t scratch;
+#endif
 	unsigned  materials, cap;
 	void     *members;
 	unsigned *counts, *cursor;
@@ -102,6 +106,9 @@ typedef struct {
 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;
 #ifdef VRX_BENCH_GROUPING
+#ifdef VRX_BENCH_ISOLATED
+	uint64_t allocate, copy;
+#endif
 	uint64_t counting, scatter, packet_check, retained, scratch;
 	uint64_t resolve, gather, partition, sort, batch_ns;
 	unsigned packets, selections, verified, rejects, requests;
@@ -148,10 +155,14 @@ unsigned element_audit(const SceneInput *s, const vrx_t2cmd_list_t *list);
 #ifdef VRX_BENCH_GROUPING
 extern const uint32_t grouping_vert[];
 extern const size_t   grouping_size;
-static inline bool    logical(const SceneInput *s) { return s->resident && s->method < RUNS; }
+static inline bool    logical(const SceneInput *s) { return s->resident && (s->method < RUNS || s->method == SINGLE_HEADERS); }
 void                  grouping_init(SceneInput *s, const char *args);
-void                  grouping_record(const SceneInput *s, vrx_encoder_t e, const vrx_buffer_slice_t *geometry, vrx_gring_slice_t matrices, Observation *o);
-void                  grouping_measure(const SceneInput *s, const vrx_frame_t *frame, const vrx_t2cmd_list_t *list, Observation *o);
-void                 *grouping_audit(const SceneInput *s, const vrx_backend_t *backend, const vrx_t2cmd_list_t *list, const vrx_buffer_slice_t *geometry, Observation *o, unsigned *offset);
-void                  grouping_download(void *storage, unsigned offset, const void *expected, unsigned bytes);
+#ifdef VRX_BENCH_ISOLATED
+void compact_record(const SceneInput *s, vrx_frame_t *frame, const vrx_buffer_slice_t *geometry, vrx_gring_slice_t matrices, Observation *o);
+#else
+void grouping_record(const SceneInput *s, vrx_encoder_t e, const vrx_buffer_slice_t *geometry, vrx_gring_slice_t matrices, Observation *o);
+#endif
+void  grouping_measure(const SceneInput *s, const vrx_frame_t *frame, const vrx_t2cmd_list_t *list, Observation *o);
+void *grouping_audit(const SceneInput *s, const vrx_backend_t *backend, const vrx_t2cmd_list_t *list, const vrx_buffer_slice_t *geometry, Observation *o, unsigned *offset);
+void  grouping_download(void *storage, unsigned offset, const void *expected, unsigned bytes);
 #endif

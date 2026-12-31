@@ -13,7 +13,7 @@ from integrated import (APIS, NATIVE, SCENES, VRX_PATHS, Result, Trial, check_bi
 from native import BINNED, MATCHED, RESIDENT, ROCKS, UNIQUE, VRX, breakdown, readbacks
 from samples import N, TOTAL, WARM, numbers, pair_frames, require
 
-METHODS = ("ordinary", "staged", "linear", "compact", "mesh", "runs", "bins")
+METHODS = ("ordinary", "staged", "linear", "compact", "mesh", "runs", "bins", "singleton")
 ORDERS = ("hash", "sorted", "blocks", "aba")
 MATERIALS, UI = 2, 4
 
@@ -40,6 +40,9 @@ class Case(NamedTuple):
         if self.source.order == "aba":
             return 6667 if self.method == "mesh" and self.source.cap == 2 else 10000
         if self.source.scene == MATERIALS:
+            if self.source.cap:
+                require(self.source.materials == 1, "split control must have a single run")
+                return (self.trial.inputs + self.source.cap - 1) // self.source.cap
             return self.source.materials
         return self.trial.draws(frame)
 
@@ -139,8 +142,8 @@ class Check:
                 require(f["packets"] == c.inputs and f["t1_B"] == 80 * c.inputs, label)
             if method in ("runs", "bins"):
                 require(f["t1_B"] == 80 * f["packets"], label)
-            if method in ("compact", "linear", "mesh"):
-                if self.singletons:
+            if method in ("compact", "linear", "mesh", "singleton"):
+                if self.singletons or method == "singleton":
                     require(f["packets"] == c.inputs and f["t1_B"] == 104 * c.inputs, label)
                 elif method == "mesh":
                     require(f["packets"] == 6667 and f["t1_B"] == 720032, label)
@@ -152,7 +155,7 @@ class Check:
             if audit:
                 require(placement(device, c, breakdown(f)) == "matched", label)
                 if s.cap and not ref:
-                    binds = 6667 if method == "mesh" else c.inputs
+                    binds = (6667 if method == "mesh" else c.inputs) if s.order == "aba" else 1
                     sets = f["draws"] + 2 if c.api == NATIVE else 4 * f["draws"]
                     require(f["vk_pipeline"] == 1 and f["vk_sets"] == sets and
                             f["vk_vertex"] == f["vk_index"] == binds, label)
