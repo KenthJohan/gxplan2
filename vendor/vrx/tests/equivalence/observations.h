@@ -32,6 +32,12 @@ typedef struct {
 	int                 exit_version;
 } Device;
 
+/* P and Q live in the same word. */
+enum { SEED = 1, P, Q, LEFT, RIGHT, UNUSED };
+typedef struct {
+	vrx_buffer_handle_t seed, shared, left, right, unused;
+} Buffers;
+
 typedef struct {
 	unsigned draws, instances, pushes;
 	unsigned pipeline_binds, material_binds, vertex_binds, index_binds, payload_binds, table_binds;
@@ -46,9 +52,35 @@ typedef struct {
 	Counts   counts;
 } Expansion;
 
+typedef enum {
+	UI,
+	UNORDERED_ABA,
+	MATERIALS,
+	TIES,
+	OWNERS,
+	SPLIT,
+	FIXED,
+	EFFECTS,
+	BOUNDARY,
+	MOVING_CUT,
+	INNER_JOIN,
+	OVERWRITE,
+	EQUAL_WRITE,
+	EARLY,
+	TOO_LARGE,
+	DUPLICATE,
+	INTERIOR,
+	MIXED_EFFECT,
+	REPEATED,
+	MEMBER_SPLIT,
+	GAPS,
+	WRITERS
+} Scenario;
+
 /* Compiler inputs that are outside the work model. A private T1 header
  * can carry several logical sequence IDs. Copies have no draw packet. */
 typedef struct {
+	Scenario           scenario;
 	vrx_compile_mode_t mode;
 	unsigned           declared_groups, copy_size;
 	unsigned           packet[REF_OPS + 1];
@@ -126,3 +158,9 @@ typedef enum {
 void exercise(const DrawResult *result, Mutation change);
 void test_compiler(void);
 void test_graph(void);
+
+#ifdef VRX_TEST_VULKAN
+void check_vulkan_draws(vrx_backend_t *, const vrx_t2cmd_list_t *, Device, const RefAnswers *, const Profile *);
+void check_vulkan_copies(vrx_backend_t *, const vrx_t2cmd_list_t *, Buffers, const RefAnswers *, const Profile *);
+void test_vulkan_runs(void);
+#endif

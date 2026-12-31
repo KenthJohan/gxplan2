@@ -10,17 +10,17 @@
 
 ## Where to start
 
-**Next — [13.2 Vulkan command recording](#vulkan-command-recording).**
-[Compiler command counts](TODO-DONE.md#131-compiler-command-counts) are
-verified through T2. Check native calls for those draws and copies and
-for a separate indexed indirect run. Keep grouped indirect
+**Next — [Compact recording](#compact-recording).**
+Isolate known consecutive runs at fixed physical work. Use the
+[verified command tests](TODO-DONE.md#13-deterministic-command-tests)
+to check each selection, logical ID and split. Keep grouped indirect
 draws while the [four RTX comparisons](docs/benchmarks/generated-costs.md#open-comparisons)
 remain open.
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Deterministic command tests](#deterministic-command-tests) | Use the verified compiler fixtures to check native Vulkan recording without FPS thresholds. |
-| 2 | [Renderer performance priorities](#renderer-performance-priorities) | Isolate [compact recording](#compact-recording), then improve [draw validation and packet traversal](#draw-validation-and-packet-traversal). |
+| 1 | [Compact recording](#compact-recording) | Isolate recording savings and recover ordinary paths before adoption. |
+| 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Isolate validation costs while preserving every rejection check. |
 | Deferred | [GPU-generated commands](#gpu-generated-commands) | No repeatable gain at equal work. Revisit only with a specific change to resolve the open cases. |
 | Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
 | Deferred | [Dynamic work expansion](#dynamic-work-expansion) | Requires compatible hardware and tools. |
@@ -31,6 +31,16 @@ the [Radeon image discrepancy](#radeon-image-discrepancy) remain independent.
 
 Request work by name. Use the [ID lookup](#milestone-id-lookup) for older reports.
 When evidence challenges this plan, [propose a revision](AGENTS.md#roadmap-critique).
+
+<a name="deterministic-command-tests"></a>
+<a name="compiler-command-counts"></a>
+<a name="vulkan-command-recording"></a>
+
+**Verified — [13 Deterministic command tests](TODO-DONE.md#13-deterministic-command-tests).**
+[Compiler command counts](TODO-DONE.md#131-compiler-command-counts) and
+[Vulkan command recording](TODO-DONE.md#132-vulkan-command-recording)
+check legality and command bounds separately. The [test guide](vendor/vrx/README.md#tests)
+distinguishes GPU-free recording from real-device execution.
 
 <a name="work-compiler"></a>
 <a name="work-model"></a>
@@ -218,9 +228,8 @@ The 10.2 controls reproduced byte for byte. No cost or adoption result.
   - **Stop after those pairs.** Report a gain or loss only if it repeats beyond
     unchanged variation in both orders. Record unsupported cases separately.
     If results conflict, fall within variation or lack valid controls, leave
-    the affected comparison open with its evidence. Keep grouped execution
-    and move on to [deterministic command tests](#deterministic-command-tests). Resume only
-    when a specific change to the workload or measurement can resolve it.
+    the affected comparison open with its evidence. Keep grouped execution.
+    Resume only when a specific change to the workload or measurement can resolve it.
   - **10.4 deferred, 2026-12-31.** The [verified cases](TODO-DONE.md#104-measure-end-to-end-costs)
     showed 44 losses and no gains. The [four open RTX cases](docs/benchmarks/generated-costs.md#open-comparisons)
     are fixed 5 high and fixed 7 low with constant state, counted 7 low
@@ -261,43 +270,6 @@ retirement and strict order outside unordered nodes.
 **Done when** repeated equivalent runs in both orders justify adoption or deferral against the best same-device
 compute and indirect baseline. Require completed-frame gains at acceptable tail and backing costs for adoption.
 Keep compute and indirect execution. Record unsupported cases and leave unmeasured comparisons open.
-
-## Deterministic command tests
-
-Protect known optimizations in [VRX tests](vendor/vrx/tests/) on a fixed
-workload and device profile. First check every required observation, then
-check how much work the implementation emitted. Equivalent legal sequences
-may satisfy the same bounds. Keep timing and benchmark code out of the tests.
-
-<a name="compiler-command-counts"></a>
-
-**Verified — [13.1 Compiler command counts](TODO-DONE.md#131-compiler-command-counts).**
-The [GPU-free comparison](docs/work-equivalence.md#compiler-command-counts)
-checks legal observations, T2 bounds and compiler counters separately.
-
-<a name="vulkan-command-recording"></a>
-
-- [ ] **Vulkan command recording.** Feed validated direct draws and copies
-  from [13.1](docs/work-equivalence.md#compiler-command-counts)
-  through [native replay](vendor/vrx/src/backend/vulkan/replay.c) with
-  test doubles recording the actual Vulkan calls. Use stable resource names
-  and relative offsets. Derive expectations from the fixture and enabled
-  features independently of replay. Check pass boundaries, effective bindings,
-  draw arguments, copy ranges and required synchronization before reads and
-  overwrites. Detect a redundant bind, a wrong offset and a missing dependency.
-  - Add a separate validated [compatible indexed run](vendor/vrx/README.md#compatible-indexed-runs)
-    with three command slots. See the [visibility plan](vendor/vrx/tests/support/visibility.h)
-    for the prefix declaration. All three modes emit one T2 run. Require
-    three individual Vulkan calls, one fixed call or one counted call
-    according to the selected mode. Verify argument offsets, count address,
-    capacity and stride. Keep device-written counts and pixels in the
-    [untimed execution tests](vendor/vrx/tests/support/visibility_images.h).
-
-**Done when** both checks run reproducibly without a GPU, display or timing
-threshold, detect the injected faults and accept equivalent legal orders
-within the bounds. Document the commands and coverage in the [test guide](vendor/vrx/README.md#tests).
-Keep the portable build independent of Vulkan headers. The recorder covers
-API calls only. Retain the real-device image, buffer and retirement checks.
 
 ## Independent follow-ups
 
@@ -721,9 +693,9 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
-| 13 | [Deterministic command tests](#deterministic-command-tests) |
+| 13 | [Deterministic command tests](TODO-DONE.md#13-deterministic-command-tests) |
 | 13.1 | [Compiler command counts](TODO-DONE.md#131-compiler-command-counts) |
-| 13.2 | [Vulkan command recording](#vulkan-command-recording) |
+| 13.2 | [Vulkan command recording](TODO-DONE.md#132-vulkan-command-recording) |
 | 12 | [Work compiler](TODO-DONE.md#12-work-compiler) |
 | 12.1 | [Work model](TODO-DONE.md#121-work-model) |
 | 12.2 | [Reference execution](TODO-DONE.md#122-reference-execution) |

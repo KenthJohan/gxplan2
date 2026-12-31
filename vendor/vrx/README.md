@@ -1658,7 +1658,8 @@ copy cut, sorted dependency reasons and rejection diagnostics.
 Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root
 for the [compiler command counts](../../docs/work-equivalence.md#compiler-command-counts).
 It uses the SDL test device without a GPU, display, Vulkan headers or timing
-thresholds. Only this target links the C11 oracle from `vendor/work/tests`.
+thresholds. It shares the C11 oracle from `vendor/work/tests` with the
+native command recording target.
 It exercises explicit frames, fresh graphs and plans reused across worker
 layouts and both modes. Structural failures at plan setup count once.
 
@@ -1670,6 +1671,23 @@ each input separate subject to capacity. At capacity two the only allowed
 optimized excess is one draw for the production unordered A B A case
 when the two A draws remain separated. A legal two-draw order passes.
 The private grouping build also checks individual calls per input header.
+
+Run `bash vendor/vrx/tests/run.sh --vulkan-commands` for
+[Vulkan command recording](../../docs/work-equivalence.md#vulkan-command-recording).
+This separate target uses SDL3 and Vulkan headers. Both compiler builds
+run the same direct draw and copy cases as `--equivalence`, including
+fresh graphs, reused plans and empty schedules. It links the production
+validator, Vulkan replay, descriptor and compute code to test doubles
+without a Vulkan loader, driver, GPU, display or timing threshold.
+The [observer](tests/vulkan_commands/observe.c) checks pass boundaries,
+effective bindings, draw arguments, copy ranges and [dependencies](tests/vulkan_commands/dependencies.c)
+against the original inputs and enabled capabilities before checking
+command bounds. A redundant bind can preserve the draw. A missing
+dependency can leave every argument unchanged.
+The three-slot [indexed run](#compatible-indexed-runs) requires three
+individual calls, one fixed call or one counted call. Recording ends
+before queue submission. The real-device tests below cover execution,
+generated contents, images and retirement.
 
 Run `bash vendor/vrx/tests/run.sh --models` for the CPU-only
 [contiguity and view edit checks](../../docs/work-equivalence.md#contiguity-and-view-edits).

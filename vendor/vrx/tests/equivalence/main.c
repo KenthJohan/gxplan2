@@ -112,5 +112,8 @@ int main(void)
 	printf("%u legal streams (%u known unordered A B A, %u reference above minimum), "
 	       "%u expected rejections, %u correctness faults and %u count faults detected\n",
 	accepted, known, individual, rejected, faults, count_faults);
+#ifdef VRX_TEST_VULKAN
+	test_vulkan_runs();
+#endif
 	return 0;
 }

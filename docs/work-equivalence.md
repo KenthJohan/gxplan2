@@ -2,10 +2,11 @@
 
 This comparison applies the [work model](work-model.md) at the boundary between
 recording and replay. It asks which commands a backend may receive for **one**
-invocation. It uses direct indexed draws with logical IDs, frame payloads,
-one color target and scheduled buffer copies. The observed draw stream is
-the input to rasterization. No pixel, timing or GPU synchronization claim
-follows from this test.
+invocation. The compiler tests use direct indexed draws with logical IDs,
+frame payloads, one color target and scheduled buffer copies.
+[Vulkan command recording](#vulkan-command-recording) also checks a
+compute-produced indexed run and the dependencies recorded for these
+fixtures. Neither target executes commands on a GPU.
 
 ## From rendering to work
 
@@ -375,6 +376,89 @@ Two headless runs produced byte-identical output with GCC 15.3 and SDL
 and leak sanitizers. Leak inspection required running the instrumented
 binaries outside the sandbox. These tests stop at T2. They establish no
 native call counts, GPU results or timing claims.
+
+## Vulkan command recording
+
+Run from the repository root with the [compiler test prerequisites](#batch-counts)
+and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
+the production compiler and the disposable private grouping build in turn.
+
+```sh
+bash vendor/vrx/tests/run.sh --vulkan-commands
+```
+
+For each successful [compiler fixture](#compiler-command-counts), the
+[test device](../vendor/vrx/tests/vulkan_commands/device.c) provides
+slot zero, mapped staging and uniform memory, and named buffers. The
+[shared validator](../vendor/vrx/src/backend/validate.c) checks the
+compiled list before descriptor preparation and [native replay](../vendor/vrx/src/backend/vulkan/replay.c).
+[Vulkan doubles](../vendor/vrx/tests/vulkan_commands/calls.c) capture
+the calls, including descriptor writes and dynamic offsets. Buffer names
+and byte offsets identify operands independently of registry handles.
+
+1. The [observer](../vendor/vrx/tests/vulkan_commands/observe.c) tries the
+   feasible orders from the **original inputs**. It checks clear and store
+   boundaries, offscreen transitions, viewport and scissor, effective
+   pipeline, geometry and descriptors, indexed arguments and the uploaded
+   IDs at the bound base. It checks both ends of each transfer, including
+   equal-valued overwrites. Each physical draw must respect the matching
+   order's legal cuts. Reference calls must stay within one input packet.
+2. With the accesses fixed, check [overlapping ranges](../vendor/vrx/tests/vulkan_commands/dependencies.c).
+   A covering barrier must occur between producer and consumer. A previous
+   write requires the applicable stage and memory scopes for a read or
+   replacement. An earlier reader needs an execution dependency before
+   replacement. Check transfer, compute, indirect fetch and vertex shader
+   accesses separately. Counting barriers cannot prove these dependencies.
+3. Only a legal recording is eligible for the [command bounds](#compiler-command-counts).
+   Two storage bindings use one graphics descriptor set. A dynamic uniform
+   supplies the base. These sampler-free materials need no Vulkan bind.
+   The observer accepts reordered independent binds, either order of the
+   two independent owners and both 2+1 and 1+2 cuts of three matching draws.
+
+The separate [prefix plan](../vendor/vrx/tests/vulkan_commands/fixtures.c)
+has four candidates and three command slots. One dispatch writes the
+argument buffer, overflow flags and guarded records. The test checks its
+bound ranges and the dependencies for subsequent fetches. Every supported
+case emits **one T2 run**, including on devices whose maximum exceeds three.
+Offsets below are bytes relative to the argument buffer. The stride is 20 B.
+
+| Requested mode | Vulkan calls | Argument offsets | Count address | Capacity per call |
+|---|---|---|---|---|
+| Individual | 3 × `vkCmdDrawIndexedIndirect` | 40, 60, 80 | — | 1 |
+| Fixed | 1 × `vkCmdDrawIndexedIndirect` | 40 | — | 3 |
+| Counted | 1 × `vkCmdDrawIndexedIndirectCount` | 40 | 32 in the same buffer | 3 |
+
+Both compile modes use four profiles. One lacks first-instance support.
+The others enable it with widths 1, 3 and 8, with device counts enabled
+only at width 8. Per build, 12 supported runs passed and 12 unsupported
+requests failed validation before replay.
+
+**Verified 2026-12-31** on `work-model` starting at `4ed00d0`.
+The [fault controls](../vendor/vrx/tests/vulkan_commands/checks.c) change
+copies of the native recording. The last three columns count detected
+faults across the compiler fixtures and the separate runs.
+
+| Build | Compiler streams replayed | Wrong arguments or bindings | Missing dependencies | Redundant binds failing only efficiency |
+|---|---:|---:|---:|---:|
+| Production | 312 | 661 | 456 | 18 |
+| Private grouping | 402 | 841 | 546 | 18 |
+
+Each build accepted 18 swapped owner orders and 18 alternate cuts.
+Nine changes crossing a reference packet boundary failed at the same
+draw count. Removing dependencies after a patch or dispatch failed even
+with all preceding barriers intact. Changing just the count address to
+the adjacent record count failed with the correct argument address.
+
+Two headless runs of each target matched byte for byte with GCC 15.3,
+SDL 3.5 and Vulkan 1.4.357 headers on x86-64 Linux. The compiler output
+also matched across devices. The portable and equivalence builds passed
+with Vulkan headers blocked. The native recordings matched under address
+and undefined behavior sanitizers with leak detection disabled.
+Coverage is limited to these single-queue calls, global buffer
+dependencies and one offscreen target. The doubles stop before submission.
+Keep [device execution tests](../vendor/vrx/README.md#tests) for shader
+outputs, generated counts, images, execution hazards and retirement.
+No timings or renderer changes.
 
 ## Contiguity and view edits
 

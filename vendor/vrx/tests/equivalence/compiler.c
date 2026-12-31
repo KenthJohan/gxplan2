@@ -11,30 +11,6 @@ typedef struct {
 	unsigned header; /* Private fixtures only. Zero starts a packet named by sequence. */
 } Draw;
 
-typedef enum {
-	UI,
-	UNORDERED_ABA,
-	MATERIALS,
-	TIES,
-	OWNERS,
-	SPLIT,
-	FIXED,
-	EFFECTS,
-	BOUNDARY,
-	MOVING_CUT,
-	INNER_JOIN,
-	OVERWRITE,
-	EQUAL_WRITE,
-	EARLY,
-	TOO_LARGE,
-	DUPLICATE,
-	INTERIOR,
-	MIXED_EFFECT,
-	REPEATED,
-	MEMBER_SPLIT,
-	GAPS
-} Scenario;
-
 typedef struct {
 	const char       *name;
 	vrx_phase_order_t order;
@@ -468,7 +444,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	CHECK(vrx_backend_begin(&b));
 	Device  device  = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
 	  b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
-	Profile profile = {.mode = mode, .copy_size = STRIDE};
+	Profile profile = {.scenario = c->scenario, .mode = mode, .copy_size = STRIDE};
 #ifndef VRX_TEST_GROUPING
 	profile.unordered_aba = c->scenario == UNORDERED_ABA;
 #endif
@@ -520,6 +496,9 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		Expansion actual;
 		decode(&list, device, &actual);
 		report(answers, &profile, &actual, &list);
+#ifdef VRX_TEST_VULKAN
+		check_vulkan_draws(&b, &list, device, answers, &profile);
+#endif
 #ifdef VRX_TEST_GROUPING
 		compact_check(c, path, &b, &list, &frame);
 #endif

@@ -6,12 +6,6 @@
 #include "plan_inputs.h"
 #include "../../src/recording/graph.h"
 
-enum { SEED = 1,
-	P,
-	Q,
-	LEFT,
-	RIGHT,
-	UNUSED };
 enum { SAVE_Q = 1,
 	PUT_Q,
 	SAVE_P,
@@ -74,10 +68,6 @@ static void enumerate(const Writers *w, RefAnswers *answers)
 
 /* The device exposes five physical buffers. Neither the order nor the
  * writer of the shared word can be deduced from its final contents. */
-typedef struct {
-	vrx_buffer_handle_t seed, shared, left, right, unused;
-} Buffers;
-
 typedef struct {
 	RefCell shared, left, right, unused;
 } Memory;
@@ -272,7 +262,7 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 		v == SEED ? VRX_IMPORTED_INITIALIZED : VRX_PRODUCED));
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = vrx_frame_compile(&frame, &list, mode);
-	Profile          profile  = {.mode = mode, .declared_groups = sizeof(copies) / sizeof(*copies), .copy_size = copies[0].read.size};
+	Profile          profile  = {.scenario = WRITERS, .mode = mode, .declared_groups = sizeof(copies) / sizeof(*copies), .copy_size = copies[0].read.size};
 	CHECK(compiled == !w->reject);
 	if (!compiled)
 		CHECK(!list.head && strstr(vrx_logical_error(), w->reject));
@@ -302,6 +292,10 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 		vrx_graph_free(graph);
 		vrx_logical_free(logical);
 	}
+#ifdef VRX_TEST_VULKAN
+	if (compiled)
+		check_vulkan_copies(&b, &list, buffers, answers, &profile);
+#endif
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_cancel(&b));

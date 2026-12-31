@@ -4,13 +4,56 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 13 Deterministic command tests
+
+Verified 2026-12-31 on `work-model` starting at `4ed00d0`.
+[Compiler command counts](#131-compiler-command-counts) ·
+[Vulkan command recording](#132-vulkan-command-recording) ·
+[Test guide](vendor/vrx/README.md#tests)
+
+Required reproducible compiler and native command checks on fixed inputs
+and capabilities, independent of GPU, display and timing. Both checks
+require legal observations before applying optimization bounds, accept
+equivalent orders and partitions and detect injected faults.
+Both headless targets matched byte for byte
+on repeat and agreed on compiler results. The portable and equivalence
+targets passed with Vulkan headers blocked. Real-device image, buffer
+and retirement checks remain separate and unchanged. Test-only closure
+under [verification by change](TODO.md#verification-by-change).
+No renderer changes or performance measurements.
+
+## 13.2 Vulkan command recording
+
+Verified 2026-12-31 on `work-model` starting at `4ed00d0`.
+[Results and limits](docs/work-equivalence.md#vulkan-command-recording) ·
+[Validated fixtures](vendor/vrx/tests/vulkan_commands/fixtures.c) ·
+[Vulkan calls](vendor/vrx/tests/vulkan_commands/calls.c) ·
+[Fault controls](vendor/vrx/tests/vulkan_commands/checks.c)
+
+Required native replay of validated 13.1 draws and copies. Compare
+named resources, relative offsets, pass boundaries, effective bindings,
+arguments, copy ranges and dependencies before reads and overwrites
+against the original inputs and enabled features. Require a separate
+three-slot indexed plan to emit one T2 run and three individual, one
+fixed or one counted Vulkan call with the correct arguments, count
+address, capacity and stride.
+
+Two headless `bash vendor/vrx/tests/run.sh --vulkan-commands` runs and
+the address and undefined behavior sanitizer builds matched. Production
+replayed 312 compiler fixtures and private grouping replayed 402.
+Each build accepted 12 indexed runs, rejected 12 unsupported requests
+before replay and detected 18 redundant binds only on efficiency.
+Incorrect offsets and missing dependencies failed correctness.
+Recording stops before submission. Generated words and pixels remain
+covered by the [execution tests](vendor/vrx/tests/support/visibility_images.h).
+
 ## 13.1 Compiler command counts
 
 Verified 2026-12-31 on `work-model` starting at `1c7a9af`.
 [Results and limits](docs/work-equivalence.md#compiler-command-counts) ·
 [Command bounds and counters](vendor/vrx/tests/equivalence/counts.c) ·
 [Fault controls](vendor/vrx/tests/equivalence/faults.c) ·
-[Open parent](TODO.md#deterministic-command-tests)
+[Parent](#13-deterministic-command-tests)
 
 Required independent legal orders, cuts and minima from the inputs and
 device profile. Decode shuffled explicit frames, fresh graphs and reused
@@ -28,7 +71,7 @@ nine legal draw splits that failed only the bound. At capacity two strict
 A B A required three draws. The only optimized excess occurred on nine
 production unordered A B A streams with three draws against a minimum of
 two. Private grouping reached two. No renderer changes, native replay,
-GPU execution or timings. [13.2](TODO.md#vulkan-command-recording) remains open.
+GPU execution or timings. [13.2](#132-vulkan-command-recording) covers native recording.
 
 ## 10.4 Measure end-to-end costs
 

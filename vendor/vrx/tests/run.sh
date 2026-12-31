@@ -12,10 +12,17 @@ if [[ ${1:-} == --models ]]; then
     "$build/views"
     exit 0
 fi
-if [[ ${1:-} == --equivalence ]]; then
+if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
+    if [[ $1 == --vulkan-commands ]]; then
+        read -ra headers <<<"$(pkg-config --cflags vulkan)"
+        flags+=(-DVRX_TEST_VULKAN "${headers[@]}")
+        sources+=(tests/vulkan_commands/*.c src/backend/vulkan/{replay,descriptors,compute}.c)
+    else
+        sources+=(tests/support/test_gpu.c src/backend/sdlgpu/*.c)
+    fi
     cc "${flags[@]}" -I../work/tests tests/equivalence/*.c ../work/tests/reference.c \
-        tests/support/test_gpu.c "${sources[@]}" src/backend/sdlgpu/*.c "${sdl[@]}" -o "$build/equivalence"
+        "${sources[@]}" "${sdl[@]}" -o "$build/equivalence"
     "$build/equivalence"
     echo "Early grouping experiment"
     bash tests/grouping/variant.sh "$build/group"
@@ -24,7 +31,7 @@ if [[ ${1:-} == --equivalence ]]; then
         cd "$build/group"
         cc "${flags[@]}" -I"$OLDPWD/include" -I"$OLDPWD/../work/include" -I"$OLDPWD/../work/tests" \
             -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "$OLDPWD/../work/tests/reference.c" \
-            tests/support/test_gpu.c "${sources[@]}" src/backend/sdlgpu/*.c "${sdl[@]}" -o ../grouping
+            "${sources[@]}" "${sdl[@]}" -o ../grouping
         ../grouping
     )
     exit 0
