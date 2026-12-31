@@ -1,0 +1,18 @@
+vkSignalSemaphore(): WRITE_AFTER_READ hazard detected. vkCmdPipelineBarrier (from VkCommandBuffer 0x5c483bafb8f0 submitted on the current VkQueue 0x5c483bac16a0) writes to VkImage 0x210000000021, which was previously read by vkCmdCopyImageToBuffer (from VkCommandBuffer 0x5c483bafb8f0 submitted on VkQueue 0x5c483bac16a0).
+The current synchronization defines the destination stage mask as VK_PIPELINE_STAGE_2_HOST_BIT, but layout transition does not synchronize with these stages.
+
+Hint:
+a) Image barrier layout transition:
+  Include VK_PIPELINE_STAGE_2_HOST_BIT in srcStageMask.
+
+b) Render pass begin layout transition:
+  Either specify an external subpass dependency (VK_SUBPASS_EXTERNAL) with srcStageMask that includes VK_PIPELINE_STAGE_2_HOST_BIT, or move the layout transition before the render pass by using a separate image barrier.
+
+c) Separate synchronization barrier before layout transition:
+  Use VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT in dstStageMask to include layout transitions.
+
+Hint: An execution dependency is sufficient to prevent this hazard.
+Hint: Ensure that srcStageMask includes VK_PIPELINE_STAGE_2_COPY_BIT. The source side of the barrier protects layout transition writes from previous accesses, and the destination side cannot introduce this specific hazard.
+vkSignalSemaphore(): WRITE_AFTER_WRITE hazard detected. vkCmdCopyImageToBuffer (from VkCommandBuffer 0x5c483bafb8f0 submitted on the current VkQueue 0x5c483bac16a0) writes to VkBuffer 0x1f000000001f, which was previously written by another vkCmdCopyImageToBuffer command (from VkCommandBuffer 0x5c483bafb8f0 submitted on VkQueue 0x5c483bac16a0).
+The current synchronization allows 0, but to prevent this hazard, it must allow VK_ACCESS_2_TRANSFER_WRITE_BIT accesses at VK_PIPELINE_STAGE_2_COPY_BIT.
+Unexpected completion or validation failure

@@ -25,6 +25,7 @@ typedef struct {
 	VkDeviceMemory  memory;
 	VkDeviceSize    size;
 	VkDeviceAddress address;
+	uint32_t        memory_type;
 	void           *mapped;
 } Buffer;
 typedef struct {

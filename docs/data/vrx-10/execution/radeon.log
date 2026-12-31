@@ -1,0 +1,173 @@
+validation=VK_LAYER_KHRONOS_validation headers=357 requested=1.3
+device=AMD Ryzen 7 7800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)
+vendor=0x1002 id=0x164e type=1 api=1.4.354 maxDrawIndirectCount=4294967295
+driver=radv Mesa 26.2.4-1ubuntu1
+VK_EXT_device_generated_commands=1 VK_KHR_maintenance5=1
+commands=0x3fff pipelineBinding=0x20 shaderBinding=0x20 inputModes=0x3
+tokens=128 offset=2047 stride=2048 sequences=1048576 pipelines=4096 shaders=4096 countToken=1 transformFeedback=1
+supported dgc=1 dynamicLayout=1 maintenance5=1 address=1 rendering=1 firstInstance=1 multiDraw=1 drawCount=1
+enabled dgc=1 dynamicLayout=0 maintenance5=1 address=1 rendering=1 firstInstance=1 multiDraw=1 drawCount=1 family=0
+entryPoints=ok
+drawParameters=1 timeline=1
+lastProduct=16777215 rejectedProduct=16777216 rejectedWrap=1
+plan select=0 explicit=0 groups=4 draws=3 stride=48 scratch=1024 alignment=256 types=0x52 vb=18446603340516229120 ib=18446603340516294656
+slot id=0 buffer=18446603336221523968 size=1279 type=1 address=18446603336221523968 bytes=1024 counter=18446603340516491264 stream=18446603340516556800 span=192 args=18446603340516622336 records=18446603340516687872
+slot id=1 buffer=18446603336221589504 size=1279 type=1 address=18446603336221589504 bytes=1024 counter=18446603340517081088 stream=18446603340517146624 span=192 args=18446603340517212160 records=18446603340517277696
+submit serial=1 slot=0 address=18446603336221523968 split=1
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+submit serial=2 slot=1 address=18446603336221589504 split=1
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+prepared serial=1 pending=1
+prepared serial=2 pending=2
+retire serial=1 peer=2 address=18446603336221523968
+submit serial=3 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=2 peer=3 address=18446603336221589504
+submit serial=4 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=3 peer=4 address=18446603336221523968
+submit serial=5 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=4 peer=5 address=18446603336221589504
+submit serial=6 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=5 peer=6 address=18446603336221523968
+submit serial=7 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=6 peer=7 address=18446603336221589504
+submit serial=8 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=7 peer=8 address=18446603336221523968
+submit serial=9 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=8 peer=9 address=18446603336221589504
+submit serial=10 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=9 peer=10 address=18446603336221523968
+submit serial=11 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=10 peer=11 address=18446603336221589504
+submit serial=12 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=11 peer=12 address=18446603336221523968
+submit serial=13 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=12 peer=13 address=18446603336221589504
+submit serial=14 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=13 peer=14 address=18446603336221523968
+retire serial=14 peer=0 address=18446603336221589504
+plan select=0 explicit=1 groups=4 draws=3 stride=48 scratch=1024 alignment=256 types=0x52 vb=18446603340516229120 ib=18446603340516294656
+slot id=0 buffer=18446603336221523968 size=1279 type=1 address=18446603336221523968 bytes=1024 counter=18446603340516491264 stream=18446603340516556800 span=192 args=18446603340516622336 records=18446603340516687872
+slot id=1 buffer=18446603336221589504 size=1279 type=1 address=18446603336221589504 bytes=1024 counter=18446603340517081088 stream=18446603340517146624 span=192 args=18446603340517212160 records=18446603340517277696
+submit serial=1 slot=0 address=18446603336221523968 split=1
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+submit serial=2 slot=1 address=18446603336221589504 split=1
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+prepared serial=1 pending=1
+prepared serial=2 pending=2
+retire serial=1 peer=2 address=18446603336221523968
+submit serial=3 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=2 peer=3 address=18446603336221589504
+submit serial=4 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=3 peer=4 address=18446603336221523968
+submit serial=5 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=4 peer=5 address=18446603336221589504
+submit serial=6 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=5 peer=6 address=18446603336221523968
+submit serial=7 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=6 peer=7 address=18446603336221589504
+submit serial=8 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=7 peer=8 address=18446603336221523968
+submit serial=9 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=8 peer=9 address=18446603336221589504
+submit serial=10 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=9 peer=10 address=18446603336221523968
+submit serial=11 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=10 peer=11 address=18446603336221589504
+submit serial=12 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=11 peer=12 address=18446603336221523968
+submit serial=13 slot=0 address=18446603336221523968 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=12 peer=13 address=18446603336221589504
+submit serial=14 slot=1 address=18446603336221589504 split=0
+barrier src=0x2180a before=0x41040 dst=0x21800 after=0x41040
+barrier src=0x800 before=0x40 dst=0x2000a after=0x20021
+barrier src=0x20000 before=0x40000 dst=0x2 after=0x1
+barrier src=0x1800 before=0x1040 dst=0x4000 after=0x2000
+retire serial=13 peer=14 address=18446603336221523968
+retire serial=14 peer=0 address=18446603336221589504
+validationErrors=0

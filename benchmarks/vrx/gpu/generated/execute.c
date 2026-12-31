@@ -32,15 +32,20 @@ static Buffer                               pixels[2];
 static PFN_vkCmdBindIndexBuffer2KHR         bind_index;
 static PFN_vkCmdExecuteGeneratedCommandsEXT execute;
 
-static VkPipeline kernel(const uint32_t *code, size_t bytes)
+static VkCommandBuffer cmd;
+
+static void begin(void)
 {
-	VkShaderModule              shader = module(code, bytes);
-	VkComputePipelineCreateInfo info   = {
-    TYPE(COMPUTE_PIPELINE_CREATE_INFO), .stage = {TYPE(PIPELINE_SHADER_STAGE_CREATE_INFO), .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = shader, .pName = "main"}, .layout = compute_layout};
-	VkPipeline result;
-	VK(vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, NULL, &result));
-	vkDestroyShaderModule(device, shader, NULL);
-	return result;
+	VK(vkResetCommandPool(device, pool, 0));
+	VK(vkBeginCommandBuffer(cmd, &(VkCommandBufferBeginInfo){TYPE(COMMAND_BUFFER_BEGIN_INFO), .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}));
+}
+
+static void finish(void)
+{
+	VK(vkEndCommandBuffer(cmd));
+	VK(vkQueueSubmit(queue, 1, &(VkSubmitInfo){TYPE(SUBMIT_INFO), .commandBufferCount = 1, .pCommandBuffers = &cmd}, VK_NULL_HANDLE));
+	VK(vkQueueWaitIdle(queue));
+	require(!errors, "Validation failed during submission");
 }
 
 static void setup(void)
@@ -59,10 +64,10 @@ static void setup(void)
 	VkPushConstantRange        range = {VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Parameters)};
 	VkPipelineLayoutCreateInfo info  = {TYPE(PIPELINE_LAYOUT_CREATE_INFO), .setLayoutCount = 3, .pSetLayouts = compute_sets, .pushConstantRangeCount = 1, .pPushConstantRanges = &range};
 	VK(vkCreatePipelineLayout(device, &info, NULL, &compute_layout));
-	compute[0] = kernel(classify, sizeof classify);
-	compute[1] = kernel(scatter, sizeof scatter);
-	compute[2] = kernel(groups, sizeof groups);
-	compute[3] = kernel(sequences, sizeof sequences);
+	compute[0] = kernel(compute_layout, classify, sizeof classify);
+	compute[1] = kernel(compute_layout, scatter, sizeof scatter);
+	compute[2] = kernel(compute_layout, groups, sizeof groups);
+	compute[3] = kernel(compute_layout, sequences, sizeof sequences);
 
 	for (unsigned i = 0; i < 2; ++i)
 		pixels[i] = host(4 * SIDE * SIDE, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -70,9 +75,9 @@ static void setup(void)
 	red    = image(1, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
 	VK(vkCreateSampler(device, &(VkSamplerCreateInfo){TYPE(SAMPLER_CREATE_INFO)}, NULL, &sampler));
 	begin();
-	transition(red, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+	transition(cmd, red, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 	vkCmdClearColorImage(cmd, red.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &(VkClearColorValue){.float32 = {1, 0, 0, 1}}, 1, &color);
-	transition(red, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+	transition(cmd, red, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 	finish();
 }
 
@@ -196,30 +201,20 @@ static Plan plan(Scene s, uint32_t state)
 	Plan     p = {.state = state, .group_size = n, .groups = (CANDIDATES + n - 1) / n, .max_draws = n / s.width};
 	require(p.max_draws <= max_draws, "Ordinary indirect call exceeds maxDrawIndirectCount");
 	p.commands = command_layout(state & PIPELINE, state & GEOMETRY ? VK_INDIRECT_COMMANDS_INPUT_MODE_VULKAN_INDEX_BUFFER_EXT : 0,
-	true, p.groups, p.max_draws, &p.stride, false);
+	true, p.groups, p.max_draws, &p.stride, 0, false);
 	require(p.commands != VK_NULL_HANDLE, "Unsupported generated sequence");
 	return p;
 }
 
 static Buffer preprocessing(VkGeneratedCommandsInfoEXT *info)
 {
-	VkGeneratedCommandsMemoryRequirementsInfoEXT query = {
-	TYPE(GENERATED_COMMANDS_MEMORY_REQUIREMENTS_INFO_EXT),
-	.pNext = info->pNext, .indirectExecutionSet = info->indirectExecutionSet, .indirectCommandsLayout = info->indirectCommandsLayout,
-	.maxSequenceCount = info->maxSequenceCount, .maxDrawCount = info->maxDrawCount};
-	VkMemoryRequirements2 result = {TYPE(MEMORY_REQUIREMENTS_2)};
-	requirements(device, &query, &result);
-	VkMemoryRequirements r = result.memoryRequirements;
+	VkMemoryRequirements r = scratch_requirements(info);
 	printf(" scratch=%" PRIu64 " alignment=%" PRIu64 " types=%#x", r.size, r.alignment, r.memoryTypeBits);
 	if (!r.size) {
 		printf(" address=0 bytes=0");
 		return (Buffer){0};
 	}
-	require(r.alignment && r.size <= UINT64_MAX - (r.alignment - 1), "Invalid preprocessing range");
-	Buffer       b          = buffer(r.size + (r.alignment - 1), VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT, r.memoryTypeBits);
-	VkDeviceSize offset     = (r.alignment - b.address % r.alignment) % r.alignment;
-	info->preprocessAddress = b.address + offset;
-	info->preprocessSize    = r.size;
+	Buffer b = allocate_scratch(info, r);
 	printf(" address=%" PRIu64 " bytes=%" PRIu64, info->preprocessAddress, info->preprocessSize);
 	return b;
 }
@@ -296,7 +291,7 @@ static void grouped(Scene s, View v, Plan p, Graphics g, Buffer counts, Buffer a
 
 static void start_pass(View v, Graphics g)
 {
-	transition(target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+	transition(cmd, target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 	VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 	VkRenderingAttachmentInfo attachment = {
 	TYPE(RENDERING_ATTACHMENT_INFO), .imageView = target.view, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -313,7 +308,7 @@ static void start_pass(View v, Graphics g)
 static void end_pass(Buffer dst)
 {
 	vkCmdEndRendering(cmd);
-	transition(target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	transition(cmd, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 	VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 	VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {SIDE, SIDE, 1}};
 	vkCmdCopyImageToBuffer(cmd, target.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.handle, 1, &copy);
@@ -445,7 +440,7 @@ int main(int argc, char **argv)
 	capture = fopen(argv[1], "wbx");
 	require(capture != NULL, "Cannot create readback file");
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	int result = run(experiment);
+	int result = run(experiment, false);
 	require(fclose(capture) == 0, "Cannot close readback file");
 	return result;
 }

@@ -50,7 +50,8 @@ Use the [device-generated command probe](vrx/gpu/generated/README.md)
 to check logical device enablement and indexed layouts without submitting
 work. The [untimed execution controls](vrx/gpu/generated/README.md#102-isolate-state-changes)
 compare CPU-grouped and generated Vulkan commands, including deliberate
-selection swaps. Both run separately from the timing harness.
+selection swaps. The [generated-only checks](vrx/gpu/generated/README.md#103-verify-execution)
+exercise bounded execution, order and scratch retirement. All run separately from the timing harness.
 
 ## CPU baseline
 

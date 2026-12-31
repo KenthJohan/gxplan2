@@ -8,7 +8,7 @@ static void probe_layout(VkPipeline fixed, VkIndirectExecutionSetEXT set, VkIndi
 	uint32_t                    sequences = counted ? 1 : limits.maxIndirectSequenceCount;
 	uint32_t                    draws     = counted ? 20000 : 0;
 	uint32_t                    stride;
-	VkIndirectCommandsLayoutEXT commands = command_layout(set != VK_NULL_HANDLE, mode, counted, sequences, draws, &stride, true);
+	VkIndirectCommandsLayoutEXT commands = command_layout(set != VK_NULL_HANDLE, mode, counted, sequences, draws, &stride, 0, true);
 	if (!commands)
 		return;
 	VkGeneratedCommandsPipelineInfoEXT           bound = {TYPE(GENERATED_COMMANDS_PIPELINE_INFO_EXT), .pipeline = fixed};
@@ -56,4 +56,4 @@ static void probe(void)
 	}
 }
 
-int main(void) { return run(probe); }
+int main(void) { return run(probe, false); }

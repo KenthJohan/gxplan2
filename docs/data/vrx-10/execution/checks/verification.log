@@ -1,0 +1,75 @@
+benchmarks/vrx/gpu/generated/execute.c: OK
+benchmarks/vrx/gpu/generated/support.c: OK
+benchmarks/vrx/gpu/generated/verify.c: OK
+benchmarks/vrx/gpu/generated/device.h: OK
+benchmarks/vrx/gpu/generated/execution.h: OK
+benchmarks/vrx/gpu/generated/resources.h: OK
+benchmarks/vrx/gpu/generated/state.h: OK
+benchmarks/vrx/gpu/generated/build.sh: OK
+benchmarks/vrx/gpu/generated/capture.sh: OK
+benchmarks/vrx/gpu/generated/execute.sh: OK
+benchmarks/vrx/gpu/generated/verify.sh: OK
+benchmarks/vrx/gpu/generated/bounded.comp: OK
+benchmarks/vrx/gpu/generated/groups.comp: OK
+benchmarks/vrx/gpu/generated/sequences.comp: OK
+benchmarks/vrx/gpu/generated/order.vert: OK
+benchmarks/vrx/gpu/generated/selection.vert: OK
+benchmarks/vrx/gpu/generated/order.frag: OK
+benchmarks/vrx/gpu/generated/selection.frag: OK
+benchmarks/vrx/gpu/generated/audit.py: OK
+benchmarks/vrx/gpu/generated/check.py: OK
+benchmarks/vrx/gpu/generated/replay.py: OK
+benchmarks/vrx/gpu/generated/test_audit.py: OK
+benchmarks/vrx/gpu/generated/test_replay.py: OK
+vendor/vrx/tests/runs.comp: OK
+vendor/vrx/tests/visibility.vert: OK
+vendor/vrx/tests/ids.frag: OK
+cc82332 renderer and work implementation, historical samples and 269bb02 control inputs preserved
+nvidia 10.2 console log, compressed archive and restored bytes identical
+nvidia final and preliminary captures restored byte for byte
+radeon 10.2 console log, compressed archive and restored bytes identical
+radeon final and preliminary captures restored byte for byte
+clang-format version 18.1.8
+C formatting and runner syntax passed
+mypy 2.5.0 (compiled: yes)
+Success: no issues found in 5 source files
+nvidia verified 64 clean pairs, pipeline/vertex/index swaps 16/16/16, 62..1000 changed pixels
+radeon verified 32 clean pairs, pipeline/vertex/index swaps 0/8/8, 126..1000 changed pixels
+nvidia verified 56 generated images, 8 whole-group reversals (36 pixels each), 48 fenced reuses
+radeon verified 28 generated images, 4 whole-group reversals (36 pixels each), 24 fenced reuses
+test_bounds_and_dependencies (test_audit.ExecutionTest.test_bounds_and_dependencies) ... ok
+test_command_and_effect_corruption (test_audit.ExecutionTest.test_command_and_effect_corruption) ... ok
+test_overlapping_scratch_and_premature_reuse (test_audit.ExecutionTest.test_overlapping_scratch_and_premature_reuse) ... ok
+test_stale_slot_on_both_empty_transitions (test_audit.ExecutionTest.test_stale_slot_on_both_empty_transitions) ... ok
+test_whole_group_reversal_with_all_ids_intact (test_audit.ExecutionTest.test_whole_group_reversal_with_all_ids_intact) ... ok
+test_bad_field (test_replay.CaptureTest.test_bad_field) ... ok
+test_bounds (test_replay.CaptureTest.test_bounds) ... ok
+test_same_wrong_selection_on_both_paths (test_replay.CaptureTest.test_same_wrong_selection_on_both_paths) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.397s
+
+OK
+nvidia select 0 explicit 0 distinct held images, full, empty, overflow and whole-token exchanges matched
+nvidia select 0 explicit 1 distinct held images, full, empty, overflow and whole-token exchanges matched
+nvidia select 1 explicit 0 distinct held images, full, empty, overflow and whole-token exchanges matched
+nvidia select 1 explicit 1 distinct held images, full, empty, overflow and whole-token exchanges matched
+nvidia 264832 uncompressed bytes, SHA-256 verified
+nvidia excluded mixed count pilot (0, 1, 2, 3)
+radeon select 0 explicit 0 distinct held images, full, empty, overflow and whole-token exchanges matched
+radeon select 0 explicit 1 distinct held images, full, empty, overflow and whole-token exchanges matched
+radeon 132560 uncompressed bytes, SHA-256 verified
+radeon excluded mixed count pilot (0, 0, 0, 0)
+TODO-DONE.md OK
+TODO.md OK
+benchmarks/README.md OK
+benchmarks/vrx/gpu/generated/README.md OK
+docs/benchmarks.md OK
+docs/engineering-findings.md OK
+docs/research.md OK
+vendor/vrx/README.md OK
+docs/benchmarks/generated-execution.md OK
+67 changed local links and anchors checked, prior 10.2 handoff anchor preserved
+9A checklist identical to 269bb02, 10.3 archived, 10 cost study open
+New text files free of trailing whitespace
+git diff --check passed and all original controls preserved

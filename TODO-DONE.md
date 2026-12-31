@@ -4,6 +4,29 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 10.3 Verify execution
+
+Verified 2026-12-31 on `work-model` starting at `269bb02` with the unchanged
+`cc82332` renderer. [Report](docs/benchmarks/generated-execution.md) ·
+[Evidence](docs/data/vrx-10/execution/) ·
+[Reproduction](benchmarks/vrx/gpu/generated/README.md#execution-capture-and-replay)
+
+Required independent GPU sequence and draw counts through empty, full,
+overflow and full-to-empty updates, legal bounds and unused tails.
+Check commands, pipelines, ranges, logical and shader IDs, ordered
+effects and full images against the scene. Detect a whole-group reversal.
+Verify preprocessing dependencies, product limits, 64-bit scratch sizing
+and reuse through last use with multiple submissions in flight.
+
+The [generated-only checks](docs/benchmarks/generated-execution.md#preprocessing-and-retirement)
+passed 84 images, 12 detected reversals and 72 fenced reuses across
+implicit and explicit preprocessing. Both devices selected geometry.
+Only RTX selected graphics pipelines. The maximum query exceeded 4 GiB
+without allocating it. The [control replay](docs/data/vrx-10/execution/checks/verification.log)
+reproduced 96 matching pairs and 64 swaps byte for byte. Bounded,
+untimed, single queue. [GPU-generated commands](TODO.md#gpu-generated-commands)
+remains open for costs. Both VRX paths are unchanged.
+
 ## 10.2 Isolate state changes
 
 Verified 2026-12-31 on `work-model` starting at `7b8d2d6` with the unchanged

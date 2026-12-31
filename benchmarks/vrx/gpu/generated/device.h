@@ -74,7 +74,7 @@ static void inventory(void)
 	limits.deviceGeneratedCommandsMultiDrawIndirectCount, limits.deviceGeneratedCommandsTransformFeedback);
 }
 
-static bool open_device(VkPhysicalDevice physical)
+static bool open_device(VkPhysicalDevice physical, bool verify)
 {
 	VkPhysicalDeviceProperties props;
 	vkGetPhysicalDeviceProperties(physical, &props);
@@ -107,8 +107,11 @@ static bool open_device(VkPhysicalDevice physical)
 	VkPhysicalDeviceMaintenance5FeaturesKHR            flags     = {TYPE(PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR), .pNext = &dgc};
 	VkPhysicalDeviceVulkan13Features                   v13       = {TYPE(PHYSICAL_DEVICE_VULKAN_1_3_FEATURES), .pNext = &flags};
 	VkPhysicalDeviceVulkan12Features                   v12       = {TYPE(PHYSICAL_DEVICE_VULKAN_1_2_FEATURES), .pNext = &v13};
-	VkPhysicalDeviceFeatures2                          available = {TYPE(PHYSICAL_DEVICE_FEATURES_2), .pNext = &v12};
+	VkPhysicalDeviceVulkan11Features                   v11       = {TYPE(PHYSICAL_DEVICE_VULKAN_1_1_FEATURES), .pNext = &v12};
+	VkPhysicalDeviceFeatures2                          available = {TYPE(PHYSICAL_DEVICE_FEATURES_2), .pNext = &v11};
 	vkGetPhysicalDeviceFeatures2(physical, &available);
+	if (verify && (!v11.shaderDrawParameters || !v12.timelineSemaphore))
+		return false;
 	printf("supported dgc=%u dynamicLayout=%u maintenance5=%u address=%u rendering=%u firstInstance=%u multiDraw=%u drawCount=%u\n",
 	dgc.deviceGeneratedCommands, dgc.dynamicGeneratedPipelineLayout, flags.maintenance5, v12.bufferDeviceAddress,
 	v13.dynamicRendering, available.features.drawIndirectFirstInstance, available.features.multiDrawIndirect, v12.drawIndirectCount);
@@ -132,11 +135,12 @@ static bool open_device(VkPhysicalDevice physical)
 	VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT generated = {TYPE(PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT), .deviceGeneratedCommands = true};
 	VkPhysicalDeviceMaintenance5FeaturesKHR            m5        = {TYPE(PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR), .pNext = &generated, .maintenance5 = true};
 	VkPhysicalDeviceVulkan13Features                   rendering = {TYPE(PHYSICAL_DEVICE_VULKAN_1_3_FEATURES), .pNext = &m5, .dynamicRendering = true};
-	VkPhysicalDeviceVulkan12Features                   address   = {TYPE(PHYSICAL_DEVICE_VULKAN_1_2_FEATURES), .pNext = &rendering, .bufferDeviceAddress = true, .drawIndirectCount = v12.drawIndirectCount};
+	VkPhysicalDeviceVulkan12Features                   address   = {TYPE(PHYSICAL_DEVICE_VULKAN_1_2_FEATURES), .pNext = &rendering, .bufferDeviceAddress = true, .drawIndirectCount = v12.drawIndirectCount, .timelineSemaphore = verify};
+	VkPhysicalDeviceVulkan11Features                   draw_id   = {TYPE(PHYSICAL_DEVICE_VULKAN_1_1_FEATURES), .pNext = &address, .shaderDrawParameters = verify};
 	VkPhysicalDeviceFeatures                           indirect  = {.drawIndirectFirstInstance = available.features.drawIndirectFirstInstance, .multiDrawIndirect = available.features.multiDrawIndirect};
 	VkDeviceQueueCreateInfo                            queue     = {TYPE(DEVICE_QUEUE_CREATE_INFO), .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &(float){1}};
 	const char                                        *names[]   = {DGC, MAINTENANCE};
-	VkDeviceCreateInfo                                 info      = {TYPE(DEVICE_CREATE_INFO), .pNext = &address, .pEnabledFeatures = &indirect, .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue, .enabledExtensionCount = 2, .ppEnabledExtensionNames = names};
+	VkDeviceCreateInfo                                 info      = {TYPE(DEVICE_CREATE_INFO), .pNext = verify ? (void *)&draw_id : (void *)&address, .pEnabledFeatures = &indirect, .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue, .enabledExtensionCount = 2, .ppEnabledExtensionNames = names};
 	VK(vkCreateDevice(physical, &info, NULL, &device));
 	printf("enabled dgc=%u dynamicLayout=%u maintenance5=%u address=%u rendering=%u firstInstance=%u multiDraw=%u drawCount=%u family=%u\n",
 	generated.deviceGeneratedCommands, generated.dynamicGeneratedPipelineLayout, m5.maintenance5, address.bufferDeviceAddress,
@@ -158,6 +162,8 @@ static bool open_device(VkPhysicalDevice physical)
 	indirect_count = address.drawIndirectCount;
 	vkGetPhysicalDeviceMemoryProperties(physical, &memory_types);
 	puts("entryPoints=ok");
+	if (verify)
+		printf("drawParameters=%u timeline=%u\n", draw_id.shaderDrawParameters, address.timelineSemaphore);
 	return true;
 }
 
@@ -225,8 +231,14 @@ static VkPipeline pipeline(bool bindable, Shaders code)
 	return result;
 }
 
+static bool count_capacity(uint32_t sequences, uint32_t draws)
+{
+	return sequences && sequences <= limits.maxIndirectSequenceCount && draws && draws <= max_draws &&
+	       (uint64_t)sequences * draws < (1u << 24);
+}
+
 static VkIndirectCommandsLayoutEXT command_layout(bool select, VkIndirectCommandsInputModeFlagBitsEXT mode, bool counted,
-uint32_t sequences, uint32_t draws, uint32_t *bytes, bool report)
+uint32_t sequences, uint32_t draws, uint32_t *bytes, VkIndirectCommandsLayoutUsageFlagsEXT flags, bool report)
 {
 	VkIndirectCommandsLayoutTokenEXT       tokens[4];
 	uint32_t                               n = 0, stride = 0;
@@ -265,11 +277,11 @@ uint32_t sequences, uint32_t draws, uint32_t *bytes, bool report)
 	}
 	if (n > limits.maxIndirectCommandsTokenCount || tokens[n - 1].offset > limits.maxIndirectCommandsTokenOffset ||
 	    stride > limits.maxIndirectCommandsIndirectStride || !sequences || sequences > limits.maxIndirectSequenceCount ||
-	    (uint64_t)sequences * draws >= (1u << 24)) {
+	    (counted && !count_capacity(sequences, draws))) {
 		puts("unsupported=limits");
 		return VK_NULL_HANDLE;
 	}
-	VkIndirectCommandsLayoutCreateInfoEXT info = {TYPE(INDIRECT_COMMANDS_LAYOUT_CREATE_INFO_EXT), .shaderStages = GRAPHICS, .indirectStride = stride, .pipelineLayout = layout, .tokenCount = n, .pTokens = tokens};
+	VkIndirectCommandsLayoutCreateInfoEXT info = {TYPE(INDIRECT_COMMANDS_LAYOUT_CREATE_INFO_EXT), .flags = flags, .shaderStages = GRAPHICS, .indirectStride = stride, .pipelineLayout = layout, .tokenCount = n, .pTokens = tokens};
 	VkIndirectCommandsLayoutEXT           commands;
 	VK(create_layout(device, &info, NULL, &commands));
 	if (report)
@@ -287,7 +299,7 @@ static VkIndirectExecutionSetEXT pipeline_set(VkPipeline first, VkPipeline secon
 	return set;
 }
 
-static int run(void (*experiment)(void))
+static int run(void (*experiment)(void), bool verify)
 {
 	const char                        *layer = "VK_LAYER_KHRONOS_validation", *utils = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
 	VkDebugUtilsMessengerCreateInfoEXT debug = {
@@ -314,7 +326,7 @@ static int run(void (*experiment)(void))
 	}
 	VkPhysicalDevice physical;
 	VK(vkEnumeratePhysicalDevices(instance, &n, &physical));
-	bool supported = open_device(physical);
+	bool supported = open_device(physical, verify);
 	if (supported) {
 		graphics_sets[0] = bindings(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT, 2);
 		graphics_sets[1] = bindings(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT, 1);

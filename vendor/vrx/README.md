@@ -65,7 +65,9 @@ use ordinary indirect commands. They keep pipeline and geometry bindings
 fixed within a run. The [support probe and untimed execution controls](../../benchmarks/vrx/gpu/generated/README.md)
 create their own devices and pipelines. Both direct execution paths use
 fixed-offset uniforms and dynamic vertex stride. Generated state selection
-is confined to that experiment. These checks grant no
+is confined to that experiment. The [generated-only checks](../../benchmarks/vrx/gpu/generated/README.md#103-verify-execution)
+use independent sequence and draw limits, explicit or implicit preprocessing
+and fence-owned scratch. These checks grant no
 additional capability to VRX on owned or borrowed devices.
 
 The private placement experiment requires mirrored partitions. Producer

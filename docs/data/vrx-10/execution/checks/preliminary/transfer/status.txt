@@ -1,0 +1,2 @@
+nvidia 124
+radeon 1

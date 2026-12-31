@@ -1,6 +1,7 @@
 # Check device support for generated commands
 
-For actual command submission see [10.2 Isolate state changes](#102-isolate-state-changes).
+For command submission see [10.2 Isolate state changes](#102-isolate-state-changes)
+and [10.3 Verify execution](#103-verify-execution).
 
 This headless Vulkan probe stops after layout creation, execution set
 updates and preprocessing memory queries. It creates no command buffer,
@@ -178,3 +179,81 @@ sections in log order, without padding between sections.
 Device addresses are specific to one submission. Use the logged bases
 to recover relative bindings. The checker reconstructs groups from
 adjacent source IDs and verifies even the intervals that shade no pixels.
+
+## 10.3 Verify execution
+
+Keep the 10.2 matrix and its reference intact. Use a separate headless
+binary without an ordinary pass. Exercise generated vertex and index
+bindings with a fixed pipeline on both physical devices. Also select
+compatible pipelines on RTX. Use both ordered implicit and explicit
+preprocessing. Submit positive maxima of four sequences and three
+indexed draws per sequence. Compute writes the bounded sequence count,
+four independent token counts, overflow flags and all commands. Give
+every unused slot a valid, visible draw so excess execution is observable.
+Keep the same allocations through full-to-empty transitions.
+
+Each draw has two instances. Use a diagonal pixel for each identity and a
+shared pixel for each pair. The later instance must win every overlap.
+Exchange two complete live sequences, including their argument pointers.
+Require the exact changed overlaps and identical diagonal observations.
+Derive all expected bytes from the input scene independently of device
+outputs. Retain the complete command buffers' input data and RGBA8 images.
+
+Use storage for per-lane requests. Hold the first two executions on a
+timeline semaphore after production and any explicit preprocessing.
+Check both preparation fences complete while both execution fences remain
+pending. Release one, inspect it after execution and reuse it with different
+inputs while the other is still pending. Follow with ungated production
+and execution in the same submission. Regenerate preprocessing contents
+for every execution. Never use opaque scratch as readback.
+
+### Execution capture and replay
+
+Use the [10.2 prerequisites](#capture-and-replay) and a device with
+shader draw parameters and timeline semaphores. The capture script
+rebuilds the original controls and the separate [verification binary](verify.c).
+It checks the three support profiles and runs the two physical ICDs
+with synchronization validation. Keep the output directory fresh.
+No timed work or display connection is required.
+
+```bash
+s=benchmarks/vrx/gpu/generated
+out=$(mktemp -d)
+bash "$s/capture.sh" "$out/run" --verify
+python3 -B "$s/replay.py" "$out/run/data"
+python3 -B "$s/audit.py" "$out/run/execution"
+```
+
+The script saves status, source hashes and validation output under
+`run/data/checks`. For just the generated-only binary use
+`bash "$s/verify.sh" "$out/build"` and run
+`VK_LAYER_VALIDATE_SYNC=1 "$out/build/verify" "$out/fresh.bin"`
+with one ICD selected as in [Reproduction](#reproduction).
+Capture stdout separately. An empty validation log alone cannot prove
+correctness. Use the independent [scene and trace audit](audit.py).
+Replay the [saved evidence](../../../../docs/benchmarks/generated-execution.md)
+and test both checkers without Vulkan from the repository root.
+
+```bash
+s=benchmarks/vrx/gpu/generated
+python3 -B "$s/audit.py" docs/data/vrx-10/execution
+python3 -B -m unittest discover -s "$s" -v
+```
+
+### Generated-only readbacks
+
+Each little-endian file starts with the 16-byte base uniform and two
+288-byte vertex banks followed by two 72-byte index banks. Each plan
+has two slot descriptions and 14 executions. The log records the
+addresses, actual barrier masks, serials and slot retirements. A peer
+serial names an unretired slot. The two initial gates prove pending
+execution directly. Later peer fences may already be signaled.
+
+| Per retirement, in order | Bytes |
+|---|---:|
+| Requested sequence count, four requested draw counts, reversal flag, scene epoch | 28 |
+| Bounded sequence count, sequence overflow, four draw counts and four draw overflow flags | 40 |
+| Four ordered sequences, each with optional pipeline, vertex, index and indexed count | 4 × 48 or 4 × 52 |
+| Twelve indexed argument records, including live unused tails | 240 |
+| Four base words and 24 logical IDs | 112 |
+| Complete 32 × 32 RGBA8 image | 4,096 |

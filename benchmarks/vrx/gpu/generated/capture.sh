@@ -6,6 +6,11 @@ src=benchmarks/vrx/gpu/generated
 support=docs/data/vrx-10/support
 data=$out/data
 checks=$data/checks
+case ${2-} in
+    '') build=execute ;;
+    --verify) build=verify ;;
+    *) echo "Usage: capture.sh <fresh directory> [--verify]" >&2; exit 2 ;;
+esac
 mkdir "$out"
 mkdir "$data" "$checks"
 
@@ -33,8 +38,12 @@ record() {
     grep api_version /usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json
     sha256sum "$src"/*.{c,h,sh,comp,vert,frag,py} vendor/vrx/tests/{runs.comp,visibility.vert,ids.frag} > "$checks/inputs.sha256"
     record support-build bash -x "$src/build.sh" "$out/support"
-    record execute-build bash -x "$src/execute.sh" "$out/build"
+    record "${build}-build" bash -x "$src/$build.sh" "$out/build"
     (cd "$out" && sha256sum support/support build/execute build/*.spv)
+    if [[ $build == verify ]]; then
+        mkdir "$out/execution"
+        (cd "$out" && sha256sum build/verify)
+    fi
 } > "$checks/build.log" 2>&1
 
 unset DISPLAY WAYLAND_DISPLAY
@@ -49,9 +58,18 @@ for icd in nvidia radeon lvp; do
         record "compress-$icd" xz -T1 -3 -c "$out/$icd.bin" > "$data/$icd.bin.xz"
         xz -dc "$data/$icd.bin.xz" | record "restore-$icd" cmp "$out/$icd.bin" -
         (cd "$out" && sha256sum "$icd.bin")
+        if [[ $build == verify ]]; then
+            record "verify-$icd" "$out/build/verify" "$out/$icd-execution.bin" > "$out/execution/$icd.log" 2>> "$checks/validation.log"
+            record "compress-execution-$icd" xz -T1 -3 -c "$out/$icd-execution.bin" > "$out/execution/$icd.bin.xz"
+            xz -dc "$out/execution/$icd.bin.xz" | record "restore-execution-$icd" cmp "$out/$icd-execution.bin" -
+            (cd "$out" && sha256sum "$icd-execution.bin")
+        fi
     fi
 done > "$checks/devices.log" 2>&1
 record validation test ! -s "$checks/validation.log"
 record profile python3 -B "$src/check.py" "$support" > "$checks/replay.log" 2>&1
 record replay python3 -B "$src/replay.py" "$data" >> "$checks/replay.log" 2>&1
+if [[ $build == verify ]]; then
+    record audit python3 -B "$src/audit.py" "$out/execution" >> "$checks/replay.log" 2>&1
+fi
 cat "$checks/replay.log"

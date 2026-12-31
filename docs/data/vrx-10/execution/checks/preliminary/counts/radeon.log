@@ -1,0 +1,147 @@
+validation=VK_LAYER_KHRONOS_validation headers=357 requested=1.3
+device=AMD Ryzen 7 7800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)
+vendor=0x1002 id=0x164e type=1 api=1.4.354 maxDrawIndirectCount=4294967295
+driver=radv Mesa 26.2.4-1ubuntu1
+VK_EXT_device_generated_commands=1 VK_KHR_maintenance5=1
+commands=0x3fff pipelineBinding=0x20 shaderBinding=0x20 inputModes=0x3
+tokens=128 offset=2047 stride=2048 sequences=1048576 pipelines=4096 shaders=4096 countToken=1 transformFeedback=1
+supported dgc=1 dynamicLayout=1 maintenance5=1 address=1 rendering=1 firstInstance=1 multiDraw=1 drawCount=1
+enabled dgc=1 dynamicLayout=0 maintenance5=1 address=1 rendering=1 firstInstance=1 multiDraw=1 drawCount=1 family=0
+entryPoints=ok
+drawParameters=1 timeline=1
+lastProduct=16777215 rejectedProduct=16777216 rejectedWrap=1 wideBytes=5033165311
+plan select=0 explicit=0 groups=4 draws=3 stride=48 scratch=1024 alignment=256 types=0x52 vb=18446603340516229120 ib=18446603340516294656
+slot id=0 buffer=18446603336221523968 size=1279 type=1 address=18446603336221523968 bytes=1024 counter=18446603340516425728 stream=18446603340516491264 span=192 args=18446603340516556800 records=18446603340516622336
+slot id=1 buffer=18446603336221589504 size=1279 type=1 address=18446603336221589504 bytes=1024 counter=18446603340516950016 stream=18446603340517015552 span=192 args=18446603340517081088 records=18446603340517146624
+submit serial=1 slot=0 address=18446603336221523968 epoch=0 request=4 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+submit serial=2 slot=1 address=18446603336221589504 epoch=0 request=4 d0=3 d1=3 d2=3 d3=3 reverse=1
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=1 pending=2 address=18446603336221523968
+submit serial=3 slot=0 address=18446603336221523968 epoch=1 request=0 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=2 pending=3 address=18446603336221589504
+submit serial=4 slot=1 address=18446603336221589504 epoch=1 request=4 d0=0 d1=0 d2=0 d3=0 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=3 pending=4 address=18446603336221523968
+submit serial=5 slot=0 address=18446603336221523968 epoch=2 request=5 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=4 pending=5 address=18446603336221589504
+submit serial=6 slot=1 address=18446603336221589504 epoch=2 request=4 d0=4 d1=4 d2=4 d3=4 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=5 pending=6 address=18446603336221523968
+submit serial=7 slot=0 address=18446603336221523968 epoch=3 request=2 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=6 pending=7 address=18446603336221589504
+submit serial=8 slot=1 address=18446603336221589504 epoch=3 request=4 d0=0 d1=1 d2=2 d3=4 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=7 pending=8 address=18446603336221523968
+submit serial=9 slot=0 address=18446603336221523968 epoch=4 request=3 d0=1 d1=0 d2=3 d3=2 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=8 pending=9 address=18446603336221589504
+submit serial=10 slot=1 address=18446603336221589504 epoch=4 request=4294967295 d0=4294967295 d1=1 d2=0 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=9 pending=10 address=18446603336221523968
+submit serial=11 slot=0 address=18446603336221523968 epoch=5 request=4 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=10 pending=11 address=18446603336221589504
+submit serial=12 slot=1 address=18446603336221589504 epoch=5 request=4 d0=3 d1=3 d2=3 d3=3 reverse=1
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=11 pending=12 address=18446603336221523968
+retire serial=12 pending=0 address=18446603336221589504
+plan select=0 explicit=1 groups=4 draws=3 stride=48 scratch=1024 alignment=256 types=0x52 vb=18446603340516229120 ib=18446603340516294656
+slot id=0 buffer=18446603336221523968 size=1279 type=1 address=18446603336221523968 bytes=1024 counter=18446603340516425728 stream=18446603340516491264 span=192 args=18446603340516556800 records=18446603340516622336
+slot id=1 buffer=18446603336221589504 size=1279 type=1 address=18446603336221589504 bytes=1024 counter=18446603340516950016 stream=18446603340517015552 span=192 args=18446603340517081088 records=18446603340517146624
+submit serial=1 slot=0 address=18446603336221523968 epoch=0 request=4 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+submit serial=2 slot=1 address=18446603336221589504 epoch=0 request=4 d0=3 d1=3 d2=3 d3=3 reverse=1
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=1 pending=2 address=18446603336221523968
+submit serial=3 slot=0 address=18446603336221523968 epoch=1 request=0 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=2 pending=3 address=18446603336221589504
+submit serial=4 slot=1 address=18446603336221589504 epoch=1 request=4 d0=0 d1=0 d2=0 d3=0 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=3 pending=4 address=18446603336221523968
+submit serial=5 slot=0 address=18446603336221523968 epoch=2 request=5 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=4 pending=5 address=18446603336221589504
+submit serial=6 slot=1 address=18446603336221589504 epoch=2 request=4 d0=4 d1=4 d2=4 d3=4 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=5 pending=6 address=18446603336221523968
+submit serial=7 slot=0 address=18446603336221523968 epoch=3 request=2 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=6 pending=7 address=18446603336221589504
+submit serial=8 slot=1 address=18446603336221589504 epoch=3 request=4 d0=0 d1=1 d2=2 d3=4 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=7 pending=8 address=18446603336221523968
+submit serial=9 slot=0 address=18446603336221523968 epoch=4 request=3 d0=1 d1=0 d2=3 d3=2 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=8 pending=9 address=18446603336221589504
+submit serial=10 slot=1 address=18446603336221589504 epoch=4 request=4294967295 d0=4294967295 d1=1 d2=0 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=9 pending=10 address=18446603336221523968
+submit serial=11 slot=0 address=18446603336221523968 epoch=5 request=4 d0=3 d1=3 d2=3 d3=3 reverse=0
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=10 pending=11 address=18446603336221589504
+submit serial=12 slot=1 address=18446603336221589504 epoch=5 request=4 d0=3 d1=3 d2=3 d3=3 reverse=1
+barrier src=0x2180a writes=0x41040 dst=0x21800 reads=0x41040
+barrier src=0x800 writes=0x40 dst=0x2000a reads=0x20021
+barrier src=0x20000 writes=0x40000 dst=0x2 reads=0x1
+barrier src=0x1800 writes=0x1040 dst=0x4000 reads=0x2000
+retire serial=11 pending=12 address=18446603336221523968
+retire serial=12 pending=0 address=18446603336221589504
+validationErrors=0

@@ -67,6 +67,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 9A.3 | [Check whether shared costs change admission](benchmarks/admission.md) | Required effects, marginal visibility costs, fixed-budget replay and the [private display control](benchmarks/admission.md#private-display-control) |
 | 10.1 | [Check device support](benchmarks/generated.md) | Vulkan feature enablement, indexed layouts, execution sets and limits on RTX, RADV and software llvmpipe |
 | 10.2 | [Isolate state changes](benchmarks/generated-state.md) | Untimed direct Vulkan execution, matched fixed and counted groups, independent images and valid selection swaps |
+| 10.3 | [Verify execution](benchmarks/generated-execution.md) | Independent sequence and draw counts, order-sensitive images, preprocessing dependencies and fenced scratch reuse |
 
 ## Using saved samples
 

@@ -1,0 +1,64 @@
+#version 450
+// A single workgroup fills four independent, always addressable intervals.
+layout(local_size_x=4) in;
+layout(set=0,binding=0,std430) writeonly buffer Counts {
+    uint sequences, overflow, counts[4], excess[4];
+};
+layout(set=0,binding=1,std430) writeonly buffer Tokens { uint stream[]; };
+layout(set=0,binding=2,std430) writeonly buffer Draws { uint args[]; };
+layout(set=0,binding=3,std430) writeonly buffer Records { uint ids[]; };
+layout(push_constant) uniform Inputs {
+    uvec2 arguments, vertices, indices;
+    uint selectPipeline;
+};
+// Each lane selects a different request. Push-constant array indices
+// must be dynamically uniform on these device profiles.
+layout(set=0,binding=4,std430) readonly buffer Request {
+    uint requested, draws[4], reverse, epoch;
+};
+
+void token(inout uint dst, uvec2 address, uint offset, uint a, uint b) {
+    uint carry;
+    stream[dst] = uaddCarry(address.x, offset, carry);
+    stream[dst+1] = address.y + carry;
+    stream[dst+2] = a;
+    stream[dst+3] = b;
+    dst += 4;
+}
+
+void main() {
+    uint g = gl_LocalInvocationID.x;
+    if (g == 0) {
+        sequences = min(requested, 4u);
+        overflow = uint(requested > 4);
+    }
+    uint n = min(draws[g], 3u);
+    counts[g] = n;
+    excess[g] = uint(draws[g] > 3);
+
+    // Every unused tail would produce real pixels if fetched. Regenerate
+    // even the tails after a full slot to expose stale inputs and counts.
+    ids[g] = 0;
+    for (uint j = 0; j < 3; ++j) {
+        uint draw = 3*g + j;
+        uint mesh = (draw + epoch) % 12;
+        args[5*draw] = 3;
+        args[5*draw+1] = 2;
+        args[5*draw+2] = 3*mesh;
+        args[5*draw+3] = 0;
+        args[5*draw+4] = 2*draw;
+        for (uint k = 2*draw; k < 2*draw+2; ++k)
+            ids[4+k] = 1 + (17*k + 29*epoch) % 251;
+    }
+
+    // Only the destination changes. Arguments, bindings and IDs move together.
+    uint position = (reverse != 0 && (g == 1 || g == 2)) ? 3-g : g;
+    uint dst = position * (12 + selectPipeline);
+    if (selectPipeline != 0)
+        stream[dst++] = (g + epoch/2) % 2;
+    uint vb = (g + epoch) % 2;
+    uint ib = (g/2 + epoch) % 2;
+    token(dst, vertices, vb * 288, 288, 8);
+    token(dst, indices, ib * 72, 72, 0);
+    token(dst, arguments, g * 60, 20, n);
+}

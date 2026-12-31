@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **10.2 [Isolate state changes](benchmarks/generated-state.md)**,
+Evidence through **10.3 [Verify execution](benchmarks/generated-execution.md)**,
 reviewed 2026-12-31. Four mandatory margins remain open in
 **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
 after the [private display control](benchmarks/admission.md#private-display-control).
@@ -469,9 +469,18 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   [known group offsets](benchmarks/generated-state.md#matched-groups)
   required partitioning the compact prefix. An empty group still
   consumed a sequence. Skipping it changes physical work and needs a
-  separate comparison. The [serial checks](benchmarks/generated-state.md#verification-and-limits)
-  used disjoint pixels and fresh scratch. They establish selection
-  accuracy but leave draw order, reuse in flight and frame cost open.
+  separate comparison.
+- **Test order and counts independently.** [Pairwise overlap](benchmarks/generated-execution.md#ordered-effects)
+  detected 12 whole-group reversals with all identity pixels intact.
+  Zero sequences and four empty tokens cleared the same image. Full
+  and overflow matched visually while their flags differed. Check the
+  [counts and tails](benchmarks/generated-execution.md#independent-counts)
+  against the scene. Mixed counts exposed invalid per-lane indexing
+  of push constants despite clean validation. Use storage for those
+  requests. [Two prepared slots](benchmarks/generated-execution.md#preprocessing-and-retirement)
+  remained live through their execution fences. Reusing the ranges
+  with fresh generation passed 72 times on one queue. Keep host gates
+  and ordered diagnostics outside timing. Frame cost remains open.
 - [Work Graphs](research.md#gpu-generated-work) address expansion.
   Neither [hardware driver](benchmarks/integrated-9-review.md#hardware-inventory-for-follow-up)
   exposed shader enqueue.

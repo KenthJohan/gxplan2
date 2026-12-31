@@ -1,0 +1,7 @@
+/usr/share/vulkan/icd.d/nvidia_icd.json VK_LAYER_VALIDATE_SYNC=1
+e8d31a741b80fa00a940b17287d29520129b0fb41941b079eda13a6a0ca63fc8  nvidia.bin
+767fc4e7eacd7195cc3ffe8b4effdfe8f9b9798a3162670f25085a5325bb64e9  nvidia-execution.bin
+/usr/share/vulkan/icd.d/radeon_icd.json VK_LAYER_VALIDATE_SYNC=1
+f067c9267705ffb0f7faa42ba8efcfc4519702644e82472654d690b10da005df  radeon.bin
+c2cf8fc7d8ec86abae61cc759ae618bfddd72b0bcd1ba3ef6157f48ea5c85361  radeon-execution.bin
+/usr/share/vulkan/icd.d/lvp_icd.json VK_LAYER_VALIDATE_SYNC=1

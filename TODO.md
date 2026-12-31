@@ -17,12 +17,13 @@ display connections and GPU clients before collecting more timings.
   for the four heavy SDL 4K cases at 8.33 ms. Hold the
   [verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
 - **RTX shared or isolation unverified.** Leave 9A.3 open. The
-  [latest preflight](docs/data/vrx-10/state/checks/desktop.log) confirmed active
-  desktop work. The [private display repeat](docs/benchmarks/admission.md#private-display-control)
-  already tested two X servers on the shared RTX. With
-  [state selection verified](TODO-DONE.md#102-isolate-state-changes),
-  [verify execution](#verify-execution) under [10 GPU-generated commands](#gpu-generated-commands).
-  Keep checks untimed until execution and retirement are established.
+  [latest preflight](docs/benchmarks/generated-execution.md#verification-and-limits)
+  confirmed active desktop work. The [private display repeat](docs/benchmarks/admission.md#private-display-control)
+  already tested two X servers on the shared RTX.
+  [Execution verification](TODO-DONE.md#103-verify-execution) is complete.
+  The next independent question is [end-to-end cost](#measure-end-to-end-costs)
+  under [10 GPU-generated commands](#gpu-generated-commands). Establish
+  unchanged-run variation before attributing any differences.
 
 [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
 Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
@@ -36,7 +37,7 @@ can run independently.
 | Work | When to start | Question |
 |---|---|---|
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four cases await an unshared RTX. Policy comparisons require a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
-| [GPU-generated commands](#gpu-generated-commands) | [Verify execution](#verify-execution) with the [matched state controls](docs/benchmarks/generated-state.md#matched-groups). Check sequence and draw counts separately, observable order and retirement before timing. | Does selecting state on the GPU help within a view? |
+| [GPU-generated commands](#gpu-generated-commands) | [Measure end-to-end costs](#measure-end-to-end-costs) with matched groups after [untimed execution checks](docs/benchmarks/generated-execution.md#verification-and-limits). | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
 
 For independent work, start with [Flecs extraction and revision costs](#flecs-extraction-and-revision-costs).
@@ -191,25 +192,20 @@ Of the two physical GPUs, only the RTX supports both graphics binding stages.
 
 <a name="verify-execution"></a>
 
-- [ ] **Verify execution.** Keep the [10.2 controls](docs/benchmarks/generated-state.md#matched-groups)
-  and both VRX paths unchanged. Use untimed direct Vulkan experiments.
-  - **Counts.** The 10.2 sequence count was fixed even when a group drew nothing.
-    Test empty, full and overflowing requests independently for GPU-supplied sequence
-    counts and draws per sequence. Include a full-to-empty transition. Check bounded
-    execution, overflow reporting and unused tails against the scene. Keep submitted
-    counts and addresses legal. Check the [count product and 64-bit preprocessing requirements](docs/benchmarks/generated.md#what-the-drivers-accepted)
-    at actual capacities.
-  - **Order and effects.** Audit pipelines, ranges, shader IDs, order, effects and full images.
-    The [disjoint selection pixels](docs/benchmarks/generated-state.md#verification-and-limits)
-    cannot detect reordering complete draws. Require an order-sensitive observation
-    that detects reversal of two whole groups, such as a shared pixel or ordered effect.
-  - **Preprocessing and retirement.** Check producer, preprocessing and execution
-    dependencies with the generated path running independently of the ordinary pass.
-    The [serial control](benchmarks/vrx/gpu/generated/resources.h) drains after each pair.
-    Keep multiple submissions in flight, track completion through the last use of
-    each scratch range and verify its next use with different inputs.
+**Verified — [10.3 Verify execution](TODO-DONE.md#103-verify-execution).**
+The [generated-only checks](docs/benchmarks/generated-execution.md)
+verified both count axes and 84 images, detected 12 whole-group
+reversals and checked 72 scratch reuses through the execution fence.
+The 10.2 controls reproduced byte for byte. No cost or adoption result.
+
+<a name="measure-end-to-end-costs"></a>
+
 - [ ] **Measure end-to-end costs.** After [execution verification](#verify-execution), alternate both orders.
   Keep [group offsets and counts](docs/benchmarks/generated-state.md#matched-groups) matched.
+  Audit per-group counts, tails, overflow and ordered effects before timing.
+  [Identical images](docs/benchmarks/generated-execution.md#independent-counts)
+  can hide different work. Exclude diagnostic overlap, host gates and readbacks
+  from timed submissions. Keep scratch alive through execution.
   Isolate any change to partitioning or skipping empty groups from the cost of state selection.
   Measure CPU grouping and replay, GPU generation,
   preprocessing and execution, synchronization, peak and retained bytes, completed FPS and latency tails.
@@ -652,6 +648,6 @@ and reports. They do not set the order of work.
 | 10 | [GPU-generated commands](#gpu-generated-commands) |
 | 10.1 | [Check device support](TODO-DONE.md#101-check-device-support) |
 | 10.2 | [Isolate state changes](TODO-DONE.md#102-isolate-state-changes) |
-| 10.3 | [Verify execution](#verify-execution) |
+| 10.3 | [Verify execution](TODO-DONE.md#103-verify-execution) |
 | 11 | [Dynamic work expansion](#dynamic-work-expansion) |
 | 8D.5, 8D.6 | [Scoped allocation and in-place heaps](#scoped-allocation-and-in-place-heaps) |
