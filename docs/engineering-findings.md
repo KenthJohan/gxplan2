@@ -25,6 +25,7 @@ covers the preceding renderer at `0a50051`. Start with the [active roadmap](../T
 | Test the whole partition on a fixed live DAG. | [Exhaustive search](benchmarks/contraction.md#three-independent-checks), sparse contraction and Boolean multiplication agreed on 34,571 feasible cases out of 54,253 through five vertices. Two disjoint edges can force opposite block orders even if each block alone can stay together. Include explicit paths through culled work and reader protection before contraction. Keep storage alternatives separate. |
 | Separate ordering opportunities from batch cuts. | At matched storage and capabilities, [154 of 2,145 feasible plans](../vendor/work/README.md#compiler-verification) used one extra batch, counting repeated declarations. Each partition was minimal for the chosen order. On shared partial replacement, scheduling the update between readers cost four batches versus three. A longest fitting prefix suffices for equality classes and count limits. For [4,096 packets](benchmarks/specialization.md#grouping-a-fixed-order) with 17 instances each, the same cuts took 14.4 µs on packets versus 85.5 µs on materialized records. Keep packet spans. Directional copies need a different compatibility test. |
 | Check actual commands against all feasible answers. | An interval cut separates [sets of draws](work-equivalence.md#moving-interval-boundaries). Pinning it to the marked input admitted a false two-call minimum after sorting and forbade a valid join inside the interval. A [reversed effect or early equal-valued overwrite](work-equivalence.md#fault-controls-and-verification) can preserve exit bytes. Decode effective bindings, records, tags and cuts independently of the shared scheduler. |
+| Test known command bounds separately from speed. | The [bounded comparison](benchmarks/grouping-review.md#a-moving-interval-exposed-a-false-minimum) found nine legal optimized streams above the minimum, all unordered A B A. One [T2 run](../vendor/vrx/src/backend/vulkan/replay.c) can issue one native call or one per slot. Check each boundary independently under fixed capabilities. [Ordinary plans](benchmarks/grouping-review.md#disabled-regression) still cost 2.2–3.3% more to compile at unchanged command counts and bytes. Measure CPU cost when changing the producer. |
 | Charge ordering and draw reduction separately. | [Both modes](work-equivalence.md#batch-counts) kept A B A at equal pipeline and material. UI needed three calls. Unordered A A B needed two at capacity two. At capacity one, [mesh ordering](benchmarks/grouping-review.md#order-and-capacity) saved 3,333 binding pairs across 10k disjoint triangles at fixed T1 and calls. Both backends gained host FPS including dense key preparation. Vulkan median P99 rose. Cheap keys and unordered intervals limit this result. |
 | Match simultaneous writes by declaration and result. | Reversing two disjoint writes in the [regions case](../vendor/work/README.md#verification) preserved both orders and six partitions. A positional comparison rejected the same definitions. Keep [record, read and event order](work-model.md#observations-and-correctness) observable even when the final values agree. |
 | Keep logical identities distinct when sharing physical storage. | A [culled vertex bind](benchmarks/transients.md#lifetime-and-output-checks) followed by the correct one passed the draw comparison. Validate backing at every frozen binding. Round live intervals to physical pass boundaries and keep exports live through exit, even after their last internal consumer. |
@@ -442,7 +443,11 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   the tight layout two optional camera pairs each added [7.62–8.90 µs](benchmarks/admission.md#marginal-cost-and-precision)
   of GPU preparation on RTX. Only 10/32 increments cleared variation
   on the whole command buffer. Counting once changed no selected views
-  at 8.33 or 16.67 ms on either backend. Keep policy timing blocked.
+  at 8.33 or 16.67 ms on either backend. On [heavy SDL 4K](benchmarks/admission.md#unresolved-mandatory-cost)
+  adding a second view exceeded 8.33 ms by at least 2.20 ms. The first
+  [duplicate charge](benchmarks/admission.md#pricing-one-additional-frustum)
+  occurs at four views in the tight layout. Check that sharing could change
+  the accepted requests before collecting more timings.
 - **Isolate competing work on the adapter.** On [heavy SDL 4K](benchmarks/admission.md#private-display-control)
   a private X server still shared the RTX with active clients. All 16
   main-view GPU duration medians fit 8.33 ms. All 16 completion spacing
@@ -450,7 +455,8 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   The [gaps between buffers](benchmarks/admission.md#locating-the-gap)
   often alternated despite early host submission. Subtract intervals for
   the same frame before summarizing. These stamps cannot identify which
-  client ran. Keep the mandatory margin open pending an unshared GPU.
+  client ran. Resolving the mandatory margin requires an unshared GPU
+  for the contention control and cannot establish a scheduling benefit.
   Separate device demand, delivery spacing and request latency.
   Measure request latency through completion of that same frame.
   On [heavy SDL 4K](benchmarks/strategy.md#implications-for-scheduling)

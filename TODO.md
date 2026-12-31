@@ -10,39 +10,22 @@
 
 ## Where to start
 
-**Next GPU experiment depends on RTX availability.** Check the active
-display connections and GPU clients before collecting more timings.
+**Next — [Measure end-to-end costs](#measure-end-to-end-costs)** for GPU-generated
+commands. [Execution verification](TODO-DONE.md#103-verify-execution) is complete.
+Follow the priorities below. If timing is blocked or inconclusive, leave the
+affected cases open and proceed directly to [compiler command counts](#compiler-command-counts).
 
-- **RTX free of desktop work.** Resume [9A.3 Check whether shared costs change admission](#check-whether-shared-costs-change-admission)
-  for the four heavy SDL 4K cases at 8.33 ms. Hold the
-  [verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
-- **RTX shared or isolation unverified.** Leave 9A.3 open. The
-  [latest preflight](docs/benchmarks/generated-execution.md#verification-and-limits)
-  confirmed active desktop work. The [private display repeat](docs/benchmarks/admission.md#private-display-control)
-  already tested two X servers on the shared RTX.
-  [Execution verification](TODO-DONE.md#103-verify-execution) is complete.
-  The next independent question is [end-to-end cost](#measure-end-to-end-costs)
-  under [10 GPU-generated commands](#gpu-generated-commands). Establish
-  unchanged-run variation before attributing any differences.
-
-[Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
-Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
-and [unchanged renderer controls](docs/benchmarks/grouping-review.md#historical-controls).
-The [disabled plan regression](docs/benchmarks/grouping-review.md#disabled-regression)
-blocks adoption of the experimental producer. Frame scheduling is independent.
-
-Follow the table in order by default. The prerequisites show which experiments
-can run independently.
-
-| Work | When to start | Question |
+| Priority | Work | Decision |
 |---|---|---|
-| [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four cases await an unshared RTX. Policy comparisons require a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
-| [GPU-generated commands](#gpu-generated-commands) | [Measure end-to-end costs](#measure-end-to-end-costs) with matched groups after [untimed execution checks](docs/benchmarks/generated-execution.md#verification-and-limits). | Does selecting state on the GPU help within a view? |
-| [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
+| 1 | [GPU-generated commands](#gpu-generated-commands) | Does GPU state selection beat the best supported grouped control at equal work? |
+| 2 | [Deterministic command tests](#deterministic-command-tests) | Protect compiler and native Vulkan optimizations without FPS thresholds. Ready independently. |
+| 3 | [Renderer performance priorities](#renderer-performance-priorities) | Isolate [compact recording](#compact-recording), then improve [draw validation and packet traversal](#draw-validation-and-packet-traversal). |
+| Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
+| Deferred | [Dynamic work expansion](#dynamic-work-expansion) | Requires compatible hardware and tools. |
 
-For independent work, start with [Flecs extraction and revision costs](#flecs-extraction-and-revision-costs).
-For renderer speed, follow the [performance priorities](#renderer-performance-priorities).
-The [Radeon image discrepancy](#radeon-image-discrepancy) can be investigated separately.
+Choose [verification by the question being answered](#verification-by-change).
+[Flecs extraction and revision costs](#flecs-extraction-and-revision-costs) and
+the [Radeon image discrepancy](#radeon-image-discrepancy) remain independent.
 
 Request work by name. Use the [ID lookup](#milestone-id-lookup) for older reports.
 When evidence challenges this plan, [propose a revision](AGENTS.md#roadmap-critique).
@@ -86,6 +69,13 @@ The command and expansion studies can proceed independently of frame scheduling.
 
 ### GPU-bound frame scheduling
 
+**Suspended.** Resume [admission](#check-whether-shared-costs-change-admission)
+only with a new application trace where two optional requests share a producer
+outside the required work. First replay the requests against cost bounds at
+the existing budgets. Continue measuring only if a duplicate charge could
+change the accepted requests. Keep the current trace as a negative control.
+An idle RTX alone does not reopen this study.
+
 [Earlier frame budget tests](docs/benchmarks/temporal.md#decision) selected the same work with different cost
 estimates. Test whether counting shared dependencies once improves delivery when optional jobs have different
 costs. Keep selection experimental. The application declares priorities, deadlines, acceptable age,
@@ -102,7 +92,9 @@ Keep resident materials, fully regenerated candidates and preceding-block sums.
 Generate one command per frustum and reuse it across its readers on both backends.
 Both scans passed the [bottleneck checks](docs/benchmarks/strategy.md#dynamic-frames). The
 [other workloads](docs/benchmarks/strategy.md#selected-controls) have separate
-controls. Only the six-view configurations qualify for the next experiment.
+controls. Only the six-view configurations qualified for admission testing.
+Recheck the [bottleneck](docs/benchmarks/bottleneck.md#what-this-qualifies)
+before using a new trace for GPU-bound policy comparisons.
 
 <a name="check-whether-shared-costs-change-admission"></a>
 
@@ -117,14 +109,18 @@ controls. Only the six-view configurations qualify for the next experiment.
   selected work, budget margins and sensitivity to unchanged-run variation. Report a repeatable
   changed choice, identical choices throughout, or insufficient precision for each case.
   A trace with identical choices cannot distinguish the estimates. Keep uncertain cases open.
-  - **Open, 2026-12-31.** The [original replay](docs/benchmarks/admission.md#admission-results)
+  - **Suspended, 2026-12-31.** The [original replay](docs/benchmarks/admission.md#admission-results)
     reproduced all 288 pairs with no changed choice. Preserve the
     [68 stable cases](docs/data/vrx-9a/admission/decision.csv).
     The [display repeat](docs/benchmarks/admission.md#private-display-control)
     from `e2190cd` matched the `cc82332` controls. Both estimates kept
     only view 0. All four heavy SDL 4K margins at 8.33 ms remain
     [uncertain on both displays](docs/data/vrx-9a/display/decision.csv).
-    Xvfb still shared the RTX with active clients. Repeat only these
+    Adding the [first optional view](docs/benchmarks/admission.md#unresolved-mandatory-cost)
+    put the frame at least 2.20 ms over budget. The [first duplicate charge](docs/benchmarks/admission.md#pricing-one-additional-frustum)
+    occurs at four views in the tight layout and never in the enclosing layout.
+    Resolving the main-view margin alone cannot qualify policy timing.
+    If a future decision requires those margins, repeat only those four
     cases with the desktop absent or served by another GPU. Verify the
     adapter and client activity before and during collection. Missing
     utilization readings cannot establish isolation.
@@ -133,7 +129,6 @@ controls. Only the six-view configurations qualify for the next experiment.
     spacing and host spacing separately. Require agreement on prefix
     and mandatory overrun across repeats and the [original bounds](benchmarks/vrx/gpu/admission/README.md#measurement-and-decision-rule).
     If gaps disappear, restore sharing and repeat before assigning cause.
-    Resolving the main-view margin alone cannot qualify policy timing.
 - [ ] **Compare policies.** Start with a [repeatable change in admission](#check-whether-shared-costs-change-admission)
   before attributing delivery differences to shared costs. The [current trace](docs/benchmarks/admission.md#roadmap-decision)
   fails this prerequisite. Require an application trace with a genuinely optional producer shared
@@ -200,16 +195,30 @@ The 10.2 controls reproduced byte for byte. No cost or adoption result.
 
 <a name="measure-end-to-end-costs"></a>
 
-- [ ] **Measure end-to-end costs.** After [execution verification](#verify-execution), alternate both orders.
-  Keep [group offsets and counts](docs/benchmarks/generated-state.md#matched-groups) matched.
-  Audit per-group counts, tails, overflow and ordered effects before timing.
-  [Identical images](docs/benchmarks/generated-execution.md#independent-counts)
-  can hide different work. Exclude diagnostic overlap, host gates and readbacks
-  from timed submissions. Keep scratch alive through execution.
-  Isolate any change to partitioning or skipping empty groups from the cost of state selection.
-  Measure CPU grouping and replay, GPU generation,
-  preprocessing and execution, synchronization, peak and retained bytes, completed FPS and latency tails.
-  Repeat the [disabled controls](#draw-validation-and-packet-traversal) for changes to shared paths.
+- [ ] **Measure end-to-end costs.** Compare direct Vulkan grouped indirect draws
+  with generated state selection on the [10.2 workloads](docs/benchmarks/generated-state.md#matched-groups).
+  Keep the fixed and supported counted cases, both views and the four state
+  distributions where supported. Match group offsets and counts, including
+  empty groups. Leave changes to partitioning or skipping groups for a
+  separate question.
+  - **Before timing**, audit each path against the scene, including per-group
+    counts, tails, overflow, order, effects and images. [Identical images](docs/benchmarks/generated-execution.md#independent-counts)
+    can hide different work. Time each path separately with its own required
+    generation and synchronization. Exclude diagnostic overlap, host gates and
+    readbacks. Keep scratch alive through execution.
+  - **One comparison per supported case.** Fix the warm-up, sample count and
+    decision rule before collection. Run four matched pairs, alternating
+    which path runs first. Interleave four pairs of identical runs to measure
+    variation. Record GPU clients and display use. Report CPU grouping and replay, GPU generation,
+    preprocessing and execution, synchronization, peak and retained bytes,
+    completed FPS and latency tails. Repeat the [disabled controls](#draw-validation-and-packet-traversal)
+    for changes to shared paths.
+  - **Stop after those pairs.** Report a gain or loss only if it repeats beyond
+    unchanged variation in both orders. Record unsupported cases separately.
+    If results conflict, fall within variation or lack valid controls, leave
+    the affected comparison open with its evidence. Keep grouped execution
+    and move on to [deterministic command tests](#deterministic-command-tests). Resume only
+    when a specific change to the workload or measurement can resolve it.
 
 **Done when** matched repeats establish the incremental benefit or cost over the best supported grouped control
 by state distribution. Adopt only repeatable completed-frame gains that preserve behavior and justify
@@ -244,6 +253,52 @@ retirement and strict order outside unordered nodes.
 compute and indirect baseline. Require completed-frame gains at acceptable tail and backing costs for adoption.
 Keep compute and indirect execution. Record unsupported cases and leave unmeasured comparisons open.
 
+## Deterministic command tests
+
+Protect known optimizations in [VRX tests](vendor/vrx/tests/) on a fixed
+workload and device profile. First check every required observation, then
+check how much work the implementation emitted. Equivalent legal sequences
+may satisfy the same bounds. Keep timing and benchmark code out of the tests.
+
+<a name="compiler-command-counts"></a>
+
+- [ ] **Compiler command counts.** Extend the GPU-free [equivalence comparison](vendor/vrx/tests/equivalence/)
+  across explicit frames, fresh graphs and reused plans. Derive legal orders,
+  cuts and batch minima from the original inputs and capabilities. Decode the
+  actual T2 and tables under shuffled recording. Preserve read sources, IDs,
+  effects, splits, overwrites and [moving boundaries](docs/work-equivalence.md#moving-interval-boundaries).
+  Check optimized counts separately from the reference mode's individual calls.
+  - At capacity two, [strict A B A](docs/work-equivalence.md#batch-counts) requires
+    three draws. Unordered permits two. Report the known extra draw separately
+    and fail any new excess on cases already at their minimum. Accept a legal
+    improvement. Inject a legal extra split and require only the count check
+    to fail. An illegal merge must still fail correctness.
+  - Include a repeated-material case at fixed order and capacity. Derive
+    bounds on draws, bindings, passes, upload regions and bytes from the
+    fixture. Check decoded commands against them and reconcile the compiler
+    counters. Report the case, mode, expected bound and observed excess.
+
+<a name="vulkan-command-recording"></a>
+
+- [ ] **Vulkan command recording.** Feed validated cases from the compiler
+  checks through [native replay](vendor/vrx/src/backend/vulkan/replay.c) with
+  test doubles recording the actual Vulkan calls. Use stable resource names
+  and relative offsets. Derive expectations from the fixture and enabled
+  features independently of replay. Check pass boundaries, effective bindings,
+  draw arguments, copy ranges and required synchronization before reads and
+  overwrites. Detect a redundant bind, a wrong offset and a missing dependency.
+  - For a [compatible run](vendor/vrx/README.md#compatible-indexed-runs) of
+    capacity three, require three individual calls, one fixed call or one
+    counted call according to the selected mode. Verify the count address,
+    capacity and stride. Keep device-written counts and pixels in the
+    [untimed execution tests](vendor/vrx/tests/support/visibility_images.h).
+
+**Done when** both checks run reproducibly without a GPU, display or timing
+threshold, detect the injected faults and accept equivalent legal orders
+within the bounds. Document the commands and coverage in the [test guide](vendor/vrx/README.md#tests).
+Keep the portable build independent of Vulkan headers. The recorder covers
+API calls only. Retain the real-device image, buffer and retirement checks.
+
 ## Independent follow-ups
 
 Browse by topic — [Flecs](#flecs-extraction-and-revision-costs) · [Compiler and plans](#compiler-and-plans) ·
@@ -256,12 +311,13 @@ are verified.
 
 ### Renderer performance priorities
 
-Use the [permanent comparisons](#permanent-external-comparisons) against sequential bgfx.
-This ranking applies to renderer performance. The frame scheduling study is independent.
+Use the [deterministic command tests](#deterministic-command-tests) to protect
+emitted work. Time the affected stages first. Use the [permanent comparisons](#permanent-external-comparisons)
+when deciding whether to integrate a change.
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | Isolate the [compact producer](docs/benchmarks/grouping.md#decision) before any adoption | Material and asteroid gains repeated with observable IDs. [Disabled compilation](docs/benchmarks/grouping-review.md#disabled-regression) slowed in 24/24 ordinary plan pairs. Require equivalent results, repeat gains including selection and splitting, and recover the ordinary paths against `cc82332`. Interleave identical-binary controls on the five disputed inputs before repeating the matrices. |
+| 1 | [Compact recording](#compact-recording) | Material and asteroid gains repeated with observable IDs. [Compilation with grouping disabled](docs/benchmarks/grouping-review.md#disabled-regression) slowed in 24/24 ordinary plan pairs. |
 | 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
 | 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
@@ -302,6 +358,21 @@ and combining dependency pairs. [Public repeated reads](docs/benchmarks/speciali
 cost 1–1.5% more in 12.4 while the compact path was slightly faster.
 Keep the [combined cycle diagnostic](docs/benchmarks/specialization.md#graph-projections)
 and both projection controls when comparing insertion order.
+
+#### Compact recording
+
+- [ ] Isolate the [compact producer](docs/benchmarks/grouping.md#decision)
+  from ordinary packet processing. Start with known consecutive runs, then
+  group scattered materials only where order permits. Hold physical draws
+  fixed to isolate recording savings. Check each original selection, gap,
+  logical ID and split with the [command tests](#deterministic-command-tests).
+  Retain unique geometry and strict UI as controls.
+- [ ] Before adoption, require repeatable gains on materials and asteroids
+  including selection, worker merge, splitting, scratch and latency costs.
+  Recover ordinary paths against `cc82332`. Interleave identical-binary
+  controls on the [five disputed inputs](docs/benchmarks/grouping-review.md#disabled-regression)
+  before repeating the wider matrices. If ordinary paths still regress
+  beyond variation, keep the current packets and proceed to validation.
 
 <a name="direct-costs-after-9"></a>
 
@@ -552,9 +623,10 @@ demonstrated needs and avoid adding a general-purpose container library.
 
 ## Permanent external comparisons
 
-Run the
+For integration decisions and renderer milestone closure after replay,
+synchronization or strategy changes, run the
 [five-path core, graph, threading and scaling controls](benchmarks/external/README.md#integrated-controls)
-after replay, synchronization or strategy changes. Keep temporal scheduling off.
+with temporal scheduling off.
 Use [both backends](docs/benchmarks/backends.md), [placement controls](docs/benchmarks/placement.md)
 and direct Vulkan throughout. Match useful work to compute and indirect controls on the same device.
 
@@ -571,10 +643,12 @@ and direct Vulkan throughout. Match useful work to compute and indirect controls
 
 ## Performance and regression tracking
 
-For each renderer milestone, update the relevant [benchmark report](docs/benchmarks.md) and link the raw snapshot under
-the [retention policy](AGENTS.md#vrx-benchmark-retention). Compare matching workloads with both the preceding
-milestone and the [original baseline](TODO-DONE.md#1-establish-correctness-and-performance-baselines). Document
-changed measurement boundaries and missing data.
+For targeted measurements, compare with the unchanged path. At renderer
+milestone closure, compare matching workloads with both the preceding milestone
+and the [original baseline](TODO-DONE.md#1-establish-correctness-and-performance-baselines).
+Update the relevant [benchmark report](docs/benchmarks.md) and link raw snapshots
+under the [retention policy](AGENTS.md#vrx-benchmark-retention). Document changed
+measurement boundaries and missing data.
 
 | Area | Report as instrumentation becomes available |
 |---|---|
@@ -597,6 +671,21 @@ allocation and retirement in resources, validation and execution in backend.
 
 Use the [agent workflow](AGENTS.md#vrx-roadmap-workflow) and [verification scope](AGENTS.md#verification-scope)
 to select applicable checks.
+
+### Verification by change
+
+| What needs verification | Required evidence |
+|---|---|
+| Correctness or retention of a known optimization | Run the affected deterministic tests. Check legality and command bounds separately. For changes affecting device execution, include the relevant untimed image, buffer, synchronization and lifetime checks. No FPS threshold. |
+| A new algorithm, representation or execution strategy | Add a targeted comparison against the unchanged path at equivalent output. Measure affected CPU stages, GPU intervals or memory with matched inputs and both orders. [Equal commands can hide CPU regressions](docs/benchmarks/grouping-review.md#disabled-regression). |
+| An integration decision or renderer milestone closure | Verify completed frames, latency tails, CPU, GPU and retained memory against matched controls. Use the [permanent comparisons](#permanent-external-comparisons) where applicable and complete the [shared renderer checks](#shared-renderer-checks) at closure. |
+
+Keep explicit task criteria in force. Test-only work such as
+[deterministic command tests](#deterministic-command-tests) closes on its
+own checks when renderer behavior is unchanged. Record inconclusive timing
+separately. A command count alone cannot establish a frame-time gain.
+
+### Package checks
 
 - **Model and reference.** Run the [independent C11 tests](vendor/work/README.md)
   against the [worked cases](docs/work-model.md#checks-for-an-independent-reference).
@@ -632,6 +721,9 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 13 | [Deterministic command tests](#deterministic-command-tests) |
+| 13.1 | [Compiler command counts](#compiler-command-counts) |
+| 13.2 | [Vulkan command recording](#vulkan-command-recording) |
 | 12 | [Work compiler](TODO-DONE.md#12-work-compiler) |
 | 12.1 | [Work model](TODO-DONE.md#121-work-model) |
 | 12.2 | [Reference execution](TODO-DONE.md#122-reference-execution) |
@@ -649,5 +741,6 @@ and reports. They do not set the order of work.
 | 10.1 | [Check device support](TODO-DONE.md#101-check-device-support) |
 | 10.2 | [Isolate state changes](TODO-DONE.md#102-isolate-state-changes) |
 | 10.3 | [Verify execution](TODO-DONE.md#103-verify-execution) |
+| 10.4 | [Measure end-to-end costs](#measure-end-to-end-costs) |
 | 11 | [Dynamic work expansion](#dynamic-work-expansion) |
 | 8D.5, 8D.6 | [Scoped allocation and in-place heaps](#scoped-allocation-and-in-place-heaps) |
