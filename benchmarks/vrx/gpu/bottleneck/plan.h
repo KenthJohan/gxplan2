@@ -66,7 +66,7 @@ static vrx_execution_plan_t *make_plan(const Scene *s)
 	vrx_attachment_t   color[VIEWS];
 	vrx_render_group_t render[VIEWS];
 	vrx_work_id_t      draws[VIEWS];
-	for (unsigned i = 0; i < VIEWS; i++) {
+	for (unsigned i = 0; i < s->views; i++) {
 		unsigned id             = TARGET + i;
 		v[nv++]                 = plan_image(id, id, VRX_PRODUCED);
 		output[i]               = (vrx_transient_t){.slot = id, .width = extent(s->width, i), .height = extent(s->height, i)};
@@ -79,19 +79,19 @@ static vrx_execution_plan_t *make_plan(const Scene *s)
 	/* Each view starts a new sequence domain. Readers share the
 	 * producer's logical ID as well as its physical record range. */
 	vrx_logical_phase_t phases[VIEWS];
-	for (unsigned i = 0; i < VIEWS; i++)
+	for (unsigned i = 0; i < s->views; i++)
 		phases[i] = (vrx_logical_phase_t){i + 1, VRX_PHASE_STRICT, draws + i, 1};
-	vrx_logical_pass_t    pass = {1, phases, VIEWS};
-	vrx_root_set_t        set  = {roots, s->producers + VIEWS};
+	vrx_logical_pass_t    pass = {1, phases, s->views};
+	vrx_root_set_t        set  = {roots, s->producers + s->views};
 	vrx_execution_plan_t *plan = vrx_plan_compile(&(vrx_graph_definition_t){
-	.versions = v, .version_count = nv, .buffers = rules, .buffer_count = 4, .work = work, .work_count = nw, .passes = &pass, .pass_count = 1, .transients = output, .transient_count = VIEWS, .choices = &set, .choice_count = 1});
+	.versions = v, .version_count = nv, .buffers = rules, .buffer_count = 4, .work = work, .work_count = nw, .passes = &pass, .pass_count = 1, .transients = output, .transient_count = s->views, .choices = &set, .choice_count = 1});
 	if (!plan) {
 		fprintf(stderr, "%s\n", vrx_logical_error());
 		abort();
 	}
 	vrx_plan_frame_t   f = vrx_plan_acquire(plan, 0);
 	const vrx_graph_t *g = f.schedule->graph;
-	assert(g->live_count == nw && f.schedule->pass_count == VIEWS);
+	assert(g->live_count == nw && f.schedule->pass_count == s->views);
 	unsigned seen = 0, classified = 0, scanned = 0;
 	for (size_t j = 0; j < g->dependency_count; j++) {
 		vrx_dependency_t d = g->dependencies[j];
@@ -104,11 +104,11 @@ static vrx_execution_plan_t *make_plan(const Scene *s)
 				scanned |= 1u << p;
 		}
 		if (d.before >= SCATTER && d.before < SCATTER + s->producers) {
-			assert(d.after >= DRAW && d.after < DRAW + VIEWS && (d.after - DRAW) / s->readers == d.before - SCATTER);
+			assert(d.after >= DRAW && d.after < DRAW + s->views && (d.after - DRAW) / s->readers == d.before - SCATTER);
 			seen |= 1u << (d.after - DRAW);
 		}
 	}
-	assert(seen == (1u << VIEWS) - 1);
+	assert(seen == (1u << s->views) - 1);
 	assert(classified == (1u << s->producers) - 1 && scanned == (s->hierarchical ? classified : 0));
 	vrx_plan_frame_release(&f);
 	return plan;

@@ -1,0 +1,15 @@
+test_negative_does_not_buy_work (__main__.Accounting.test_negative_does_not_buy_work) ... ok
+test_only_optional_repeats (__main__.Accounting.test_only_optional_repeats) ... ok
+test_priority_and_equality (__main__.Accounting.test_priority_and_equality) ... ok
+test_resolution (__main__.Accounting.test_resolution) ... ok
+test_projected_outputs (__main__.Observations.test_projected_outputs) ... ok
+test_timing (__main__.Observations.test_timing) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.105s
+
+OK
+Success: no issues found in 7 source files
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+1024 paired windows, 40 optional producer estimates, 72 decisions {'identical': 68, 'uncertain': 4}
+576 repeat choices and 6912 per-axis margins reproduced from raw observations

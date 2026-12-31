@@ -75,9 +75,11 @@ static Frame frame(const Scene *s, unsigned index)
 	uint64_t start = now();
 	f.start        = start;
 	terrain(s->cpu, f.step, heights);
-	for (unsigned p = 0; p < s->producers; p++)
-		planes[p] = camera(f.step, p, s->producers == 1);
-	f.input           = SDL_murmur3_32(planes, s->producers * sizeof(*planes), SDL_murmur3_32(heights, sizeof heights, 0));
+	// Always prepare the full request, including cameras without a live producer.
+	unsigned cameras = VIEWS / s->readers;
+	for (unsigned p = 0; p < cameras; p++)
+		planes[p] = camera(f.step, p, cameras == 1);
+	f.input           = SDL_murmur3_32(planes, cameras * sizeof(*planes), SDL_murmur3_32(heights, sizeof heights, 0));
 	uint64_t prepared = now();
 	waited            = 0;
 	vrx_encoder_t e   = vrx_plan_begin(s->r, s->plan, 0, (vrx_texture_view_t){0});
@@ -113,7 +115,7 @@ static Frame frame(const Scene *s, unsigned index)
 			dispatch(e, SCAN + p, s->scan, 1);
 		dispatch(e, SCATTER + p, s->scatter, BLOCKS);
 	}
-	for (unsigned i = 0; i < VIEWS; i++) {
+	for (unsigned i = 0; i < s->views; i++) {
 		f.images[i] = vrx_plan_output(e, TARGET + i);
 		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = DRAW + i, .mesh = {VERTICES, INDICES}, .bindings = {.pipeline = s->pipeline, .material = s->paint, .sequence = (unsigned)planes[i / s->readers].draw[0]}, .vertex_range = {3 * i, 3}, .instances = TABLE, .generation = 1, .flags = VRX_GCMD_INDEXED_LOGICAL_IDS, .arguments = version(COMMAND, i / s->readers)}));
 	}
@@ -152,28 +154,41 @@ static void report(unsigned i, const Frame *f)
 	c.peak_bytes, c.t1_bytes, f->stats.command_bytes, c.emitted_draws, c.dispatches, c.live_groups, c.transferred_bytes, c.emitted_copies, c.uploads.reservations, f->input, f->commands, c.transient.retained);
 }
 
+static void audit_frames(const Scene *s, unsigned base)
+{
+	for (unsigned k = 0; k < PERIOD; k++) {
+		Frame frames[VRX_FRAMES_IN_FLIGHT];
+		for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; i++)
+			frames[i] = frame(s, base + k * VRX_FRAMES_IN_FLIGHT + i);
+		drain(s);
+		for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; i++)
+			inspect(s, &frames[i]);
+	}
+}
+
+#include "../admission/profile.h"
+
 int main(int argc, char **argv)
 {
-	assert(argc == 7 || argc == 8);
+	assert(argc >= 7 && argc <= 9);
 	unsigned api = atoi(argv[1]), height = atoi(argv[2]), readers = atoi(argv[3]), post = atoi(argv[4]), cost = atoi(argv[5]), audit = atoi(argv[6]);
 	assert(api <= 1 && (height == 360 || height == 1440 || height == 2160) && (readers == 2 || readers == 6) && post <= 1 && cost <= 1 && audit <= 1);
-	Scene s        = {.width = height * 16 / 9, .height = height, .readers = readers, .producers = VIEWS / readers, .post = post, .cpu = height == 360};
-	s.hierarchical = argc == 8 && atoi(argv[7]);
+	Scene s        = {.width = height * 16 / 9, .height = height, .readers = readers, .producers = VIEWS / readers, .views = VIEWS, .post = post, .cpu = height == 360};
+	s.hierarchical = argc >= 8 && atoi(argv[7]);
 	uint64_t start = now();
 	create_device(&s, api, audit, cost);
 	create_buffers(&s);
+	if (argc == 9) {
+		assert(!s.hierarchical);
+		profile(&s, api, cost, audit, atoi(argv[8]));
+		close_device(&s, audit);
+		return 0;
+	}
 	s.plan = make_plan(&s);
 	drain(&s);
 	printf("api=%u height=%u readers=%u post=%u cost=%u audit=%u setup=%" PRIu64 "\n", api, height, readers, post, cost, audit, now() - start);
 	if (audit) {
-		for (unsigned k = 0; k < PERIOD; k++) {
-			Frame frames[VRX_FRAMES_IN_FLIGHT];
-			for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; i++)
-				frames[i] = frame(&s, k * VRX_FRAMES_IN_FLIGHT + i);
-			drain(&s);
-			for (unsigned i = 0; i < VRX_FRAMES_IN_FLIGHT; i++)
-				inspect(&s, &frames[i]);
-		}
+		audit_frames(&s, 0);
 	} else {
 		Frame frames[WARM + SAMPLES];
 		for (unsigned i = 0; i < WARM; i++)

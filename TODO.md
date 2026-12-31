@@ -13,7 +13,9 @@
 **Next — [Check whether shared costs change admission](#check-whether-shared-costs-change-admission)**
 in [GPU-bound frame scheduling](#gpu-bound-frame-scheduling). Hold the
 [verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
-Establish whether the trace can distinguish the estimates before timing policies.
+The [admission replay](docs/benchmarks/admission.md#admission-results)
+selected identical views. Resume with the four heavy SDL 4K cases at
+8.33 ms where the main view's budget margin remains uncertain.
 [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
 Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
 and [unchanged renderer controls](docs/benchmarks/grouping-review.md#historical-controls).
@@ -25,7 +27,7 @@ can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
+| [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four admission cases open. Policy comparisons blocked pending a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
 
@@ -106,8 +108,27 @@ controls. Only the six-view configurations qualify for the next experiment.
   selected work, budget margins and sensitivity to unchanged-run variation. Report a repeatable
   changed choice, identical choices throughout, or insufficient precision for each case.
   A trace with identical choices cannot distinguish the estimates. Keep uncertain cases open.
+  - **Open, 2026-12-31.** [Replay](docs/benchmarks/admission.md#admission-results)
+    from `786d840` with `cc82332` matched both controls. No selected view
+    changed in 288 paired replays. [68/72 cases](docs/data/vrx-9a/admission/decision.csv)
+    were stable. Heavy SDL 4K at 8.33 ms selected just the main view
+    across both layouts and filter settings. Its mandatory margin
+    [depends on the clock](docs/benchmarks/admission.md#unresolved-mandatory-cost)
+    even with the internal markers removed. Preserve the 68 stable cases.
+    Repeat only the four disputed cases on an isolated display. Record
+    competing GPU activity and compare with the saved shared-desktop runs.
+    Keep the [same bounds](benchmarks/vrx/gpu/admission/README.md#measurement-and-decision-rule),
+    both orders and layer-on and layer-off controls. Report GPU duration,
+    consecutive completion spacing and host frame spacing separately.
+    Resolve each case only when the selected prefix and mandatory overrun
+    agree across repeats and bounds. If isolation is unavailable or the
+    measurements still disagree, record the limitation and keep it open.
+    Resolving the main-view margin alone cannot qualify policy timing.
 - [ ] **Compare policies.** Start with a [repeatable change in admission](#check-whether-shared-costs-change-admission)
-  before attributing delivery differences to shared costs. Retain identical-choice cases as controls.
+  before attributing delivery differences to shared costs. The [current trace](docs/benchmarks/admission.md#roadmap-decision)
+  fails this prerequisite. Require an application trace with a genuinely optional producer shared
+  by two admitted requests and a changed feasible choice beyond variation at a fixed budget.
+  Retain identical-choice cases as controls.
   Hold the chosen rendering strategy fixed. Replay identical bursts and sustained
   overload at 8.33 ms and 16.67 ms budgets on
   SDL GPU and native Vulkan. Keep multiple frames in flight without waiting for device idle each frame.

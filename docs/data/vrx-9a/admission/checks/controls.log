@@ -1,0 +1,61 @@
+work-model
+786d840a2c1b7f3b4ac2e53035b9f11148b2fe31
+cc8233222b1eb8a4573dc6fe181baa017d2c79e5
+Renderer, timestamp layer, controls and shader sources match
+7.3.0-27-generic
+Model name:                              AMD Ryzen 7 7800X3D 8-Core Processor
+cc (Ubuntu 15.3.0-4ubuntu1) 15.3.0
+shaderc 2026.3-1
+spirv-tools
+glslang 16.2.0-2
+
+Target: SPIR-V 1.0
+1.4.357
+3.5.0
+probe: OK
+timing.so: OK
+classify.spv: OK
+expand.spv: OK
+filter.spv: OK
+heavy.spv: OK
+light.spv: OK
+lighting.spv: OK
+prefix.spv: OK
+scan.spv: OK
+scatter.spv: OK
+shadows.spv: OK
+view.spv: OK
+Validated SPIR-V files match 9A.2
+test_archive (__main__.ReaderTests.test_archive) ... ok
+test_bad_frames (__main__.ReaderTests.test_bad_frames) ... ok
+test_bad_output (__main__.ReaderTests.test_bad_output) ... ok
+test_device_only (__main__.ReaderTests.test_device_only) ... ok
+test_noise_and_order (__main__.ReaderTests.test_noise_and_order) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.304s
+
+OK
+preceding failed bottleneck checks []
+hierarchy failed bottleneck checks []
+288 windows; 0 hierarchy wins; 0 preceding wins
+test_counters_and_capacity (__main__.TestReader.test_counters_and_capacity) ... ok
+test_gate (__main__.TestReader.test_gate) ... ok
+test_orders (__main__.TestReader.test_orders) ... ok
+test_slot_clock (__main__.TestReader.test_slot_clock) ... ok
+test_table_window (__main__.TestReader.test_table_window) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.414s
+
+OK
+test_negative_does_not_buy_work (__main__.Accounting.test_negative_does_not_buy_work) ... ok
+test_only_optional_repeats (__main__.Accounting.test_only_optional_repeats) ... ok
+test_priority_and_equality (__main__.Accounting.test_priority_and_equality) ... ok
+test_resolution (__main__.Accounting.test_resolution) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+Success: no issues found in 6 source files

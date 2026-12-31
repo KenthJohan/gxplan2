@@ -1,7 +1,8 @@
 # VRX engineering findings
 
-Evidence through **9A.2 [Fix the rendering strategy](benchmarks/strategy.md)**,
-verified 2026-12-31. Earlier coverage includes **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
+Evidence through **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**,
+reviewed 2026-12-31 with four mandatory margins open. Earlier coverage includes
+**9A.2 [Fix the rendering strategy](benchmarks/strategy.md)** and **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
 ([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
 and [Graph contraction and incremental updates](benchmarks/contraction.md)),
 **12 [Work compiler](../TODO-DONE.md#12-work-compiler)** and
@@ -431,11 +432,18 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   change. Synthetic fragment work dominated these offscreen frames.
   [Widening visibility](benchmarks/bottleneck.md#scene-and-observations)
   preserved images but raised submitted instances from 27,648 to 42,240.
-  Keep the frustum fixed when testing shared costs. The [six-view plan](../benchmarks/vrx/gpu/bottleneck/plan.h)
-  exports every color and roots each producer's overflow flag. Dropping
-  a draw alone leaves its visibility work live. Establish which producers
-  are already required and [bound the incremental cost](benchmarks/strategy.md#implications-for-scheduling)
-  before testing whether counting shared work once changes a decision.
+  Keep the frustum fixed when testing shared costs.
+- Price only producers outside the [required work](benchmarks/admission.md#what-is-actually-optional).
+  Every declared prefix needs its overflow root. With expiring secondary
+  exports the main view still needs the entire enclosing frustum. In
+  the tight layout two optional camera pairs each added [7.62–8.90 µs](benchmarks/admission.md#marginal-cost-and-precision)
+  of GPU preparation on RTX. Only 10/32 increments cleared variation
+  on the whole command buffer. Counting once changed no selected views
+  at 8.33 or 16.67 ms on either backend. Keep policy timing blocked.
+  [Heavy SDL 4K](benchmarks/admission.md#unresolved-mandatory-cost)
+  left the mandatory margin uncertain at 8.33 ms. All 16 main-view GPU
+  medians fit, while 15/16 uninstrumented host spacings exceeded budget.
+  Keep device demand, delivery spacing and request latency separate.
   Measure request latency through completion of that same frame.
   On [heavy SDL 4K](benchmarks/strategy.md#implications-for-scheduling)
   the P99 completion gap was 20.22 ms. Observing retirement at slot

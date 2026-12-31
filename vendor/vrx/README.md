@@ -325,6 +325,15 @@ for a fixed workload and enabled features. A known contiguous range can
 use a direct instanced plan. A table patch requires the destination's
 own retired revision. Neither choice implies a temporal policy.
 
+The [admission experiment](../../benchmarks/vrx/gpu/admission/README.md)
+prices separate application declarations before recording. An optional
+export can expire only when no required reader or effect needs it.
+Every declared indexed prefix still needs its overflow root, even without
+a draw. Omitting a producer requires a definition without that prefix
+and no obligation to publish its flag. The main view keeps its current
+inputs. All admitted views read current versions. No transient output
+serves a later frame.
+
 The [8C test policy](tests/support/temporal.h) is private to tests and
 [benchmarks](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap). It adds no
 renderer state or public API. The coordinator accepts one update per job

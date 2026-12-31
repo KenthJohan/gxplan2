@@ -70,7 +70,7 @@ static const unsigned     sizes[]         = {
 [FLAG]    = 4,
 [RECORDS] = COUNT * 16};
 typedef struct {
-	unsigned              width, height, readers, producers;
+	unsigned              width, height, readers, producers, views;
 	bool                  post, cpu, hierarchical;
 	vrx_execution_plan_t *plan;
 	vrx_renderer_t       *r;

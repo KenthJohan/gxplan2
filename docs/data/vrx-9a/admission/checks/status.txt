@@ -1,0 +1,14 @@
+audit 0
+boundary 0
+build 0
+controls 0
+diagnostic-types 1
+diagnostic 0
+independent 0
+outputs 0
+preflight 0
+report 0
+smoke 0
+tests 0
+time 0
+verification 0

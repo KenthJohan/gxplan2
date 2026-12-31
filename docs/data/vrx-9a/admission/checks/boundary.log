@@ -1,0 +1,43 @@
+build 8cb83ddd8af1bb3b8aff2ad1ed8df383b33b0efe2b6c483d1abab79076d469e5  probe
+76814814969e976840a6e5ff53e447c989ed0735e2d85c889551b426a38fd37a  timing.so
+
+two-stamps 8cb83ddd8af1bb3b8aff2ad1ed8df383b33b0efe2b6c483d1abab79076d469e5  probe
+d6a7ce2935c8aeca69816aaae91506b7dcd82d29edd98d9c33efb5483441f51f  timing.so
+
+0,2160,2,0,1,1,1 build
+0,2160,2,0,1,1,0 two-stamps
+0,2160,2,1,1,1,1 build
+0,2160,2,1,1,1,0 two-stamps
+0,2160,6,0,1,1,1 build
+0,2160,6,0,1,1,0 two-stamps
+0,2160,6,1,1,1,1 build
+0,2160,6,1,1,1,0 two-stamps
+0,2160,2,0,1,2,0 two-stamps
+0,2160,2,0,1,2,1 build
+0,2160,2,1,1,2,0 two-stamps
+0,2160,2,1,1,2,1 build
+0,2160,6,0,1,2,0 two-stamps
+0,2160,6,0,1,2,1 build
+0,2160,6,1,1,2,0 two-stamps
+0,2160,6,1,1,2,1 build
+0,2160,6,1,1,3,1 build
+0,2160,6,1,1,3,0 two-stamps
+0,2160,6,0,1,3,1 build
+0,2160,6,0,1,3,0 two-stamps
+0,2160,2,1,1,3,1 build
+0,2160,2,1,1,3,0 two-stamps
+0,2160,2,0,1,3,1 build
+0,2160,2,0,1,3,0 two-stamps
+0,2160,6,1,1,4,0 two-stamps
+0,2160,6,1,1,4,1 build
+0,2160,6,0,1,4,0 two-stamps
+0,2160,6,0,1,4,1 build
+0,2160,2,1,1,4,0 two-stamps
+0,2160,2,1,1,4,1 build
+0,2160,2,0,1,4,0 two-stamps
+0,2160,2,0,1,4,1 build
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+32 main-view windows. Four minus two markers, ns
+gpu -5136 168.0 3936
+interval -245456 -8736.0 279248
+cadence -259539 -53082.5 269443

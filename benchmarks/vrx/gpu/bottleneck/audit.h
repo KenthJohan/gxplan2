@@ -120,7 +120,7 @@ static void inspect(const Scene *s, const Frame *f)
 		check_bytes(s->r, device, download, prefix, records);
 		printf(" count%u=%u mask%u=%u records%u=%u", p, n, p, digest, p, SDL_murmur3_32(records, prefix.byte_size, 0));
 	}
-	for (unsigned i = 0; i < VIEWS; i++)
+	for (unsigned i = 0; i < s->views; i++)
 		printf(" image%u=%u", i, check_view(s, f, result, i));
 	putchar('\n');
 }

@@ -1,0 +1,4 @@
+name, driver_version, utilization.gpu [%], clocks.current.graphics [MHz], temperature.gpu
+NVIDIA GeForce RTX 5080, 620.85.02, 3 %, 615 MHz, 43.07
+name, driver_version, utilization.gpu [%], clocks.current.graphics [MHz], temperature.gpu
+NVIDIA GeForce RTX 5080, 620.85.02, 2 %, 2842 MHz, 59.83

@@ -1,0 +1,16 @@
+benchmarks/vrx/gpu/admission/README.md: OK
+benchmarks/vrx/gpu/admission/collect.py: OK
+benchmarks/vrx/gpu/admission/crosscheck.py: OK
+benchmarks/vrx/gpu/admission/decide.py: OK
+benchmarks/vrx/gpu/admission/observations.py: OK
+benchmarks/vrx/gpu/admission/profile.h: OK
+benchmarks/vrx/gpu/admission/report.py: OK
+benchmarks/vrx/gpu/admission/smoke.py: OK
+benchmarks/vrx/gpu/admission/test_admission.py: OK
+benchmarks/vrx/gpu/bottleneck/main.c: OK
+benchmarks/vrx/gpu/bottleneck/audit.h: OK
+benchmarks/vrx/gpu/bottleneck/device.h: OK
+benchmarks/vrx/gpu/bottleneck/plan.h: OK
+benchmarks/vrx/gpu/bottleneck/scene.h: OK
+36 processes, 8448 frames, 28908 complete images match 9A.1 and 9A.2
+1024 paired windows, 40 optional producer estimates, 72 decisions {'identical': 68, 'uncertain': 4}
