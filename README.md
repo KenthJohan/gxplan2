@@ -160,6 +160,10 @@ bash format.sh --check
 The [smoke script](examples/smoke.sh) rebuilds every example, runs `flecs_modules`
 for 12 SDL GPU frames and runs the other examples for 12 frames on SDL GPU and native Vulkan. It exercises
 both extraction modes of the two-robot example on each backend.
+VRX builds with the [work package](vendor/work/) as a private dependency.
+Run `sh vendor/work/tests/run.sh` for the standalone C11 compiler and
+`bash vendor/vrx/tests/run.sh --equivalence` to check VRX against the
+[independent test reference](docs/work-equivalence.md#reusable-plans).
 The [library](vendor/vrx/) includes its own CPU tests. For performance
 measurements, use [the benchmark runner](benchmarks/) and the
 [Flecs experiment](benchmarks/flecs/). Bake builds the latter separately

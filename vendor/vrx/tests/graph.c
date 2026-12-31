@@ -3,7 +3,7 @@
 #include "variable_work.h"
 #include "copies.h"
 #include "lifetimes.h"
-#include "../src/graph/execution.h"
+#include "projection.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,8 +19,10 @@ static vrx_graph_t *checked_graph(const vrx_logical_t *logical)
 	snprintf(expected, sizeof(expected), "%s", vrx_logical_error());
 	vrx_execution_t *live = vrx_execution_build(logical);
 	assert(!!g == !!live && !strcmp(vrx_logical_error(), expected));
-	if (!g)
+	if (!g) {
+		projection("graph", 0, NULL, NULL);
 		return NULL;
+	}
 	assert(live->count == g->live_count);
 	for (uint32_t i = 0; i < live->count; ++i) {
 		const vrx_step_t       *step  = live->steps + i;
@@ -33,6 +35,7 @@ static vrx_graph_t *checked_graph(const vrx_logical_t *logical)
 					cut = true;
 		assert(cut == step->order_after);
 	}
+	projection("graph", 0, g, live);
 	free(live);
 	return g;
 }

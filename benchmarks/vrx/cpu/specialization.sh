@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Run from the repository root with full history. Keep control code intact
+# and give each renderer the same projection, replay and allocation fixtures.
+set -euo pipefail
+out=$(realpath -m "${1:?Supply a fresh result directory}")
+profile=${2:-}
+if [[ -n $profile && $profile != --profile ]]; then echo "Expected --profile" >&2; exit 2; fi
+mkdir "$out"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+bench=$PWD/benchmarks/vrx/cpu
+graph=$tmp/benchmarks/vrx/cpu/graph
+git archive 74f110c benchmarks/vrx/cpu/graph/{run.c,workspace.c,probe.h} | tar -xf - -C "$tmp"
+git archive 3584321 vendor | tar -xf - -C "$tmp"
+cp -R vendor/vrx/tests/{graph.c,plans.c,equivalence} "$tmp/vendor/vrx/tests/"
+cp vendor/vrx/tests/support/projection.h "$tmp/vendor/vrx/tests/support/"
+read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
+build() (
+    cd "$1"
+    name=$2
+    prefix=$tmp/$name
+    lib=vendor/vrx
+    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor -Ivendor/work/include -I"$lib/include" -I"$lib/src" -I"$lib/tests/support")
+    src=("$lib"/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c})
+    if [[ $profile ]]; then
+        cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c "$bench/projection-times.c" "${src[@]}" \
+            -Wl,--wrap={vrx_graph_dependencies,vrx_graph_select,vrx_graph_lifetimes} -o "$prefix-profile"
+        return
+    fi
+    cc "${flags[@]}" -r "${src[@]}" -o "$prefix.o"
+    for suite in graph plans; do
+        cc "${flags[@]}" "$lib/tests/$suite.c" "$prefix.o" -o "$prefix-$suite"
+        VRX_TRACE_PROJECTIONS=1 "$prefix-$suite" > "$out/$name-$suite.txt"
+    done
+    bash "$lib/tests/run.sh" --equivalence > "$out/$name-equivalence.txt"
+    for suite in arrays joins; do
+        extra=()
+        if [[ $suite == joins ]]; then extra=(-Wl,--wrap={vrx_graph_join,vrx_instantiate}); fi
+        cc "${flags[@]}" "$bench/$suite.c" "$lib/tests/support/test_gpu.c" "${src[@]}" "$lib"/src/backend/sdlgpu/*.c \
+            -Wl,--wrap={malloc,calloc,realloc} "${extra[@]}" "${sdl[@]}" -o "$prefix-$suite"
+        "$prefix-$suite" > "$out/$name-$suite.csv"
+    done
+    cc "${flags[@]}" "$graph"/{run,workspace}.c "$prefix.o" -o "$prefix-public"
+    cc "${flags[@]}" -DLIVE_ONLY "$graph"/{run,workspace}.c "$prefix.o" -o "$prefix-compact"
+    cc "${flags[@]}" -r vendor/work/src/*.c -o "$prefix-work.o"
+    cc "${flags[@]}" "$bench/specialization.c" "$prefix.o" "$prefix-work.o" -o "$prefix-stages"
+    cc "${flags[@]}" -DVRX_ISOLATED_RANGES "$bench/specialization.c" "$prefix.o" "$prefix-work.o" -o "$prefix-isolated"
+    cc "${flags[@]}" -DVRX_SPACE "$bench/specialization.c" "$prefix.o" "$prefix-work.o" \
+        -Wl,--wrap={malloc,calloc,realloc,free} "${sdl[@]}" -o "$prefix-space"
+    "$prefix-space" > "$out/$name-space.txt"
+)
+build "$tmp" before
+build "$PWD" after
+if [[ $profile ]]; then
+    suites=(profile)
+else
+    suites=(public compact stages isolated)
+    for file in graph.txt plans.txt equivalence.txt arrays.csv joins.csv space.txt; do
+        cmp "$out/before-$file" "$out/after-$file"
+    done
+fi
+for suite in "${suites[@]}"; do
+    rounds=4
+    if [[ $suite == stages || $suite == isolated ]]; then rounds=12; fi
+    for ((run=1; run<=rounds; run++)); do
+        builds=(before after)
+        order=()
+        if (( run % 2 == 0 )); then builds=(after before); fi
+        if (( (run-1) % 4 >= 2 )) && [[ $suite == stages ]]; then order=(reverse); fi
+        for arm in "${builds[@]}"; do
+            file=$out/$arm-$suite-$run.csv
+            taskset -c "${CPU:-4}" "$tmp/$arm-$suite" "${order[@]}" > "$file"
+            if [[ $suite == stages || $suite == isolated ]]; then
+                # Every other pair reverses the paths within each stage trial.
+                cmp <(cut -d, -f1-3 "$out/before-$suite-1.csv" | sort) <(cut -d, -f1-3 "$file" | sort)
+            else
+                cmp <(cut -d, -f1-6 "$out/before-${suites[0]}-1.csv") <(cut -d, -f1-6 "$file")
+            fi
+        done
+    done
+done

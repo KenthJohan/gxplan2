@@ -3,6 +3,7 @@
  * A dead reader can bridge explicit order, never data order alone. */
 #include "observations.h"
 #include "lifetimes.h"
+#include "plan_inputs.h"
 #include "../../src/recording/graph.h"
 
 enum { SEED = 1,
@@ -129,11 +130,11 @@ const vrx_work_group_t *group)
 	++a->records;
 }
 
-static void outputs(Expansion *a, const Memory *m, const vrx_logical_desc_t *joined)
+static void outputs(Expansion *a, const Memory *m, vrx_root_set_t roots)
 {
-	CHECK(joined->root_count <= REF_OUTPUTS);
-	for (unsigned i = 0; i < joined->root_count; ++i) {
-		vrx_root_t root = joined->roots[i];
+	CHECK(roots.count <= REF_OUTPUTS);
+	for (unsigned i = 0; i < roots.count; ++i) {
+		vrx_root_t root = roots.roots[i];
 		CHECK(root.kind == VRX_ROOT_EXPORT && (root.version == LEFT || root.version == RIGHT));
 		RefExit *out = &a->trace.output[a->trace.noutputs++];
 		out->request = (RefOutput){root.version, {root.version, 1}};
@@ -151,7 +152,7 @@ static void schedule(Expansion *a, const vrx_graph_t *graph, const vrx_logical_d
 		CHECK(use[0].intent == VRX_READ && use[1].intent == VRX_WRITE);
 		execute(a, &memory, b, use[0].range.buffer, use[1].range.buffer, g);
 	}
-	outputs(a, &memory, joined);
+	outputs(a, &memory, (vrx_root_set_t){joined->roots, joined->root_count});
 }
 
 /* Swap just the requested name on an actual scheduled read. The address,
@@ -200,7 +201,7 @@ static void inspect(const vrx_graph_t *graph, const vrx_logical_desc_t *joined, 
 	CHECK(false);
 }
 
-static void replay(Expansion *a, const vrx_t2cmd_list_t *list, const vrx_logical_desc_t *joined, Buffers b)
+static void replay(Expansion *a, const vrx_t2cmd_list_t *list, vrx_root_set_t roots, Buffers b)
 {
 	Memory memory  = {0};
 	bool   copying = false;
@@ -224,29 +225,54 @@ static void replay(Expansion *a, const vrx_t2cmd_list_t *list, const vrx_logical
 		}
 	}
 	CHECK(!copying);
-	outputs(a, &memory, joined);
+	outputs(a, &memory, roots);
 }
 
-static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers)
+static vrx_execution_plan_t *writer_plan(const Writers *w)
 {
-	describe(w->name, GRAPH, layout, mode);
+	vrx_version_t versions[UNUSED];
+	for (unsigned v = SEED; v <= UNUSED; ++v)
+		versions[v - 1] = plan_buffer(v, v == Q ? P : v, v == SEED ? 8 : 4, v == SEED ? VRX_IMPORTED_INITIALIZED : VRX_PRODUCED);
+	vrx_work_t   work[REF_OPS];
+	vrx_access_t uses[REF_OPS][2];
+	for (unsigned i = 0; i < REF_OPS; ++i) {
+		vrx_graph_copy_t c = copies[i];
+		uses[i][0]         = plan_device(c.source, true, VRX_READ);
+		if (c.read.size)
+			uses[i][0].range = plan_range(c.read.offset, c.read.size);
+		uses[i][1] = plan_device(c.destination, true, VRX_WRITE);
+		work[i]    = (vrx_work_t){.id = c.id, .kind = VRX_WORK_COPY, .accesses = uses[i], .access_count = 2};
+	}
+	vrx_root_t     roots[] = {{VRX_ROOT_EXPORT, LEFT}, {VRX_ROOT_EXPORT, RIGHT}};
+	vrx_root_set_t set     = {roots, w->roots ? 2 : 0};
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = UNUSED, .work = work, .work_count = REF_OPS, .edges = w->edge, .edge_count = w->edges, .choices = &set, .choice_count = 1});
+}
+
+static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers, vrx_execution_plan_t *plan)
+{
+	describe(w->name, plan ? PLAN : GRAPH, layout, mode);
 	vrx_backend_t b;
 	test_backend_init(&b, ARENA);
 	vrx_frame_t frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, REF_OPS, 1024}));
 	Buffers buffers = {test_buffer(&b, VRX_BUFFER_VERTEX, 8), test_buffer(&b, VRX_BUFFER_VERTEX, 4),
 	test_buffer(&b, VRX_BUFFER_VERTEX, 4), test_buffer(&b, VRX_BUFFER_VERTEX, 4), test_buffer(&b, VRX_BUFFER_VERTEX, 4)};
-	CHECK(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, (vrx_texture_view_t){0}));
-	vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
-	for (unsigned i = REF_OPS; i-- > 0;)
-		CHECK(vrx_graph_copy(worker(&frame, layout, i, REF_OPS), &copies[i]));
-	for (int i = 0; i < w->edges; ++i)
-		CHECK(vrx_graph_edge(e, w->edge[i].before, w->edge[i].after));
-	if (w->roots)
-		CHECK(vrx_graph_root(e, VRX_ROOT_EXPORT, LEFT) && vrx_graph_root(e, VRX_ROOT_EXPORT, RIGHT));
+	CHECK(vrx_backend_begin(&b));
+	if (plan) {
+		CHECK(vrx_frame_begin_plan(&frame, b.resources, &b.ring, plan, 0, (vrx_texture_view_t){0}));
+	} else {
+		CHECK(vrx_frame_begin_graph(&frame, b.resources, &b.ring, (vrx_texture_view_t){0}));
+		vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+		for (unsigned i = REF_OPS; i-- > 0;)
+			CHECK(vrx_graph_copy(worker(&frame, layout, i, REF_OPS), &copies[i]));
+		for (int i = 0; i < w->edges; ++i)
+			CHECK(vrx_graph_edge(e, w->edge[i].before, w->edge[i].after));
+		if (w->roots)
+			CHECK(vrx_graph_root(e, VRX_ROOT_EXPORT, LEFT) && vrx_graph_root(e, VRX_ROOT_EXPORT, RIGHT));
+	}
 	vrx_buffer_handle_t handles[] = {{0}, buffers.seed, buffers.shared, buffers.shared, buffers.left, buffers.right, buffers.unused};
 	for (int v = SEED; v <= UNUSED; ++v)
-		CHECK(vrx_graph_buffer(e, v, (vrx_buffer_slice_t){handles[v], 0, v == SEED ? 8 : 4},
+		CHECK(vrx_graph_buffer(plan ? worker(&frame, layout, v - 1, UNUSED) : vrx_frame_encoder(&frame, 0), v, (vrx_buffer_slice_t){handles[v], 0, v == SEED ? 8 : 4},
 		v == SEED ? VRX_IMPORTED_INITIALIZED : VRX_PRODUCED));
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = vrx_frame_compile(&frame, &list, mode);
@@ -254,23 +280,61 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 	if (!compiled)
 		CHECK(!list.head && strstr(vrx_logical_error(), w->reject));
 
-	vrx_logical_t *logical = vrx_expand_recording(frame.recording->joined);
-	CHECK(logical);
-	vrx_graph_t *graph = vrx_graph_build(logical);
-	if (w->reject) {
-		CHECK(!graph && strstr(vrx_logical_error(), w->reject));
-		report(answers, NULL);
-	} else {
-		CHECK(graph);
+	if (plan) {
+		/* Plan accesses are symbolic. Read actual locations and cuts from
+		 * T2 and use the selected root set only to name exit observations. */
 		Expansion actual = {0};
-		replay(&actual, &list, logical->desc, buffers);
+		replay(&actual, &list, vrx_plan_definition(plan)->choices[frame.recording->plan.choice], buffers);
 		report(answers, &actual);
-		inspect(graph, logical->desc, buffers, answers, actual.cuts);
-		if (graph->live_count)
-			wrong_version(graph, logical->desc, buffers, answers, actual.cuts);
+	} else {
+		vrx_logical_t *logical = vrx_expand_recording(frame.recording->joined);
+		CHECK(logical);
+		vrx_graph_t *graph = vrx_graph_build(logical);
+		if (w->reject) {
+			CHECK(!graph && strstr(vrx_logical_error(), w->reject));
+			report(answers, NULL);
+		} else {
+			CHECK(graph);
+			Expansion actual = {0};
+			replay(&actual, &list, (vrx_root_set_t){logical->desc->roots, logical->desc->root_count}, buffers);
+			report(answers, &actual);
+			inspect(graph, logical->desc, buffers, answers, actual.cuts);
+			if (graph->live_count)
+				wrong_version(graph, logical->desc, buffers, answers, actual.cuts);
+		}
+		vrx_graph_free(graph);
+		vrx_logical_free(logical);
 	}
-	vrx_graph_free(graph);
-	vrx_logical_free(logical);
+	vrx_t2cmd_list_free(&list);
+	vrx_frame_fini(&frame);
+	CHECK(vrx_backend_cancel(&b));
+	CHECK(vrx_backend_fini(&b));
+}
+
+/* Record the same A, B, C declaration order as plans.c. The last
+ * incoming arc at A is the data dependency from B. A sealed retry in
+ * the other mode must diagnose the same cycle and publish no commands. */
+static void cycle_diagnostic(void)
+{
+	vrx_backend_t b;
+	test_backend_init(&b, ARENA);
+	vrx_frame_t frame;
+	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 3, 1024}));
+	CHECK(vrx_backend_begin(&b) && vrx_frame_begin_graph(&frame, b.resources, &b.ring, (vrx_texture_view_t){0}));
+	vrx_encoder_t e = vrx_frame_encoder(&frame, 0);
+	for (unsigned i = 1; i <= 4; ++i)
+		CHECK(vrx_graph_buffer(e, i, (vrx_buffer_slice_t){test_buffer(&b, VRX_BUFFER_VERTEX, 4), 0, 4},
+		i == 1 ? VRX_IMPORTED_INITIALIZED : VRX_PRODUCED));
+	CHECK(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 8, .name = "A", .source = 2, .destination = 3}));
+	CHECK(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 9, .name = "B", .source = 1, .destination = 2}));
+	CHECK(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 7, .name = "C", .source = 1, .destination = 4}));
+	CHECK(vrx_graph_edge(e, 9, 8) && vrx_graph_edge(e, 7, 8) && vrx_graph_edge(e, 8, 9) && vrx_graph_edge(e, 8, 7));
+	vrx_t2cmd_list_t list = {0};
+	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
+		describe("combined-cycle", GRAPH, CONTIGUOUS, mode);
+		CHECK(!vrx_frame_compile(&frame, &list, mode) && !list.head);
+		CHECK(!strcmp(vrx_logical_error(), "dependency cycle [A #8] [B #9]"));
+	}
 	vrx_t2cmd_list_free(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_cancel(&b));
@@ -279,12 +343,25 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 
 void test_graph(void)
 {
+	cycle_diagnostic();
 	static RefAnswers answers;
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
 		describe(cases[i].name, GRAPH, CONTIGUOUS, VRX_COMPILE_OPTIMIZED);
 		enumerate(&cases[i], &answers);
 		for (int layout = 0; layout < LAYOUTS; ++layout)
 			for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode)
-				run(&cases[i], layout, mode, &answers);
+				run(&cases[i], layout, mode, &answers, NULL);
+		describe_setup(cases[i].name);
+		vrx_execution_plan_t *plan = writer_plan(cases + i);
+		if (cases[i].reject) {
+			CHECK(!plan && strstr(vrx_logical_error(), cases[i].reject));
+			report(&answers, NULL);
+			continue;
+		}
+		CHECK(plan);
+		for (int layout = 0; layout < LAYOUTS; ++layout)
+			for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode)
+				run(&cases[i], layout, mode, &answers, plan);
+		vrx_plan_release(plan);
 	}
 }

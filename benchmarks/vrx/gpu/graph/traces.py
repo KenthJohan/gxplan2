@@ -3,6 +3,7 @@ import gzip
 from hashlib import sha256
 from pathlib import Path
 import struct
+import subprocess
 import sys
 
 DATA = Path(__file__).resolve().parents[4] / "docs/data"
@@ -31,6 +32,29 @@ def streams(data: bytes, failures: int, current: bool) -> list[tuple[int, bytes]
     return result
 
 
+def historical(commands: bytes) -> bytes:
+    return subprocess.run(["./historical"], input=commands, capture_output=True, check=True).stdout
+
+
+def check_gpu(api: str) -> None:
+    # The 7F.2 and 7H.1 digests cover order, dependencies, commands and
+    # matrix records together. Keep the actual .bin and .t2 untouched.
+    for mode in (0, 1):
+        root = Path(f"{api}-{mode}")
+        old = Path("history") / root
+        old.mkdir(parents=True)
+        for path in root.glob("*.bin"):
+            commands = path.with_suffix(".t2").read_bytes()
+            payload = path.read_bytes()
+            end = len(payload) - path.with_suffix(".records").stat().st_size
+            start = end - len(commands)
+            if start < 0 or payload[start:end] != commands:
+                raise ValueError(f"Bad command extent in {path}")
+            (old / path.name).write_bytes(payload[:start] + historical(commands) + payload[end:])
+            image = path.with_suffix("")
+            (old / image.name).symlink_to(image.resolve(strict=True))
+
+
 def compare(out: Path) -> None:
     hashes = (DATA / "vrx-7h4/graph/outputs.sha256").read_text().splitlines()
     for suite, old, new in (("integration", 30, 30), ("copies", 7, 5), ("compute", 11, 11)):
@@ -39,10 +63,18 @@ def compare(out: Path) -> None:
         if f"{sha256(control).hexdigest()}  {name}" not in hashes:
             raise ValueError(f"Unverified control for {name}")
         data = Path(name).read_bytes()
-        if streams(data, new, True) != streams(control, old, False):
+        actual = [(mode, historical(commands)) for mode, commands in streams(data, new, True)]
+        if actual != streams(control, old, False):
             raise ValueError(f"Successful commands differ for {name}")
         (out / (name + ".gz")).write_bytes(gzip.compress(data, mtime=0))
+    data = Path("indirect.trace").read_bytes()
+    if len(streams(data, 40, True)) != 9:
+        raise ValueError("Unexpected successful indirect integration compile count")
+    (out / "indirect.trace.gz").write_bytes(gzip.compress(data, mtime=0))
 
 
 if __name__ == "__main__":
-    compare(Path(sys.argv[1]))
+    if sys.argv[1] == "--gpu":
+        check_gpu(sys.argv[2])
+    else:
+        compare(Path(sys.argv[1]))

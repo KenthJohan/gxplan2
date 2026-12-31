@@ -76,7 +76,9 @@ frozen draw or expected selection to supply a missing observation.
 
 ## Batch counts
 
-Verified 2026-12-30 on `work-model` following `f208eb2`. Run from the
+The original comparison below was verified 2026-12-30 on `work-model`
+following `f208eb2`. The same command now also runs the
+[reusable plan comparison](#reusable-plans). Run from the
 repository root with SDL3 development files, pkg-config and a GNU C11 compiler.
 
 ```sh
@@ -216,3 +218,26 @@ without the work test target. No production code, reference logic or
 execution contract changed. These results cover finite fixtures with
 symbolic mesh inputs and simulated shader observations, without native
 submission, reusable plans or a performance comparison.
+
+## Reusable plans
+
+The [specialization comparison](benchmarks/specialization.md#graph-projections)
+ran identical fixtures against `3584321` and the shared traversal. Both
+produced the same **240 legal streams, 88 expected rejections and 180
+detected faults**. The original explicit and fresh graph observations
+matched the earlier runner line for line. The extra rows use one plan
+per definition across three worker layouts and both modes. Decode the
+actual commands against the chosen plan's roots. A fresh join is absent
+on this path.
+
+| Additional plan checks | Count | Observations |
+|---|---:|---|
+| Legal draw and copy streams | 72 + 18 | Same orders, cuts and counts as the corresponding fresh graphs. Of 18 above minimum, three optimized cases were unordered A B A. The remaining 15 used individual reference calls. |
+| Rejected definitions | 4 | Premature replacement, ambiguous writers, clobber and a cycle through unused work fail once at setup. The general reference still admits two directions for the ambiguous binding. |
+| Rejected frames | 24 | Duplicate sequences, oversized indivisible instances, an interior break and an unisolated effect each fail in all six configurations. |
+| Faults | 60 | Repeat draw, effect, group, attachment and cut mutations on plan commands. Version-only mutations still apply to public inspection. |
+
+Across all paths 54 streams exceeded the minimum. The separate cycle
+diagnostic check retries a sealed frame in each mode and contributes no
+stream to these counts. See the [native checks](benchmarks/specialization.md#renderer-checks)
+for the image, buffer and retirement tests.

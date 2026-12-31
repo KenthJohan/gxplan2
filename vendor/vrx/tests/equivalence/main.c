@@ -7,10 +7,19 @@ static unsigned    accepted, faults, nonminimal, rejected;
 void describe(const char *name, Path path, Layout layout, vrx_compile_mode_t mode)
 {
 	static const char *layouts[] = {"contiguous", "interleaved", "shuffled"};
+	static const char *paths[]   = {"explicit", "graph", "plan"};
 	context                      = name;
-	path_name                    = path == GRAPH ? "graph" : "explicit";
+	path_name                    = paths[path];
 	layout_name                  = layouts[layout];
 	mode_name                    = mode == VRX_COMPILE_REFERENCE ? "reference" : "optimized";
+}
+
+void describe_setup(const char *name)
+{
+	context     = name;
+	path_name   = "plan";
+	layout_name = "setup";
+	mode_name   = "-";
 }
 
 void fail_check(int line, const char *file, const char *condition)
@@ -22,8 +31,8 @@ void fail_check(int line, const char *file, const char *condition)
 
 vrx_encoder_t worker(vrx_frame_t *frame, Layout layout, unsigned i, unsigned n)
 {
-	static const unsigned scatter[REF_OPS] = {2, 0, 1, 1, 0};
-	CHECK(i < n && n <= REF_OPS);
+	static const unsigned scatter[REF_VERSIONS] = {2, 0, 1, 1, 0, 2};
+	CHECK(i < n && n <= REF_VERSIONS);
 	unsigned owner = layout == CONTIGUOUS ? 2 * i / n : layout == INTERLEAVED ? i % 2 :
 	                                                                            scatter[i];
 	return vrx_frame_encoder(frame, owner);

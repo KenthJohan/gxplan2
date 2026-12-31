@@ -12,7 +12,7 @@ glslc -mfmt=c -DARRAY "$graph/scene.vert" -o "$build/array_spv.h"
 glslc -mfmt=c -DPLAIN "$lib/tests/ids.frag" -o "$build/fragment_spv.h"
 glslc -mfmt=c "$graph/cull.comp" -o "$build/buffer_spv.h"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
-cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$build" -I"$lib/include" -I"$lib/src" -I"$lib/tests/support" \
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$build" -I"$lib/include" -Ivendor/work/include -I"$lib/src" -I"$lib/tests/support" \
     "$graph/quotas.c" "$lib"/src/{*.c,recording/*.c,graph/*.c,compiler/*.c,resources/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
     -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer} "${libs[@]}" -o "$build/quotas"
 for api in sdl vulkan; do

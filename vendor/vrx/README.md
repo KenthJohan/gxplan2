@@ -454,6 +454,11 @@ backwards to retain just the necessary producers. Explicit edges and the
 ordered groups across a pass's phases constrain order, including across
 culled groups. Ordering alone never makes a group live. Cycles in declared
 order or data flow fail even when unreachable.
+For a cycle diagnostic, start at the first blocked declaration and
+follow the most recently linked blocked predecessor until one repeats.
+Report the closing edge with its work names and IDs. Keep this walk
+identical for inspection, frame compilation and reusable plans. Sorting
+or combining parallel edges before this walk can change the reported pair.
 
 Use the same backing identity for every version sharing an allocation.
 A nonzero `slot` supplies an abstract identity in place of a handle. It
@@ -476,6 +481,17 @@ combined reasons. Test reasons as bits independently. A pair carrying both
 order and a producer read retains the producer when its reader is live.
 If the reader is culled, the order still connects surviving groups across
 it. Combining reasons never replaces the ranges or stages of the accesses.
+
+The [graph implementation](src/graph/graph.c) instantiates the
+[work traversal](../work/include/work/graph.h) on dense 32-bit group
+indices. Each choice starts with the full graph's order and its own roots.
+Only producer edges propagate liveness. Only explicit order, including
+pass sequencing, bridges omitted work. Derive storage edges on that live
+projection. The general compiler's search for a safe direction is outside
+VRX admission. A dead read of P ordered before Q cannot order P before Q
+unless the path from P to the reader also carries order.
+The [matched projections and costs](../../docs/benchmarks/specialization.md#graph-projections)
+explain why the compiler retains range analysis and typed packet grouping.
 
 Empty schedules are valid. Analysis allocates CPU scratch and result storage
 only. Each build ends the lifetime of its scratch on success or failure.
@@ -1592,13 +1608,24 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
 
+Build from the repository root with `bake rebuild vendor/work` followed
+by `bake rebuild vendor/vrx`, or use `bake rebuild -r` for discovery.
+Work is a private build dependency. Direct source builds add
+`-Ivendor/work/include` alongside `-Ivendor/vrx/include`. The graph code
+uses only that package's specialization header. No work declarations or
+test code enter the VRX public API. Set `VRX_TRACE_PROJECTIONS=1` for
+the portable tests to print live IDs, pass, phase, declaration index,
+copy cut, sorted dependency reasons and rejection diagnostics.
+
 Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root
-for the separate [bounded work comparison](../../docs/work-equivalence.md).
+for the separate [bounded work comparison](../../docs/work-equivalence.md#reusable-plans).
 It uses the SDL test device without a GPU and links the independent C11
 oracle from `vendor/work/tests`. The ordinary VRX targets have no dependency
 on that directory. The comparison counts every draw fragment and scheduled
 copy, checks the expanded shader inputs and distinguishes legal extra calls
-from incorrect observations.
+from incorrect observations. Each reusable definition is compiled once and
+tested across worker layouts and both modes. Structural failures at plan
+setup are counted once.
 
 The GPU suite also checks resident tables against frame repacking, swaps
 pinned payload bindings, and exercises failed waits and skipped writes.

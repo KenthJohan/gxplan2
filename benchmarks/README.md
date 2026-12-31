@@ -14,6 +14,18 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 | `support/` | Vulkan measurement layer, shared grid, simulation and shaders |
 | `tools/` | Sample checks and summaries |
 
+## Rendering specialization
+
+Run `bash benchmarks/vrx/cpu/specialization.sh "$out/cpu"` with a fresh
+destination, full Git history, GNU ld and taskset. Set `CPU` to an available
+logical CPU (default 4). The runner checks the same projections, bounded
+observations and allocations on `3584321` and the working tree before
+timing graph construction and the two representations. Use a second
+fresh destination and append `--profile` to measure public graph stages
+with GNU linker probes. See the
+[renderer comparison](../docs/benchmarks/specialization.md#reproduction)
+for the external workloads, both build orders and replay.
+
 ## GPU-driven rendering
 
 Use the [matched table controls](../docs/benchmarks/driven.md#reproduction).

@@ -38,7 +38,7 @@ build() {
     sed -n '/^static float camera(/,/^}/p' "$source/run.c" >> "$dir/fixture.h"
     sed -e 's/\.debug = true/.debug = false/' -e 's/SPIRV, true/SPIRV, false/' \
         -e 's/points, desc, true/points, desc, false/' "$source/device.h" > "$dir/device.h"
-    cc "${flags[@]}" "${opts[@]}" -I"$dir" -I"$source" -I"$lib/include" -I"$lib/src" -I"$lib/tests/support" \
+    cc "${flags[@]}" "${opts[@]}" -I"$dir" -I"$source" -I"$lib/include" -Ivendor/work/include -I"$lib/src" -I"$lib/tests/support" \
         "$graph/integrated.c" "$lib"/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
         "${libs[@]}" -o "$out/$name"
 }

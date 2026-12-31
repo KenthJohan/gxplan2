@@ -12,7 +12,7 @@ cp benchmarks/support/gpu/vrx_timing.json "$build/"
 glslc -mfmt=c "$lib/tests/minimap.vert" -o "$build/minimap_spv.h"
 glslc -mfmt=c "$lib/tests/ids.frag" -o "$build/fragment_spv.h"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
-cc "${flags[@]}" -pthread -I"$lib/include" -I"$lib/tests/support" -I"$lib/src" -I"$build" \
+cc "${flags[@]}" -pthread -I"$lib/include" -Ivendor/work/include -I"$lib/tests/support" -I"$lib/src" -I"$build" \
     "$src/replay.c" "$lib"/src/{*.c,recording/*.c,graph/*.c,compiler/*.c,resources/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
     -Wl,--wrap=vrx_graph_dependencies "${libs[@]}" -o "$build/replay"
 (cd "$build" && sha256sum *_spv.h) > "$out/shaders.sha256"

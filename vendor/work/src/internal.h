@@ -12,7 +12,7 @@ typedef struct {
 } work_node;
 
 typedef struct {
-	size_t   from, to;
+	size_t   before, after;
 	unsigned reasons;
 	size_t   incoming, outgoing;
 } work_arc;

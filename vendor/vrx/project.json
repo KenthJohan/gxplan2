@@ -4,7 +4,7 @@
     "value": {
         "language": "c",
         "public": true,
-        "use": []
+        "use-private": ["work"]
     },
     "lang.c": {
         "c-standard": "gnu11",

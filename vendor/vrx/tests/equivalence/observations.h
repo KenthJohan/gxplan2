@@ -46,7 +46,8 @@ typedef enum { CONTIGUOUS,
 	SHUFFLED,
 	LAYOUTS } Layout;
 typedef enum { EXPLICIT,
-	GRAPH } Path;
+	GRAPH,
+	PLAN } Path;
 
 void fail_check(int line, const char *file, const char *condition);
 #define CHECK(c)                                \
@@ -57,6 +58,7 @@ void fail_check(int line, const char *file, const char *condition);
 
 vrx_encoder_t worker(vrx_frame_t *frame, Layout layout, unsigned i, unsigned n);
 void          describe(const char *name, Path path, Layout layout, vrx_compile_mode_t mode);
+void          describe_setup(const char *name);
 void          report(const RefAnswers *answers, const Expansion *actual);
 void          reject_fault(const RefAnswers *answers, const Expansion *actual, RefVerdict why);
 void          cut(Expansion *actual);

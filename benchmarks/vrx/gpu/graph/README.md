@@ -198,12 +198,23 @@ use the same timing probes. Neither runs public graph inspection. Pass
 `--vulkan-repeat` to collect or recheck the additional eight pairs of the
 96-body overlay and 512-body scene.
 
-`current.sh` checks successful command bytes and mode order in the portable
-traces against hashed 7H.4 controls. Rejected cases include diagnostics
-and two invalid buffer registrations now fail before compile. The suites
-check those failures. [traces.py](traces.py) validates rejection counts
-and work or version IDs. GPU audit runs also check the uncompressed
-command, table and reference bytes against the files below.
+`current.sh OUT [VRX_DIRECTORY]` needs Git history. Use the same driver
+and an exported `vendor/vrx` directory to compare revisions. The portable
+integration fixture from `56a0bcb` preserves the input to the hashed 7H.4
+control. The expanded fixture also runs and produces `indirect.trace.gz`.
+Two invalid buffer registrations fail before compile. The suites check
+those failures. [traces.py](traces.py) checks mode order, rejection
+counts and work or version IDs.
+
+The [historical serializer](historical.c) handles the private opcode
+renumbering in `76a9887` for the frozen direct streams. It walks checked
+command boundaries, writes the 7H numbers for indexed draw, array draw
+and next group, and preserves every operand byte. An indirect command
+has no representation in that control and fails the comparison. The
+historical hashes also cover the original matrix units described above.
+All saved T2 and trace files retain their actual bytes. Compare those
+files and the entire output manifests directly between two builds of
+the same format. See [12.4](../../../../docs/benchmarks/specialization.md#renderer-checks).
 
 ## 7H control for 8.1
 

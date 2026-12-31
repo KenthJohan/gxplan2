@@ -1,6 +1,7 @@
 #include "passes.h"
 #include "lifetimes.h"
 #include "copies.h"
+#include "projection.h"
 #include "../src/compiler/execution.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +64,7 @@ static void compare(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 			assert(a.version == b.version && a.first == b.first && a.last == b.last);
 			same_region(a.range, b.range);
 		}
+		projection("plan", c, actual, p->executions[c]);
 		free(steps);
 		vrx_graph_free(fresh);
 		vrx_logical_free(l);
@@ -77,6 +79,9 @@ static void rejected(const vrx_graph_definition_t *d, uint32_t choice, const cha
 	vrx_logical_t     *l = expand(d, choice, &desc);
 	if (l) {
 		assert(!vrx_graph_build(l));
+		char diagnostic[512];
+		snprintf(diagnostic, sizeof(diagnostic), "%s", vrx_logical_error());
+		assert(!vrx_execution_build(l) && !strcmp(diagnostic, vrx_logical_error()));
 		vrx_logical_free(l);
 	}
 	char expected[512];
@@ -86,6 +91,7 @@ static void rejected(const vrx_graph_definition_t *d, uint32_t choice, const cha
 	assert(strstr(expected, reason));
 	assert(!vrx_plan_compile(d));
 	assert(!strcmp(expected, vrx_logical_error()));
+	projection("plan", choice, NULL, NULL);
 }
 
 static vrx_version_t buffer(uint64_t id, uint32_t slot, uint32_t bytes)
@@ -255,6 +261,40 @@ static void copies(void)
 	assert(p->graphs[1]->live_count == 3 && p->graphs[1]->dependency_count == 2);
 	assert(p->graphs[2]->live_count == 1 && p->graphs[2]->schedule[0]->work->id == 7);
 	vrx_plan_release(p);
+
+	/* B writes the input of A. With A culled, B -> A -> C still
+	 * requires a copy cut after B. With A live, its read retains B. */
+	uses[3].version = 2;
+	choices[1]      = (vrx_root_set_t){roots + 1, 1};
+	p               = vrx_plan_compile(&d);
+	assert(p);
+	compare(p, &d);
+	const vrx_graph_t *dead = p->graphs[0], *live = p->graphs[1];
+	assert(dead->live_count == 2 && dead->dependency_count == 1);
+	assert(dead->schedule[0]->work->id == 9 && dead->schedule[1]->work->id == 7);
+	assert(dead->dependencies[0].before == 9 && dead->dependencies[0].after == 7 &&
+	       dead->dependencies[0].reasons == VRX_DEP_ORDER);
+	assert(p->executions[0]->steps[0].order_after && !p->executions[0]->steps[1].order_after);
+	assert(live->live_count == 3 && live->dependency_count == 2);
+	assert(live->dependencies[1].before == 9 && live->dependencies[1].after == 8 &&
+	       live->dependencies[1].reasons == (VRX_DEP_ORDER | VRX_DEP_RAW));
+	assert(p->executions[1]->steps[0].order_after && p->executions[1]->steps[1].order_after);
+	assert(p->graphs[2]->live_count == 1 && !p->executions[2]->steps[0].order_after);
+	vrx_plan_release(p);
+
+	/* A, B, C in declaration order. The later B -> A data arc must
+	 * still win over C -> A in the unresolved predecessor walk. */
+	vrx_work_t cycle[]         = {work[1], work[0], work[2]};
+	cycle[0].name              = "A";
+	cycle[1].name              = "B";
+	cycle[2].name              = "C";
+	vrx_graph_definition_t bad = d;
+	bad.work                   = cycle;
+	bad.edges                  = (vrx_edge_t[]){{9, 8}, {7, 8}, {8, 9}, {8, 7}};
+	bad.edge_count             = 4;
+	rejected(&bad, 0, "dependency cycle [A #8] [B #9]");
+	uses[3].version           = 1;
+	choices[1]                = (vrx_root_set_t){roots, 2};
 	rules[2].length_parameter = 10;
 	assert(!vrx_plan_compile(&d) && strstr(vrx_logical_error(), "different copy lengths"));
 	rules[2].length_parameter = 9;

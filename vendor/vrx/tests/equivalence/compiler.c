@@ -2,6 +2,7 @@
  * ../compiler.c. Feed exactly the same selections to explicit and graph
  * recording. No VRX ordering or compatibility code builds the oracle. */
 #include "observations.h"
+#include "plan_inputs.h"
 #include "../../src/recording/graph.h"
 
 typedef struct {
@@ -149,7 +150,7 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 		RefOperation *op     = &p->op[p->nops++];
 		/* Pack the bounded work ID and preservation bit together.
 		 * Only the second boundary group loads its predecessor. */
-		bool preserve            = path == GRAPH && c->scenario == BOUNDARY && i > 0;
+		bool preserve            = path != EXPLICIT && c->scenario == BOUNDARY && i > 0;
 		op->step                 = (RefStep){.name = d.sequence, .function = REF_MAXIMUM, .nrecords = d.count, .parameter = {d.pipeline, d.material, 3, 2 * group(c, path, d) + preserve}};
 		op->event[op->nevents++] = (RefEffect){DRAW_EVENT, true};
 		if (effect)
@@ -215,19 +216,82 @@ static void graph_groups(const Case *c, vrx_frame_t *frame, Layout layout)
 	}
 }
 
-static void record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vrx_frame_t *frame, Device device)
+/* One immutable layout per case, reused by all worker layouts and both
+ * compilers. Declare only the selected storage intervals. A whole read of
+ * FIRST on both sides of the replacement would change its legal orders. */
+static vrx_execution_plan_t *draw_plan(const Case *c)
 {
-	vrx_phase_desc_t phase = {c->order};
-	vrx_pass_desc_t  pass  = {.phases = &phase, .phase_count = 1};
-	bool             graph = path == GRAPH;
-	if (graph)
-		CHECK(vrx_frame_begin_graph(frame, b->resources, &b->ring, (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR}));
+	enum { BYTES = REF_CELLS * STRIDE };
+	vrx_version_t versions[PATCH + REF_OPS] = {
+	plan_buffer(VERTICES, VERTICES, 2 * TRIANGLE, VRX_IMPORTED_INITIALIZED),
+	plan_buffer(INDICES, INDICES, 6, VRX_IMPORTED_INITIALIZED),
+	plan_buffer(FIRST, FIRST, BYTES, VRX_IMPORTED_INITIALIZED),
+	plan_buffer(SECOND, SECOND, BYTES, VRX_IMPORTED_INITIALIZED),
+	plan_buffer(PATCH, FIRST, BYTES, VRX_PRODUCED)};
+	versions[PATCH - 1].previous    = FIRST;
+	const vrx_plan_buffer_t rules[] = {
+	{VERTICES, {0, 20, 4}, 0}, {INDICES, {0, 2, 2}, 0},
+	{FIRST, {1, STRIDE, STRIDE}, 0}, {SECOND, {1, STRIDE, STRIDE}, 0},
+	{PATCH, {1, STRIDE, STRIDE}, 0}};
+	unsigned           buffers = replacement(c) ? PATCH : SECOND;
+	vrx_work_id_t      ids[REF_OPS];
+	vrx_work_t         work[REF_OPS];
+	vrx_render_group_t render[REF_OPS];
+	vrx_attachment_t   color[REF_OPS];
+	vrx_access_t       uses[REF_OPS][2 + REF_OPS];
+	unsigned           n = 0;
+	for (unsigned i = 0; i < c->n; ++i) {
+		Draw     d  = c->draw[i];
+		unsigned id = group(c, PLAN, d);
+		if (!n || ids[n - 1] != id) {
+			ids[n]                = id;
+			versions[buffers + n] = plan_image(20 + id, 20, VRX_PRODUCED);
+			color[n]              = (vrx_attachment_t){.view = versions[buffers + n].extent.texture, .output = 20 + id};
+			if (n && c->scenario == BOUNDARY) {
+				color[n].load  = VRX_LOAD;
+				color[n].input = color[n - 1].output;
+			}
+			render[n]  = (vrx_render_group_t){.attachments = color + n, .attachment_count = 1};
+			uses[n][0] = plan_read(VERTICES, VRX_ACCESS_VERTEX);
+			uses[n][1] = plan_read(INDICES, VRX_ACCESS_INDEX);
+			work[n]    = (vrx_work_t){.id = id, .render = render + n, .accesses = uses[n], .access_count = 2, .observable = replacement(c) || c->scenario == EFFECTS || c->scenario == MIXED_EFFECT};
+			++n;
+		}
+		vrx_access_t a                          = plan_read(selected(c, d), VRX_ACCESS_STORAGE);
+		a.range                                 = plan_range((d.slot % REF_CELLS) * STRIDE, d.count * STRIDE);
+		uses[n - 1][work[n - 1].access_count++] = a;
+	}
+	vrx_logical_phase_t phase      = {1, c->order, ids, n};
+	vrx_logical_pass_t  pass       = {1, &phase, 1};
+	vrx_root_t          root       = replacement(c) ? (vrx_root_t){VRX_ROOT_EXPORT, PATCH} : (vrx_root_t){VRX_ROOT_PRESENT, color[n - 1].output};
+	vrx_root_set_t      set        = {&root, replacement(c) || !work[n - 1].observable};
+	vrx_access_t        transfer[] = {plan_device(SECOND, true, VRX_READ), plan_device(PATCH, true, VRX_WRITE)};
+	if (replacement(c)) {
+		transfer[0].range = plan_range(copy_source(c) * STRIDE, STRIDE);
+		transfer[1].range = plan_range(PATCH_CELL * STRIDE, STRIDE);
+		work[n]           = (vrx_work_t){.id = PATCH_OP, .kind = VRX_WORK_COPY, .accesses = transfer, .access_count = 2};
+	}
+	vrx_edge_t edge = {PATCH_OP, 2};
+	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = buffers + n, .buffers = rules, .buffer_count = buffers, .passes = &pass, .pass_count = 1, .work = work, .work_count = n + replacement(c), .choices = &set, .choice_count = 1, .edges = &edge, .edge_count = c->scenario == EARLY});
+}
+
+static void record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vrx_frame_t *frame, Device device, vrx_execution_plan_t *plan)
+{
+	vrx_phase_desc_t   phase  = {c->order};
+	vrx_pass_desc_t    pass   = {.phases = &phase, .phase_count = 1};
+	bool               graph  = path != EXPLICIT;
+	vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
+	if (path == PLAN)
+		CHECK(vrx_frame_begin_plan(frame, b->resources, &b->ring, plan, 0, target));
+	else if (graph)
+		CHECK(vrx_frame_begin_graph(frame, b->resources, &b->ring, target));
 	else
 		CHECK(vrx_frame_begin(frame, b->resources, &b->ring, &(vrx_frame_desc_t){&pass, 1}));
 	vrx_encoder_t  e    = vrx_frame_encoder(frame, 0);
 	vrx_geometry_t mesh = {.vertices = {device.vertices, 0, 2 * TRIANGLE}, .indices = {device.indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
 	if (graph) {
-		graph_groups(c, frame, layout);
+		if (path == GRAPH)
+			graph_groups(c, frame, layout);
 		CHECK(vrx_graph_mesh(e, (vrx_mesh_t){VERTICES, INDICES}, &mesh));
 	}
 	vrx_gring_slice_t arrays[2];
@@ -272,7 +336,7 @@ static void record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 	}
 }
 
-static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers)
+static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers, vrx_execution_plan_t *plan)
 {
 	describe(c->name, path, layout, mode);
 	vrx_backend_t b;
@@ -283,7 +347,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	CHECK(vrx_backend_begin(&b));
 	Device device = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
 	b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
-	record(c, path, layout, &b, &frame, device);
+	record(c, path, layout, &b, &frame, device, plan);
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = vrx_frame_compile(&frame, &list, mode);
 	if (answers->verdict != REF_OK || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT) {
@@ -308,11 +372,12 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		/* Observe the initial reservation at exit unless the graph
 		 * selects a named replacement for export. The joined root
 		 * supplies the query only, never the source or its value. */
-		if (path == GRAPH) {
+		if (path != EXPLICIT) {
 			const vrx_logical_desc_t *joined = &frame.recording->joined->desc;
-			for (unsigned i = 0; i < joined->root_count; ++i)
-				if (joined->roots[i].kind == VRX_ROOT_EXPORT)
-					device.exit_version = joined->roots[i].version;
+			vrx_root_set_t            roots  = path == PLAN ? vrx_plan_definition(plan)->choices[frame.recording->plan.choice] : (vrx_root_set_t){joined->roots, joined->root_count};
+			for (unsigned i = 0; i < roots.count; ++i)
+				if (roots.roots[i].kind == VRX_ROOT_EXPORT)
+					device.exit_version = roots.roots[i].version;
 		}
 		Expansion actual;
 		decode(&list, device, &actual);
@@ -328,7 +393,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 			break;
 		case EFFECTS:
 			exercise(REVERSE_EFFECTS, &list, device, answers, &actual);
-			if (path == GRAPH)
+			if (path != EXPLICIT)
 				exercise(CHANGE_LOAD, &list, device, answers, &actual);
 			break;
 		case EQUAL_WRITE:
@@ -342,7 +407,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 			break;
 		case BOUNDARY:
 			exercise(CHANGE_BASE, &list, device, answers, &actual);
-			exercise(path == GRAPH ? CHANGE_GROUP : REMOVE_BREAK, &list, device, answers, &actual);
+			exercise(path != EXPLICIT ? CHANGE_GROUP : REMOVE_BREAK, &list, device, answers, &actual);
 			break;
 		default:
 			break;
@@ -359,14 +424,24 @@ void test_compiler(void)
 	static RefAnswers answers;
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
 		const Case *c = &cases[i];
-		for (int path = EXPLICIT; path <= GRAPH; ++path) {
+		for (int path = EXPLICIT; path <= PLAN; ++path) {
 			if (path == EXPLICIT && (replacement(c) || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT))
 				continue;
 			describe(c->name, path, CONTIGUOUS, VRX_COMPILE_OPTIMIZED);
 			enumerate(c, path, &answers);
+			if (path == PLAN)
+				describe_setup(c->name);
+			vrx_execution_plan_t *plan = path == PLAN ? draw_plan(c) : NULL;
+			if (path == PLAN && c->scenario == EARLY) {
+				CHECK(!plan && strstr(vrx_logical_error(), "cycle"));
+				report(&answers, NULL);
+				continue;
+			}
+			CHECK(path != PLAN || plan);
 			for (int layout = 0; layout < LAYOUTS; ++layout)
 				for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode)
-					run(c, path, layout, mode, &answers);
+					run(c, path, layout, mode, &answers, plan);
+			vrx_plan_release(plan);
 		}
 	}
 }

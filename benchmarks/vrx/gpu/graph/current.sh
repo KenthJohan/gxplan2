@@ -9,9 +9,9 @@ base=$PWD/docs/data/vrx-7h1/graph
 bench=$PWD/benchmarks/vrx/gpu/graph
 previous=$PWD/docs/data/vrx-7h4/graph
 frozen=$PWD/docs/data/vrx-7f2/frames
-lib=vendor/vrx
+lib=${2:-vendor/vrx}
 tests=$lib/tests
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/../work/include" -I"$lib/src" -I"$tests/support")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 glslc -mfmt=c "$bench/scene.vert" -o "$tmp/indexed_spv.h"
 glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"
@@ -39,12 +39,21 @@ build_audit() {
 build_audit audit merged
 build_audit merged merged -DVRX_AUDIT_PASSES
 build_audit separate separate -DVRX_AUDIT_PASSES -DVRX_SEPARATE_PASSES
-for suite in integration copies compute; do
+# The indirect argument tests in 76a9887 changed the input program.
+# Run the last pre-indirect integration fixture and the expanded one.
+git show 56a0bcb:vendor/vrx/tests/integration.c > "$tmp/integration.c"
+trace() {
+    local suite=$1 source=$2
     # Historical command bytes contain a pass for every logical render.
-    cc "${flags[@]}" -DVRX_SEPARATE_PASSES "$tests/$suite.c" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
+    cc "${flags[@]}" -I"$tests" -DVRX_SEPARATE_PASSES "$source" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
         "$tests/support/test_gpu.c" "$tmp/separate.o" "$tmp/allocator.o" "$tmp/analysis.o" "${libs[@]}" -o "$tmp/$suite"
     "$tmp/$suite" > "$tmp/$suite.trace"
-done
+}
+trace integration "$tmp/integration.c"
+trace indirect "$tests/integration.c"
+trace copies "$tests/copies.c"
+trace compute "$tests/compute.c"
+cc "${flags[@]}" "$bench/historical.c" "$lib/src/t2.c" -o "$tmp/historical"
 # Prove the unit conversion is the only shader change.
 sed 's/record.x \/ 64u/record.x/' "$bench/scene.vert" > "$tmp/matrix.vert"
 cd "$tmp"
@@ -90,7 +99,8 @@ for api in sdl vulkan; do
             cmp "$file" "separate-${file#merged-}"
         done
     done
-    sed -n "s/  sdl-/  $api-/p" "$base/outputs.sha256" | sha256sum --quiet -c -
+    python3 -B "$bench/traces.py" --gpu "$api"
+    sed -n "s/  sdl-/  $api-/p" "$base/outputs.sha256" | (cd history && sha256sum --quiet -c -)
 done
 for policy in merged separate; do
     for mode in 0 1; do
@@ -99,7 +109,7 @@ for policy in merged separate; do
 done
 sha256sum {merged,separate}-sdl-{0,1}/* > "$out/chains.sha256"
 # Compare the normalized matrix command stream directly to 7F.2.
-sed -n '/  sdl-/p' "$frozen/outputs.sha256" | sha256sum --quiet -c -
+sed -n '/  sdl-/p' "$frozen/outputs.sha256" | (cd history && sha256sum --quiet -c -)
 diff -u <(cut -d, -f1-3,5-15,18 "$out/audit.csv") <(cut -d, -f1-3,5-15,18 "$out/plan.csv")
 for file in sdl-{0,1}/*.{records,t2,csv}; do
     cmp "$file" "vulkan-${file#sdl-}"
@@ -120,10 +130,14 @@ for mode in 0 1; do
     for file in commands.t2 tables.records references.csv; do
         gzip -nc "$file" > "$out/$mode-$file.gz"
         gzip -dc "$out/$mode-$file.gz" | cmp - "$file"
-        gzip -dc "$previous/$mode-$file.gz" | cmp - "$file"
+        if [[ $file == commands.t2 ]]; then
+            ./historical < "$file" | cmp - <(gzip -dc "$previous/$mode-$file.gz")
+        else
+            gzip -dc "$previous/$mode-$file.gz" | cmp - "$file"
+        fi
     done
 done
 grep '^live,' "$base/audit.csv" | cut -d, -f2-16,19 | sort > expected
 tail -n +2 "$out/audit.csv" | cut -d, -f1-15,18 | sort > actual
 diff -u expected actual
-sha256sum integration.trace copies.trace compute.trace {sdl,vulkan}-{0,1}/* > "$out/outputs.sha256"
+sha256sum integration.trace indirect.trace copies.trace compute.trace {sdl,vulkan}-{0,1}/* > "$out/outputs.sha256"

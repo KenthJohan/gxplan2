@@ -9,16 +9,17 @@ from native import MATCHED, VRX
 from samples import require
 
 
-def trials(recheck: Path | None) -> Iterator[tuple[str, int, Trial]]:
+def trials(recheck: Path | None, group: str = "graphs") -> Iterator[tuple[str, int, Trial]]:
     if recheck is None:
-        yield from matrix("graphs")
+        yield from matrix(group)
         return
     names = set(recheck.read_text().splitlines())
-    cases = [c for phase, run, c in matrix("graphs") if run == 1 and c.name() in names]
+    cases = [c for phase, run, c in matrix(group) if run == 1 and c.name() in names]
     require(len(cases) == len(names) > 0, "unknown or empty recheck list")
-    # Keep the original strict image reference for each scene.
-    probes = set(cases) | {Trial(c.scene, c.inputs, VRX, MATCHED) for c in cases}
-    for phase, run, c in matrix("graphs"):
+    # Keep the strict image reference and the idle probe for each trial.
+    # The simulation competes only during timed frames.
+    probes = {c._replace(busy=0) for c in cases} | {Trial(c.scene, c.inputs, VRX, MATCHED) for c in cases}
+    for phase, run, c in matrix(group):
         if phase == "probe" and c in probes:
             yield phase, run, c
     for run in range(1, 5):
@@ -26,14 +27,14 @@ def trials(recheck: Path | None) -> Iterator[tuple[str, int, Trial]]:
             yield "time", run, case
 
 
-def run(out: Path, before: Path, after: Path, recheck: Path | None) -> None:
+def run(out: Path, before: Path, after: Path, recheck: Path | None, group: str) -> None:
     out.mkdir()
     builds = (("before", before.resolve()), ("after", after.resolve()))
     samples = {name: bytearray() for name, _ in builds}
     # Share the image, command digest and physical size checks across builds.
     checks = Checks()
     with TemporaryDirectory() as work:
-        for phase, repeat, case in trials(recheck):
+        for phase, repeat, case in trials(recheck, group):
             key = f"{phase}-{repeat}-{case.name()}"
             print(key, flush=True)
             for name, build in (builds[::-1] if repeat and repeat % 2 == 0 else builds):
@@ -47,7 +48,7 @@ def run(out: Path, before: Path, after: Path, recheck: Path | None) -> None:
         dest.mkdir()
         data = bytes(log)
         save(dest / "samples.log.gz", data)
-        summary = report("graphs", data, trials(recheck))
+        summary = report(group, data, trials(recheck, group))
         if len(summary) >= 100 * 1024:
             save(dest / "summary.csv.gz", summary)
         else:
@@ -59,6 +60,7 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument("--group", choices=("graphs", "threads", "core", "scale"), default="graphs")
     parser.add_argument("--recheck", type=Path, help="repeat listed trial names in four alternating orders")
     args = parser.parse_args()
-    run(args.out, args.before, args.after, args.recheck)
+    run(args.out, args.before, args.after, args.recheck, args.group)

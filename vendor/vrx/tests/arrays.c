@@ -350,7 +350,7 @@ static void links(void)
 	}
 	assert(calls == before + 4 && g.count == 33);
 	for (size_t i = 0; i < g.count; ++i)
-		assert(g.arcs[i].incoming == i && g.arcs[i].outgoing == i && g.arcs[i].reason == VRX_DEP_ORDER);
+		assert(g.arcs[i].incoming == i && g.arcs[i].outgoing == i && g.arcs[i].reasons == VRX_DEP_ORDER);
 	free(g.arcs);
 }
 

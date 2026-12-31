@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support)
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -I../work/include -Itests/support)
 sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
 if [[ ${1:-} == --equivalence ]]; then
     read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"

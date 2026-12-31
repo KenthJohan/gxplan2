@@ -13,7 +13,7 @@ read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 build() {
     local lib=$1 binary=$2
     shift 2
-    cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support" -I"$out" \
+    cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -Ivendor/work/include -I"$lib/src" -I"$lib/tests/support" -I"$out" \
         "$@" "$graph/payloads.c" "$lib"/src/{*.c,recording/*.c,graph/*.c,compiler/*.c,resources/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
         "${libs[@]}" -o "$out/$binary"
 }

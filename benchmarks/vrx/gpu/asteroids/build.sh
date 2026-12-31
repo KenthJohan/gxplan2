@@ -8,7 +8,7 @@ app=examples/flecs_render_graph/src
 base=79c87b000f93197a2efb7c2c790239ac25ea7458
 git archive "$base" "$app" support/rendering | tar -xf - -C "$out"
 git archive 92c15e2 vendor/vrx benchmarks/vrx/gpu/asteroids benchmarks/support/gpu | tar -xf - -C "$out"
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/vrx/src -I"$HOME/bake3/include/flecs")
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/work/include -Ivendor/vrx/src -I"$HOME/bake3/include/flecs")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 lib=vendor/vrx/src
 cc "${flags[@]}" -fPIC -shared benchmarks/support/gpu/vrx_gpu_time.c -o "$out/timing.so"

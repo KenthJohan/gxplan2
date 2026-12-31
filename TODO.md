@@ -10,20 +10,19 @@
 
 ## Where to start
 
-**Next — [Rendering specialization](#rendering-specialization).**
-The [standalone compiler](vendor/work/README.md#compiler-verification) and
-[bounded VRX comparison](docs/work-equivalence.md#batch-counts) passed independently.
-Keep the current renderer as the control. Start with graph ordering and
-liveness. VRX [requires proof of a reuse direction](docs/work-equivalence.md#storage-and-rejected-inputs)
-even when the general compiler can choose a safe order.
+**Next — [Early draw grouping](#early-draw-grouping).**
+The [work compiler](TODO-DONE.md#12-work-compiler) and
+[rendering specialization](TODO-DONE.md#124-rendering-specialization)
+are verified. Keep the [bounded observations](docs/work-equivalence.md#reusable-plans)
+and [matched controls](docs/benchmarks/specialization.md) for subsequent
+comparisons.
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Rendering specialization](#rendering-specialization) | Ready | Which verified algorithms can VRX share while preserving correctness and speed? |
-| [Early draw grouping](#early-draw-grouping) | Ready independently | Can we record shared state once while preserving each selection and required draw order? |
+| [Early draw grouping](#early-draw-grouping) | Ready | Can we record shared state once while preserving each selection and required draw order? |
 | [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready independently | Which operations can stay together, and which groups can we update incrementally? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
@@ -36,74 +35,19 @@ The [Radeon image discrepancy](#radeon-image-discrepancy) can be investigated se
 Request work by name. Use the [ID lookup](#milestone-id-lookup) for older reports.
 When evidence challenges this plan, [propose a revision](AGENTS.md#roadmap-critique).
 
-## Work compiler
-
-The [two C packages](docs/architecture.md#work-compiler) build independently.
-The [work compiler and reference](vendor/work/README.md#build-and-test) need
-only standard C11. The [portable graph tests](vendor/vrx/tests/run.sh) compile
-renderer modules. The renderer still owns its production algorithms.
-
+<a name="work-compiler"></a>
 <a name="work-model"></a>
-
-**Verified — [12.1 Work model](TODO-DONE.md#121-work-model).** The [specification](docs/work-model.md)
-defines legal executions and gives [six worked cases](docs/work-model.md#worked-cases).
-
 <a name="reference-execution"></a>
-
-**Verified — [12.2 Reference execution](TODO-DONE.md#122-reference-execution).** The
-[test oracle](vendor/work/README.md#verification) reproduces the eleven hand counts
-and checks decoded traces and actual cuts against every bounded answer.
-
 <a name="9b1-define-and-check-equivalence"></a>
 <a name="work-equivalence"></a>
-
-**Verified — [9B.1 Work equivalence](TODO-DONE.md#9b1-work-equivalence).**
-[Both compiler modes](docs/work-equivalence.md#batch-counts) preserved the
-bounded observations. The separate comparison covers explicit frames,
-fresh graphs and public graph inspection.
-
 <a name="independent-work-compiler"></a>
+<a name="rendering-specialization"></a>
+<a name="follow-up-from-7f2"></a>
+<a name="cycle-diagnostics-for-combined-dependencies"></a>
 
-**Verified — [12.3 Independent work compiler](TODO-DONE.md#123-independent-work-compiler).**
-The [isolated package](vendor/work/README.md#compiler-verification) matched
-the bounded reference, including both reuse directions and order through
-omitted work. See the [transfer boundary](vendor/work/README.md#transfer-to-vrx).
-
-**Complete when** all five steps are verified. The work package builds and tests in isolation,
-VRX uses the verified algorithms, and the [applicable checks](#implementation-and-verification-checklist)
-confirm equivalent rendering and measured costs. Record which algorithms remain specialized and why.
-
-### Rendering specialization
-
-Requires [Independent work compiler](TODO-DONE.md#123-independent-work-compiler).
-Preserve the [ambiguous writer rejection](docs/work-equivalence.md#storage-and-rejected-inputs)
-as a separate admission check. For writers P and Q sharing one location,
-let a culled D read P and declare only D → Q. The general compiler admits
-either direction after culling. VRX must still reject the ambiguity.
-[Adding a chosen order to the declarations](docs/work-model.md#two-writers-sharing-one-location)
-can introduce a cycle before culling and invalidate the comparison.
-
-- [ ] **Compare graph ordering and liveness first.** Capture the unchanged
-  [renderer projections](vendor/vrx/tests/graph.c) before integration. Match live groups,
-  dependency reasons, smallest-ready-ID order, copy boundaries and cycle diagnostics
-  across public inspection, frame compilation and reusable root choices. Exercise a pair
-  carrying both data and order with its reader live and culled. The [work compiler](vendor/work/README.md#transfer-to-vrx)
-  combines reasons earlier than VRX. If sharing that representation, include the
-  [combined dependency cycle case](#cycle-diagnostics-for-combined-dependencies).
-- [ ] **Integrate in one direction.** VRX translates rendering rules and device limits into constraints
-  on operations. Preserve typed T1 packets, allocation-free worker recording, specialized hot loops,
-  T2 emission, independent validation and fence ownership. Remove superseded production logic as each path moves.
-  Verify a clean VRX build with its declared dependency and update the
-  [package build instructions](vendor/vrx/README.md#tests) and [dependency diagram](docs/architecture.md#repository-dependencies).
-- [ ] **Compare with the pre-integration renderer.** Test explicit frames, fresh graphs and reused plans
-  in both compile modes on SDL GPU and Vulkan. Check expanded work, IDs, images, buffers, effects,
-  rejection, retry and retirement. Repeat [matched controls](#permanent-external-comparisons) in both
-  orders. Report compilation and validation time, process CPU, allocations, retained bytes, GPU time,
-  completed FPS and latency tails against unchanged-run variation.
-
-**Done when** both packages pass their applicable checks and the comparison shows which algorithms VRX
-can share at equivalent output and acceptable cost. Investigate repeatable regressions before adoption.
-Keep a measured specialized implementation where sharing loses, tested against the same reference.
+**Verified — [12 Work compiler](TODO-DONE.md#12-work-compiler).**
+[Rendering specialization](TODO-DONE.md#124-rendering-specialization)
+includes the combined dependency diagnostic from 7F.2.
 
 <a name="9b-research-algebraic-grouping-and-scheduling"></a>
 
@@ -340,6 +284,12 @@ lifetimes. Keep full rebuilding available.
 
 ### Compiler and plans
 
+When revisiting graph publication, separate live sorting from sorting
+and combining dependency pairs. [Public repeated reads](docs/benchmarks/specialization.md#separating-public-inspection-from-scheduling)
+cost 1–1.5% more in 12.4 while the compact path was slightly faster.
+Keep the [combined cycle diagnostic](docs/benchmarks/specialization.md#graph-projections)
+and both projection controls when comparing insertion order.
+
 <a name="direct-costs-after-9"></a>
 
 #### Draw validation and packet traversal
@@ -536,21 +486,10 @@ demonstrated needs and avoid adding a general-purpose container library.
   failure and repeatable time savings that justify peak and retained bytes.
 - [ ] **In-place heaps.** Deferred until another production workload needs a compatible heap.
   [The temporal experiment compares two requests directly](vendor/vrx/tests/support/temporal.h). If
-  triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/graph/graph.c) and
+  triggered, compare shared typed heap operations with the [ready queue](vendor/work/include/work/graph.h) and
   [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader
   intervals, tie breaks and scratch reuse. Require identical results, no extra allocations and no
   repeatable scheduling regression.
-
-<a name="follow-up-from-7f2"></a>
-
-### Cycle diagnostics for combined dependencies
-
-- [ ] Before reconsidering
-  [combined-pair insertion](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/cpu/graph/pair.patch),
-  add a rejection fixture with ordered edges B → A, C → A, A → B, A → C and a read by A of B's output. With
-  declarations A, B, C, the [compute baseline](TODO-DONE.md#7e-compute-and-synchronization) reports A/B and
-  insertion reports A/C. Require matching cycle diagnostics across the control and candidate, including
-  public and compiler schedules.
 
 <a name="follow-up-from-7d"></a>
 
@@ -649,7 +588,7 @@ to select applicable checks.
   the reference. These checks must run without a rendering SDK or GPU.
 - **VRX integration.** Run affected VRX tests when adding renderer fixtures. Run
   `bash vendor/vrx/tests/run.sh --equivalence` for the [bounded comparison](docs/work-equivalence.md).
-  For renderer milestone closure, including [Rendering specialization](#rendering-specialization) and
+  For renderer milestone closure, including [Rendering specialization](TODO-DONE.md#124-rendering-specialization) and
   [Grouping and scheduling](#grouping-and-scheduling), use the shared checks below.
 
 ### Shared renderer checks
@@ -675,11 +614,11 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
-| 12 | [Work compiler](#work-compiler) |
+| 12 | [Work compiler](TODO-DONE.md#12-work-compiler) |
 | 12.1 | [Work model](TODO-DONE.md#121-work-model) |
 | 12.2 | [Reference execution](TODO-DONE.md#122-reference-execution) |
 | 12.3 | [Independent work compiler](TODO-DONE.md#123-independent-work-compiler) |
-| 12.4 | [Rendering specialization](#rendering-specialization) |
+| 12.4 | [Rendering specialization](TODO-DONE.md#124-rendering-specialization) |
 | 9B | [Grouping and scheduling](#grouping-and-scheduling) |
 | 9B.1 | [Work equivalence](TODO-DONE.md#9b1-work-equivalence) |
 | 9B.2 | [Early draw grouping](#early-draw-grouping) |

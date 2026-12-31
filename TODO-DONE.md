@@ -4,12 +4,64 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 12 Work compiler
+
+Verified 2026-12-31 on `work-model` in the working tree following
+`3584321`. All five prerequisites passed.
+[12.1](#121-work-model) specifies the model,
+[12.2](#122-reference-execution) executes the independent reference,
+[9B.1](#9b1-work-equivalence) defines renderer observations,
+[12.3](#123-independent-work-compiler) implements the standalone compiler
+and [12.4](#124-rendering-specialization) verifies production use.
+
+Required isolation of the work package, use of verified algorithms in
+VRX, equivalent rendering, measured costs and a decision on each
+specialized path. The [clean builds and shared checks](docs/benchmarks/specialization.md#verification)
+passed. [Graph traversal](docs/architecture.md#work-compiler) is shared.
+The [measured split](docs/benchmarks/specialization.md#representation-costs)
+retains ranges, proven reuse directions, packet grouping and physical
+lifetimes in VRX. The model permits choices that VRX rejects. The
+reference stays test-only. No claim of global cost optimality.
+
+## 12.4 Rendering specialization
+
+Verified 2026-12-31 on `work-model` against unchanged `3584321`.
+[Contract](vendor/vrx/README.md#dependencies-and-liveness) ·
+[Comparison](docs/benchmarks/specialization.md) ·
+[Raw controls](docs/data/vrx-12.4/) · [Parent](#12-work-compiler)
+
+Required equal graph projections and rejection diagnostics before
+integration, a private VRX → work dependency, preservation of recording
+and execution contracts, and both-order comparisons of explicit frames,
+fresh graphs and plans in both modes and backends. Investigate repeatable
+losses and keep measured specializations.
+
+- [990 projections](docs/benchmarks/specialization.md#graph-projections)
+  matched live IDs, reasons, order, copy cuts and errors. The 7F.2
+  combined dependency fixture preserves A/B in public, compact, plan and
+  sealed frame retries. Data retains B for a live A. Explicit B → A → C
+  survives removal of A. VRX continues to reject two possible reuse
+  directions without a proof.
+- [Bounded replay](docs/work-equivalence.md#reusable-plans) matched 240
+  legal streams, 88 rejections and 180 faults. The [renderer checks](docs/benchmarks/specialization.md#renderer-checks)
+  matched native outputs, raw T2, IDs, effects, retries and retirement.
+  No worker allocations or increase in tracked retention. Corrected
+  the historical audit for the additional indirect cases and opcode
+  numbering while retaining the frozen comparisons.
+- [Paired renderer measurements](docs/benchmarks/specialization.md#paired-graph-runs)
+  put median device FPS at 0.997–1.007× control. Individual drops reversed
+  in repeats. [Public repeated reads](docs/benchmarks/specialization.md#separating-public-inspection-from-scheduling)
+  cost 1–1.5% more in the uninstrumented comparison. The stage study
+  could not isolate a traversal penalty. External timing is RTX only.
+  All [applicable checks](docs/benchmarks/specialization.md#verification)
+  passed. Early draw grouping remains separate.
+
 ## 12.3 Independent work compiler
 
 Verified 2026-12-30 on `work-model` in the working tree following `a3e5500` ([9B.1](#9b1-work-equivalence)).
 [Contract and isolated build](vendor/work/README.md#build-and-test) ·
 [Algorithms](vendor/work/README.md#how-a-plan-is-chosen) ·
-[Evidence](vendor/work/README.md#compiler-verification) · [Work compiler](TODO.md#work-compiler)
+[Evidence](vendor/work/README.md#compiler-verification) · [Work compiler](#12-work-compiler)
 
 Required a standalone standard C package and Bake project with a test-only
 reference. Preserve cycle diagnostics, deterministic ordering, producer liveness
@@ -36,7 +88,7 @@ VRX remains unchanged as the integration control. No speed or GPU claim.
 Verified 2026-12-30 in the working tree following `f208eb2` ([12.2](#122-reference-execution)).
 [Rules and limits](docs/work-equivalence.md#from-rendering-to-work) ·
 [Separate target](vendor/vrx/tests/run.sh) · [Results](docs/work-equivalence.md#batch-counts) ·
-[Work compiler](TODO.md#work-compiler) · [Grouping and scheduling](TODO.md#grouping-and-scheduling)
+[Work compiler](#12-work-compiler) · [Grouping and scheduling](TODO.md#grouping-and-scheduling)
 
 Required a mapping for every phase, matched storage and capabilities, independent
 decoding of both modes' commands, selections and cuts, deliberate faults and
@@ -60,7 +112,7 @@ Bounded command replay only. No timing, GPU execution or production extraction.
 
 Verified 2026-12-30 in the working tree following `3b8cf67` ([12.1](#121-work-model)).
 [Command and bounds](vendor/work/README.md) · [Interpreter](vendor/work/tests/reference.c) ·
-[Tests](vendor/work/tests/cases.c) · [Work compiler](TODO.md#work-compiler)
+[Tests](vendor/work/tests/cases.c) · [Work compiler](#12-work-compiler)
 
 Required an independent standard C oracle for traces, safe storage per order, supported
 partitions and minimum batch counts, with reproducible failures. All [six examples and
@@ -81,7 +133,7 @@ production compiler is included.
 ## 12.1 Work model
 
 Verified 2026-12-30 in the working tree following `ca71099`. [Specification](docs/work-model.md) ·
-[Design references](docs/research.md#decisions-in-the-work-model) · [Work compiler](TODO.md#work-compiler)
+[Design references](docs/research.md#decisions-in-the-work-model) · [Work compiler](#12-work-compiler)
 
 Required a domain-independent program with operations, versioned regions, possible writes and
 guaranteed initialization, shared storage, read observations, required outputs, effects and explicit

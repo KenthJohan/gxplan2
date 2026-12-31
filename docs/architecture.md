@@ -40,7 +40,7 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 ## Work compiler
 
-**Implemented in isolation.** The compiler [validates and projects](../vendor/work/src/graph.c)
+**Standalone compiler.** The compiler [validates and projects](../vendor/work/src/graph.c)
 the dependency graph before choosing a storage order. Only explicit order
 crosses omitted steps. For each [overlapping pair](../vendor/work/src/storage.c)
 try one direction and retain the other for retry. A choice adds temporary
@@ -49,10 +49,21 @@ pairs separately. The [plan executor](../vendor/work/tests/replay.c) tests
 the chosen order, sources, observations and cuts against the independent
 reference.
 
-**Target design.** The dashed dependency would let VRX use verified
-algorithms after a [matched comparison](../TODO.md#rendering-specialization).
-The [transfer boundary](../vendor/work/README.md#transfer-to-vrx) keeps
-typed renderer representations and target permissions in VRX.
+**Rendering specialization.** Both graph builders compile the same
+[traversal](../vendor/work/include/work/graph.h) against their own node,
+arc and index types. Each prepares the incoming counts for a full or live
+sort. The shared heap compares stable IDs, using sorted rank in work and
+the group's ID in VRX. A failed sort follows unresolved predecessors in
+the owner's adjacency order. On success, reverse producer traversal keeps
+the inputs of live consumers. A separate walk preserves explicit order to
+the nearest surviving predecessors across omitted groups.
+
+The [transfer boundary](../vendor/work/README.md#transfer-to-vrx) matters
+even for equal live orders. VRX keeps parallel arcs until publication.
+Changing their order can change the [reported cycle](benchmarks/specialization.md#graph-projections).
+VRX also keeps byte ranges and image regions, fixed storage, phase and copy
+permissions, packet runs and step lifetimes. No draw is expanded into a
+work program on the production path.
 
 ```mermaid
 flowchart TD
@@ -60,7 +71,8 @@ flowchart TD
     Tests --> Work[Work compiler]
     Reference --> Model[Work model and observations]
     Work --> Model
-    VRX[VRX rendering specialization] -.-> Work
+    Work --> Walk[Typed graph traversal in work]
+    VRX[VRX rendering specialization] --> Walk
     Integration[VRX equivalence tests] --> VRX
     Integration --> Reference
     VRX --> Backends[SDL GPU and Vulkan]
@@ -86,8 +98,9 @@ for contiguous groups applies once the directions have been resolved.
 
 ## Repository dependencies
 
-**Current implementation.** Arrows point to code used at build time. VRX and
-its ordinary tests build from the package alone. The separate
+**Current implementation.** Arrows point to code used at build time. VRX has
+a private dependency on work. Only graph analysis needs the traversal
+header. The separate
 [work equivalence target](../vendor/vrx/tests/equivalence/) also links the
 independent test reference. The work package and its tests build separately
 with a standard C11 toolchain. Examples use the public API. Only experiments that inspect
@@ -107,10 +120,13 @@ flowchart TD
     Comparison --> Oracle[Work test reference]
     WorkTests[Work package tests] --> Oracle
     WorkTests --> Work[Standalone work compiler]
+    Work --> Walk[work/graph.h]
+    Private --> Walk
     Benchmarks[benchmarks] --> Fixtures
     Benchmarks --> Rendering
     Benchmarks --> API
     Benchmarks --> Private
+    Benchmarks -->|Specialization comparison| Work
     Benchmarks --> Probes[Benchmark support]
 ```
 
@@ -231,6 +247,7 @@ flowchart LR
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
+    Graph --> Walk[work/graph.h]
     Graph --> Resources
     Graph --> Arrays[core/array.h]
     Compiler --> Arrays

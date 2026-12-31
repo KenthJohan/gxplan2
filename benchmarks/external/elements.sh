@@ -9,7 +9,7 @@ mkdir "$out"
 cp "$build"/{timing.so,vrx_timing.json} "$out"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 flags=(-std=gnu11 -O3 -Wall -Wextra -Werror -pthread -DVRX_DIRECT_VULKAN -DFLECS_NDEBUG -DVRX_BENCH_ELEMENTS
-    -Ivendor/vrx/include -I"$lib/compiler" -I"${FLECS_DIR:-../flecs}/distr" -I"$build")
+    -Ivendor/vrx/include -Ivendor/work/include -I"$lib/compiler" -I"${FLECS_DIR:-../flecs}/distr" -I"$build")
 wrap=(-Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
 units=()
 for file in "$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c}; do

@@ -9,7 +9,7 @@ typedef struct {
 } vrx_node_t;
 
 typedef struct {
-	uint32_t before, after, reason;
+	uint32_t before, after, reasons;
 	size_t   incoming, outgoing;
 } vrx_arc_t;
 
@@ -39,7 +39,7 @@ typedef struct {
 	uint32_t             choice;
 } vrx_analysis_t;
 
-bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, uint32_t reason);
+bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, unsigned reason);
 bool vrx_graph_reaches(vrx_analysis_t *g, uint32_t before, uint32_t after);
 bool vrx_graph_cull(vrx_analysis_t *g);
 bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t count);

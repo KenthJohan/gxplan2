@@ -16,14 +16,15 @@ bake rebuild vendor/work
 sh vendor/work/tests/run.sh
 ```
 
-For a clean export, copy only the public header, sources, tests, contract
+For a clean export, copy only the headers, sources, tests, contract
 and project description. Run the tests once with the sources and again
 with the isolated Bake archive. The first run needs no Bake installation.
 
 ```sh
 dest=$(mktemp -d)
-mkdir -p "$dest/work/include" "$dest/home"
+mkdir -p "$dest/work/include/work" "$dest/home"
 cp vendor/work/include/work.h "$dest/work/include/"
+cp vendor/work/include/work/graph.h "$dest/work/include/work/"
 cp -R vendor/work/src vendor/work/tests vendor/work/README.md vendor/work/project.json "$dest/work/"
 (
     set -e
@@ -203,7 +204,24 @@ instrumented binary outside the sandbox.
 
 ### Transfer to VRX
 
-| Algorithm ready for a matched comparison | What stays with the renderer |
+The [graph algorithms](include/work/graph.h) are a private C11 specialization
+header. Include it once in the graph implementation after supplying the
+graph, arc and index types and the ready key. The owner constructs one-based
+adjacency and counts incoming constraints for the selected nodes. The
+traversal consumes those counts and writes dense indices to caller scratch.
+The first pass covers every declaration. Only after success may the caller
+seed or use roots, close over data edges, bridge explicit paths and add
+storage constraints. A bridge can grow the arc array. No pointer into that
+array survives an insertion. Reuse the queue only between walks.
+
+The [standalone compiler](src/graph.c) ranks by sorted name and combines
+reasons before traversal. Its storage search rebuilds links from an active
+prefix. [VRX](../vrx/src/graph/graph.c) ranks declaration indices by work ID,
+keeps parallel edges and rolls back only the arcs specific to a root choice.
+The same walk follows unresolved predecessors in each owner's adjacency order.
+The two packages assign different bit values to the same semantic reasons.
+
+| Work model rule | What stays with the renderer |
 |---|---|
 | [Full graph validation, deterministic ready order, producer liveness and explicit bridges](../vrx/src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
 | [Disjoint coverage and gap inheritance](../vrx/src/graph/dependencies.c), [last use by source](../vrx/src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
@@ -217,8 +235,9 @@ requires complete writes on partial replacements. Its coverage walk can
 skip possible writes when projecting gaps under that restriction. In the
 general model an unguaranteed clobber on a child blocks inheritance there.
 
-No integration, throughput or GPU claim follows from these checks. Keep
-the renderer as the comparison control.
+The [matched renderer comparison](../../docs/benchmarks/specialization.md)
+measures the cost of this split separately from the standalone correctness
+checks.
 
 ## Independent reference
 

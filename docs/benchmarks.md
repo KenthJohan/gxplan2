@@ -58,6 +58,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 9.5 | [Multi-draw and occlusion](benchmarks/runs.md) | Fixed, compacted and GPU-counted runs, two-view coverage, limits and direct controls |
 | 9.6 | [Integrated GPU-driven selection](benchmarks/integrated-9.md) · [Independent review](benchmarks/integrated-9-review.md) | Tables, CPU and GPU visibility, two scans, occupancy, disabled costs and permanent comparisons |
 | Follow-up | [Recording across windows](benchmarks/windows.md) | Per-window order and presentation, lifetime, single-target controls and five-path comparisons |
+| 12.4 | [Rendering specialization](benchmarks/specialization.md) | Shared graph traversal, storage proof, range and packet costs, matched renderer and external controls |
 
 ## Using saved samples
 

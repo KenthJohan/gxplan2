@@ -20,6 +20,11 @@
 /* Headers of public dependencies */
 /* No dependencies */
 
+/* Headers of private dependencies */
+#ifdef vrx_EXPORTS
+#include <work.h>
+#endif
+
 /* Convenience macro for exporting symbols */
 #ifndef vrx_STATIC
 #if defined(vrx_EXPORTS) && (defined(_MSC_VER) || defined(__MINGW32__))

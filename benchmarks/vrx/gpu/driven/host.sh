@@ -8,7 +8,7 @@ cd "$2"
 mkdir -p "$out"
 lib=vendor/vrx/src
 sources=("$lib"/*.c "$lib"/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c vendor/vrx/tests/support/test_gpu.c)
-flags=(-std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/vrx/tests/support -I"$lib")
+flags=(-std=gnu11 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/work/include -Ivendor/vrx/tests/support -I"$lib")
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 for opt in 2 3; do
     if [[ $opt == 2 ]]; then
