@@ -2,7 +2,7 @@
 
 9B.3 on `work-model`, verified 2026-12-31 following `af5e7b0`.
 [Contract](../work-equivalence.md#contiguity-and-view-edits) ·
-[Evidence](../data/vrx-9b3/) · [Open parent](../../TODO.md#grouping-and-scheduling)
+[Evidence](../data/vrx-9b3/) · [Parent review](grouping-review.md#contiguity)
 
 The Flecs overlay admits a one-pass order at the **same work IDs**.
 It extends the generated vertices' lifetime by one logical step.
@@ -280,5 +280,5 @@ bash vendor/vrx/tests/run.sh --offscreen
   rendered with Mermaid 11.17.2.
 - Production sources and public headers match `cc82332`. The
   [early grouping controls](grouping.md#permanent-controls), variant
-  and evidence remain unchanged. The parent synthesis, renderer-wide
-  closure checks and separate timing studies remain open.
+  and evidence remain unchanged. The [parent review](grouping-review.md#verification)
+  records subsequent shared checks. Both timing studies remain separate.

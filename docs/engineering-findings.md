@@ -1,7 +1,8 @@
 # VRX engineering findings
 
-Evidence through **9B.3 [Graph contraction and incremental updates](benchmarks/contraction.md)**
-following **9B.2 [Early draw grouping](benchmarks/grouping.md)**,
+Evidence through **9B [Grouping and scheduling](benchmarks/grouping-review.md)**,
+including [Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
+and [Graph contraction and incremental updates](benchmarks/contraction.md), following
 **12 [Work compiler](../TODO-DONE.md#12-work-compiler)** and
 **12.4 [Rendering specialization](benchmarks/specialization.md)**,
 verified 2026-12-31. The [9.6 review](benchmarks/integrated-9-review.md)
@@ -18,7 +19,8 @@ covers the preceding renderer at `0a50051`. Start with the [active roadmap](../T
 | Keep reuse choices out of the input graph. | [Two writers](work-model.md#two-writers-sharing-one-location) admit two shared orders out of six. With a dead reader D of P and explicit D → Q, choosing Q first after culling is legal. Declaring Q → P creates a cycle before culling. [Branching on overlapping lifetimes](../vendor/work/README.md#how-a-plan-is-chosen) can recover a safe direction after the first fails, with exponential worst-case search. [Fresh VRX and plan setup](work-equivalence.md#reusable-plans) reject the ambiguity. Sharing the search would change admission. |
 | Test the whole partition on a fixed live DAG. | [Exhaustive search](benchmarks/contraction.md#three-independent-checks), sparse contraction and Boolean multiplication agreed on 34,571 feasible cases out of 54,253 through five vertices. Two disjoint edges can force opposite block orders even if each block alone can stay together. Include explicit paths through culled work and reader protection before contraction. Keep storage alternatives separate. |
 | Separate ordering opportunities from batch cuts. | At matched storage and capabilities, [154 of 2,145 feasible plans](../vendor/work/README.md#compiler-verification) used one extra batch, counting repeated declarations. Each partition was minimal for the chosen order. On shared partial replacement, scheduling the update between readers cost four batches versus three. A longest fitting prefix suffices for equality classes and count limits. For [4,096 packets](benchmarks/specialization.md#grouping-a-fixed-order) with 17 instances each, the same cuts took 14.4 µs on packets versus 85.5 µs on materialized records. Keep packet spans. Directional copies need a different compatibility test. |
-| Check actual commands against all feasible answers. | [Both modes](work-equivalence.md#batch-counts) kept A B A at equal pipeline and material. Three calls were necessary for UI. Unordered A A B needed only two at capacity two. [Mesh ordering at capacity one](benchmarks/grouping.md#separating-reordering-from-draw-reduction) saved 3,333 binding pairs across 10k disjoint triangles at fixed T1 and calls. Both backends gained host FPS including key preparation. Dense mesh IDs made this cheap. Opaque sequence ties and strict UI forbid the move. A [reversed effect or early equal-valued overwrite](work-equivalence.md#fault-controls-and-verification) can preserve exit bytes. Decode effective bindings, records, tags and cuts independently of the shared scheduler. |
+| Check actual commands against all feasible answers. | An interval cut separates [sets of draws](work-equivalence.md#moving-interval-boundaries). Pinning it to the marked input admitted a false two-call minimum after sorting and forbade a valid join inside the interval. A [reversed effect or early equal-valued overwrite](work-equivalence.md#fault-controls-and-verification) can preserve exit bytes. Decode effective bindings, records, tags and cuts independently of the shared scheduler. |
+| Charge ordering and draw reduction separately. | [Both modes](work-equivalence.md#batch-counts) kept A B A at equal pipeline and material. UI needed three calls. Unordered A A B needed two at capacity two. At capacity one, [mesh ordering](benchmarks/grouping-review.md#order-and-capacity) saved 3,333 binding pairs across 10k disjoint triangles at fixed T1 and calls. Both backends gained host FPS including dense key preparation. Vulkan median P99 rose. Cheap keys and unordered intervals limit this result. |
 | Match simultaneous writes by declaration and result. | Reversing two disjoint writes in the [regions case](../vendor/work/README.md#verification) preserved both orders and six partitions. A positional comparison rejected the same definitions. Keep [record, read and event order](work-model.md#observations-and-correctness) observable even when the final values agree. |
 | Keep logical identities distinct when sharing physical storage. | A [culled vertex bind](benchmarks/transients.md#lifetime-and-output-checks) followed by the correct one passed the draw comparison. Validate backing at every frozen binding. Round live intervals to physical pass boundaries and keep exports live through exit, even after their last internal consumer. |
 | Keep reservations authoritative. | [Logical coverage](benchmarks/logical.md#declaration-and-placement-checks) survived all eight placements on both devices, even with no native storage copies. Propagate only uncovered bytes to predecessors. On [one central patch](benchmarks/specialization.md#coverage-storage-and-lifetime), a four-word cell plan was smaller. With 1,024 words VRX retained 1,204 B for declarations and range analysis versus 123,320 B for the more detailed cell plan. Reconsider for fragmented access only with matched source and last-use checks. [Two adjacent updates](benchmarks/scheduled-copies.md#scheduled-execution-checks) merged unless an intervening draw needed the old value. |
@@ -296,8 +298,12 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   fell from 800,000 to 143,144 B. Explicit Vulkan on RTX rose from 2,384
   to 4,384 host FPS including preparation. Use consecutive groups on
   sorted inputs. Ordinary packets won on unique geometry and strict UI.
-  Keep the prototype private while [disabled plans](benchmarks/grouping.md#disabled-costs)
-  pay a repeatable cost. [Matrix bins](benchmarks/external.md#grouping-before-recording)
+  The [staged comparison](benchmarks/grouping-review.md#recording-at-fixed-order-and-calls)
+  also changes the rank used for sorting. Isolate the producer before
+  adoption. [Disabled compilation](benchmarks/grouping-review.md#disabled-regression)
+  slowed across all 24 ordinary plan pairs, with host losses in 22.
+  The asteroid validation spike did not repeat reliably.
+  [Matrix bins](benchmarks/external.md#grouping-before-recording)
   require permission to renumber. They can lose to existing runs on clustered asteroids. [Retaining simple keys](benchmarks/elements.md#holding-the-plan-fixed)
   cost 646 kB and 5.4% completed FPS in binned 10k materials on both
   RTX backends. Regenerate cheap keys. Keep descriptions optional.

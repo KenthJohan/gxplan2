@@ -21,7 +21,7 @@ These sources inform the [implementation roadmap](../TODO.md). The [engineering 
 
 ## Algebraic grouping and scheduling
 
-The [grouping and scheduling investigation](../TODO.md#grouping-and-scheduling) applies the [architectural goal](architecture.md#architectural-goal) to repeated work. Which intermediate records can VRX avoid building? Separate three questions. Does a transformation preserve the declared observations? Can the backend express it within its limits? Does it improve frame delivery including preparation and storage costs?
+The [grouping and scheduling review](benchmarks/grouping-review.md#decisions) applies the [architectural goal](architecture.md#architectural-goal) to repeated work. Which intermediate records can VRX avoid building? Separate four questions. Does a transformation preserve the declared observations? Can the backend express it within its limits? Which legal order and partition does the policy choose? Does it improve frame delivery including preparation and storage costs?
 
 The [current compiler](architecture.md#current-recording-and-ordering) works at two scales. Between groups, dependencies define a partial order and a schedule is a linear extension of it. Within a group, phase rules determine the order. For example, opaque draws sort lexicographically by pipeline, material, depth and sequence within each interval. Compatible adjacent draws may then batch. A [reusable plan](../vendor/vrx/README.md#reusable-execution-plans) fixes the group schedule for each root choice while leaving each frame's draw lists and bindings dynamic.
 

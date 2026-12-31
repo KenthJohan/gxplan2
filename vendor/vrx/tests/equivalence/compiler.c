@@ -19,6 +19,8 @@ typedef enum {
 	FIXED,
 	EFFECTS,
 	BOUNDARY,
+	MOVING_CUT,
+	INNER_JOIN,
 	OVERWRITE,
 	EQUAL_WRITE,
 	EARLY,
@@ -77,6 +79,10 @@ static const Case cases[] = {
 {"split", VRX_PHASE_STRICT, 2, SPLIT, 2, (const Draw[]){{.sequence = 1, .slot = 4, .count = 1}, {.sequence = 2, .slot = 1, .count = 3}}},
 {"indivisible", VRX_PHASE_STRICT, 1, FIXED, 1, (const Draw[]){{.sequence = 1, .slot = 1, .count = 2, .indivisible = true}}},
 {"boundary", VRX_PHASE_STRICT, 2, BOUNDARY, 2, boundary},
+/* Explicit intervals. The marked second draw moves behind the third.
+ * The first two emitted inputs cannot join. The last two can in depth order. */
+{"moving-cut", VRX_PHASE_UNORDERED, 3, MOVING_CUT, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 1, .material = 1, .flags = VRX_BOUNDARY_BEFORE}, {.sequence = 3, .slot = 2, .count = 1}}},
+{"inner-join", VRX_PHASE_FRONT_TO_BACK, 2, INNER_JOIN, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 1, .depth = 2, .flags = VRX_BOUNDARY_BEFORE}, {.sequence = 3, .slot = 2, .count = 1, .depth = 1}}},
 {"effects", VRX_PHASE_UNORDERED, 2, EFFECTS, 2, (const Draw[]){{.sequence = 2, .slot = 0, .count = 1, .pipeline = EFFECT_PIPELINE, .flags = VRX_SIDE_EFFECT}, {.sequence = 3, .slot = 4, .count = 1, .pipeline = EFFECT_PIPELINE, .flags = VRX_SIDE_EFFECT}}},
 {"oversized", VRX_PHASE_STRICT, -1, TOO_LARGE, 1, (const Draw[]){{.sequence = 1, .slot = 0, .count = 3, .indivisible = true}}},
 {"duplicate", VRX_PHASE_STRICT, -1, DUPLICATE, 2, (const Draw[]){{.sequence = 1, .slot = 1, .count = 1}, {.sequence = 1, .slot = 2, .count = 1}}},
@@ -136,6 +142,52 @@ static bool precedes(const Case *c, Draw a, Draw b)
 	return earlier;
 }
 
+/* Each draw here is live. Pairwise precedence fixes the number of records
+ * before each interval, even when both endpoint draws move. The work
+ * model's per-operation breaks would move with the originally marked draw.
+ * Intersect the reference masks with the VRX cuts before ranking plans. */
+static void interval_cuts(const Case *c, RefAnswers *answers)
+{
+	unsigned required = 0;
+	for (unsigned i = 0; i < c->n; ++i) {
+		if (!(c->draw[i].flags & VRX_BOUNDARY_BEFORE))
+			continue;
+		CHECK(!replacement(c)); /* No scheduled copy inside these phases. */
+		unsigned records = 0;
+		for (unsigned j = 0; j < c->n; ++j)
+			if (c->draw[j].sequence < c->draw[i].sequence)
+				records += c->draw[j].count;
+		if (records)
+			required |= 1u << (records - 1);
+	}
+	if (!required)
+		return;
+	answers->minimum    = -1;
+	answers->partitions = 0;
+	for (int i = 0; i < answers->logical; ++i) {
+		RefOrder *order   = &answers->order[i];
+		order->minimum    = -1;
+		order->partitions = 0;
+		for (unsigned mask = 0; mask < REF_MASKS; ++mask) {
+			if (required & ~mask) {
+				order->cuts[mask]    = REF_BAD_CUT;
+				order->blocked[mask] = 0;
+			}
+			if (order->cuts[mask] != REF_OK)
+				continue;
+			++order->partitions;
+			int batches = 1 + __builtin_popcount(mask);
+			if (order->minimum < 0 || batches < order->minimum)
+				order->minimum = batches;
+		}
+		answers->partitions += order->partitions;
+		if (order->minimum >= 0 && (answers->minimum < 0 || order->minimum < answers->minimum))
+			answers->minimum = order->minimum;
+	}
+	/* A required cut between steps can always split a supported batch. */
+	CHECK((answers->verdict == REF_OK) == (answers->partitions > 0));
+}
+
 static void enumerate(const Case *c, Path path, RefAnswers *answers)
 {
 	Invocation  inv            = {.profile = {.capacity = 2, .carry = true, .binding_supported = true}};
@@ -167,7 +219,7 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 			op->event[op->nevents++] = (RefEffect){EFFECT_EVENT, true};
 		CHECK(d.pipeline <= EFFECT_PIPELINE && d.material < 16 && d.mesh < 2);
 		op->batch_class = (d.pipeline * 16 + d.material) * 2 + d.mesh;
-		op->before      = effect || d.indivisible || (d.flags & VRX_BOUNDARY_BEFORE) || replacement(c);
+		op->before      = effect || d.indivisible || replacement(c);
 		op->after       = effect || d.indivisible;
 		if (!effect && !d.indivisible)
 			op->splits = (1u << (d.count - 1)) - 1;
@@ -193,7 +245,12 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 			p->pair[p->npairs++] = (RefPair){PATCH_OP, 2};
 	}
 	ref_enumerate(p, &inv.binding, &inv.profile, answers);
+	interval_cuts(c, answers);
 	CHECK(answers->minimum == c->minimum);
+	if (c->scenario == MOVING_CUT)
+		CHECK(answers->logical == 2 && answers->partitions == 2);
+	if (c->scenario == INNER_JOIN)
+		CHECK(answers->logical == 1 && answers->partitions == 2);
 	if (replacement(c))
 		CHECK(answers->logical == (c->scenario == EARLY ? 1 : 2) && answers->safe == (c->scenario == EARLY ? 0 : 1));
 }
@@ -436,6 +493,13 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 			exercise(CHANGE_BASE, &list, device, answers, &actual);
 			exercise(path != EXPLICIT ? CHANGE_GROUP : REMOVE_BREAK, &list, device, answers, &actual);
 			break;
+		case MOVING_CUT:
+			CHECK(actual.trace.run[1].step.name == 3);
+			exercise(REMOVE_BREAK, &list, device, answers, &actual);
+			break;
+		case INNER_JOIN:
+			CHECK(actual.cuts == (mode == VRX_COMPILE_OPTIMIZED ? 1u : 3u));
+			break;
 		default:
 			break;
 		}
@@ -452,6 +516,8 @@ void test_compiler(void)
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
 		const Case *c = &cases[i];
 		for (int path = EXPLICIT; path <= PLAN; ++path) {
+			if (path != EXPLICIT && (c->scenario == MOVING_CUT || c->scenario == INNER_JOIN))
+				continue;
 			if (path == EXPLICIT && (replacement(c) || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT))
 				continue;
 			describe(c->name, path, CONTIGUOUS, VRX_COMPILE_OPTIMIZED);

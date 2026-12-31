@@ -10,20 +10,18 @@
 
 ## Where to start
 
-**Next — [Grouping and scheduling](#grouping-and-scheduling) final synthesis and evaluation.**
-The [work compiler](TODO-DONE.md#12-work-compiler), [rendering specialization](TODO-DONE.md#124-rendering-specialization)
-and all three grouping studies are verified, including
-[graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates).
-The parent remains open for its report and [shared checks](#shared-renderer-checks).
-Keep the [bounded observations](docs/work-equivalence.md#reusable-plans)
-and [matched controls](docs/benchmarks/grouping.md#permanent-controls) for subsequent comparisons.
+**Next — [GPU-bound frame scheduling](#gpu-bound-frame-scheduling), starting with Establish the bottleneck.**
+[Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
+Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
+and [unchanged renderer controls](docs/benchmarks/grouping-review.md#historical-controls).
+The [disabled plan regression](docs/benchmarks/grouping-review.md#disabled-regression)
+blocks adoption of the experimental producer. Frame scheduling is independent.
 
 Follow the table in order by default. The prerequisites show which experiments
 can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Grouping and scheduling](#grouping-and-scheduling) | Three studies verified | Which transformations justify implementation or deferral at the documented costs and limits? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
@@ -50,46 +48,19 @@ When evidence challenges this plan, [propose a revision](AGENTS.md#roadmap-criti
 includes the combined dependency diagnostic from 7F.2.
 
 <a name="9b-research-algebraic-grouping-and-scheduling"></a>
-
-## Grouping and scheduling
-
-The [GPU-driven rendering controls](TODO-DONE.md#9-add-gpu-driven-rendering-incrementally)
-are verified. Keep experiments separate from production policy and public contracts.
-
-**Verified — [9B.1 Work equivalence](TODO-DONE.md#9b1-work-equivalence).**
-Both production modes used three calls for [meshes A B A](docs/work-equivalence.md#batch-counts).
-The unordered minimum was two and strict UI required three.
-
+<a name="grouping-and-scheduling"></a>
 <a name="9b2-compare-early-grouping-and-compact-draw-records"></a>
 <a name="early-draw-grouping"></a>
-
-**Verified — [9B.2 Early draw grouping](TODO-DONE.md#9b2-early-draw-grouping).**
-[Compact recording](docs/benchmarks/grouping.md#hashed-materials) retained 10,000
-selections in 143,144 B at the same order and 256 draws. Ordinary recording
-won on unique geometry and strict UI. The [disabled plan cost](docs/benchmarks/grouping.md#disabled-costs)
-keeps the implementation experimental.
-
 <a name="9b3-check-graph-contraction-and-incremental-updates"></a>
 <a name="graph-contraction-and-incremental-updates"></a>
 
-**Verified — [9B.3 Graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates).**
-[Three methods](docs/benchmarks/contraction.md#three-independent-checks) agreed on 54,253 pairs.
-The overlay admits one pass at fixed IDs. Both overwrite cases require two.
-[Ordered views](docs/benchmarks/contraction.md#ordered-views-after-edits) matched fresh rebuilding
-after 1,368 edits. [Pass adjacency](#pass-adjacency) and [Flecs costs](#flecs-extraction-and-revision-costs)
+**Verified — [9B Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling).**
+[Work equivalence](TODO-DONE.md#9b1-work-equivalence),
+[early draw grouping](TODO-DONE.md#9b2-early-draw-grouping) and
+[graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates)
+inform the [implementation decisions](docs/benchmarks/grouping-review.md#decisions).
+[Pass adjacency](#pass-adjacency) and [Flecs costs](#flecs-extraction-and-revision-costs)
 remain separate timing studies.
-
-- [ ] **Final synthesis and evaluation.** Review the three verified studies together.
-  Trace performance claims to matched samples. Separate the measured costs of recording,
-  ordering and draw reduction from [untimed feasibility results](docs/benchmarks/contraction.md#which-comparisons-warrant-timing).
-  Identify the missing measurement for each deferred performance claim.
-  Preserve `cc82332` as the [renderer control](docs/benchmarks/grouping.md#permanent-controls)
-  and account for the disabled plan regression.
-
-**Complete when** all three studies have reproducible results, the
-[applicable checks](#implementation-and-verification-checklist) pass and a report recommends which
-transformations to implement or defer. Give assumptions, counterexamples and measured costs for each
-recommendation.
 
 ## GPU experiments
 
@@ -106,11 +77,14 @@ estimates. Test whether counting shared dependencies once improves delivery when
 costs. Keep selection experimental. The application declares priorities, deadlines, acceptable age,
 invalidations and quality limits.
 
-- [ ] **Establish the bottleneck.** Before testing selection, reuse the
+- [ ] **Establish the bottleneck.** With scheduling disabled, reuse the
   persistent GPU tables and visibility results in dynamic 1440p and 4K scenes with multiple shadow maps,
-  reflections, secondary cameras and optional post-processing. Vary how many views share a producer. At
-  fixed draw counts vary shader cost and show that device time and completed frame time respond together.
-  Keep a CPU-limited comparison.
+  reflections, secondary cameras and optional post-processing. Vary how many views share a producer.
+  Within each paired comparison, replay the same inputs and hold the strategy, visibility, draws,
+  transfers and expected output fixed. Vary shader cost and repeat in both orders with frames in flight.
+  Measure GPU execution, completion intervals, CPU preparation, submission and waits separately.
+  Identify GPU-bound cases where increasing shader cost repeatedly increases both GPU time and
+  completed frame time beyond unchanged-run variation. Keep a CPU-limited comparison.
   [Populated visibility](docs/benchmarks/integrated-9-review.md#fresh-runs-and-recomputation) raised
   throughput while using more GPU time.
 - [ ] **Fix the rendering strategy.** With scheduling disabled, compare the
@@ -118,7 +92,8 @@ invalidations and quality limits.
   stable data, compare 64-record pages for clustered changes and retain full repacking. Start with CPU
   instancing on a plan for sparse or known ranges, GPU single for populated repeated views, fixed for
   compatible mixed runs and counted for large sparse unique runs where enabled. Check latency tails against
-  fixed. Keep the chosen producer, scan, table policy and consumer unchanged across scheduling policies.
+  fixed. If the chosen strategy changes, recheck the bottleneck before comparing scheduling policies.
+  Keep the chosen producer, scan, table policy and consumer unchanged across scheduling policies.
   Start with frustum only. Charge any coverage proof, depth work and synchronization to the update. Count
   each shared prerequisite once.
 - [ ] **Compare policies.** Replay identical bursts and sustained overload at 8.33 ms and 16.67 ms budgets on
@@ -222,7 +197,7 @@ This ranking applies to renderer performance. The frame scheduling study is inde
 
 | Rank | Work | Evidence for the priority |
 |---|---|---|
-| 1 | Isolate the [compact producer](docs/benchmarks/grouping.md#decision) before any adoption | Gains with observable IDs repeated for materials and asteroids. The [disabled plan comparison](docs/benchmarks/grouping.md#disabled-costs) still lost 1–2% host FPS. Require equivalent results, repeated gains and recovery on the paired ordinary paths before changing policy. |
+| 1 | Isolate the [compact producer](docs/benchmarks/grouping.md#decision) before any adoption | Material and asteroid gains repeated with observable IDs. [Disabled compilation](docs/benchmarks/grouping-review.md#disabled-regression) slowed in 24/24 ordinary plan pairs. Require equivalent results, repeat gains including selection and splitting, and recover the ordinary paths against `cc82332`. Interleave identical-binary controls on the five disputed inputs before repeating the matrices. |
 | 2 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [10k unique Vulkan validation](docs/benchmarks/integrated-9.md#disabled-direct-paths) still took 9.4% longer than before persistent GPU tables. Preserve every rejection check. |
 | 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
@@ -565,10 +540,10 @@ to select applicable checks.
   the reference. These checks must run without a rendering SDK or GPU.
 - **VRX integration.** Run affected VRX tests when adding renderer fixtures. Run
   `bash vendor/vrx/tests/run.sh --equivalence` for the [bounded comparison](docs/work-equivalence.md).
-  For [Grouping and scheduling](#grouping-and-scheduling), also run
+  For [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling), also run
   `bash vendor/vrx/tests/run.sh --models` for the [plan and view checks](docs/work-equivalence.md#contiguity-and-view-edits).
   For renderer milestone closure, including [Rendering specialization](TODO-DONE.md#124-rendering-specialization) and
-  [Grouping and scheduling](#grouping-and-scheduling), use the shared checks below.
+  [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling), use the shared checks below.
 
 ### Shared renderer checks
 
@@ -598,7 +573,7 @@ and reports. They do not set the order of work.
 | 12.2 | [Reference execution](TODO-DONE.md#122-reference-execution) |
 | 12.3 | [Independent work compiler](TODO-DONE.md#123-independent-work-compiler) |
 | 12.4 | [Rendering specialization](TODO-DONE.md#124-rendering-specialization) |
-| 9B | [Grouping and scheduling](#grouping-and-scheduling) |
+| 9B | [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) |
 | 9B.1 | [Work equivalence](TODO-DONE.md#9b1-work-equivalence) |
 | 9B.2 | [Early draw grouping](TODO-DONE.md#9b2-early-draw-grouping) |
 | 9B.3 | [Graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates) |

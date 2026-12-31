@@ -653,3 +653,32 @@ done
 python3 -B benchmarks/external/grouping_stages.py "$d/pairs"
 python3 -B -m unittest discover -s benchmarks/external
 ```
+
+### Grouping review
+
+The [9B review](../../docs/benchmarks/grouping-review.md#disabled-regression)
+repeats the five disputed inputs on ordinary builds with no extra
+substage clocks. For new measurements use the unchanged and disabled
+builds above, the same device settings and fresh output directories.
+Run the two series separately on an idle machine.
+
+```sh
+cases=docs/data/vrx-9b2/pairs/stages.txt
+python3 -B benchmarks/external/paired_graphs.py "$o/pairs" "$o/old" "$o/new" --recheck "$cases"
+python3 -B benchmarks/external/paired_graphs.py "$o/self" "$o/old" "$o/old" --recheck "$cases"
+```
+
+Replay the saved pairs and independently recompute the review from
+the repository root without a GPU. The final comparison includes the
+standard benchmark, disabled controls, three active series and the
+permutation count. It needs Python 3.10 or later.
+
+```sh
+set -eo pipefail
+d=docs/data/vrx-9b
+for p in pairs self; do
+    python3 -B benchmarks/external/specialization.py graphs "$d/$p/before" "$d/$p/after" \
+        --replay --recheck docs/data/vrx-9b2/pairs/stages.txt
+done
+python3 -B benchmarks/external/grouping_review.py | cmp - <(gzip -dc "$d/checks/recomputed.log.gz")
+```

@@ -4,11 +4,43 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9B Grouping and scheduling
+
+Verified 2026-12-31 on `work-model` in the working tree following
+`9a96a38` (original checklist). [Synthesis and independent evaluation](docs/benchmarks/grouping-review.md) ·
+[Evidence](docs/data/vrx-9b/) · [Reproduction](benchmarks/external/README.md#grouping-review)
+
+Required reproducible studies, applicable shared checks and a decision
+for each transformation with assumptions, counterexamples, matched
+costs, limitations and missing measurements. Preserve `cc82332`, separate
+recording, ordering and draw reduction from untimed feasibility, and
+investigate the disabled plan regression.
+
+- [9B.1 Work equivalence](#9b1-work-equivalence) reproduced. Corrected
+  the [interval mapping](docs/work-equivalence.md#moving-interval-boundaries)
+  in VRX tests. The added cases exposed a false two-call minimum and
+  checked a legal join. All historical streams matched.
+- [9B.2 Early draw grouping](#9b2-early-draw-grouping) reproduced from
+  frames. At 256 calls, compact recording gained 2,384 → 4,384 host FPS
+  on explicit Vulkan. At fixed calls, unordered mesh sorting saved binds.
+  Isolate the producer before adoption. [New pairs](docs/benchmarks/grouping-review.md#disabled-regression)
+  confirmed the unused path cost. Plan compile time rose in 24/24 ordinary
+  pairs across both series. The asteroid validation spike remains unexplained.
+- [9B.3 Graph contraction and incremental updates](#9b3-graph-contraction-and-incremental-updates)
+  reproduced, including a separate count of 34,571 feasible partitions.
+  Keep scheduling and ordered maintenance experimental pending separate
+  [pass](TODO.md#pass-adjacency) and [Flecs](TODO.md#flecs-extraction-and-revision-costs) costs.
+- [Shared checks](docs/benchmarks/grouping-review.md#verification) passed.
+  Radeon placement used default SDL video after forced X11 failed.
+  An extra strict wildcard check found untyped calls in two unchanged
+  GPU benchmark scripts outside the historical targets. No production,
+  public API, independent work package or historical sample changes.
+
 ## 9B.3 Graph contraction and incremental updates
 
 Verified 2026-12-31 on `work-model` following `af5e7b0`, preserving the
 `cc82332` renderer control. [Report](docs/benchmarks/contraction.md) ·
-[Evidence](docs/data/vrx-9b3/) · [Open parent](TODO.md#grouping-and-scheduling)
+[Evidence](docs/data/vrx-9b3/) · [Parent](#9b-grouping-and-scheduling)
 
 Required agreement with independent contiguous orders through five vertices
 and full per-view rebuilding after every edit. Preserve explicit order through
@@ -35,7 +67,7 @@ synchronization and lifetimes. Identify which comparisons warrant timing.
 
 Verified 2026-12-31 on `work-model` following `b905e21`, with unchanged
 `cc82332` controls captured before implementation. [Report](docs/benchmarks/grouping.md) ·
-[Evidence](docs/data/vrx-9b2/) · [Open parent](TODO.md#grouping-and-scheduling)
+[Evidence](docs/data/vrx-9b2/) · [Parent](#9b-grouping-and-scheduling)
 
 Required agreement with the independent oracle on original selections,
 IDs, worker merges, order, effects, cuts and rejection before timing.
@@ -143,7 +175,7 @@ VRX remains unchanged as the integration control. No speed or GPU claim.
 Verified 2026-12-30 in the working tree following `f208eb2` ([12.2](#122-reference-execution)).
 [Rules and limits](docs/work-equivalence.md#from-rendering-to-work) ·
 [Separate target](vendor/vrx/tests/run.sh) · [Results](docs/work-equivalence.md#batch-counts) ·
-[Work compiler](#12-work-compiler) · [Grouping and scheduling](TODO.md#grouping-and-scheduling)
+[Work compiler](#12-work-compiler) · [Grouping and scheduling](#9b-grouping-and-scheduling)
 
 Required a mapping for every phase, matched storage and capabilities, independent
 decoding of both modes' commands, selections and cuts, deliberate faults and

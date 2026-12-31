@@ -26,6 +26,12 @@ put a boundary at the start of a group and isolate each side-effect draw
 in an observable group. Physical pass continuation preserves group markers
 and draw cuts. These CPU ordering rules provide no memory barrier.
 
+An interval boundary differs from a [break on an operation](work-model.md#expanding-a-batch).
+It fixes a cut **between sets** even if their first and last members
+change. For each legal order, require a cut wherever consecutive draws
+belong to different intervals. A step that must execute alone still
+requires its own breaks. Apply these rules before comparing minima.
+
 | Phase | Allowed permutation within an interval |
 |---|---|
 | Strict, including UI | Increasing unique sequence only |
@@ -78,7 +84,8 @@ frozen draw or expected selection to supply a missing observation.
 
 The original comparison below was verified 2026-12-30 on `work-model`
 following `f208eb2`. The same command now also runs the
-[reusable plan comparison](#reusable-plans). Run from the
+[reusable plan comparison](#reusable-plans), [private grouping](#early-draw-grouping)
+and [moving boundaries](#moving-interval-boundaries). Run from the
 repository root with SDL3 development files, pkg-config and a GNU C11 compiler.
 
 ```sh
@@ -275,12 +282,30 @@ them separate from a comparison with observable IDs and fixed addresses.
 
 The [private comparison](benchmarks/grouping.md#equivalence-before-measurement)
 checked 330 legal streams, 88 expected rejections and 216 detected
-faults. The production comparison above retains its original inputs and
-counts. In the variant, reference execution emits one call per header
+faults. The production comparison at that revision retained its original
+inputs and counts. In the variant, reference execution emits one call per header
 subject to capacity. The oracle still observes every original input.
 Only unordered A B A may become A A B in the equal-state fixtures.
 The [frame measurements](benchmarks/grouping.md#same-order-same-draws)
 separate that change in order from sharing state at fixed order.
+
+## Moving interval boundaries
+
+The [9B review](benchmarks/grouping-review.md#a-moving-interval-exposed-a-false-minimum)
+adds two explicit cases. At capacity two, unordered materials
+`A1 | B2 A3` permit orders 123 and 132. Both need three calls. Flipping
+the second interval cannot join 1 and 3. With equal state and front-to-back
+depths `0 | 2 1`, order 132 permits either two or three calls. Draw 2
+can now join 3. Attaching the cut to draw 2 gives the wrong answer in
+both cases. In these all-live phases, sequence precedence fixes the
+expanded record count on each side. The [comparison](../vendor/vrx/tests/equivalence/compiler.c)
+requires the corresponding cut in every legal partition.
+
+The [extended run](data/vrx-9b/checks/equivalence.log.gz) passed 252
+production streams (57 above minimum) and 342 private streams (48
+above minimum), with 88 expected rejections each and 186 / 222 detected
+faults. Each build rejects six extra attempts to remove the moving cut.
+Earlier rows and production ordering are unchanged.
 
 ## Contiguity and view edits
 

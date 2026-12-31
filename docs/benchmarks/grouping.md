@@ -2,7 +2,7 @@
 
 9B.2 on `work-model`, 2026-12-31. [Original observations](../work-equivalence.md#early-draw-grouping) ·
 [Compiler experiment](../../vendor/vrx/tests/grouping/) · [Frame experiment](../../benchmarks/external/grouping.c) ·
-[Measurements](../data/vrx-9b2/)
+[Measurements](../data/vrx-9b2/) · [Parent review and new pairs](grouping-review.md#disabled-regression)
 
 For 10,000 hashed inputs and 256 materials, sharing state removed
 **82.1% of recorded bytes** while preserving every original selection
@@ -100,9 +100,9 @@ storage slot, plus local ID and reserved word against zero. All frame
 inputs have one instance. The oracle separately checks general ranges,
 copies, effects, splits, cuts and invalid invocations. Compare ordinary
 with compact for the net result at fixed order and draws. Compare staged
-with compact for sharing after identical distribution. Compare linear
-with compact for the value of distribution, including its cost. The
-last two rows have a weaker shader contract.
+with compact for the combined header and rank change after identical
+distribution. Compare linear with compact for the value of distribution,
+including its cost. The last two rows have a weaker shader contract.
 
 For the 125 × 80 grid use 1, 8, 64 or 256 materials. Hash uses the high
 byte of `j * 2654435761` modulo 2³², scaled into the material range.
@@ -212,12 +212,14 @@ sorting from 17.2 to 0.3 µs. Table generation rose from 11.4 to 13.5 µs.
 Recording cost per original input was 14.4 → 1.9 ns excluding distribution
 and emission was 14.0 → 12.9 ns per physical draw.
 
-Staging alone lost time. At equal distribution cost, factoring the header
-saved 134 µs recording and 83 µs compiling. It removed 311,808 B from the
-two 16-byte schedule arrays, with 122,048 B of producer scratch. All
-160,000 B of frozen selections remain. The 20,480 B bin representation
-retains only 256 selections and scatters the matrices themselves. It
-cannot implement the stronger contract.
+Staging alone lost time. At equal distribution cost, compact saved
+134 µs recording and 83 µs compiling relative to staged. The
+[review](grouping-review.md#recording-at-fixed-order-and-calls) explains
+why this includes changing the sequence used for sorting. Compact
+removed 311,808 B from the two 16-byte schedule arrays, with 122,048 B
+of producer scratch. All 160,000 B of frozen selections remain.
+The 20,480 B bin representation retains only 256 selections and scatters
+the matrices themselves. It cannot implement the stronger contract.
 
 ### Material count and input order
 

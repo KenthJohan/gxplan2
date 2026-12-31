@@ -61,6 +61,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 12.4 | [Rendering specialization](benchmarks/specialization.md) | Shared graph traversal, storage proof, range and packet costs, matched renderer and external controls |
 | 9B.2 | [Early draw grouping](benchmarks/grouping.md) | Preserving selections and logical IDs, producer and frame costs, ordering at fixed draws, disabled regressions |
 | 9B.3 | [Graph contraction and incremental updates](benchmarks/contraction.md) | Exhaustive block orders, sparse and Boolean quotients, pass adjacency and ordered per-view selections after edits |
+| 9B | [Grouping and scheduling review](benchmarks/grouping-review.md) | [Work equivalence](work-equivalence.md), moving boundaries, recomputed frame costs, disabled and same-binary repeats, feasibility and adoption criteria |
 
 ## Using saved samples
 

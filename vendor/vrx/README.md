@@ -1476,7 +1476,10 @@ An interval always starts in logical order, even if its first packet moves
 during state or depth sorting. These choices do not change the required order.
 
 Set `VRX_BOUNDARY_BEFORE` to begin an independent interval at that logical
-sequence. Mark observable draw effects with `VRX_SIDE_EFFECT`. Such draws
+sequence. The boundary separates the two sets of draws even when sorting
+changes the first draw of the second set. Keep the cut between intervals.
+The originally marked draw can then batch with a compatible predecessor
+in its own interval. Mark observable draw effects with `VRX_SIDE_EFFECT`. Such draws
 stay at their logical positions and execute individually. Sorting and
 batching cannot cross these boundaries. These declarations constrain CPU
 ordering only and introduce no GPU memory barrier.
@@ -1641,8 +1644,10 @@ selected range against its named version. The ordinary indexed API
 describes one contiguous input with one sequence. Replacing several
 inputs with one such draw changes the logical IDs even if the image
 stays the same. Production recording and the reference mode keep their
-existing contracts. See the [experiment and its limits](../../docs/benchmarks/grouping.md#decision)
-for timing and the disabled path cost.
+existing contracts. The [grouping evaluation](../../docs/benchmarks/grouping-review.md#decisions)
+separates header sharing, binding reuse and draw reduction. The prototype
+adds compilation cost even on ordinary plan frames. Keep the existing
+packet representation and smallest-ready-ID schedule as the controls.
 
 The GPU suite also checks resident tables against frame repacking, swaps
 pinned payload bindings, and exercises failed waits and skipped writes.
