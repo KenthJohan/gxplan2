@@ -1,0 +1,43 @@
+#version 450
+// The run producer already made stable ranks, absolute instance offsets
+// and block totals. Emit one ordered multi-draw token per state interval.
+layout(local_size_x=128) in;
+layout(set=0,binding=0,std430) readonly buffer Counts { uint counts[]; };
+layout(set=1,binding=0,std430) writeonly buffer Sequences { uint stream[]; };
+layout(push_constant) uniform Parameters {
+    uvec2 arguments, vertices, indices;
+    uint state, candidates, groupSize, width, meshes, counted;
+    uint strideWords, fault, left;
+};
+
+void token(inout uint dst, uvec2 address, uint offset, uint a, uint b) {
+    uint carry;
+    stream[dst] = uaddCarry(address.x, offset, carry);
+    stream[dst+1] = address.y + carry;
+    stream[dst+2] = a;
+    stream[dst+3] = b;
+    dst += 4;
+}
+
+void main() {
+    uint group = gl_GlobalInvocationID.x;
+    uint first = group * groupSize;
+    if (first >= candidates) return;
+    uint end = min(first + groupSize, candidates);
+    uint start = first / width;
+    uint count = counted != 0 ? counts[group] : (end - first) / width;
+
+    // Exchange just one valid binding. The destination interval,
+    // argument span, count and every other selection stay unchanged.
+    uint other = (group == left ? left+1 : group == left+1 ? left : group) * groupSize;
+    uint dst = group * strideWords;
+    if ((state & 1) != 0)
+        stream[dst++] = ((fault == 1 ? other : first) / 256) % 2;
+    if ((state & 2) != 0) {
+        uint vb = ((fault == 2 ? other : first) / 512) % 2;
+        uint ib = ((fault == 3 ? other : first) / 512) % 2;
+        token(dst, vertices, vb * meshes * 24, meshes * 24, 8);
+        token(dst, indices, ib * meshes * 6, meshes * 6, 0); // VK_INDEX_TYPE_UINT16
+    }
+    token(dst, arguments, start * 20, 20, count);
+}

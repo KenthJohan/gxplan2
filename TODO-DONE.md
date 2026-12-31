@@ -4,6 +4,28 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 10.2 Isolate state changes
+
+Verified 2026-12-31 on `work-model` starting at `7b8d2d6` with the unchanged
+`cc82332` renderer. [Report](docs/benchmarks/generated-state.md) ·
+[Evidence](docs/data/vrx-10/state/) · [Reproduction](benchmarks/vrx/gpu/generated/README.md#capture-and-replay)
+
+Required fixed and independently varying pipeline and geometry bindings
+within each view. Match maximal CPU-grouped and generated runs at identical
+visibility, logical IDs, packed geometry, shaders, producer, scan, density,
+fixed-offset uniform and dynamic stride. Include mixed and unique fixed
+runs and supported GPU-counted sparse unique runs. Check actual selections
+against the scene and detect valid swaps outside timing.
+
+[Direct Vulkan execution](docs/benchmarks/generated-state.md#observable-selections)
+matched 64 RTX and 32 RADV pairs. The RTX executed compatible pipeline
+changes alone and with geometry. Both executed fixed-pipeline geometry.
+All 16 pipeline, 24 vertex and 24 index swaps affected precisely the
+predicted pixels. [Verification](docs/benchmarks/generated-state.md#verification-and-limits)
+covers serial implicit preprocessing and disjoint pixels. No timing
+or renderer adoption. [GPU-generated commands](TODO.md#gpu-generated-commands)
+remains open for execution boundaries, order, retirement and costs.
+
 ## 10.1 Check device support
 
 Verified 2026-12-31 on `work-model` starting at `a73a5cf` with the

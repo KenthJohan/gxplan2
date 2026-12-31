@@ -1,0 +1,46 @@
+Checking final inputs, retained data and unchanged controls
+benchmarks/vrx/gpu/generated/execute.c: OK
+benchmarks/vrx/gpu/generated/support.c: OK
+benchmarks/vrx/gpu/generated/device.h: OK
+benchmarks/vrx/gpu/generated/resources.h: OK
+benchmarks/vrx/gpu/generated/state.h: OK
+benchmarks/vrx/gpu/generated/build.sh: OK
+benchmarks/vrx/gpu/generated/capture.sh: OK
+benchmarks/vrx/gpu/generated/execute.sh: OK
+benchmarks/vrx/gpu/generated/groups.comp: OK
+benchmarks/vrx/gpu/generated/sequences.comp: OK
+benchmarks/vrx/gpu/generated/selection.vert: OK
+benchmarks/vrx/gpu/generated/selection.frag: OK
+benchmarks/vrx/gpu/generated/check.py: OK
+benchmarks/vrx/gpu/generated/replay.py: OK
+benchmarks/vrx/gpu/generated/test_replay.py: OK
+vendor/vrx/tests/runs.comp: OK
+vendor/vrx/tests/visibility.vert: OK
+vendor/vrx/tests/ids.frag: OK
+Renderer and work implementation, historical data, admission and driven controls unchanged
+nvidia log and restored binary match
+radeon log and restored binary match
+No messages from Khronos validation with synchronization checks enabled
+clang-format version 18.1.8
+C formatting and runner syntax passed
+mypy 2.5.0 (compiled: yes)
+Success: no issues found in 3 source files
+nvidia verified 64 clean pairs, pipeline/vertex/index swaps 16/16/16, 62..1000 changed pixels
+radeon verified 32 clean pairs, pipeline/vertex/index swaps 0/8/8, 126..1000 changed pixels
+test_bad_field (__main__.CaptureTest.test_bad_field) ... ok
+test_bounds (__main__.CaptureTest.test_bounds) ... ok
+test_same_wrong_selection_on_both_paths (__main__.CaptureTest.test_same_wrong_selection_on_both_paths) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.297s
+
+OK
+RTX display ownership and GNOME Shell activity confirmed
+nvidia 96616256 bytes restored, verified SHA-256, 3216 ordinary calls and generated sequences. Capacities, strides, scratch and swaps match report.
+radeon 40894016 bytes restored, verified SHA-256, 656 ordinary calls and generated sequences. Capacities, strides, scratch and swaps match report.
+Five pipeline groups and three geometry groups contain visible unique draws per view
+71 affected local links and anchors verified, reproduction shell syntax passed
+All changed files passed whitespace checks
+Roadmap handoff review for sequence counts and in-flight retirement
+75 affected local links and anchors verified, reproduction shell syntax passed
+All changed files passed whitespace checks

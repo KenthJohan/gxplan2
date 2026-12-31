@@ -1,5 +1,7 @@
 # Check device support for generated commands
 
+For actual command submission see [10.2 Isolate state changes](#102-isolate-state-changes).
+
 This headless Vulkan probe stops after layout creation, execution set
 updates and preprocessing memory queries. It creates no command buffer,
 submits no work and links neither VRX nor the work compiler. Run once
@@ -85,3 +87,94 @@ and `types` describe the returned preprocessing memory requirements.
 ```bash
 python3 -B benchmarks/vrx/gpu/generated/check.py docs/data/vrx-10/support
 ```
+
+## 10.2 Isolate state changes
+
+The execution experiment is a separate, untimed direct Vulkan binary.
+The original support executable still submits nothing. Neither uses VRX.
+Keep `cc82332` as the external renderer control.
+
+Use [run scenes](../../../../docs/benchmarks/runs.md#workloads-and-attribution)
+3 and 5 (mixed) and 7 (unique), both view frusta at step 3. Check fixed
+fetch on all three and GPU-counted fetch on sparse unique. Retain the
+original classify and stable scatter shaders, preceding block sums, ordered
+records, packed triangles, fixed base descriptor and dynamic vertex stride
+on both consumers. Each view is inspected separately.
+
+The source order is required. Pipeline changes every 256 candidates and
+geometry every 512 when enabled. Compare constant state, each change alone
+and their combination where graphics sets are legal. CPU grouping joins
+every adjacent batch with the same enabled state. Never read visibility
+back to record calls. Compare one indirect call per maximal interval with
+one ordered generated sequence per identical interval. A group may end
+with a short batch range. The final token references the same argument
+array as the CPU call. Fixed fetch includes empty slots. Counted fetch
+uses GPU-written counts and compact prefixes at known group offsets.
+Check both maxima, the count product and actual scratch requirements
+before using the stream. Use fresh scratch with implicit preprocessing.
+
+Run ordinary shaders first. Separately identify the object, selected
+pipeline, vertex bank and index bank from rendered pixels. Swap two
+valid selections inside a view, one field at a time. Require the exact
+affected pixels to change with the other fields intact. Derive expected
+work and pixels directly from scene rules without parsing commands to
+decide what the image should contain. No timing, policy or adoption claim.
+
+### Capture and replay
+
+Use the 10.1 dependencies plus `spirv-val`, XZ Utils and the Python
+`lzma` module. [capture.sh](capture.sh) targets the archived Linux
+profiles. It builds with GCC-compatible C11 and the loader, validates
+the eight shader variants and checks the object-only probe against all
+three original logs. Only the NVIDIA and Radeon ICDs execute draws.
+Keep the pinned sources and device profiles for exact comparisons.
+The desktop can remain active for these headless checks.
+
+```bash
+s=benchmarks/vrx/gpu/generated
+out=$(mktemp -d)
+bash "$s/capture.sh" "$out/run"
+python3 -B "$s/replay.py" "$out/run/data"
+```
+
+[execute.sh](execute.sh) can also build just the execution binary into a
+fresh directory. Select one physical ICD per process. Run
+`VK_LAYER_VALIDATE_SYNC=1 build/execute fresh.bin` with that directory
+in place of `build`. Capture stdout separately and require empty stderr.
+The executable checks pair equality or a swap difference. Run the
+[independent checker](replay.py) to verify exact results on both profiles.
+
+For the saved [10.2 results](../../../../docs/benchmarks/generated-state.md)
+use the following offline checks from the repository root.
+
+```bash
+s=benchmarks/vrx/gpu/generated
+d=docs/data/vrx-10/state
+python3 -B "$s/replay.py" "$d"
+python3 -B "$s/test_replay.py" -v
+```
+
+### Reading the captures
+
+One log row per submission after the device profile. Each pairs an
+ordinary grouped pass with a generated pass on a freshly cleared image.
+State bits 1 and 2 enable pipeline and geometry variation respectively.
+Swap 0 is unchanged. Values 1, 2 and 3 swap the pipeline, vertex or
+index selection on the generated side of a diagnostic pair.
+`groups` and `draws` are maximum sequences and draws per sequence.
+`commands` and `records` are the producer totals. `changed` counts
+different RGBA pixels. Each little-endian binary concatenates these
+sections in log order, without padding between sections.
+
+| Section | Contents |
+|---|---|
+| CPU calls | Per group, four 64-bit addresses for arguments, optional count, vertex and index bindings, then 32-bit pipeline index and call capacity |
+| Visibility | Four header words, 79 pairs of block totals, four words per candidate |
+| Output | Two counts, every 20-byte argument slot, both overflow flags and the valid 16-byte record prefix |
+| Counted multi-group only | One count per group, then 10,000 argument slots with zero tails per interval |
+| Generated sequences | One row of `stride` bytes per group, using the [10.1 count layout](../../../../docs/benchmarks/generated.md#what-the-drivers-accepted) |
+| Images | All 256 × 256 RGBA8 pixels for ordinary indirect, then generated commands |
+
+Device addresses are specific to one submission. Use the logged bases
+to recover relative bindings. The checker reconstructs groups from
+adjacent source IDs and verifies even the intervals that shade no pixels.

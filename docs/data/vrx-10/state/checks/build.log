@@ -1,0 +1,104 @@
+2026-12-31T20:33:30+01:00
+work-model
+7b8d2d6fec581abd9e64d8fe4e2ef778741c9e30
+cc8233222b1eb8a4573dc6fe181baa017d2c79e5
+Renderer and work sources, headers and original run shaders match cc82332
+Linux 7.3.0-27-generic x86_64
+model name	: AMD Ryzen 7 7800X3D 8-Core Processor
+cc (Ubuntu 15.3.0-4ubuntu1) 15.3.0
+Copyright (C) 2025 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+shaderc 2026.3-1
+spirv-tools
+glslang 16.2.0-2
+
+Target: SPIR-V 1.0
+SPIRV-Tools v2025.3 v2025.3.rc1-51-g925b0bd1
+Targets:
+  SPIR-V 1.0
+  SPIR-V 1.1
+  SPIR-V 1.2
+  SPIR-V 1.3
+  SPIR-V 1.4
+  SPIR-V 1.5
+  SPIR-V 1.6
+  SPIR-V 1.2 (under OpenCL 2.2 Full Profile semantics)
+  SPIR-V 1.0 (under Vulkan 1.0 semantics)
+  SPIR-V 1.3 (under Vulkan 1.1 semantics)
+  SPIR-V 1.4 (under Vulkan 1.1 semantics)
+  SPIR-V 1.5 (under Vulkan 1.2 semantics)
+  SPIR-V 1.6 (under Vulkan 1.3 semantics) SPIR-V 1.6 (under Vulkan 1.4 semantics)
+Python 3.14.8
+1.4.357
+        "api_version": "1.4.357",
++ set -euo pipefail
++ out=/tmp/vrx102.85dU7bO7/final/support
++ mkdir /tmp/vrx102.85dU7bO7/final/support
++ glslc -mfmt=c -DRUNS vendor/vrx/tests/visibility.vert -o /tmp/vrx102.85dU7bO7/final/support/runs_vert.h
++ glslc -mfmt=c vendor/vrx/tests/ids.frag -o /tmp/vrx102.85dU7bO7/final/support/fragment_spv.h
++ cc -std=c11 -O2 -Wall -Wextra -Werror -I/tmp/vrx102.85dU7bO7/final/support benchmarks/vrx/gpu/generated/support.c -lvulkan -o /tmp/vrx102.85dU7bO7/final/support/support
++ set -euo pipefail
++ out=/tmp/vrx102.85dU7bO7/final/build
++ src=benchmarks/vrx/gpu/generated
++ mkdir /tmp/vrx102.85dU7bO7/final/build
++ shader runs_vert -DRUNS vendor/vrx/tests/visibility.vert
++ local name=runs_vert
++ shift
++ glslc -DRUNS vendor/vrx/tests/visibility.vert -o /tmp/vrx102.85dU7bO7/final/build/runs_vert.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/runs_vert.spv
++ glslc -mfmt=c -DRUNS vendor/vrx/tests/visibility.vert -o /tmp/vrx102.85dU7bO7/final/build/runs_vert.h
++ shader fragment_spv vendor/vrx/tests/ids.frag
++ local name=fragment_spv
++ shift
++ glslc vendor/vrx/tests/ids.frag -o /tmp/vrx102.85dU7bO7/final/build/fragment_spv.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/fragment_spv.spv
++ glslc -mfmt=c vendor/vrx/tests/ids.frag -o /tmp/vrx102.85dU7bO7/final/build/fragment_spv.h
++ shader classify vendor/vrx/tests/runs.comp
++ local name=classify
++ shift
++ glslc vendor/vrx/tests/runs.comp -o /tmp/vrx102.85dU7bO7/final/build/classify.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/classify.spv
++ glslc -mfmt=c vendor/vrx/tests/runs.comp -o /tmp/vrx102.85dU7bO7/final/build/classify.h
++ shader scatter -DCOMPACT vendor/vrx/tests/runs.comp
++ local name=scatter
++ shift
++ glslc -DCOMPACT vendor/vrx/tests/runs.comp -o /tmp/vrx102.85dU7bO7/final/build/scatter.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/scatter.spv
++ glslc -mfmt=c -DCOMPACT vendor/vrx/tests/runs.comp -o /tmp/vrx102.85dU7bO7/final/build/scatter.h
++ shader groups benchmarks/vrx/gpu/generated/groups.comp
++ local name=groups
++ shift
++ glslc benchmarks/vrx/gpu/generated/groups.comp -o /tmp/vrx102.85dU7bO7/final/build/groups.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/groups.spv
++ glslc -mfmt=c benchmarks/vrx/gpu/generated/groups.comp -o /tmp/vrx102.85dU7bO7/final/build/groups.h
++ shader sequences benchmarks/vrx/gpu/generated/sequences.comp
++ local name=sequences
++ shift
++ glslc benchmarks/vrx/gpu/generated/sequences.comp -o /tmp/vrx102.85dU7bO7/final/build/sequences.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/sequences.spv
++ glslc -mfmt=c benchmarks/vrx/gpu/generated/sequences.comp -o /tmp/vrx102.85dU7bO7/final/build/sequences.h
++ shader selection_vert benchmarks/vrx/gpu/generated/selection.vert
++ local name=selection_vert
++ shift
++ glslc benchmarks/vrx/gpu/generated/selection.vert -o /tmp/vrx102.85dU7bO7/final/build/selection_vert.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/selection_vert.spv
++ glslc -mfmt=c benchmarks/vrx/gpu/generated/selection.vert -o /tmp/vrx102.85dU7bO7/final/build/selection_vert.h
++ shader selection_frag benchmarks/vrx/gpu/generated/selection.frag
++ local name=selection_frag
++ shift
++ glslc benchmarks/vrx/gpu/generated/selection.frag -o /tmp/vrx102.85dU7bO7/final/build/selection_frag.spv
++ spirv-val --target-env vulkan1.3 /tmp/vrx102.85dU7bO7/final/build/selection_frag.spv
++ glslc -mfmt=c benchmarks/vrx/gpu/generated/selection.frag -o /tmp/vrx102.85dU7bO7/final/build/selection_frag.h
++ cc -std=c11 -O2 -Wall -Wextra -Werror -I/tmp/vrx102.85dU7bO7/final/build benchmarks/vrx/gpu/generated/execute.c -lvulkan -o /tmp/vrx102.85dU7bO7/final/build/execute
+6e8edf2b43474b82b6e93210133c9c21606730ddde0b1d0fa57d1d1ea166cfed  support/support
+7b80e142228848fd499a597bd38c741d13db8f064c1444ad0524333868dc8d51  build/execute
+e226658e12bf74131663d5fc42ff0a32a5d256cb093358c223bbdab0992acf03  build/classify.spv
+6a91db88e1bfbe3c0434e472eb8b3d88941697c5ad2a5f631b594149abbdd89b  build/fragment_spv.spv
+f7a2386c2fba991fd78e7b32ad24d0a60eb105d3ce3231c1067f5e80481537f6  build/groups.spv
+54998e6202fb34d0aa46071402ddd7ce6b678af06185c7cdf2309fbf8382abc8  build/runs_vert.spv
+2b768f6cc527f21f29230eed7883c09573859bc54610e3b0dcb60465448410f5  build/scatter.spv
+9e5c160c560ed247fa6474a77dddf6918a75a64d2fb5a848e30be5071f7c7e4c  build/selection_frag.spv
+1635a4ac7cf021291af4807c9df6fa9478d15af8b01275665658dfd3bed22adb  build/selection_vert.spv
+ec0ea9c1ecf9d9291790d5e8cc3ab4af978d646c7091b3f5618eae35bb1bbecf  build/sequences.spv

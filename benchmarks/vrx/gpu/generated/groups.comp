@@ -1,0 +1,27 @@
+#version 450
+// A CPU-recorded counted call needs a fixed argument offset even when
+// prior groups are empty. Partition the globally compacted unique run
+// into the same group-local spans for both consumers, without readback.
+layout(local_size_x=128) in;
+layout(set=0,binding=0,std430) readonly buffer Visibility { uint mask[]; };
+layout(set=0,binding=1,std430) readonly buffer Commands { uint args[]; };
+layout(set=1,binding=0,std430) writeonly buffer Groups { uint slots[]; };
+layout(set=1,binding=1,std430) writeonly buffer Counts { uint counts[]; };
+layout(push_constant) uniform Partition { uint candidates, groupSize; };
+
+void main() {
+    uint group = gl_WorkGroupID.x, lane = gl_LocalInvocationID.x;
+    uint first = group * groupSize;
+    uint end = min(first + groupSize, candidates);
+    // Each group starts at a block boundary. Include the short last block.
+    uint prefix = 0, count = 0;
+    for (uint block = 0; block * 128 < end; ++block) {
+        uint total = mask[5 + 2 * block];
+        if (block * 128 < first) prefix += total;
+        else count += total;
+    }
+    if (lane == 0) counts[group] = count;
+    for (uint i = lane; i < end - first; i += 128)
+        for (uint k = 0; k < 5; ++k)
+            slots[5*(first+i)+k] = i < count ? args[2+5*(prefix+i)+k] : 0;
+}

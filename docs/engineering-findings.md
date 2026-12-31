@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **10.1 [Check device support](benchmarks/generated.md)**,
+Evidence through **10.2 [Isolate state changes](benchmarks/generated-state.md)**,
 reviewed 2026-12-31. Four mandatory margins remain open in
 **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
 after the [private display control](benchmarks/admission.md#private-display-control).
@@ -456,16 +456,22 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   On [heavy SDL 4K](benchmarks/strategy.md#implications-for-scheduling)
   the P99 completion gap was 20.22 ms. Observing retirement at slot
   reuse gave an 80.05 ms upper bound including subsequent host work.
-- **Check the bindings required by each candidate.** [Both GPUs](benchmarks/generated.md#what-the-drivers-accepted)
-  accepted indexed layouts with generated geometry. Only RTX allowed
-  vertex and fragment pipeline selection. RADV's 4,096 pipeline slots
-  are compute-only. No draws ran. The largest RTX preprocessing query
-  exceeded 4 GiB. Size scratch in 64 bits for the actual sequence bound.
-  [Two views](benchmarks/integrated-9.md#separating-occupancy-from-capacity)
-  already need two calls. Vary state within a view at fixed visibility,
-  density and packing. Match [uniform descriptors and dynamic vertex
-  stride](benchmarks/generated.md#controls-for-isolating-state-changes)
-  across both arms to isolate selection from binding changes.
+- **Observe the selection at the draw.** [Changing state between views](benchmarks/integrated-9.md#separating-occupancy-from-capacity)
+  leaves an existing call boundary in place. Within each view, [matched
+  Vulkan runs](benchmarks/generated-state.md#observable-selections) detected
+  all 64 valid swaps using pipeline specialization, fetched vertices and
+  provoking vertices. Both GPUs executed geometry changes. Only RTX
+  supported graphics execution sets. RADV's 4,096 slots cover compute.
+  Retain the [fixed-offset uniform and dynamic stride](benchmarks/generated.md#controls-for-isolating-state-changes)
+  on both arms. Size scratch in 64 bits for each layout and capacity.
+  The [largest RTX query](benchmarks/generated.md#what-the-drivers-accepted)
+  exceeded 4 GiB. For sparse unique geometry,
+  [known group offsets](benchmarks/generated-state.md#matched-groups)
+  required partitioning the compact prefix. An empty group still
+  consumed a sequence. Skipping it changes physical work and needs a
+  separate comparison. The [serial checks](benchmarks/generated-state.md#verification-and-limits)
+  used disjoint pixels and fresh scratch. They establish selection
+  accuracy but leave draw order, reuse in flight and frame cost open.
 - [Work Graphs](research.md#gpu-generated-work) address expansion.
   Neither [hardware driver](benchmarks/integrated-9-review.md#hardware-inventory-for-follow-up)
   exposed shader enqueue.

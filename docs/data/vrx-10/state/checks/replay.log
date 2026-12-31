@@ -1,0 +1,5 @@
+nvidia verified 12 layouts, paths fixed select
+radeon verified 6 layouts, paths fixed
+lvp verified 12 layouts, paths fixed select
+nvidia verified 64 clean pairs, pipeline/vertex/index swaps 16/16/16, 62..1000 changed pixels
+radeon verified 32 clean pairs, pipeline/vertex/index swaps 0/8/8, 126..1000 changed pixels

@@ -1,0 +1,56 @@
+2026-12-31T20:26:06+01:00
+/sys/class/drm/card1-DP-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card1-HDMI-A-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card1-Writeback-1/enabled disabled /sys/devices/pci0000:00/0000:00:08.1/0000:11:00.0/drm/card1
+/sys/class/drm/card2-DP-2/enabled enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-DP-3/enabled disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-DP-4/enabled disabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+/sys/class/drm/card2-HDMI-A-2/enabled enabled /sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0/drm/card2
+pci.bus_id, name, driver_version, display_active, utilization.gpu [%]
+00000000:01:00.0, NVIDIA GeForce RTX 5080, 620.85.02, Enabled, 14 %
+date time gpu client type sm% mem% enc% dec% jpg% ofa% role
+20261231 20:26:06 0 1 G 9 9 - - - - gnome-shell
+20261231 20:26:06 0 2 G - - - - - - Xwayland
+20261231 20:26:06 0 3 C+G - - - - - - other
+20261231 20:26:06 0 4 G 11 12 - - - - other
+20261231 20:26:06 0 5 G - - - - - - other
+20261231 20:26:06 0 6 G - - - - - - other
+20261231 20:26:06 0 7 G - - - - - - other
+20261231 20:26:06 0 8 G - - - - - - other
+20261231 20:26:06 0 9 C+G - - - - - - other
+20261231 20:26:07 0 1 G 14 14 - - - - gnome-shell
+20261231 20:26:07 0 2 G - - - - - - Xwayland
+20261231 20:26:07 0 3 C+G - - - - - - other
+20261231 20:26:07 0 4 G 6 7 - - - - other
+20261231 20:26:07 0 5 G - - - - - - other
+20261231 20:26:07 0 6 G - - - - - - other
+20261231 20:26:07 0 7 G - - - - - - other
+20261231 20:26:07 0 8 G - - - - - - other
+20261231 20:26:07 0 9 C+G - - - - - - other
+20261231 20:26:08 0 1 G 16 16 - - - - gnome-shell
+20261231 20:26:08 0 2 G - - - - - - Xwayland
+20261231 20:26:08 0 3 C+G - - - - - - other
+20261231 20:26:08 0 4 G 4 4 - - - - other
+20261231 20:26:08 0 5 G - - - - - - other
+20261231 20:26:08 0 6 G - - - - - - other
+20261231 20:26:08 0 7 G - - - - - - other
+20261231 20:26:08 0 8 G - - - - - - other
+20261231 20:26:08 0 9 C+G - - - - - - other
+20261231 20:26:09 0 1 G 11 12 - - - - gnome-shell
+20261231 20:26:09 0 2 G - - - - - - Xwayland
+20261231 20:26:09 0 3 C+G - - - - - - other
+20261231 20:26:09 0 4 G 11 11 - - - - other
+20261231 20:26:09 0 5 G - - - - - - other
+20261231 20:26:09 0 6 G - - - - - - other
+20261231 20:26:09 0 7 G - - - - - - other
+20261231 20:26:09 0 8 G - - - - - - other
+20261231 20:26:09 0 9 C+G - - - - - - other
+20261231 20:26:10 0 1 G 9 9 - - - - gnome-shell
+20261231 20:26:10 0 2 G - - - - - - Xwayland
+20261231 20:26:10 0 3 C+G - - - - - - other
+20261231 20:26:10 0 4 G 15 15 - - - - other
+20261231 20:26:10 0 5 G - - - - - - other
+20261231 20:26:10 0 6 G - - - - - - other
+20261231 20:26:10 0 7 G - - - - - - other
+20261231 20:26:10 0 8 G - - - - - - other
+20261231 20:26:10 0 9 C+G - - - - - - other

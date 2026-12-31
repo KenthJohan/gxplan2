@@ -16,13 +16,13 @@ display connections and GPU clients before collecting more timings.
 - **RTX free of desktop work.** Resume [9A.3 Check whether shared costs change admission](#check-whether-shared-costs-change-admission)
   for the four heavy SDL 4K cases at 8.33 ms. Hold the
   [verified rendering strategy](docs/benchmarks/strategy.md#selected-controls) fixed.
-- **RTX shared or isolation unverified.** Leave 9A.3 open. With
-  [device support verified](TODO-DONE.md#101-check-device-support),
-  [isolate state changes](#isolate-state-changes) under [10 GPU-generated commands](#gpu-generated-commands).
-  Start with untimed controls that can detect a wrong pipeline or geometry
-  binding while the [RTX is shared](docs/benchmarks/generated.md#devices-and-enablement).
-  The [private display repeat](docs/benchmarks/admission.md#private-display-control)
-  already tested two X servers on the shared RTX.
+- **RTX shared or isolation unverified.** Leave 9A.3 open. The
+  [latest preflight](docs/data/vrx-10/state/checks/desktop.log) confirmed active
+  desktop work. The [private display repeat](docs/benchmarks/admission.md#private-display-control)
+  already tested two X servers on the shared RTX. With
+  [state selection verified](TODO-DONE.md#102-isolate-state-changes),
+  [verify execution](#verify-execution) under [10 GPU-generated commands](#gpu-generated-commands).
+  Keep checks untimed until execution and retirement are established.
 
 [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling) is verified.
 Keep the [bounded observations](docs/work-equivalence.md#moving-interval-boundaries)
@@ -36,7 +36,7 @@ can run independently.
 | Work | When to start | Question |
 |---|---|---|
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Four cases await an unshared RTX. Policy comparisons require a repeatable change in feasible work. | Does counting shared prerequisites once reduce missed deadlines? |
-| [GPU-generated commands](#gpu-generated-commands) | [Isolate state changes](#isolate-state-changes) with matched bindings and observable selections. Test graphics pipeline selection on RTX and fixed-pipeline geometry on both GPUs. | Does selecting state on the GPU help within a view? |
+| [GPU-generated commands](#gpu-generated-commands) | [Verify execution](#verify-execution) with the [matched state controls](docs/benchmarks/generated-state.md#matched-groups). Check sequence and draw counts separately, observable order and retirement before timing. | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
 
 For independent work, start with [Flecs extraction and revision costs](#flecs-extraction-and-revision-costs).
@@ -179,29 +179,39 @@ views that already required separate calls.
 **Verified — [10.1 Check device support](TODO-DONE.md#101-check-device-support).**
 The [validated layouts](docs/benchmarks/generated.md#what-the-drivers-accepted)
 qualify RTX for vertex and fragment pipeline selection. RADV execution
-sets support compute only. Test generated geometry with a fixed pipeline
-separately on both GPUs. No execution or performance conclusion yet.
+sets support compute only. Both drivers accepted fixed-pipeline geometry.
 
 <a name="isolate-state-changes"></a>
 
-- [ ] **Isolate state changes.** Establish fixed state on mixed and unique scenes. Start with fixed compatible
-  runs and include
-  [GPU-counted sparse unique runs](docs/benchmarks/integrated-9.md#final-compiler-confirmation) wherever
-  supported. Match visible IDs, packed geometry, shaders, producer, scan, physical command density and
-  compatible groups across each pair. Vary pipeline and geometry bindings independently at fixed visible
-  work. Use [compatible execution set members and matched binding state](docs/benchmarks/generated.md#controls-for-isolating-state-changes).
-  Keep the same fixed-offset uniform descriptor and dynamic vertex stride on both sides of each affected
-  direct Vulkan pair. Retain the unchanged renderer separately. Compare the best legal CPU grouping and
-  identical executed work before varying packing, descriptor policy or mesh representation.
-  The [support probe](docs/benchmarks/generated.md#what-the-drivers-accepted) uses identical shading
-  for both pipelines. In a separate untimed check, make the pipeline and geometry used by each draw
-  observable. Derive expected selections from the scene independently of the generated stream.
-  Show that swapping two valid pipeline selections or geometry bindings within a view changes the
-  observed result. Keep diagnostic shading out of timings.
-- [ ] **Verify execution.** Check empty/full/overflow sequences, preprocessing dependencies and scratch reuse
-  in flight. Check the [count product and 64-bit preprocessing requirements](docs/benchmarks/generated.md#what-the-drivers-accepted)
-  at actual capacities. Audit pipelines, ranges, shader IDs, order, effects and full images. Preserve both VRX paths.
-- [ ] **Measure end-to-end costs.** Alternate both orders. Measure CPU grouping and replay, GPU generation,
+**Verified — [10.2 Isolate state changes](TODO-DONE.md#102-isolate-state-changes).**
+The [untimed controls](docs/benchmarks/generated-state.md#observable-selections)
+matched 96 pairs and caught all 64 valid swaps. Keep fixed and GPU-counted
+runs, identical maximal groups and the independent scene reference.
+Of the two physical GPUs, only the RTX supports both graphics binding stages.
+
+<a name="verify-execution"></a>
+
+- [ ] **Verify execution.** Keep the [10.2 controls](docs/benchmarks/generated-state.md#matched-groups)
+  and both VRX paths unchanged. Use untimed direct Vulkan experiments.
+  - **Counts.** The 10.2 sequence count was fixed even when a group drew nothing.
+    Test empty, full and overflowing requests independently for GPU-supplied sequence
+    counts and draws per sequence. Include a full-to-empty transition. Check bounded
+    execution, overflow reporting and unused tails against the scene. Keep submitted
+    counts and addresses legal. Check the [count product and 64-bit preprocessing requirements](docs/benchmarks/generated.md#what-the-drivers-accepted)
+    at actual capacities.
+  - **Order and effects.** Audit pipelines, ranges, shader IDs, order, effects and full images.
+    The [disjoint selection pixels](docs/benchmarks/generated-state.md#verification-and-limits)
+    cannot detect reordering complete draws. Require an order-sensitive observation
+    that detects reversal of two whole groups, such as a shared pixel or ordered effect.
+  - **Preprocessing and retirement.** Check producer, preprocessing and execution
+    dependencies with the generated path running independently of the ordinary pass.
+    The [serial control](benchmarks/vrx/gpu/generated/resources.h) drains after each pair.
+    Keep multiple submissions in flight, track completion through the last use of
+    each scratch range and verify its next use with different inputs.
+- [ ] **Measure end-to-end costs.** After [execution verification](#verify-execution), alternate both orders.
+  Keep [group offsets and counts](docs/benchmarks/generated-state.md#matched-groups) matched.
+  Isolate any change to partitioning or skipping empty groups from the cost of state selection.
+  Measure CPU grouping and replay, GPU generation,
   preprocessing and execution, synchronization, peak and retained bytes, completed FPS and latency tails.
   Repeat the [disabled controls](#draw-validation-and-packet-traversal) for changes to shared paths.
 
@@ -641,6 +651,7 @@ and reports. They do not set the order of work.
 | 9A.3 | [Check whether shared costs change admission](#check-whether-shared-costs-change-admission) |
 | 10 | [GPU-generated commands](#gpu-generated-commands) |
 | 10.1 | [Check device support](TODO-DONE.md#101-check-device-support) |
-| 10.2 | [Isolate state changes](#isolate-state-changes) |
+| 10.2 | [Isolate state changes](TODO-DONE.md#102-isolate-state-changes) |
+| 10.3 | [Verify execution](#verify-execution) |
 | 11 | [Dynamic work expansion](#dynamic-work-expansion) |
 | 8D.5, 8D.6 | [Scoped allocation and in-place heaps](#scoped-allocation-and-in-place-heaps) |

@@ -9,7 +9,8 @@ and index bindings. Only the RTX 5080 qualified for graphics pipeline
 selection.** The RADV driver exposes vertex and fragment command stages
 but restricts pipeline and shader object binding to compute. Keep its
 fixed-pipeline case. These are device and object creation results.
-Execution, image equivalence and performance remain untested.
+The [10.2 execution controls](generated-state.md) subsequently checked
+state selection and image equivalence. Performance remains untested.
 
 ## Devices and enablement
 

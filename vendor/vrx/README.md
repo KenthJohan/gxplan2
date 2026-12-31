@@ -62,8 +62,10 @@ The entire three-slot storage buffer must fit maxStorageBufferRange.
 The [owned device](src/backend/vulkan/device.c) does not enable
 `VK_EXT_device_generated_commands`. [Compatible indexed runs](#compatible-indexed-runs)
 use ordinary indirect commands. They keep pipeline and geometry bindings
-fixed within a run. The separate [device support probe](../../benchmarks/vrx/gpu/generated/README.md)
-creates its own logical device and pipelines. Its results grant no
+fixed within a run. The [support probe and untimed execution controls](../../benchmarks/vrx/gpu/generated/README.md)
+create their own devices and pipelines. Both direct execution paths use
+fixed-offset uniforms and dynamic vertex stride. Generated state selection
+is confined to that experiment. These checks grant no
 additional capability to VRX on owned or borrowed devices.
 
 The private placement experiment requires mirrored partitions. Producer
