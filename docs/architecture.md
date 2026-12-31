@@ -24,13 +24,13 @@ enough device capacity. In the [bounded comparison](work-equivalence.md#batch-co
 both modes kept A B A at equal pipeline and material. Three calls were
 necessary for painter order. The unordered minimum was two.
 
-**Current implementation.** VRX is a C renderer. Its [logical declarations](#current-logical-declarations)
+**Current implementation.** The VRX renderer is written in C. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
 The [compiler](#current-recording-and-ordering) operates directly on typed
 packets. The standalone [C11 work compiler](../vendor/work/README.md)
 chooses a live order, resolves fixed storage and groups records. Its independent
 [test reference](../vendor/work/README.md#independent-reference) enumerates
-bounded executions of the [work model](work-model.md). Neither depends on VRX.
+bounded executions of the [work model](work-model.md). Both build independently of the renderer.
 No generic runtime representation is required for each draw.
 
 See the [roadmap](../TODO.md), [library contracts](../vendor/vrx/README.md)
@@ -96,6 +96,21 @@ writes. Preserve that restriction when comparing VRX with the general model.
 The [fixed graph criterion](research.md#contiguous-blocks-in-a-dependency-graph)
 for contiguous groups applies once the directions have been resolved.
 
+### Work within VRX
+
+**Target architecture.** VRX is a collection of related
+concepts. Work compilation supplies the general rules for preserving
+observations while scheduling, allocating storage and grouping operations.
+Rendering applies those rules to a particular device and workload.
+
+Work currently lives in `vendor/work`. The [verified shared traversal](benchmarks/specialization.md#graph-projections)
+supports [moving the portable compiler and its tests](../TODO.md#include-work-in-vrx)
+under `vendor/vrx` without changing scheduling policy. Preserve a C11 build that
+can reason about programs without renderer types, graphics SDKs or a GPU.
+Keep the exhaustive reference in tests and renderer fixtures with the
+renderer. The renderer can specialize verified algorithms directly on
+typed packets without converting every draw into a generic operation.
+
 ## Repository dependencies
 
 **Current implementation.** Arrows point to code used at build time. VRX has
@@ -136,8 +151,10 @@ flowchart TD
 
 ## Target layout
 
-Under `vendor/vrx/`, keep portable contracts separate from native setup.
-The [implemented modules](#current-recording-and-ordering) share one compiler.
+The tree below covers the rendering part of VRX. Keep portable contracts
+separate from native setup under `vendor/vrx/`. The
+[implemented rendering modules](#current-recording-and-ordering) share one
+rendering compiler. [Work](#work-within-vrx) has a separate build.
 [Reusable plans](../vendor/vrx/README.md#reusable-execution-plans) compile
 schedules and lifetimes at setup. Workers populate fresh draw lists against
 those schedules. The compiler groups compatible renders. Plans can also request [transient storage](#current-transient-storage).

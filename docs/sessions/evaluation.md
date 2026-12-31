@@ -4,7 +4,7 @@ Evaluate the requested milestone or subsection. Keep repository files unchanged 
 
 ## Review the evidence
 
-1. Follow the [roadmap workflow](../../AGENTS.md#vrx-roadmap-workflow). Locate the original criteria for the requested scope in the [roadmap](../../TODO.md) or [archive](../../TODO-DONE.md). Read the relevant [findings](../engineering-findings.md), [contracts](../../vendor/vrx/README.md) and [architecture](../architecture.md).
+1. Follow the [roadmap workflow](../../AGENTS.md#vrx-roadmap-workflow). Locate the original criteria for the requested scope in the [roadmap](../../TODO.md) or [archive](../../TODO-DONE.md). Read the relevant [findings](../engineering-findings.md), applicable contracts and [architecture](../architecture.md).
    For condensed entries, use the historical checklist revision recorded in the archive to recover individual tasks.
 2. Inspect relevant commits, uncommitted changes, callers and tests. Map each criterion to evidence. Check ordering, resource lifetimes, failure handling and output equivalence where applicable. For the work compiler, check the bounds of the reference cases and whether the reference computes its answers independently.
 3. For performance claims, trace the [benchmark report](../benchmarks.md) to raw samples. Check workload parity, hardware, flags, warm-up, sample counts and instrumentation overhead. Recompute key statistics and rates. Compare repeated runs and investigate regressions.

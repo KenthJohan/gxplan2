@@ -7,8 +7,11 @@ compiling them in a declared order and submitting them through SDL GPU or native
 
 **A domain-independent theory of work compilation, with a domain-specific implementation optimized for rendering.**
 
-The [architecture guide](docs/architecture.md#architectural-goal) explains which
-operations can move or combine. The [roadmap](TODO.md) tracks the experiments.
+The [Work compiler](vendor/work/README.md) lets us test which operations
+can move or combine without graphics hardware. The renderer already
+shares its graph traversal. The [next step](TODO.md#include-work-in-vrx)
+brings Work into VRX alongside rendering while preserving its
+[independent C11 build](docs/architecture.md#work-within-vrx).
 
 ## Run an example
 

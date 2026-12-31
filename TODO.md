@@ -10,15 +10,106 @@
 
 ## Where to start
 
-For general continuation, take the first ready step below and stop at its
-decision. Follow the linked checklist for scope, dependencies and
-[verification](#verification-by-change). A named request takes precedence.
+**Next — [Include Work in VRX](#include-work-in-vrx) (17).**
+Integrate the portable compiler and stop. In a separate session, resume
+[Work compiler research](#work-compiler-research) (16) with
+[scheduling at fixed storage](#choose-a-schedule-at-fixed-storage).
+[Renderer performance](#renderer-performance-priorities) follows a separate
+track. A named request takes precedence.
 
-### Renderer performance priorities
+## Include Work in VRX
+
+[Milestone 12](TODO-DONE.md#12-work-compiler) verified the independent
+C11 compiler. The renderer already uses its graph traversal. All
+[990 graph and plan comparisons](docs/benchmarks/specialization.md#graph-projections)
+preserved the observed results. This supports [bringing Work into VRX](docs/architecture.md#work-within-vrx)
+now. Keep scheduling, storage decisions and typed rendering paths unchanged.
+
+- [ ] Move Work and its tests from `vendor/work` under `vendor/vrx` as an
+  independently buildable component. Keep dependencies one-way from
+  rendering to Work. Keep the exhaustive reference test-only and rendering
+  fixtures with the renderer. Preserve public interfaces.
+- [ ] Update build definitions, includes, affected consumers, test and
+  reproduction scripts, contracts, diagrams and links. Verify a clean build
+  without the old source directory or stale installed headers.
+- [ ] Run the [isolated C11 source and Bake archive checks](vendor/work/README.md#build-and-test)
+  without renderer code, SDL, Vulkan, Flecs or a GPU. Compare results with
+  the pre-move baseline. Rebuild VRX and affected callers. Verify that
+  production libraries exclude the reference. Compare the portable,
+  model, equivalence and Vulkan command tests before and after the move.
+
+This is a package integration milestone. Use [package checks](#package-checks)
+and headless renderer tests. No performance experiments or scheduling
+changes belong here. Hand off to [scheduling research](#choose-a-schedule-at-fixed-storage)
+after verification.
+
+## Work compiler research
+
+After integration, preserve the [observations](docs/work-model.md#observations-and-correctness)
+of each program, including read sources, outputs and ordered effects. Keep
+[legality, executor support and policy](docs/work-model.md#three-separate-decisions)
+separate. Use the [package checks](#package-checks) for the first three steps.
+
+### Choose a schedule at fixed storage
+
+The [existing compiler comparison](vendor/work/README.md#compiler-verification)
+found 154 extra batches across 2,145 feasible plans, including permutations.
+Every partition was minimal for its chosen order. Can a deterministic
+ordering policy close any of that gap without making other cases worse?
+
+- [ ] Compare one policy against the current [stable ready order](vendor/work/README.md#how-a-plan-is-chosen)
+  at identical inputs, storage binding, executor profile and batching rules.
+  Start with [two reads across a replacement](docs/work-model.md#two-reads-across-a-replacement).
+  Keep the exhaustive reference independent of the policy.
+- [ ] Replay both plans against the [reference](vendor/work/README.md#independent-reference).
+  Check deterministic results under declaration permutations, lifetimes,
+  rejections and fault controls. Report gains, ties and regressions by case
+  family, the optimum for each chosen order and the best feasible count
+  across orders. Bound the policy's search and scratch costs.
+  Keep the current policy if the candidate saves no batches or regresses
+  any case. Record the smallest example that explains the decision and
+  stop. Limit optimality claims to the proven scope.
+
+### Compare storage choices
+
+- [ ] With the chosen scheduling policy, compare its batch count to the
+  reference minimum **within each** permitted binding before comparing
+  across bindings. Use the [two-writer](docs/work-model.md#two-writers-sharing-one-location)
+  and [partial replacement](docs/work-model.md#partial-replacement-and-disjoint-reads)
+  cases at fixed executor capabilities. For each storage budget represented
+  by the supplied bindings, identify the fewest batches possible and a
+  witnessing order. Explain when changing the binding helps and when
+  reordering alone suffices. Keep unsafe bindings out of the minima.
+
+### Generalize grouping and cost
+
+- [ ] Check whether the preceding cases justify a grouping rule beyond
+  the current equality classes and capacity limit. Compare batch count
+  and storage separately. Check a proposed rule by expanding
+  groups back to the original observations and testing permitted cuts,
+  capacity and [contiguity](vendor/work/README.md#contiguous-blocks-in-tests).
+  If no case distinguishes the rules, retain the simpler one and stop.
+
+### Check transfer to rendering
+
+- [ ] For each surviving rule, identify its assumptions in a rendering
+  fixture. Compare expanded commands and counts with the [GPU-free tests](#deterministic-command-tests).
+  Keep stricter renderer constraints, including [proven reuse directions](docs/work-equivalence.md#storage-and-rejected-inputs).
+  Record where the rule transfers or why it fails. If no rule survives,
+  document that result and stop before renderer experiments.
+
+Close this research milestone with the verified decisions, limitations
+and smallest reproducing examples. Keep a negative result distinct from
+an untested case. A renderer performance claim requires separate evidence.
+
+## Renderer performance priorities
+
+Use this order for renderer performance requests. The following studies
+remain independent of Work compiler research and package integration.
 
 | Priority | Work | Decision |
 |---|---|---|
-| Next | [Isolate code placement](#compact-recording-adoption) | Check the one ordinary Vulkan input that regressed. Compact recording adoption stays on hold. |
+| 1 | [Isolate code placement](#compact-recording-adoption) | Check the one ordinary Vulkan input that regressed. Compact recording adoption stays on hold. |
 | 2 | [First-index addressing](#first-index-addressing) | [First index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
 | 3 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
 | 4 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching upload placement](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
@@ -348,7 +439,7 @@ compiled slower in 8/8 rotated release pairs and 3/8 normal pairs.
   - If placement cannot be matched, a loss persists or results are
     inconclusive, keep ordinary packets and defer adoption until a specific
     change can distinguish the causes. Move [first-index addressing](#first-index-addressing)
-    to the front for the next session.
+    to the front of the renderer track.
 - [ ] **Before adoption**, repeat the five ordinary controls against
   `cc82332` without forced placement. Require recovery and repeatable material and asteroid gains
   in the [whole-frame comparison](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332),
@@ -669,7 +760,8 @@ measurement boundaries and missing data.
 
 <a name="architecture-and-module-boundaries"></a>
 
-Follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering)
+For Work, follow the [model](docs/work-model.md) and [package contract](vendor/work/README.md).
+For rendering, follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering)
 and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets
 in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler,
 allocation and retirement in resources, validation and execution in backend.
@@ -689,9 +781,10 @@ Keep required correctness and closure checks in force.
 
 | What needs verification | Required evidence |
 |---|---|
+| Work theory or standalone compiler policy | Check the argument against worked examples and counterexamples. Compare plans, costs and rejections with the independent reference under matched constraints. Use [C11 package checks](#package-checks) without renderer SDKs, GPU execution or FPS thresholds. |
 | Correctness or retention of a known optimization | Run the affected deterministic tests. Check legality and command bounds separately. For changes affecting device execution, include the relevant untimed image, buffer, synchronization and lifetime checks. No FPS threshold. |
-| A new algorithm, representation or execution strategy | Add a targeted comparison against the unchanged path at equivalent output. Measure affected CPU stages, GPU intervals or memory with matched inputs and both orders. [Equal commands can hide CPU regressions](docs/benchmarks/grouping-review.md#disabled-regression). |
-| An integration decision or renderer milestone closure | Verify completed frames, latency tails, CPU, GPU and retained memory against matched controls. Use the [permanent comparisons](#permanent-external-comparisons) where applicable and complete the [shared renderer checks](#shared-renderer-checks) at closure. |
+| A new renderer algorithm, representation or execution strategy | Add a targeted comparison against the unchanged path at equivalent output. Measure affected CPU stages, GPU intervals or memory with matched inputs and both orders. [Equal commands can hide CPU regressions](docs/benchmarks/grouping-review.md#disabled-regression). |
+| Renderer strategy adoption or renderer milestone closure | Verify completed frames, latency tails, CPU, GPU and retained memory against matched controls. Use the [permanent comparisons](#permanent-external-comparisons) where applicable and complete the [shared renderer checks](#shared-renderer-checks) at closure. |
 
 Keep explicit task criteria in force. Test-only work such as
 [deterministic command tests](#deterministic-command-tests) closes on its
@@ -734,6 +827,12 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 17 | [Include Work in VRX](#include-work-in-vrx) |
+| 16 | [Work compiler research](#work-compiler-research) |
+| 16.1 | [Choose a schedule at fixed storage](#choose-a-schedule-at-fixed-storage) |
+| 16.2 | [Compare storage choices](#compare-storage-choices) |
+| 16.3 | [Generalize grouping and cost](#generalize-grouping-and-cost) |
+| 16.4 | [Check transfer to rendering](#check-transfer-to-rendering) |
 | 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |
 | 15.1 | [Isolate draw validation](TODO-DONE.md#151-isolate-draw-validation) |
 | 15.2 | [Check compiler packet traversal](#check-compiler-packet-traversal) |

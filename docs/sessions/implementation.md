@@ -4,7 +4,7 @@ Implement and verify the requested milestone or subsection. For general continua
 
 ## Establish scope
 
-Follow the [roadmap workflow](../../AGENTS.md#vrx-roadmap-workflow). State the behavior to preserve, the decision this step must resolve and where to stop. Use the task's links to find the relevant [architecture](../architecture.md), [findings](../engineering-findings.md) and [controls](../benchmarks.md).
+Follow the [roadmap workflow](../../AGENTS.md#vrx-roadmap-workflow). State the behavior to preserve, the decision this step must resolve and where to stop. For standalone Work tasks start with the [model](../work-model.md) and [C11 checks](../../vendor/work/README.md#build-and-test). Use [renderer controls](../benchmarks.md) when the task calls for them.
 
 Inspect the working tree and preserve unrelated changes. Identify dependencies, acceptance criteria and applicable shared checks. Follow the first-principles review in AGENTS.md before proposing edits.
 
