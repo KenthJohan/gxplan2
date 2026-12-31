@@ -94,7 +94,7 @@ bake run examples/triangle
 
 ## VRX session templates
 
-Use the template matching the requested session. Resolve progress from the roadmap and archive each time.
+Use the template matching the requested session. Start from the current tree and [roadmap entry point](TODO.md#where-to-start). Treat chat handoffs as pointers and verify progress on disk.
 
 - [Architecture](docs/sessions/architecture.md) for design, research and roadmap review.
 - [Implementation](docs/sessions/implementation.md) for delivering a named milestone or subsection.
@@ -102,9 +102,9 @@ Use the template matching the requested session. Resolve progress from the roadm
 
 ## VRX roadmap workflow
 
-When working on VRX, read [the current contracts](vendor/vrx/README.md) and [the active roadmap](TODO.md). Consult [completed milestones](TODO-DONE.md) for prior decisions and measurements.
+Read the selected [task](TODO.md), its parent criteria and dependencies, the relevant [contracts](vendor/vrx/README.md) and matching [archive entries](TODO-DONE.md). Use headings and targeted searches to find them. Expand to other sections when a dependency, failure or requested review needs them. Summarize large logs and link the evidence. Keep one current checkpoint and avoid copying task lists into prompts or other documents.
 
-1. Follow the user's requested scope. If asked to continue the roadmap, choose the earliest unfinished task whose dependencies are satisfied. Refer to active work by name. Preserve existing numbers and give new milestones unused numbers in the [ID lookup](TODO.md#milestone-id-lookup).
+1. Follow the user's requested scope. For general continuation, choose the first ready step in [renderer performance priorities](TODO.md#renderer-performance-priorities). Skip deferred work until its stated trigger is met. Apply [verification by change](TODO.md#verification-by-change) before proposing a new experiment. Refer to active work by name. Preserve existing numbers and give new milestones unused numbers in the [ID lookup](TODO.md#milestone-id-lookup).
 2. Keep unfinished work, dependencies, parent completion criteria and shared checks in TODO.md. Check a task only after implementation and verification. For partial or blocked work, keep one current note beside the unchecked item so work can [resume from disk](docs/sessions/implementation.md#checkpoints-and-recovery) if a session ends early.
 3. Before closing a milestone or independently verifiable subsection, confirm each acceptance criterion, run applicable shared checks and update the owning package's contract documentation. Record failed or unavailable checks and leave the work open if required verification is missing.
 4. In the same change, replace the completed checklist with a concise entry in TODO-DONE.md. Preserve the number, title, verification date, acceptance criteria, outcome, limitations and evidence links. Include a revision when available. Keep unfinished parents active with a link to verified subsections. Close the parent only after its own criteria and shared checks pass.
@@ -133,7 +133,7 @@ when the user has not asked for a review. A passing checklist can still leave th
 
 ## VRX engineering findings
 
-- Read [engineering findings](docs/engineering-findings.md) when starting an architecture session, evaluating a milestone or revisiting a design decision. Check the linked evidence and current contracts before applying a conclusion to a new workload.
+- Read the relevant [engineering findings](docs/engineering-findings.md) when starting an architecture session, evaluating a milestone or revisiting a design decision. Check the linked evidence and current contracts before applying a conclusion to a new workload.
 - Architecture sessions maintain the guide after significant milestone reviews and before handoffs. Update it when verified evidence changes a conclusion, including when another session produced the evidence. Keep startup assessments, independent evaluations and explicitly read-only requests read-only. In those cases, report any proposed revisions.
 - Revise existing conclusions in place and remove duplication. Keep useful reasons for rejecting alternatives and identify what could justify reconsideration. Avoid session logs and routine status entries.
 - When verified results change a decision, assumption or open question, revise the relevant finding in the same change as the benchmark or contract documentation. Include significant submilestones while their parent remains active. Advance the coverage marker after reviewing the evidence.
@@ -142,7 +142,7 @@ when the user has not asked for a review. A passing checklist can still leave th
 
 ## VRX documentation conventions
 
-- Read [the architecture](docs/architecture.md) before changing module boundaries or execution contracts. Label implemented behavior and target designs separately.
+- Read the affected sections of [the architecture](docs/architecture.md) before changing module boundaries or execution contracts. Label implemented behavior and target designs separately.
 - Use Mermaid for architecture, dependencies, execution flow and state transitions. Keep each diagram in one place and link to it from other documents.
 - Use Markdown tables for responsibilities and comparisons, and fenced text blocks for directory trees and memory layouts.
 - Update affected diagrams alongside contract changes. Check that they render and that links still resolve after changing headings.

@@ -10,23 +10,23 @@
 
 ## Where to start
 
-**Next — [Check compiler packet traversal](#check-compiler-packet-traversal) under [Draw validation and packet traversal](#draw-validation-and-packet-traversal).**
-Keep ordinary packets. [Whole-frame recording choice](TODO-DONE.md#142-whole-frame-recording-choice)
-recovered plan compilation, but fresh Vulkan asteroid bins still regressed
-in one release layout. Hold [compact recording adoption](#compact-recording-adoption).
-Keep grouped indirect draws while the
-[four RTX comparisons](docs/benchmarks/generated-costs.md#open-comparisons)
-remain open.
+For general continuation, take the first ready step below and stop at its
+decision. Follow the linked checklist for scope, dependencies and
+[verification](#verification-by-change). A named request takes precedence.
+
+### Renderer performance priorities
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | Keep the [verified full validator](TODO-DONE.md#151-isolate-draw-validation). Measure compiler traversal separately. |
-| On hold | [Compact recording](#compact-recording) | Resolve the [ordinary fresh graph result](docs/benchmarks/frame-recording.md#targeted-repeats) before widening the comparison. |
-| Deferred | [GPU-generated commands](#gpu-generated-commands) | No repeatable gain at equal work. Revisit only with a specific change to resolve the open cases. |
-| Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
-| Deferred | [Dynamic work expansion](#dynamic-work-expansion) | Requires compatible hardware and tools. |
+| Next | [Isolate code placement](#compact-recording-adoption) | Check the one ordinary Vulkan input that regressed. Compact recording adoption stays on hold. |
+| 2 | [First-index addressing](#first-index-addressing) | [First index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
+| 3 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
+| 4 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching upload placement](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
 
-Choose [verification by the question being answered](#verification-by-change).
+[Packet traversal](#check-compiler-packet-traversal), [GPU-generated commands](#gpu-generated-commands),
+[frame scheduling](#gpu-bound-frame-scheduling) and [dynamic work expansion](#dynamic-work-expansion)
+require their stated triggers before resuming. Keep ordinary packets, full
+submission validation and grouped indirect draws in production.
 [Flecs extraction and revision costs](#flecs-extraction-and-revision-costs) and
 the [Radeon image discrepancy](#radeon-image-discrepancy) remain independent.
 
@@ -282,20 +282,6 @@ The [incremental Flecs example](TODO-DONE.md#incremental-flecs-example) and
 [recording across windows](TODO-DONE.md#proposed-api-for-out-of-order-recording-across-windows)
 are verified.
 
-### Renderer performance priorities
-
-Use the [deterministic command tests](#deterministic-command-tests) to protect
-emitted work. Time the affected stages first. Use the [permanent comparisons](#permanent-external-comparisons)
-when deciding whether to integrate a change.
-
-| Rank | Work | Evidence for the priority |
-|---|---|---|
-| 1 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) | [Submission costs](docs/benchmarks/draw-validation.md) reproduced before replay. Check the [fixed-stride compiler baseline](docs/benchmarks/integrated-9.md#correcting-traversal) independently. |
-| 2 | [Compact recording](#compact-recording) | Hold adoption. [Whole-frame runs](docs/benchmarks/frame-recording.md) preserved eligible gains. Fresh binned Vulkan compilation rose in 8/8 rotated release pairs. |
-| 3 | [First-index addressing](#first-index-addressing) | [Using the first index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
-| 4 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
-| 5 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching upload placement](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
-
 ### Flecs extraction and revision costs
 
 Keep [persistent descriptions](vendor/vrx/README.md#persistent-render-descriptions) optional. Preserve the
@@ -344,19 +330,32 @@ the same entry point. Production packets remain unchanged.
 
 ##### Compact recording adoption
 
-**On hold after 14.2.** [Fresh Vulkan asteroid bins](docs/benchmarks/frame-recording.md#targeted-repeats)
-compiled slower in all eight rotated release pairs, with mixed results
-in the normal layout. Before reconsidering, match ordinary code placement
-and vary layout independently of the recording choice on that input.
-Require recovery in both layouts and repeat the five ordinary controls.
-Keep the [plan validation, generation and tail controls](docs/benchmarks/frame-recording.md#instance-generation-and-submission-validation).
+**Only the placement check is ready.** [Preparation through compilation](docs/benchmarks/frame-recording.md#fixed-physical-work)
+improved in 72/72 eligible pairs. With ordinary packets, [fresh Vulkan asteroid bins](docs/benchmarks/frame-recording.md#targeted-repeats)
+compiled slower in 8/8 rotated release pairs and 3/8 normal pairs.
 
-- [ ] Require repeatable material and asteroid gains and recovery of ordinary
-  paths in the [whole-frame comparison](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332)
-  before repeating the [wider matrices](#permanent-external-comparisons).
-  Require the [shared checks](#shared-renderer-checks) at closure.
-  If ordinary paths still regress beyond variation, keep the current
-  packets and proceed to [draw validation](#draw-validation-and-packet-traversal).
+- [ ] **Isolate code placement.** Does the regression follow code placement
+  or the recording choice? Use only that fresh, producer-binned input.
+  Compare `cc82332` and the private 14.2 build (`9af4e82`) selecting ordinary packets.
+  Match placement of the ordinary compile path across builds, then vary
+  placement with the choice fixed. Verify symbol offsets and equivalent
+  work before timing. Use the [14.2 release controls](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332)
+  with four alternating pairs and four interleaved identical pairs per
+  layout. Stop after this comparison and update the [priority list](#renderer-performance-priorities).
+  - If the loss follows placement and ordinary compilation recovers within
+    identical-run variation in both layouts, the five ordinary controls
+    become the next step.
+  - If placement cannot be matched, a loss persists or results are
+    inconclusive, keep ordinary packets and defer adoption until a specific
+    change can distinguish the causes. Move [first-index addressing](#first-index-addressing)
+    to the front for the next session.
+- [ ] **Before adoption**, repeat the five ordinary controls against
+  `cc82332` without forced placement. Require recovery and repeatable material and asteroid gains
+  in the [whole-frame comparison](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332),
+  including [plan validation, generation and tails](docs/benchmarks/frame-recording.md#instance-generation-and-submission-validation),
+  before the [wider matrices](#permanent-external-comparisons). Keep current
+  packets if ordinary paths regress beyond variation. Require the
+  [shared checks](#shared-renderer-checks) at closure.
 
 <a name="direct-costs-after-9"></a>
 
@@ -376,10 +375,17 @@ producers at 2,001 draws before measuring completed frames.
 
 ##### Check compiler packet traversal
 
+**Conditional.** [9.6](docs/benchmarks/integrated-9.md#correcting-traversal)
+already measured gather separately and ran both counter settings and the
+10k control. The [fixed-stride gather](vendor/vrx/src/compiler/schedule.c)
+is unchanged from `0a50051` through `cf79a7b`. Resume only for a change to
+production packet layout or traversal, or a reproduced gather regression. A change
+in submission validation alone does not trigger this comparison.
+
 - [ ] Time [compiler packet traversal](docs/benchmarks/integrated-9.md#correcting-traversal)
   separately with 100k repeated inputs and four extra workers. Use the
-  existing fixed-stride proof as the baseline. Retain the mixed-worker
-  arena checks, 10k repeated latency control and both counter settings.
+  existing fixed-stride proof as the baseline. Retain the [mixed-worker
+  arena checks](vendor/vrx/tests/arrays.c), 10k repeated latency control and both counter settings.
   Distinguish gather time from submission validation and completed frames.
 
 <a name="follow-up-from-8b"></a>
@@ -585,12 +591,20 @@ demonstrated needs and avoid adding a general-purpose container library.
 
 #### First-index addressing
 
-- [ ] Compare [first index in replay](docs/benchmarks/backends.md#addressing-and-t2) with current slice binding
-  on 10k unique resident meshes. Derive the first index from the validated byte offset and index width.
-  Keep T2, base vertex and shader-visible IDs unchanged. Verify addresses, bounds and images. Measure index
-  binds, replay and completed FPS on both backends. Before enabling first index or changing the indexed
-  draw, isolate the asteroid wall-time variation with fixed bins, alternating handles and widths, dynamic
-  slices and both counter settings.
+The [10k resident case](docs/benchmarks/backends.md#addressing-and-t2)
+already demonstrated fewer binds. The open question is whether changing
+only replay preserves addressing and improves delivery on current workloads.
+
+- [ ] Compare first index with slice binding on the same T2. Derive the
+  first index from the validated byte offset and index width. Keep base
+  vertex and shader-visible IDs unchanged. Check effective addresses,
+  bounds and bind counts with the [command tests](#deterministic-command-tests)
+  before timing. Verify images on both backends.
+  Use 10k unique resident meshes as the positive control. Measure binds,
+  replay and completed FPS on both backends. Before enabling first index
+  or changing the indexed draw, isolate asteroid wall-time variation with
+  fixed bins, alternating handles and widths, dynamic slices and both
+  counter settings. Keep slice binding if the result is inconclusive.
 
 #### Radeon presentation
 
@@ -664,6 +678,14 @@ Use the [agent workflow](AGENTS.md#vrx-roadmap-workflow) and [verification scope
 to select applicable checks.
 
 ### Verification by change
+
+Before starting an experiment, name the decision, the evidence still
+missing and what each outcome would change. Reuse matching evidence.
+If every outcome leads to the same action, skip the experiment.
+For new timings, fix the baseline, variable, output checks, sample limit
+and decision rule first. Start with the affected stage. At the limit,
+record any uncertainty and the specific change needed to resolve it.
+Keep required correctness and closure checks in force.
 
 | What needs verification | Required evidence |
 |---|---|
