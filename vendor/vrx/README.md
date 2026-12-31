@@ -1627,6 +1627,13 @@ from incorrect observations. Each reusable definition is compiled once and
 tested across worker layouts and both modes. Structural failures at plan
 setup are counted once.
 
+Run `bash vendor/vrx/tests/run.sh --models` for the CPU-only
+[contiguity and view edit checks](../../docs/work-equivalence.md#contiguity-and-view-edits).
+The experiment inspects live plans and maintains derived lists for fixed
+views across published edits. It leaves smallest-ready-ID scheduling,
+physical pass rules and per-frame recording unchanged. See the
+[plan and update controls](../../docs/benchmarks/contraction.md#renderer-counterexamples).
+
 The [early grouping experiment](../../docs/work-equivalence.md#early-draw-grouping)
 uses a disposable build of the private compiler. It shares draw state
 while retaining each original selection. A graph still checks each

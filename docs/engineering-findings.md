@@ -1,7 +1,8 @@
 # VRX engineering findings
 
-Evidence through **9B.2 [Early draw grouping](benchmarks/grouping.md)**
-following **12 [Work compiler](../TODO-DONE.md#12-work-compiler)** and
+Evidence through **9B.3 [Graph contraction and incremental updates](benchmarks/contraction.md)**
+following **9B.2 [Early draw grouping](benchmarks/grouping.md)**,
+**12 [Work compiler](../TODO-DONE.md#12-work-compiler)** and
 **12.4 [Rendering specialization](benchmarks/specialization.md)**,
 verified 2026-12-31. The [9.6 review](benchmarks/integrated-9-review.md)
 covers the preceding renderer at `0a50051`. Start with the [active roadmap](../TODO.md) for current work. [Completed milestones](../TODO-DONE.md) preserve earlier decisions. The [library README](../vendor/vrx/README.md) defines implemented contracts. [Architecture](architecture.md) distinguishes current execution from the target design.
@@ -15,6 +16,7 @@ covers the preceding renderer at `0a50051`. Start with the [active roadmap](../T
 | Find live producers by version, then constrain storage reuse. | [Seven of ten groups survived](benchmarks/graph.md#graph-checks) 128 shuffled declarations. Two readers had to precede an overwrite. A disjoint reader could follow it. Follow data backwards and bridge [explicit order paths](work-model.md#a-dead-step-between-ordered-effects) through omitted groups. The [standalone comparisons](../vendor/work/README.md#compiler-verification) checked graph ancestry against all logical orders, including unsafe ones. Comparing only the chosen plan can conceal an extra ordering constraint. |
 | Share graph traversal on native data. | [990 projections](benchmarks/specialization.md#graph-projections) preserved live order, reasons, copy cuts and errors. The same heap can compare sorted rank or a renderer ID. Keep adjacency order local. Folding a later data edge into an earlier order edge can change the cycle witness from A/B to A/C. Require exact diagnostics before changing insertion order. [Public repeated reads](benchmarks/specialization.md#separating-public-inspection-from-scheduling) cost 1–1.5% more across eight pairs. Compact schedules and [paired completed FPS](benchmarks/specialization.md#paired-graph-runs) showed no persistent penalty. |
 | Keep reuse choices out of the input graph. | [Two writers](work-model.md#two-writers-sharing-one-location) admit two shared orders out of six. With a dead reader D of P and explicit D → Q, choosing Q first after culling is legal. Declaring Q → P creates a cycle before culling. [Branching on overlapping lifetimes](../vendor/work/README.md#how-a-plan-is-chosen) can recover a safe direction after the first fails, with exponential worst-case search. [Fresh VRX and plan setup](work-equivalence.md#reusable-plans) reject the ambiguity. Sharing the search would change admission. |
+| Test the whole partition on a fixed live DAG. | [Exhaustive search](benchmarks/contraction.md#three-independent-checks), sparse contraction and Boolean multiplication agreed on 34,571 feasible cases out of 54,253 through five vertices. Two disjoint edges can force opposite block orders even if each block alone can stay together. Include explicit paths through culled work and reader protection before contraction. Keep storage alternatives separate. |
 | Separate ordering opportunities from batch cuts. | At matched storage and capabilities, [154 of 2,145 feasible plans](../vendor/work/README.md#compiler-verification) used one extra batch, counting repeated declarations. Each partition was minimal for the chosen order. On shared partial replacement, scheduling the update between readers cost four batches versus three. A longest fitting prefix suffices for equality classes and count limits. For [4,096 packets](benchmarks/specialization.md#grouping-a-fixed-order) with 17 instances each, the same cuts took 14.4 µs on packets versus 85.5 µs on materialized records. Keep packet spans. Directional copies need a different compatibility test. |
 | Check actual commands against all feasible answers. | [Both modes](work-equivalence.md#batch-counts) kept A B A at equal pipeline and material. Three calls were necessary for UI. Unordered A A B needed only two at capacity two. [Mesh ordering at capacity one](benchmarks/grouping.md#separating-reordering-from-draw-reduction) saved 3,333 binding pairs across 10k disjoint triangles at fixed T1 and calls. Both backends gained host FPS including key preparation. Dense mesh IDs made this cheap. Opaque sequence ties and strict UI forbid the move. A [reversed effect or early equal-valued overwrite](work-equivalence.md#fault-controls-and-verification) can preserve exit bytes. Decode effective bindings, records, tags and cuts independently of the shared scheduler. |
 | Match simultaneous writes by declaration and result. | Reversing two disjoint writes in the [regions case](../vendor/work/README.md#verification) preserved both orders and six partitions. A positional comparison rejected the same definitions. Keep [record, read and event order](work-model.md#observations-and-correctness) observable even when the final values agree. |
@@ -299,7 +301,14 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   require permission to renumber. They can lose to existing runs on clustered asteroids. [Retaining simple keys](benchmarks/elements.md#holding-the-plan-fixed)
   cost 646 kB and 5.4% completed FPS in binned 10k materials on both
   RTX backends. Regenerate cheap keys. Keep descriptions optional.
-- Keep visibility and order per view. [Column culling](benchmarks/flecs.md#visibility-and-reuse)
+- Maintain ordered occurrences per view only with complete change information.
+  [Two views after 1,368 edits](benchmarks/contraction.md#ordered-views-after-edits)
+  matched fresh derivations even across equal-valued replacements. Changing
+  visibility or a depth tie invalidated one view with zero description writes.
+  Flat lists shifted 126,679 rows for 2,199 insertions and as many retractions.
+  Measure order maintenance separately if it dominates after extraction
+  and publication are isolated. Keep full rebuilding available.
+  [Column culling](benchmarks/flecs.md#visibility-and-reuse)
   reduced two-view uploads from 16 to 9.6 MB. At 100k slots [dirty CPU extraction](benchmarks/flecs.md#incremental-extraction-and-replay)
   helped through 10% changed, varied at 25% and lost to rebuilding at 50–100%.
 - Separate extraction from immutable publication. In the [8B single-view runs](benchmarks/elements.md#flecs-updates),
@@ -324,14 +333,14 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 
 ## Open questions and evaluation practice
 
-- **Evaluate scheduling separately from merging.** In the [Flecs plan](../examples/flecs_render_graph/src/graph.c),
-  the [smallest ready ID](../vendor/vrx/README.md#dependencies-and-liveness)
-  puts arrow generation between the scene and overlay. Changing only the
-  scene work ID from 2 to 4 and its phase reference moved generation first.
-  Before merging, both overlay schedules had two dependencies and two physical passes.
-  The scene-only root still selected just the scene. This setup check shows
-  that IDs affect adjacency. The [scheduling experiment](../TODO.md#follow-up-from-822)
-  must weigh any savings against [longer lifetimes and synchronization costs](research.md#scheduling-and-pass-merging).
+- **Evaluate scheduling separately from merging.** At fixed IDs the
+  [overlay plan](benchmarks/contraction.md#renderer-counterexamples) admits
+  generation first. This reduces planned passes from two to one and extends
+  arrow use from steps 2–3 to 1–3. An observable clear still needs two passes.
+  Both overwrite controls protect the old read. The second draw reads
+  the new vertices in one case. Explicit order alone makes it wait for the
+  matrix replacement in the other. Keep both controls. The [adjacency comparison](../TODO.md#pass-adjacency)
+  must check actual barriers, memory overlap and frame costs on both backends.
 - [Recorded selections](benchmarks/recording.md#paired-frame-cost) let
   access expansion reuse checked packet ranges and joined name indices.
   Rebuilding logical draws lost 21% resident FPS. Direct expansion brought

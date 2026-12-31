@@ -10,10 +10,11 @@
 
 ## Where to start
 
-**Next — [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates).**
+**Next — [Grouping and scheduling](#grouping-and-scheduling) final synthesis and evaluation.**
 The [work compiler](TODO-DONE.md#12-work-compiler), [rendering specialization](TODO-DONE.md#124-rendering-specialization)
-and [early draw grouping study](TODO-DONE.md#9b2-early-draw-grouping)
-are verified. [Grouping and scheduling](#grouping-and-scheduling) remains open.
+and all three grouping studies are verified, including
+[graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates).
+The parent remains open for its report and [shared checks](#shared-renderer-checks).
 Keep the [bounded observations](docs/work-equivalence.md#reusable-plans)
 and [matched controls](docs/benchmarks/grouping.md#permanent-controls) for subsequent comparisons.
 
@@ -22,7 +23,7 @@ can run independently.
 
 | Work | When to start | Question |
 |---|---|---|
-| [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) | Ready | Which operations can stay together, and which groups can we update incrementally? |
+| [Grouping and scheduling](#grouping-and-scheduling) | Three studies verified | Which transformations justify implementation or deferral at the documented costs and limits? |
 | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Ready independently | Does counting shared prerequisites once reduce missed deadlines? |
 | [GPU-generated commands](#gpu-generated-commands) | Ready independently on supported devices | Does selecting state on the GPU help within a view? |
 | [Dynamic work expansion](#dynamic-work-expansion) | Deferred until hardware and tools support it | When do Work Graphs beat compute and indirect draws? |
@@ -68,36 +69,27 @@ selections in 143,144 B at the same order and 256 draws. Ordinary recording
 won on unique geometry and strict UI. The [disabled plan cost](docs/benchmarks/grouping.md#disabled-costs)
 keeps the implementation experimental.
 
+<a name="9b3-check-graph-contraction-and-incremental-updates"></a>
+<a name="graph-contraction-and-incremental-updates"></a>
+
+**Verified — [9B.3 Graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates).**
+[Three methods](docs/benchmarks/contraction.md#three-independent-checks) agreed on 54,253 pairs.
+The overlay admits one pass at fixed IDs. Both overwrite cases require two.
+[Ordered views](docs/benchmarks/contraction.md#ordered-views-after-edits) matched fresh rebuilding
+after 1,368 edits. [Pass adjacency](#pass-adjacency) and [Flecs costs](#flecs-extraction-and-revision-costs)
+remain separate timing studies.
+
+- [ ] **Final synthesis and evaluation.** Review the three verified studies together.
+  Trace performance claims to matched samples. Separate the measured costs of recording,
+  ordering and draw reduction from [untimed feasibility results](docs/benchmarks/contraction.md#which-comparisons-warrant-timing).
+  Identify the missing measurement for each deferred performance claim.
+  Preserve `cc82332` as the [renderer control](docs/benchmarks/grouping.md#permanent-controls)
+  and account for the disabled plan regression.
+
 **Complete when** all three studies have reproducible results, the
 [applicable checks](#implementation-and-verification-checklist) pass and a report recommends which
 transformations to implement or defer. Give assumptions, counterexamples and measured costs for each
-recommendation. The graph study and parent synthesis remain open.
-
-<a name="9b3-check-graph-contraction-and-incremental-updates"></a>
-
-### Graph contraction and incremental updates
-
-Requires [Work equivalence](TODO-DONE.md#9b1-work-equivalence). The two models can use the
-[selection and ordering checks](docs/work-equivalence.md#early-draw-grouping) independently
-of the experimental packet format. The [disabled plan regression](docs/benchmarks/grouping.md#disabled-costs)
-affects adoption of that format and does not block this study.
-
-- [ ] **Check which groups can stay together.** Reproduce the
-  [quotient graph check](docs/research.md#contiguous-blocks-in-a-dependency-graph) with an independent
-  enumeration of contiguous topological orders through five vertices (54,253 graph and partition pairs).
-  Compare a sparse edge implementation with the Boolean formulation. For the [pass adjacency cases](#pass-adjacency),
-  preserve ordering through culled work and include storage hazards before testing blocks. Compare a
-  feasible order with the smallest-ready-ID schedule. Report feasibility, [legal physical merges](vendor/vrx/README.md#physical-render-passes)
-  and any limitations from synchronization or longer lifetimes separately.
-- [ ] **Check incremental membership and order.** Model per-view groups as materialized views for the
-  [Flecs comparison](#flecs-extraction-and-revision-costs). Compare insertion, removal, material change and
-  slot replacement with a full rebuild after each edit. Compare ordered members and original selections
-  per view. Include an [equal-valued replacement](docs/work-equivalence.md#storage-and-rejected-inputs)
-  that changes the source identity. Keep extraction and publication measurements independent of this study.
-
-**Done when** each model agrees with its independent reference on the documented cases and the report
-identifies which follow-ups justify a timed experiment. Keep graph representations and selection policies
-experimental. The linked pass adjacency and Flecs timing studies remain separate follow-ups.
+recommendation.
 
 ## GPU experiments
 
@@ -247,7 +239,8 @@ permits.
   [exact updates to the existing Flecs cache](benchmarks/flecs/src/Vrx.c) and the same updates with
   [immutable publication](benchmarks/external/elements.c). Replay all clustered and scattered rates at 100k
   slots on both backends. Hold the plan, allocator, grouping and draws fixed. Upload 8 MB in one region per
-  frame.
+  frame. Audit [view-only changes](docs/benchmarks/contraction.md#ordered-views-after-edits) outside timing.
+  A changed slot list alone cannot certify visibility or depth order.
 - [ ] **Two retained readers.** Keep the old revision alive across replacement for both readers. Compare
   immutable publication with full snapshots at equal lifetimes. Preserve each reader's handles, asset
   definitions and transforms through its last use. In both workloads audit generations, exact changed runs,
@@ -341,8 +334,11 @@ different policy. Keep the experiment in benchmarks and the public ordering cont
   schedule that runs independent prerequisites of a load before its clear when legal. For example, generate
   arrows before drawing the scene. Run both schedules with merging off and on. Use both
   [Flecs roots](examples/flecs_render_graph/src/graph.c), the
-  [already adjacent chain](vendor/vrx/tests/support/graph_images.h) and a
-  [required intervening overwrite](vendor/vrx/tests/support/compute_images.h).
+  [already adjacent chain](vendor/vrx/tests/support/graph_images.h) and both
+  [required intervening overwrites](vendor/vrx/tests/support/compute_images.h).
+  The [later draw](docs/benchmarks/contraction.md#renderer-counterexamples) reads the new
+  vertices in one case and waits for the matrix overwrite by explicit order in the other.
+  Include the observable clear as a control where adjacency cannot save a pass.
 - [ ] **Verify each schedule.** Preserve live work, dependency reasons, strict order, draw identities and
   indexed boundaries under shuffled recording. Recompute lifetimes, copy boundaries, synchronization and
   merge decisions for each order. Check full images, buffer contents, effects and retirement on SDL GPU and
@@ -569,6 +565,8 @@ to select applicable checks.
   the reference. These checks must run without a rendering SDK or GPU.
 - **VRX integration.** Run affected VRX tests when adding renderer fixtures. Run
   `bash vendor/vrx/tests/run.sh --equivalence` for the [bounded comparison](docs/work-equivalence.md).
+  For [Grouping and scheduling](#grouping-and-scheduling), also run
+  `bash vendor/vrx/tests/run.sh --models` for the [plan and view checks](docs/work-equivalence.md#contiguity-and-view-edits).
   For renderer milestone closure, including [Rendering specialization](TODO-DONE.md#124-rendering-specialization) and
   [Grouping and scheduling](#grouping-and-scheduling), use the shared checks below.
 
@@ -603,7 +601,7 @@ and reports. They do not set the order of work.
 | 9B | [Grouping and scheduling](#grouping-and-scheduling) |
 | 9B.1 | [Work equivalence](TODO-DONE.md#9b1-work-equivalence) |
 | 9B.2 | [Early draw grouping](TODO-DONE.md#9b2-early-draw-grouping) |
-| 9B.3 | [Graph contraction and incremental updates](#graph-contraction-and-incremental-updates) |
+| 9B.3 | [Graph contraction and incremental updates](TODO-DONE.md#9b3-graph-contraction-and-incremental-updates) |
 | 9A | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) |
 | 10 | [GPU-generated commands](#gpu-generated-commands) |
 | 11 | [Dynamic work expansion](#dynamic-work-expansion) |

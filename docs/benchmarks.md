@@ -60,6 +60,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | Follow-up | [Recording across windows](benchmarks/windows.md) | Per-window order and presentation, lifetime, single-target controls and five-path comparisons |
 | 12.4 | [Rendering specialization](benchmarks/specialization.md) | Shared graph traversal, storage proof, range and packet costs, matched renderer and external controls |
 | 9B.2 | [Early draw grouping](benchmarks/grouping.md) | Preserving selections and logical IDs, producer and frame costs, ordering at fixed draws, disabled regressions |
+| 9B.3 | [Graph contraction and incremental updates](benchmarks/contraction.md) | Exhaustive block orders, sparse and Boolean quotients, pass adjacency and ordered per-view selections after edits |
 
 ## Using saved samples
 

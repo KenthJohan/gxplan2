@@ -4,6 +4,33 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9B.3 Graph contraction and incremental updates
+
+Verified 2026-12-31 on `work-model` following `af5e7b0`, preserving the
+`cc82332` renderer control. [Report](docs/benchmarks/contraction.md) ·
+[Evidence](docs/data/vrx-9b3/) · [Open parent](TODO.md#grouping-and-scheduling)
+
+Required agreement with independent contiguous orders through five vertices
+and full per-view rebuilding after every edit. Preserve explicit order through
+culling, storage hazards, ordered multiplicity and original selections even
+for equal-valued replacements. Separate legal orders from policy, merging,
+synchronization and lifetimes. Identify which comparisons warrant timing.
+
+- [Permutations, sparse edges and Boolean products](docs/benchmarks/contraction.md#three-independent-checks)
+  agreed on all 54,253 graph and partition pairs. 34,571 were feasible.
+  [Twelve plan cases](docs/benchmarks/contraction.md#renderer-counterexamples)
+  included both Flecs roots and copy and dispatch overwrites. Generating
+  arrows first can save one pass but extends their lifetime by one step.
+- [Two views](docs/benchmarks/contraction.md#ordered-views-after-edits) matched 2,736
+  rebuilds over 1,368 insertions, removals, material edits and replacements.
+  All 30 mutations failed comparison. Two changes with no element writes
+  each invalidated one view.
+- [Checks](docs/benchmarks/contraction.md#reproduction-and-verification) passed,
+  including isolated C11 and Bake, sanitizers, equivalence and offscreen
+  images at production order. [Time adjacency separately](docs/benchmarks/contraction.md#which-comparisons-warrant-timing).
+  Isolate Flecs extraction and publication before considering maintained
+  ordering. No candidate execution on a GPU, timing or production adoption.
+
 ## 9B.2 Early draw grouping
 
 Verified 2026-12-31 on `work-model` following `b905e21`, with unchanged

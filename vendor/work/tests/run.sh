@@ -15,3 +15,5 @@ if [ "$#" -eq 0 ]; then
 fi
 cc11 -Iinclude tests/reference.c tests/compiler.c tests/replay.c tests/large.c "$@" -o "$build/compiler"
 "$build/compiler"
+cc11 tests/blocks.c tests/partitions.c -o "$build/partitions"
+"$build/partitions"

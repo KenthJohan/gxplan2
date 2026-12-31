@@ -8,7 +8,7 @@ never calls the operations, mutates entry values or emits events.
 ## Build and test
 
 From the repository root, build the static library with [Bake](project.json)
-and run the [two test executables](tests/run.sh). The tests also build
+and run the [test executables](tests/run.sh). The tests also build
 directly from source with any standard C11 compiler supporting these flags.
 
 ```sh
@@ -359,3 +359,18 @@ same exit. It also checks illegal cuts and unsupported partitions separately.
 To test the failure report, remove the local-index comparison in
 `same_execution` in a temporary copy. The `repeated` group must fail at mask
 2 when the last record restarts its local index. The maximum remains 8.
+
+## Contiguous blocks in tests
+
+The [test problem](tests/blocks.h) takes a fixed live DAG and a partition
+of its vertices. Keep every surviving operation, internal edge and effect.
+Include explicit paths across omitted work and resolve storage directions
+and reader protection **before** constructing this input. The public plan's
+semantic pairs alone need not describe safe execution on a shared binding.
+
+The question is whether some topological order visits each block once.
+A witness must expand to a permutation respecting every original edge.
+This imposes no batch cuts or executor capabilities and changes no compiler
+policy. The [standalone test](tests/partitions.c) compares a permutation
+search with sparse contraction and Boolean matrix multiplication.
+See the [proof, bounds and results](../../docs/benchmarks/contraction.md#when-blocks-can-stay-together).

@@ -1,0 +1,12 @@
+In file included from examples/flecs_render_graph/src/graph.h:2,
+                 from examples/flecs_render_graph/src/graph.c:1:
+examples/flecs_render_graph/src/field.h:2:10: fatal error: flecs.h: No such file or directory
+    2 | #include <flecs.h>
+      |          ^~~~~~~~~
+compilation terminated.
+In file included from examples/flecs_render_graph/src/graph.h:2,
+                 from <stdin>:1:
+examples/flecs_render_graph/src/field.h:2:10: fatal error: flecs.h: No such file or directory
+    2 | #include <flecs.h>
+      |          ^~~~~~~~~
+compilation terminated.

@@ -1,6 +1,6 @@
 #pragma once
 #include "compute.h"
-#include "plan_inputs.h"
+#include "image_plans.h"
 #include "readback.h"
 #include "corruption.h"
 
@@ -29,44 +29,6 @@ vrx_compute_handle_t pipeline)
 	check_bytes(r, device, download, (vrx_buffer_slice_t){buffers[3], 0, 16}, (uint32_t[]){11, 20, 3, 14});
 	for (unsigned i = 0; i < 4; ++i)
 		assert(vrx_renderer_release_buffer(r, buffers[i]));
-}
-
-static vrx_execution_plan_t *overwrite_plan(bool copy)
-{
-	vrx_version_t versions[] = {
-	plan_buffer(1, 1, 256, VRX_IMPORTED_INITIALIZED), plan_buffer(10, 2, 128, VRX_PRODUCED), plan_buffer(2, 2, 128, VRX_PRODUCED),
-	plan_image(3, 3, VRX_IMPORTED_INITIALIZED), plan_image(4, 4, VRX_PRODUCED), plan_image(11, 4, VRX_PRODUCED),
-	plan_buffer(5, 5, 48, VRX_IMPORTED_INITIALIZED), plan_buffer(6, 6, 6, VRX_IMPORTED_INITIALIZED),
-	plan_buffer(7, 7, 128, VRX_IMPORTED_INITIALIZED), plan_buffer(8, 7, 128, VRX_PRODUCED), plan_buffer(9, 7, 128, VRX_PRODUCED)};
-	versions[2].previous              = 10;
-	versions[9].previous              = 7;
-	versions[10].previous             = 8;
-	const vrx_plan_buffer_t  rules[]  = {{5, {0, 8, 4}, 0}, {6, {0, 2, 2}, 0}, {7, {1, 64, 64}, 0}, {8, {1, 64, 64}, 0}, {9, {1, 64, 64}, 0}};
-	const vrx_attachment_t   colors[] = {plan_color(0, 4), plan_color(4, 11)};
-	const vrx_render_group_t render[] = {{.attachments = colors, .attachment_count = 1}, {.attachments = colors + 1, .attachment_count = 1}};
-	vrx_access_t             before[] = {plan_read(5, VRX_ACCESS_VERTEX), plan_read(6, VRX_ACCESS_INDEX), plan_read(8, VRX_ACCESS_STORAGE), plan_read(3, VRX_ACCESS_SAMPLED)};
-	vrx_access_t             after[]  = {plan_read(5, VRX_ACCESS_VERTEX), plan_read(3, VRX_ACCESS_SAMPLED)};
-	before[0].range                   = plan_range(0, 24);
-	after[0].range                    = plan_range(24, 24);
-	vrx_access_t zero[]               = {plan_device(1, copy, VRX_READ), plan_device(9, copy, VRX_WRITE)};
-	vrx_access_t load[]               = {plan_device(2, false, VRX_READ), plan_device(8, false, VRX_WRITE)};
-	vrx_access_t update[]             = {plan_device(1, false, VRX_READ), plan_device(2, false, VRX_WRITE)};
-	vrx_access_t effect[]             = {plan_device(1, false, VRX_READ), plan_device(10, false, VRX_WRITE)};
-	zero[0].range = effect[0].range = plan_range(128, 128);
-	update[0].range                 = plan_range(0, 128);
-	const vrx_work_t work[]         = {
-    {.id = 8, .render = render, .accesses = before, .access_count = 4},
-    {.id = 12, .render = render + 1, .accesses = after, .access_count = 2},
-    {.id = 1, .kind = copy ? VRX_WORK_COPY : VRX_WORK_COMPUTE, .accesses = zero, .access_count = 2},
-    {.id = 4, .kind = VRX_WORK_COMPUTE, .accesses = load, .access_count = 2},
-    {.id = 9, .kind = VRX_WORK_COMPUTE, .accesses = update, .access_count = 2},
-    {.id = 11, .kind = VRX_WORK_COMPUTE, .accesses = effect, .access_count = 2, .observable = true}};
-	const vrx_logical_phase_t phase   = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){8, 12}, 2};
-	const vrx_logical_pass_t  pass    = {1, &phase, 1};
-	const vrx_edge_t          edge    = {1, 12};
-	const vrx_root_t          roots[] = {{VRX_ROOT_EXPORT, 11}, {VRX_ROOT_READBACK, 9}};
-	const vrx_root_set_t      set     = {roots, 2};
-	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = SDL_arraysize(versions), .buffers = rules, .buffer_count = SDL_arraysize(rules), .work = work, .work_count = SDL_arraysize(work), .passes = &pass, .pass_count = 1, .edges = &edge, .edge_count = 1, .choices = &set, .choice_count = 1});
 }
 
 /* Exchange only the two draw bodies. Copy the intervening pass boundaries
@@ -193,30 +155,6 @@ vrx_compute_handle_t pipeline, bool copy, bool exchange, vrx_execution_plan_t *p
 		const uint8_t *want = i >= 4 * 22 * SIDE ? expected + i : (uint8_t[]){0, 0, 255, 255};
 		assert(!memcmp(pixels + i, want, 4));
 	}
-}
-
-/* Both groups bind the same three vertices. The overwrite changes only
- * their row, so neither the address nor the final bytes identify a draw. */
-static vrx_execution_plan_t *array_overwrite_plan(bool copy)
-{
-	vrx_version_t versions[]           = {plan_buffer(1, 1, 24, VRX_IMPORTED_INITIALIZED), plan_buffer(2, 1, 24, VRX_PRODUCED),
-	          plan_buffer(3, 3, 24, VRX_IMPORTED_INITIALIZED), plan_image(4, 4, VRX_IMPORTED_INITIALIZED),
-	          plan_image(5, 5, VRX_PRODUCED), plan_image(6, 5, VRX_PRODUCED)};
-	versions[1].previous               = 1;
-	const vrx_plan_buffer_t   rules[]  = {{1, {0, 8, 4}, 0}, {2, {0, 8, 4}, 0}};
-	const vrx_attachment_t    colors[] = {plan_color(0, 5), plan_color(5, 6)};
-	const vrx_render_group_t  render[] = {{.attachments = colors, .attachment_count = 1}, {.attachments = colors + 1, .attachment_count = 1}};
-	const vrx_access_t        before[] = {plan_read(1, VRX_ACCESS_VERTEX), plan_read(4, VRX_ACCESS_SAMPLED)};
-	const vrx_access_t        after[]  = {plan_read(2, VRX_ACCESS_VERTEX), plan_read(4, VRX_ACCESS_SAMPLED)};
-	const vrx_access_t        write[]  = {plan_device(3, copy, VRX_READ), plan_device(2, copy, VRX_WRITE)};
-	const vrx_work_t          work[]   = {{.id = 8, .render = render, .accesses = before, .access_count = 2},
-	           {.id = 12, .render = render + 1, .accesses = after, .access_count = 2},
-	           {.id = 1, .kind = copy ? VRX_WORK_COPY : VRX_WORK_COMPUTE, .accesses = write, .access_count = 2}};
-	const vrx_logical_phase_t phase    = {1, VRX_PHASE_STRICT, (vrx_work_id_t[]){8, 12}, 2};
-	const vrx_logical_pass_t  pass     = {1, &phase, 1};
-	const vrx_root_t          roots[]  = {{VRX_ROOT_EXPORT, 6}, {VRX_ROOT_READBACK, 2}};
-	const vrx_root_set_t      set      = {roots, 2};
-	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = SDL_arraysize(versions), .buffers = rules, .buffer_count = SDL_arraysize(rules), .work = work, .work_count = SDL_arraysize(work), .passes = &pass, .pass_count = 1, .choices = &set, .choice_count = 1});
 }
 
 static void reject_models(vrx_renderer_t *r, bool copy, bool repeated)

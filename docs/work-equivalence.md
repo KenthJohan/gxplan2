@@ -281,3 +281,36 @@ subject to capacity. The oracle still observes every original input.
 Only unordered A B A may become A A B in the equal-state fixtures.
 The [frame measurements](benchmarks/grouping.md#same-order-same-draws)
 separate that change in order from sharing state at fixed order.
+
+## Contiguity and view edits
+
+These experiments end at plan inspection and ordered draw selections.
+They make no change to the recording or scheduling contract.
+
+- Use the live pairs with **all** reasons, including order through
+  omitted work and overlapping storage hazards. Keep IDs fixed. Compare
+  the lexicographically first legal order with the published schedule
+  and check any proposed block order against the original pairs. Count
+  legal pass continuations separately. Recompute use bounds for a changed
+  order. Neither a block nor an order edge supplies synchronization.
+- For a fixed view, take the visible occurrences of each live occupant
+  within the declared groups and ordering intervals. Keep effects isolated.
+  Within an unordered interval choose stable pipeline and material order
+  for this comparison. All other intervals use their required phase order.
+  Compare maximal consecutive runs of common state and typed array,
+  including their ordered members, with a new derivation after **each**
+  edit. A run is a candidate for sharing state, without a claim about
+  physical calls or capacity.
+- Retain the entity and slot generation separately from the draw's
+  sequence, selected version, array owner, allocation generation, byte
+  range and local instance numbering. An update to material preserves
+  the occupant. Removing and reinserting at one destination creates a
+  new source even if the description and all payload values match.
+  A retained reader still observes the original source. Switching to
+  another array with equal values must change the selected owner, version
+  and addresses. A change to view visibility or depth alone can invalidate
+  an ordered list even when the element table has no changes.
+
+See the [three-way graph comparison](benchmarks/contraction.md#three-independent-checks),
+[renderer cases](benchmarks/contraction.md#renderer-counterexamples) and
+[edit results](benchmarks/contraction.md#ordered-views-after-edits).

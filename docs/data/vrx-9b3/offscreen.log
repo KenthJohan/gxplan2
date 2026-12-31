@@ -1,0 +1,9 @@
+portable backend, checked array growth, graph join layouts and sealed retry passed
+logical declarations passed
+graph dependencies and liveness passed
+reusable plans, lifetime intervals and revision ownership passed
+reference limits, partial construction, cancellation and concurrent destruction passed
+Temporal selection, request order, deadlines and retirement passed
+ids: tests/ids.c:248: main: Assertion `SDL_Init(SDL_INIT_VIDEO)' failed.
+vendor/vrx/tests/run.sh: line 31:   475 Aborted                    (core dumped) VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1
+       476 Done                       | tee "$build/validation.log"

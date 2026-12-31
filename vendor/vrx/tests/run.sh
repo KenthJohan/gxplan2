@@ -5,6 +5,13 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -I../work/include -Itests/support)
 sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
+if [[ ${1:-} == --models ]]; then
+    cc "${flags[@]}" -I../work/tests tests/models/adjacency.c ../work/tests/blocks.c "${sources[@]}" -o "$build/adjacency"
+    "$build/adjacency"
+    cc "${flags[@]}" tests/models/{views,rebuild}.c "${sources[@]}" -o "$build/views"
+    "$build/views"
+    exit 0
+fi
 if [[ ${1:-} == --equivalence ]]; then
     read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
     cc "${flags[@]}" -I../work/tests tests/equivalence/*.c ../work/tests/reference.c \

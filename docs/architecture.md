@@ -102,7 +102,9 @@ for contiguous groups applies once the directions have been resolved.
 a private dependency on work. Only graph analysis needs the traversal
 header. The separate
 [work equivalence target](../vendor/vrx/tests/equivalence/) also links the
-independent test reference. The work package and its tests build separately
+independent test reference. The [adjacency experiment](../vendor/vrx/tests/models/adjacency.c)
+links the [contiguity checks](../vendor/work/tests/blocks.c) against live VRX plans.
+The work package and its tests build separately
 with a standard C11 toolchain. Examples use the public API. Only experiments that inspect
 internal state need private headers. Example pipeline setup and shader assets live
 in `support/rendering/` so neither examples nor benchmarks own the other.
@@ -118,7 +120,9 @@ flowchart TD
     Comparison --> API
     Comparison --> Private
     Comparison --> Oracle[Work test reference]
-    WorkTests[Work package tests] --> Oracle
+    Tests -->|Adjacency experiment| Blocks[Work contiguity tests]
+    WorkTests[Work package tests] --> Blocks
+    WorkTests --> Oracle
     WorkTests --> Work[Standalone work compiler]
     Work --> Walk[work/graph.h]
     Private --> Walk

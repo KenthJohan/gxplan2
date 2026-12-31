@@ -1,36 +1,8 @@
 #pragma once
 #include "readback.h"
-#include "plan_inputs.h"
+#include "image_plans.h"
 #include "passes.h"
 #include "corruption.h"
-
-static vrx_execution_plan_t *image_plan(void)
-{
-	vrx_version_t versions[] = {
-	plan_buffer(1, 1, 72, VRX_IMPORTED_INITIALIZED), plan_buffer(2, 2, 6, VRX_IMPORTED_INITIALIZED),
-	plan_buffer(3, 3, 256, VRX_IMPORTED_INITIALIZED), plan_buffer(10, 10, 64, VRX_IMPORTED_INITIALIZED),
-	plan_image(4, 4, VRX_IMPORTED_INITIALIZED), plan_image(5, 5, VRX_IMPORTED_INITIALIZED),
-	plan_image(6, 6, VRX_PRODUCED), plan_image(7, 6, VRX_PRODUCED), plan_image(8, 6, VRX_PRODUCED), plan_image(9, 6, VRX_PRODUCED)};
-	const vrx_plan_buffer_t rules[]  = {{1, {0, 8, 4}, 0}, {2, {0, 2, 2}, 0}, {3, {1, 64, 64}, 0}, {10, {1, 64, 64}, 0}};
-	vrx_attachment_t        colors[] = {plan_color(0, 6), plan_color(6, 7), plan_color(7, 8), plan_color(0, 9)};
-	colors[3].clear[0]               = 1;
-	colors[3].clear[2]               = 0;
-	vrx_access_t        inputs[]     = {plan_read(1, VRX_ACCESS_VERTEX), plan_read(4, VRX_ACCESS_SAMPLED), plan_read(5, VRX_ACCESS_SAMPLED),
-	           plan_read(2, VRX_ACCESS_INDEX), plan_read(3, VRX_ACCESS_STORAGE)};
-	vrx_render_group_t  render[4];
-	vrx_work_t          work[4];
-	const vrx_work_id_t ids[]    = {32, 20, 4, 17};
-	const unsigned      counts[] = {5, 5, 3, 0};
-	for (unsigned i = 0; i < 4; ++i) {
-		render[i] = (vrx_render_group_t){.attachments = colors + i, .attachment_count = 1};
-		work[i]   = (vrx_work_t){.id = ids[i], .render = render + i, .accesses = inputs, .access_count = counts[i]};
-	}
-	const vrx_logical_phase_t phases[] = {{10, VRX_PHASE_STRICT, (vrx_work_id_t[]){32, 17, 4}, 3}, {20, VRX_PHASE_OPAQUE, ids + 1, 1}};
-	const vrx_logical_pass_t  passes[] = {{31, phases, 1}, {20, phases + 1, 1}};
-	const vrx_root_t          roots[]  = {{VRX_ROOT_EXPORT, 8}, {VRX_ROOT_EXPORT, 9}};
-	const vrx_root_set_t      sets[]   = {{roots, 1}, {roots + 1, 1}, {0}};
-	return vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = SDL_arraysize(versions), .buffers = rules, .buffer_count = SDL_arraysize(rules), .work = work, .work_count = 4, .passes = passes, .pass_count = 2, .choices = sets, .choice_count = 3});
-}
 
 /* Empty loads still carry distinct identities. Delete, duplicate and
  * exchange the last two groups with all earlier work left intact. */
