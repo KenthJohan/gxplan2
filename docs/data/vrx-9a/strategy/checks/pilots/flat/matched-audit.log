@@ -1,0 +1,19 @@
+audit static,0,repack,0
+audit static,0,copy,0
+audit static,0,resident,0
+audit static,1,repack,0
+audit static,1,copy,0
+audit static,1,resident,0
+audit cluster10,0,repack,0
+Traceback (most recent call last):
+  File "/home/johan/Documents/FlecsProjects/gxplan2/benchmarks/vrx/gpu/strategy/collect.py", line 92, in <module>
+    collect(args.phase, args.build.resolve(), args.destination)
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johan/Documents/FlecsProjects/gxplan2/benchmarks/vrx/gpu/strategy/collect.py", line 59, in collect
+    check(result.returncode == 0 and not any(x in result.stdout for x in
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+          (b"VUID-", b"SYNC-HAZARD", b"Validation Error", b"ERROR / SPEC")), str(result.args))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/johan/Documents/FlecsProjects/gxplan2/benchmarks/vrx/gpu/strategy/metrics.py", line 15, in check
+    raise ValueError(why)
+ValueError: ['/tmp/tmp.G0biGNt3Lw/side/table/driven', '0', '0', '100000', '0', '/tmp/tmp707apyjn/pixels', '0', '10', '264']

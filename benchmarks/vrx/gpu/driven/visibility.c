@@ -34,6 +34,7 @@ static test_images_t images;
 #include "id_pipeline.h"
 #include "readback.h"
 #include "visibility.h"
+#include "measure.h"
 #include "../../src/backend/sdlgpu/internal.h"
 #include <sys/resource.h>
 
@@ -75,7 +76,6 @@ static const uint32_t cover_code[] =
 static uint32_t   ids[2][N];
 static Visibility visibility;
 static uint64_t   validation, replay;
-extern uint64_t   peak_device_bytes(void);
 
 extern __typeof__(vrx_validate_commands) __real_vrx_validate_commands;
 extern __typeof__(vkx_replay)            __real_vkx_replay;
@@ -220,6 +220,8 @@ typedef struct {
 	uint64_t            wall, prepare, pack, record, submit, validate, replay, t2, instantiate;
 	unsigned            step, requested[2];
 	vrx_compile_stats_t stats;
+	uint64_t            wait;
+	unsigned            slot;
 } Frame;
 
 // In each view the foreground moves relative to a distant grid.
@@ -276,7 +278,8 @@ static unsigned batch_end(unsigned view, unsigned first, unsigned kept)
 static void host_batches(vrx_encoder_t e, unsigned view, unsigned kept)
 {
 	unsigned id = view_id(view);
-	assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = RENDER_VIEW + view, .observable = !view, .color = {.load = view ? VRX_LOAD : VRX_CLEAR, .input = view ? VIEW_A + TARGET : 0, .output = id + TARGET, .clear = {0, 0, 1, 1}}}));
+	if (!visibility.host_plan)
+		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = RENDER_VIEW + view, .observable = !view, .color = {.load = view ? VRX_LOAD : VRX_CLEAR, .input = view ? VIEW_A + TARGET : 0, .output = id + TARGET, .clear = {0, 0, 1, 1}}}));
 	vrx_indexed_arguments_t *commands = NULL;
 	if (strategy == CPU_INDIRECT && kept) {
 		unsigned n = 0;
@@ -304,12 +307,14 @@ static void host_batches(vrx_encoder_t e, unsigned view, unsigned kept)
 	}
 }
 
-static void inspect(FILE *file, unsigned slot, const Frame *sample_frame, const Frustum views[2], const vrx_version_t *uploads)
+static void inspect(FILE *file, unsigned slot, const Frame *sample_frame, const Frustum views[2], const vrx_version_t *uploads, vrx_buffer_slice_t records)
 {
-	static uint8_t   pixels[IMAGE];
-	static Candidate expected[N];
-	static bool      selected[N];
-	unsigned         argument = 4;
+	static vrx_instance_record_t refs[2 * N];
+	unsigned                     used = 0;
+	static uint8_t               pixels[IMAGE];
+	static Candidate             expected[N];
+	static bool                  selected[N];
+	unsigned                     argument = 4;
 	drain();
 	if (device)
 		download_sdl(device, target, download, pixels);
@@ -365,6 +370,13 @@ static void inspect(FILE *file, unsigned slot, const Frame *sample_frame, const 
 					expected[tail++] = objects[j];
 			assert(tail == N);
 			check_bytes(r, device, download, payload, expected);
+			if (visibility.host_plan)
+				for (unsigned first = 0; first < kept;) {
+					unsigned end = meshes == 1 ? kept : batch_end(i, first, kept);
+					for (unsigned k = first; k < end; k++)
+						refs[used++] = (vrx_instance_record_t){payload.byte_offset + 64 * k, sequence_base(i) + first, k - first, 0};
+					first = end;
+				}
 			if (strategy == CPU_INDIRECT && kept) {
 				static vrx_indexed_arguments_t args[N];
 				unsigned                       count = 0;
@@ -378,6 +390,11 @@ static void inspect(FILE *file, unsigned slot, const Frame *sample_frame, const 
 				check_bytes(r, device, download, bytes, args);
 			}
 		}
+	}
+	if (visibility.host_plan) {
+		assert(records.byte_size == used * sizeof(*refs));
+		if (used)
+			check_bytes(r, device, download, records, refs);
 	}
 	assert(fwrite(pixels, 1, IMAGE, file) == IMAGE);
 }
@@ -421,9 +438,12 @@ static Frame frame(unsigned step, FILE *file, bool drained)
 	uint64_t prepared = SDL_GetTicksNS();
 	if (raw)
 		return direct_frame(f, views, start, prepared, file, drained);
+	slot_wait       = 0;
 	vrx_encoder_t e = visibility.plan ? vrx_plan_begin(r, visibility.plan, 0, color) : vrx_graph_begin(r, color);
 	assert(e.worker);
 	unsigned slot = r->backend.ring.frame_index;
+	f.slot        = slot;
+	f.wait        = slot_wait;
 	assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = vertices, .count = 3 * meshes, .stride = 8, .origin = VRX_IMPORTED_INITIALIZED}));
 	assert(vrx_graph_indices(e, 2, (vrx_buffer_slice_t){indices, 0, 6 * meshes}, VRX_INDEX_U16, VRX_IMPORTED_INITIALIZED));
 	assert(vrx_graph_texture(e, 3, sample));
@@ -454,8 +474,11 @@ static Frame frame(unsigned step, FILE *file, bool drained)
 		fprintf(stderr, "%s %s\n", SDL_GetError(), vrx_logical_error());
 		abort();
 	}
-	vrx_version_t uploads[6];
+	vrx_version_t      uploads[6];
+	vrx_buffer_slice_t records = {0};
 	if (audit) {
+		if (visibility.host_plan)
+			records = record_slice(r);
 		unsigned requests = r->commands.stats.uploads.reservations;
 		assert(requests >= 2 * view_count && requests <= 6);
 		for (unsigned j = 0; j < requests; j++)
@@ -478,19 +501,29 @@ static Frame frame(unsigned step, FILE *file, bool drained)
 	f.t2          = r->commands.head;
 	f.stats       = vrx_renderer_stats(r).compile;
 	if (audit)
-		inspect(file, slot, &f, views, uploads);
+		inspect(file, slot, &f, views, uploads, records);
 	return f;
 }
 
 static void report(Frame f)
 {
 	vrx_compile_stats_t c = f.stats;
-	printf("step=%u a=%u b=%u wall=%" PRIu64 " prepare=%" PRIu64 " pack=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " resolve=%" PRIu64 " emit=%" PRIu64 " instance=%" PRIu64 " submit=%" PRIu64 " validate=%" PRIu64 " replay=%" PRIu64 " peak=%" PRIu64 " t1=%" PRIu64 " t2=%" PRIu64 " draws=%u dispatch=%u bytes=%" PRIu64 " copies=%u tables=%u instantiate=%" PRIu64 "\n",
-	f.step, f.requested[0], f.requested[1], f.wall, f.prepare, f.pack, f.record, c.compile_ns, c.resolve_ns, c.emit_ns, c.instance_ns, f.submit, f.validate, f.replay, c.peak_bytes, c.t1_bytes, f.t2, c.emitted_draws, c.dispatches, c.transferred_bytes, c.emitted_copies, c.uploads.table_bytes, f.instantiate);
+	printf("step=%u a=%u b=%u wall=%" PRIu64 " prepare=%" PRIu64 " pack=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " resolve=%" PRIu64 " emit=%" PRIu64 " instance=%" PRIu64 " submit=%" PRIu64 " validate=%" PRIu64 " replay=%" PRIu64 " peak=%" PRIu64 " t1=%" PRIu64 " t2=%" PRIu64 " draws=%u dispatch=%u bytes=%" PRIu64 " copies=%u tables=%u instantiate=%" PRIu64 " wait=%" PRIu64 " slot=%u\n",
+	f.step, f.requested[0], f.requested[1], f.wall, f.prepare, f.pack, f.record, c.compile_ns, c.resolve_ns, c.emit_ns, c.instance_ns, f.submit, f.validate, f.replay, c.peak_bytes, c.t1_bytes, f.t2, c.emitted_draws, c.dispatches, c.transferred_bytes, c.emitted_copies, c.uploads.table_bytes, f.instantiate, f.wait, f.slot);
 }
 
 int main(int argc, char **argv)
 {
+	unsigned samples      = SAMPLES;
+	bool     hierarchical = false;
+	bool     series       = argc >= 7 && !strcmp(argv[1], "--series");
+	if (series) {
+		samples      = atoi(argv[2]);
+		hierarchical = atoi(argv[3]);
+		assert(samples && samples <= 1000);
+		argv += 3;
+		argc -= 3;
+	}
 	assert(argc == 4 || argc == 5 || argc == 13 || argc == 14);
 	strategy   = atoi(argv[2]);
 	scene      = atoi(argv[3]);
@@ -499,19 +532,18 @@ int main(int argc, char **argv)
 	audit      = argc == (sweep ? 14 : 5);
 	FILE *file = audit ? fopen(argv[argc - 1], "wb") : NULL;
 	assert(!audit || file);
-	uint64_t start        = SDL_GetTicksNS();
-	raw                   = atoi(argv[1]) == 2;
-	occlusion             = scene >= 10 && scene <= 13;
-	mode                  = strategy == 8 ? VRX_INDIRECT_FIXED : strategy >= 4 && strategy <= 6 ? strategy - 3 :
-	                                                                                              0;
-	width                 = scene == 7 || scene == 9 || scene >= 14 ? 1 : mode || scene == 8 ? 8 :
-	                                                                                           N;
-	meshes                = scene == 7 || scene == 9 ? N : (mode || scene == 8) && scene != 6 && scene < 14 ? 125 :
-	                                                                                                          1;
-	capacity              = scene >= 14 ? N - 1 : scene >= 3 ? N :
-	                                                           CAP;
-	unsigned commands     = mode ? capacity / width : 0;
-	bool     hierarchical = false;
+	uint64_t start    = SDL_GetTicksNS();
+	raw               = atoi(argv[1]) == 2;
+	occlusion         = scene >= 10 && scene <= 13;
+	mode              = strategy == 8 ? VRX_INDIRECT_FIXED : strategy >= 4 && strategy <= 6 ? strategy - 3 :
+	                                                                                          0;
+	width             = scene == 7 || scene == 9 || scene >= 14 ? 1 : mode || scene == 5 || scene == 8 ? 8 :
+	                                                                                                     N;
+	meshes            = scene == 7 || scene == 9 ? N : (mode || scene == 5 || scene == 8) && scene != 6 && scene < 14 ? 125 :
+	                                                                                                                    1;
+	capacity          = scene >= 14 ? N - 1 : scene >= 3 ? N :
+	                                                       CAP;
+	unsigned commands = mode ? capacity / width : 0;
 	if (sweep) {
 		count        = atoi(argv[4]);
 		population   = atoi(argv[5]);
@@ -531,7 +563,8 @@ int main(int argc, char **argv)
 		assert(!raw || (!hierarchical && mode));
 	} else {
 		count = N;
-		assert(strategy != INSTANCED_PLAN || scene < 3);
+		assert(strategy != INSTANCED_PLAN || scene < 3 || (scene >= 5 && scene <= 9));
+		assert(!hierarchical || (strategy >= GPU_INDIRECT && strategy != INSTANCED_PLAN));
 	}
 	assert(!raw || (strategy >= 4 && strategy <= 8 && !occlusion && scene != 15));
 	assert(sweep || scene < 14 || (N == 65536 && mode && audit));
@@ -542,7 +575,9 @@ int main(int argc, char **argv)
 		close_scene();
 		return 77;
 	}
-	if (scene >= 3 || strategy == INSTANCED_PLAN)
+	if (series)
+		printf("samples=%u hierarchical=%u\n", samples, hierarchical);
+	if (scene >= 3 || strategy == INSTANCED_PLAN || series)
 		printf("scene=%u api=%d strategy=%u width=%u meshes=%u limit=%u first=%u count=%u\n", scene, atoi(argv[1]), strategy, width, meshes, caps.max_indirect_draws, caps.indirect_first_instance, caps.indirect_count);
 	uint64_t opened  = SDL_GetTicksNS();
 	unsigned scratch = 0;
@@ -578,19 +613,20 @@ int main(int argc, char **argv)
 		assert(!fclose(file));
 	else {
 		for (unsigned pass = 0; pass < 2; pass++) {
-			Frame samples[SAMPLES];
+			Frame frames[1000];
 			drain();
 			uint64_t window = now_ns(CLOCK_MONOTONIC);
 			uint64_t begin = SDL_GetTicksNS(), process = now_ns(CLOCK_PROCESS_CPUTIME_ID);
-			for (unsigned i = 0; i < SAMPLES; i++)
-				samples[i] = frame(i, NULL, pass);
+			for (unsigned i = 0; i < samples; i++)
+				frames[i] = frame(i, NULL, pass);
+			uint64_t submitted = SDL_GetTicksNS();
 			drain();
 			uint64_t elapsed = SDL_GetTicksNS() - begin;
 			process          = now_ns(CLOCK_PROCESS_CPUTIME_ID) - process;
 			printf("window_start=%" PRIu64 " window_end=%" PRIu64 "\n", window, now_ns(CLOCK_MONOTONIC));
-			printf("drained=%u elapsed=%" PRIu64 " cpu=%" PRIu64 "\n", pass, elapsed, process);
-			for (unsigned i = 0; i < SAMPLES; i++)
-				report(samples[i]);
+			printf("drained=%u elapsed=%" PRIu64 " cpu=%" PRIu64 " drain=%" PRIu64 "\n", pass, elapsed, process, begin + elapsed - submitted);
+			for (unsigned i = 0; i < samples; i++)
+				report(frames[i]);
 		}
 #ifdef VRX_BENCH_RUNS
 		extern uint64_t retained_device_bytes(void);

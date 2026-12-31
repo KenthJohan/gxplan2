@@ -80,11 +80,16 @@ cat "$o/matrix/decision.csv"
 [Build](build.sh) exports the renderer, shared headers, visibility shaders,
 test helpers and timestamp layer from the control. [Collection](run.py)
 uses the same binary and layer hashes for both phases. Each process runs
-`probe API HEIGHT READERS POST COST AUDIT`. API 0 selects SDL and 1 native.
+`probe API HEIGHT READERS POST COST AUDIT [HIERARCHICAL]`. API 0 selects SDL and 1 native.
 POST and AUDIT are flags. COST 0 selects A and 1 selects B. Use the runner
 to enable the timing layer for measurements and synchronization validation
 for audits. Exit status, progress and build hashes belong outside the raw
 observation files. The runner compares gzip round trips with the originals.
+The [9A.2 comparison](../strategy/README.md) passes `--scans` to interleave
+both scans in one build. The default still uses preceding-block sums.
+The optional scan has separate versions and dispatches. Use its own
+reader for that paired matrix. Use revision `e0cf7b1` for the original
+probe without allocation reporting or absolute frame start times.
 
 ## Offline verification
 

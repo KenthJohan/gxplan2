@@ -1,0 +1,10 @@
+test_counters_and_capacity (__main__.TestReader.test_counters_and_capacity) ... ok
+test_gate (__main__.TestReader.test_gate) ... ok
+test_orders (__main__.TestReader.test_orders) ... ok
+test_slot_clock (__main__.TestReader.test_slot_clock) ... ok
+test_table_window (__main__.TestReader.test_table_window) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.409s
+
+OK

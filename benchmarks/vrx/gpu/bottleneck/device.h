@@ -35,6 +35,12 @@ static const uint32_t classify[] =
 static const uint32_t scatter[] =
 #include "scatter.h"
 ;
+static const uint32_t scan[] =
+#include "scan.h"
+;
+static const uint32_t prefix_code[] =
+#include "prefix.h"
+;
 
 static void create_device(Scene *s, bool native, bool audit, bool expensive)
 {
@@ -81,7 +87,11 @@ static void create_device(Scene *s, bool native, bool audit, bool expensive)
 		assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){filter, sizeof filter, 1, 1}, &s->blur));
 	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){expand, sizeof expand, 1, 1}, &s->expand));
 	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){classify, sizeof classify, 2, 1}, &s->classify));
-	assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){scatter, sizeof scatter, 1, 3}, &s->scatter));
+	if (s->hierarchical) {
+		assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){scan, sizeof scan, 0, 1}, &s->scan));
+		assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){prefix_code, sizeof prefix_code, 1, 3}, &s->scatter));
+	} else
+		assert(vrx_renderer_compute_pipeline(r, &(vrx_compute_desc_t){scatter, sizeof scatter, 1, 3}, &s->scatter));
 }
 
 static Pixel albedo[CELLS];

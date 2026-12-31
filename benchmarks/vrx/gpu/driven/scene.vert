@@ -8,5 +8,8 @@ void main() {
     uvec4 record = records[base + gl_InstanceIndex];
     mat4 m = models[record.x / 64u];
     gl_Position = vec4(vertex * m[0].xy + m[3].xy,0,1);
-    valid = (record.y + record.z == uint(m[2].x) && record.w == 0) ? m[1].x : 0;
+    // The audit specifies half-up RGBA8 bytes. Emit the center of that
+    // code instead of leaving the tie at 127.5 to framebuffer conversion.
+    float green = floor(m[1].x * 255.0 + 0.5) / 255.0;
+    valid = (record.y + record.z == uint(m[2].x) && record.w == 0) ? green : 0;
 }

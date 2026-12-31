@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **9A.1 [Establish the bottleneck](benchmarks/bottleneck.md)**,
+Evidence through **9A.2 [Fix the rendering strategy](benchmarks/strategy.md)**,
 verified 2026-12-31. Earlier coverage includes **9B [Grouping and scheduling](benchmarks/grouping-review.md)**
 ([Work equivalence](work-equivalence.md), [Early draw grouping](benchmarks/grouping.md)
 and [Graph contraction and incremental updates](benchmarks/contraction.md)),
@@ -180,9 +180,12 @@ still gave GPU single 28–32% higher completed FPS at 21–24% more
 device time across [three light series](benchmarks/integrated-9-review.md#fresh-runs-and-recomputation).
 Three slots cost 1.03 MB of outputs. With competing simulation,
 populated gained 33–38%. Sparse moved from a 5.5% loss to a 4.3%
-gain with worse P50 both times. Keep direct instancing for known
-ranges and sparse controls. Preserve the records, guard and overflow
-from one update. No occupancy threshold follows from this.
+gain with worse P50 both times. The [four paired repeats](benchmarks/strategy.md#table-and-visibility-results)
+confirmed the populated tradeoff. Even four native wins with a known
+prefix saved as little as 8.7 µs against 12.5 µs unchanged. Keep CPU
+plans for known ranges and sparse repeated geometry. These full uploads
+do not measure sharing resident candidates. Preserve the records, guard
+and overflow from one update. No occupancy threshold follows from this.
 
 **Compare both prefix algorithms on the target device.** A stable
 [block hierarchy](benchmarks/integrated-9.md#prefix-scaling) removes
@@ -192,7 +195,10 @@ it hurt delivery on both GPUs. RTX saw no repeatable crossover through
 2,048 blocks. At 1,025 blocks on native RADV it gained 4.1–4.6%
 single and 2.7–3.2% paired across [two light campaigns](benchmarks/integrated-9.md#final-compiler-confirmation).
 At 2,048, device gains persisted but single throughput did not.
-These tests upload every candidate.
+Those tests upload every candidate. With [16,384 candidates generated
+on the GPU](benchmarks/strategy.md#dynamic-frames), neither scan improved
+delivery beyond variation in 36 RTX comparisons. Keep preceding sums
+at 128 blocks on both backends.
 
 **Group only a producer's compatible commands.** With fixed state,
 fixed multi-draw beat individual calls in all [84 original light
@@ -203,7 +209,10 @@ unique slots with 2,496 occupied, compaction alone lost about 7%.
 Device count consumption paid for it, gaining 25–30% over fixed.
 At 2,500 slots with the same empty fraction the gain varied.
 Even at 20,000, [P99 changed direction](benchmarks/integrated-9.md#final-compiler-confirmation).
-Keep mixed fixed and sparse unique counted controls separate. Zero
+Against fixed, [native counted](benchmarks/strategy.md#counted-against-fixed)
+gained 28.8% completed FPS and improved P95 in the longer sparse unique
+windows. P99 still reversed. Both mixed cases fell inside unchanged
+variation. Keep fixed on SDL and for mixed runs on both backends. Zero
 padding, count words, records and both overflow flags belong to one
 update. Preserve order, effects and stable IDs.
 
@@ -283,7 +292,7 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
 |---|---|
 | Keep reusable geometry resident when memory allows. | [100k uploads](benchmarks/staging.md#resident-geometry-and-dynamic-updates) fell from 14.6 to 8.0 MB. Identical GPU time dropped from 588 to 340 µs. Unique CPU time barely moved. Include initial setup and resident bytes. |
 | Reuse unchanged transforms when their lifetime justifies storage. | With [100k transforms in one draw](benchmarks/driven.md#full-uploads-and-unchanged-records) on RTX, keeping three copies plus generations cost 20.4 MB and cut uploads from 8 to 1.6 MB. Completed FPS rose from about 1,680 to over 3,400 after [caching the binding proof](benchmarks/driven.md#independent-review-and-correction). A full table copy moved 14.4 MB including the extra device copy and fell below 1,580 FPS. Check the remaining Vulkan validation cost with unique geometry. Separate the per-view index stream, validate every selection and measure updates against repacking. |
-| Track edits per physical table and measure page size on the GPU path. | With three outstanding revisions, the [1% trace](benchmarks/driven.md#incremental-updates) touches 1,274 slots instead of 1,000. A skipped frame can widen the gap. A new occupant needs a new generation and allocation. Keep CPU extraction thresholds independent. The dispersed 10% trace needs 7,919 ranges after coalescing. Sorted disjoint writes remove quadratic coverage checks. Copy replay and synchronization still scale with range count. At 1–25% clustered, pages of 64 gained 11–49% completed FPS over repacking on RTX. At 10% scattered, compute scatter halved GPU time but lost 11–14% FPS to CPU packing. At 50% clustered the [integrated repeats](benchmarks/integrated-9.md#final-compiler-confirmation) narrowed the page gain to 3–6%. At 100% repacking won. Keep it available at every density. |
+| Track edits per physical table and measure page size on the GPU path. | With three outstanding revisions, the [1% trace](benchmarks/driven.md#incremental-updates) touches 1,274 slots instead of 1,000. Skips can widen the gap. Replacement needs a new generation and allocation. Keep CPU extraction thresholds independent. Sorted disjoint writes remove quadratic coverage checks. Replay still scales with range count. At 10% scattered, 7,919 ranges remained and compute scatter halved GPU time but lost 11–14% FPS to CPU packing. At 1–25% clustered, pages of 64 gained 11–49% completed FPS on RTX. At 50% the [earlier 3–6% gain](benchmarks/integrated-9.md#final-compiler-confirmation) disappeared in [longer paired traces](benchmarks/strategy.md#table-and-visibility-results) despite 29% less GPU time. Keep pages at 10% clustered and repack at 50%, full rewrite or 10% scattered. Audit the [full measured edit trace](benchmarks/strategy.md#table-equivalence) for exact image signatures. |
 | Mirror when all destinations fit. Share staging for unknown demand. | [Another 256 B](benchmarks/staging.md#placement-boundary-and-small-writes) at the 851,968 B threshold cut 8,192 interleaved copies to two. [Known producer bounds](benchmarks/upload-budgets.md#scheduled-quotas) let adaptive quotas lower median and P99 latency on both devices and backends. At 3 MiB fixed thirds rejected 300/500 manifests, then failed 50 live suffix allocations. [Combined execution](benchmarks/integration-8.md#cost-of-each-choice) saved three regions only with coalescing. Keep quotas private. Retain all entry writes if any work survives. Size records after scheduling. [Repacking](benchmarks/staging.md#repacking-crossover) at 8 MiB and 128 writes helped Radeon and hurt RTX. |
 | Cache CPU-read records. Restrict direct placement to write-only experiments. | [Reading mapped local records](benchmarks/placement.md#fixed-asteroids) cost 125–152 ms on RTX and about 18 ms on Radeon. [Fixed bins with recorded inputs](benchmarks/upload-budgets.md#native-placement) isolate packing and submission from Flecs. Direct matrices kept peak Vulkan allocation flat and cut physical transfers from 4 to 0.8 MB. Recorded throughput rose 19% on RTX and 16% on Radeon. RTX completion P99 increased in both orders. Direct entry stores cannot replace scheduled overwrites. |
 | Reserve in bulk while retaining logical requests. | [Sealed suffix planning](benchmarks/staging.md#planning-the-sealed-suffix) fell from about 142 to under 1 µs for 100k unique draws. Only the last claim certifies a contiguous suffix. For [8,192 ordinary writes](benchmarks/upload-budgets.md#small-writes), dropping descriptor checks saved 2.55–4.38 µs with one worker. Moving entry points did not explain the [historical gap](benchmarks/frame-allocation.md#ordinary-write-descriptors). At eight workers blocks of 128 cut producer time from 955–1,462 to 36–37 µs. Keep validation. |
@@ -422,8 +431,15 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   change. Synthetic fragment work dominated these offscreen frames.
   [Widening visibility](benchmarks/bottleneck.md#scene-and-observations)
   preserved images but raised submitted instances from 27,648 to 42,240.
-  Keep the frustum fixed when testing shared costs and verify that
-  pricing the prerequisite once can change a decision.
+  Keep the frustum fixed when testing shared costs. The [six-view plan](../benchmarks/vrx/gpu/bottleneck/plan.h)
+  exports every color and roots each producer's overflow flag. Dropping
+  a draw alone leaves its visibility work live. Establish which producers
+  are already required and [bound the incremental cost](benchmarks/strategy.md#implications-for-scheduling)
+  before testing whether counting shared work once changes a decision.
+  Measure request latency through completion of that same frame.
+  On [heavy SDL 4K](benchmarks/strategy.md#implications-for-scheduling)
+  the P99 completion gap was 20.22 ms. Observing retirement at slot
+  reuse gave an 80.05 ms upper bound including subsequent host work.
 - [GPU-generated commands and Work Graphs](research.md#gpu-generated-work)
   address different costs. [Two views](benchmarks/integrated-9.md#separating-occupancy-from-capacity)
   already need two calls. To measure state selection, break compatibility

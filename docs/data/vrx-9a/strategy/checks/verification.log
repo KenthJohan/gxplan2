@@ -1,0 +1,33 @@
+work-model at e0cf7b1, 9A.1 and 9 snapshots preserved, renderer and layer match cc82332
+dynamic/preceding/audit.log round trip matches source
+dynamic/preceding/time.log round trip matches source
+dynamic/hierarchy/audit.log round trip matches source
+dynamic/hierarchy/time.log round trip matches source
+matched/audit.log round trip matches source
+matched/detail.log round trip matches source
+matched/time.log round trip matches source
+probe: OK
+timing.so: OK
+table/driven: OK
+light/visibility: OK
+detail/visibility: OK
+table/timing.so: OK
+light/timing.so: OK
+detail/timing.so: OK
+c321ae68139b3e9d7ff4f32727e21ae7b1b0f2c13a996210e68a89999f2a8ec0  dynamic/hierarchy/audit.log.gz
+f27e166d84b87d762ae251677fc3072b8636b1b82ee7227ca07675ba42fc117b  dynamic/hierarchy/time.log.gz
+5e64c0c1b4c171f6ff85be31ceb38c94ed347b27f141c823c11827b4b7a560cf  dynamic/preceding/audit.log.gz
+3f17603604c2994fb2b984d176ed0864b6a990cc0c0906fa188d4bf2ffefe676  dynamic/preceding/time.log.gz
+40335d0740df7c167eaf7ffc178241581dad7d63d35ace9483ae8c68f5978bf0  dynamic/bottleneck.csv
+149e51c588e0f349f426e87112596cc24ecd867796a438aa4e5a9ff0ff167c78  dynamic/comparisons.csv
+859a8c99da29cf1d1b83a71eab56c595b7281f884f67dc09bfa17ac57ae57cbf  dynamic/windows.csv
+38028877b961e1bfc0285591a77370c86eaed3c1439441b78ffd04e3416c7a24  matched/audit.log.gz
+f1aae53f7277a7cfdb48caf0d12b75a829642be633aa211023412f0b55f26598  matched/detail.log.gz
+824a9f26fc619e45cc4d1a80cf4f77c78e2461e2278ec29cc181051441939fb0  matched/time.log.gz
+9bd2e67707cab3b6508a0c0f89ccf6bccf6ee8341f6ababb4e62dccdafafc649  matched/comparisons.csv
+ec97833b596bcbfa31503538cb80356d6e8b7dda11e288e01b6708d44e4a3f16  matched/windows.csv
+CSV size and gzip integrity checks passed
+32/32 GPU cases and 4/4 CPU controls passed
+36/36 dynamic comparisons inconclusive on delivery
+340 matched processes, 145108 continuous and 145108 drained frames
+71 matched comparisons checked

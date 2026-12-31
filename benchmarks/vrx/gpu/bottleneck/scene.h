@@ -46,12 +46,14 @@ enum { VERTICES = 1,
 	COMMAND,
 	FLAG,
 	RECORDS,
+	SCANNED,
 	TARGET = 50 };
 enum { DEPTH = 1,
 	SHADE,
 	BLUR,
 	EXPAND,
 	CLASSIFY = 10,
+	SCAN     = 15,
 	SCATTER  = 20,
 	DRAW     = 30 };
 enum { FIRST_BUFFER = SHADOW,
@@ -69,12 +71,12 @@ static const unsigned     sizes[]         = {
 [RECORDS] = COUNT * 16};
 typedef struct {
 	unsigned              width, height, readers, producers;
-	bool                  post, cpu;
+	bool                  post, cpu, hierarchical;
 	vrx_execution_plan_t *plan;
 	vrx_renderer_t       *r;
 	vrx_pipeline_handle_t pipeline;
 	vrx_material_handle_t paint;
-	vrx_compute_handle_t  depth, shade, blur, expand, classify, scatter;
+	vrx_compute_handle_t  depth, shade, blur, expand, classify, scan, scatter;
 	vrx_buffer_handle_t   vertices, indices, materials;
 	vrx_buffer_handle_t   buffers[VRX_FRAMES_IN_FLIGHT][LAST_BUFFER + 1];
 } Scene;
@@ -82,7 +84,7 @@ typedef struct {
 typedef struct {
 	unsigned             step, slot, input, commands;
 	vrx_output_t         images[VIEWS];
-	uint64_t             prepare, begin, wait, record, compile, hash, submit, wall;
+	uint64_t             start, prepare, begin, wait, record, compile, hash, submit, wall;
 	vrx_renderer_stats_t stats;
 } Frame;
 

@@ -2,6 +2,9 @@
 #include "plan.h"
 #include "device.h"
 
+extern uint64_t peak_device_bytes(void);
+extern uint64_t retained_device_bytes(void);
+
 static uint64_t ns(clockid_t clock)
 {
 	struct timespec t;
@@ -70,6 +73,7 @@ static Frame frame(const Scene *s, unsigned index)
 	uint32_t heights[CELLS];
 	Frustum  planes[CAMERAS];
 	uint64_t start = now();
+	f.start        = start;
 	terrain(s->cpu, f.step, heights);
 	for (unsigned p = 0; p < s->producers; p++)
 		planes[p] = camera(f.step, p, s->producers == 1);
@@ -105,6 +109,8 @@ static Frame frame(const Scene *s, unsigned index)
 		for (unsigned b = MASK; b <= RECORDS; b++)
 			assert(vrx_graph_buffer(e, version(b, p), slice(s, f.slot, b, p), VRX_PRODUCED));
 		dispatch(e, CLASSIFY + p, s->classify, BLOCKS);
+		if (s->hierarchical)
+			dispatch(e, SCAN + p, s->scan, 1);
 		dispatch(e, SCATTER + p, s->scatter, BLOCKS);
 	}
 	for (unsigned i = 0; i < VIEWS; i++) {
@@ -140,18 +146,19 @@ static Frame frame(const Scene *s, unsigned index)
 static void report(unsigned i, const Frame *f)
 {
 	vrx_compile_stats_t c = f->stats.compile;
-	printf("frame=%u step=%u slot=%u prepare=%" PRIu64 " begin=%" PRIu64 " wait=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " hash=%" PRIu64 " submit=%" PRIu64 " wall=%" PRIu64
+	printf("frame=%u step=%u slot=%u start=%" PRIu64 " prepare=%" PRIu64 " begin=%" PRIu64 " wait=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " hash=%" PRIu64 " submit=%" PRIu64 " wall=%" PRIu64
 	       " peak=%" PRIu64 " t1=%" PRIu64 " t2=%zu draws=%u dispatch=%u live=%u bytes=%" PRIu64 " copies=%u requests=%u input=%u commands=%u retained=%" PRIu64 "\n",
-	i, f->step, f->slot, f->prepare, f->begin, f->wait, f->record, f->compile, f->hash, f->submit, f->wall,
+	i, f->step, f->slot, f->start, f->prepare, f->begin, f->wait, f->record, f->compile, f->hash, f->submit, f->wall,
 	c.peak_bytes, c.t1_bytes, f->stats.command_bytes, c.emitted_draws, c.dispatches, c.live_groups, c.transferred_bytes, c.emitted_copies, c.uploads.reservations, f->input, f->commands, c.transient.retained);
 }
 
 int main(int argc, char **argv)
 {
-	assert(argc == 7);
+	assert(argc == 7 || argc == 8);
 	unsigned api = atoi(argv[1]), height = atoi(argv[2]), readers = atoi(argv[3]), post = atoi(argv[4]), cost = atoi(argv[5]), audit = atoi(argv[6]);
 	assert(api <= 1 && (height == 360 || height == 1440 || height == 2160) && (readers == 2 || readers == 6) && post <= 1 && cost <= 1 && audit <= 1);
-	Scene    s     = {.width = height * 16 / 9, .height = height, .readers = readers, .producers = VIEWS / readers, .post = post, .cpu = height == 360};
+	Scene s        = {.width = height * 16 / 9, .height = height, .readers = readers, .producers = VIEWS / readers, .post = post, .cpu = height == 360};
+	s.hierarchical = argc == 8 && atoi(argv[7]);
 	uint64_t start = now();
 	create_device(&s, api, audit, cost);
 	create_buffers(&s);
@@ -179,7 +186,7 @@ int main(int argc, char **argv)
 		drain(&s);
 		uint64_t end = now();
 		cpu          = ns(CLOCK_PROCESS_CPUTIME_ID) - cpu;
-		printf("elapsed=%" PRIu64 " cpu=%" PRIu64 " drain=%" PRIu64 "\n", end - start, cpu, end - submitted);
+		printf("elapsed=%" PRIu64 " cpu=%" PRIu64 " drain=%" PRIu64 " peak_vk=%" PRIu64 " live_vk=%" PRIu64 "\n", end - start, cpu, end - submitted, peak_device_bytes(), retained_device_bytes());
 		for (unsigned i = 0; i < WARM + SAMPLES; i++)
 			report(i, &frames[i]);
 	}

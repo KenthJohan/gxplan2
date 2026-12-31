@@ -110,11 +110,15 @@ static void inspect(const Scene *s, const Frame *f)
 				}
 		vrx_buffer_slice_t prefix = slice(s, slot, RECORDS, p);
 		prefix.byte_size          = 16 * n;
+		unsigned digest           = SDL_murmur3_32(mask, sizeof mask, 0);
+		if (s->hierarchical)
+			for (unsigned j = 1; j < BLOCKS; j++)
+				mask[2 + j] += mask[1 + j];
 		check_bytes(s->r, device, download, slice(s, slot, MASK, p), mask);
 		check_bytes(s->r, device, download, slice(s, slot, COMMAND, p), &(vrx_indexed_arguments_t){3, n, 0, 0, 0});
 		check_bytes(s->r, device, download, slice(s, slot, FLAG, p), &(uint32_t){0});
 		check_bytes(s->r, device, download, prefix, records);
-		printf(" count%u=%u mask%u=%u records%u=%u", p, n, p, SDL_murmur3_32(mask, sizeof mask, 0), p, SDL_murmur3_32(records, prefix.byte_size, 0));
+		printf(" count%u=%u mask%u=%u records%u=%u", p, n, p, digest, p, SDL_murmur3_32(records, prefix.byte_size, 0));
 	}
 	for (unsigned i = 0; i < VIEWS; i++)
 		printf(" image%u=%u", i, check_view(s, f, result, i));

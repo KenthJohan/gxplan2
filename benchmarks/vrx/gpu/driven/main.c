@@ -17,6 +17,7 @@ enum { SIDE = 512,
 static test_images_t images;
 #include "id_pipeline.h"
 #include "readback.h"
+#include "measure.h"
 static const uint32_t shader[] =
 #include "scene.h"
 ;
@@ -136,9 +137,11 @@ typedef struct {
 	uint64_t             index, coverage, overlap;
 	unsigned             useful;
 	vrx_renderer_stats_t stats;
+	uint64_t             prepare, wait;
+	unsigned             slot;
 } Frame;
 
-static void inspect(FILE *file, vrx_buffer_slice_t payload)
+static void inspect(FILE *file, vrx_buffer_slice_t payload, vrx_buffer_slice_t records)
 {
 	static uint8_t pixels[IMAGE];
 	if (device)
@@ -146,6 +149,11 @@ static void inspect(FILE *file, vrx_buffer_slice_t payload)
 	else
 		test_download_bytes(&images, pixels, IMAGE);
 	check_bytes(r, device, download, payload, scene);
+	static vrx_instance_record_t expected[N];
+	for (unsigned i = 0; i < N; i++)
+		expected[i] = (vrx_instance_record_t){payload.byte_offset + i * 64, i - i % span, i % span, 0};
+	assert(records.byte_size == sizeof expected);
+	check_bytes(r, device, download, records, expected);
 	for (unsigned i = 0; i < N; i++)
 		assert(pixels[4 * ((SIDE - 1 - i / 400) * SIDE + i % 400) + 1] == (uint8_t)(scene[i].m[4] * 255 + 0.5f));
 	assert(fwrite(pixels, 1, IMAGE, file) == IMAGE);
@@ -153,9 +161,11 @@ static void inspect(FILE *file, vrx_buffer_slice_t payload)
 
 static Frame frame(FILE *file)
 {
+	uint64_t before = SDL_GetTicksNS();
 	if (updates)
 		advance();
 	memset(vrx_graph_ns, 0, sizeof vrx_graph_ns);
+	slot_wait           = 0;
 	uint64_t      start = SDL_GetTicksNS();
 	vrx_encoder_t e     = vrx_graph_begin(r, color);
 	assert(e.worker);
@@ -199,21 +209,24 @@ static Frame frame(FILE *file)
 		fprintf(stderr, "%s %s\n", SDL_GetError(), vrx_logical_error());
 		abort();
 	}
-	vrx_version_t v;
+	vrx_version_t      v;
+	vrx_buffer_slice_t records;
 	if (audit && !strategy)
 		assert(vrx_renderer_upload_version(r, 0, 3, &v));
+	if (audit)
+		records = record_slice(r);
 	uint64_t compiled = SDL_GetTicksNS();
 	assert(vrx_renderer_submit(r));
 	uint64_t submitted = SDL_GetTicksNS();
 	if (audit)
-		inspect(file, strategy ? (vrx_buffer_slice_t){tables[slot], 0, BYTES} : v.extent.buffer);
-	return (Frame){recorded - start, submitted - compiled, submitted - start, vrx_graph_ns[0], vrx_graph_ns[1], vrx_graph_ns[2], useful * 64, vrx_renderer_stats(r)};
+		inspect(file, strategy ? (vrx_buffer_slice_t){tables[slot], 0, BYTES} : v.extent.buffer, records);
+	return (Frame){recorded - start, submitted - compiled, submitted - start, vrx_graph_ns[0], vrx_graph_ns[1], vrx_graph_ns[2], useful * 64, vrx_renderer_stats(r), start - before, slot_wait, slot};
 }
 
 int main(int argc, char **argv)
 {
-	assert(argc == 6 || argc == 8);
-	if (argc == 8) {
+	assert(argc == 6 || argc == 8 || argc == 9);
+	if (argc >= 8) {
 		updates = true;
 		pattern = atoi(argv[6]);
 		rate    = atoi(argv[7]);
@@ -233,7 +246,9 @@ int main(int argc, char **argv)
 			assert(vrx_renderer_table(r, &(vrx_table_desc_t){layout, N, generations}, scene, &tables[i]));
 	uint64_t setup = SDL_GetTicksNS();
 	printf("base=%" PRIu64 " setup=%" PRIu64 " retained=%u\n", base - cold, setup - base, strategy ? 3 * (BYTES + 4 * N) : 0);
-	for (unsigned i = 0; i < 6; i++)
+	unsigned warm = argc == 9 ? atoi(argv[8]) : 6;
+	assert(warm && (audit || warm == 6));
+	for (unsigned i = 0; i < warm; i++)
 		frame(file);
 	if (audit)
 		assert(!fclose(file));
@@ -250,15 +265,18 @@ int main(int argc, char **argv)
 					samples[i].wall += SDL_GetTicksNS() - t;
 				}
 			}
+			uint64_t submitted = SDL_GetTicksNS();
 			drain();
 			uint64_t elapsed = SDL_GetTicksNS() - start;
 			process          = cpu() - process;
-			printf("drained=%u elapsed=%" PRIu64 " cpu=%" PRIu64 "\n", pass, elapsed, process);
+			printf("drained=%u elapsed=%" PRIu64 " cpu=%" PRIu64 " drain=%" PRIu64 "\n", pass, elapsed, process, start + elapsed - submitted);
 			for (unsigned i = 0; i < count; i++) {
 				Frame               f = samples[i];
 				vrx_compile_stats_t c = f.stats.compile;
-				printf("frame=%u wall=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " instance=%" PRIu64 " submit=%" PRIu64 " peak=%" PRIu64 " draws=%u bytes=%" PRIu64 " copies=%u useful=%u index=%" PRIu64 " coverage=%" PRIu64 " overlap=%" PRIu64 "\n", i, f.wall, f.record, c.compile_ns, c.instance_ns, f.submit, c.peak_bytes, c.emitted_draws, c.transferred_bytes, c.emitted_copies, f.useful, f.index, f.coverage, f.overlap);
+				printf("frame=%u wall=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " instance=%" PRIu64 " submit=%" PRIu64 " peak=%" PRIu64 " draws=%u bytes=%" PRIu64 " copies=%u useful=%u index=%" PRIu64 " coverage=%" PRIu64 " overlap=%" PRIu64 " prepare=%" PRIu64 " wait=%" PRIu64 " t1=%" PRIu64 " t2=%zu slot=%u\n", i, f.wall, f.record, c.compile_ns, c.instance_ns, f.submit, c.peak_bytes, c.emitted_draws, c.transferred_bytes, c.emitted_copies, f.useful, f.index, f.coverage, f.overlap, f.prepare, f.wait, c.t1_bytes, f.stats.command_bytes, f.slot);
 			}
 		}
+	if (!audit)
+		printf("peak_vk=%" PRIu64 " live_vk=%" PRIu64 "\n", peak_device_bytes(), retained_device_bytes());
 	close_scene();
 }

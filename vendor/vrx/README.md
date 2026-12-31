@@ -317,6 +317,14 @@ the same guarded record range, command and candidate table. Each view
 exports its own color. Completion intervals include queue gaps. A slot
 wait alone does not establish a device bottleneck.
 
+The [rendering strategy experiment](../../benchmarks/vrx/gpu/strategy/README.md)
+also runs every update. The optional scan replaces only a producer's
+block totals. All readers keep the same guarded records, table and
+argument dependencies. Choose the producer and consumer in the application
+for a fixed workload and enabled features. A known contiguous range can
+use a direct instanced plan. A table patch requires the destination's
+own retired revision. Neither choice implies a temporal policy.
+
 The [8C test policy](tests/support/temporal.h) is private to tests and
 [benchmarks](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap). It adds no
 renderer state or public API. The coordinator accepts one update per job

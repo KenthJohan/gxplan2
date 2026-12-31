@@ -48,12 +48,12 @@ def numbers(line: str) -> Row:
     return row
 
 
-def groups(dest: Path, audit: bool) -> Iterator[tuple[Trial, list[Row]]]:
+def groups(dest: Path, audit: bool, expected_device: str = "") -> Iterator[tuple[Trial, list[Row]]]:
     name = "audit" if audit else "time"
     with gzip.open(dest / (name + ".log.gz"), "rt") as source:
         start, *parts = source.read().split("trial=")
     check(start == "", "unexpected preamble")
-    adapter = ""
+    adapter = expected_device
     for trial, part in zip(trials(audit), parts, strict=True):
         tag, *lines = part.splitlines()
         check(tag == label(trial), tag)
@@ -96,7 +96,8 @@ def verify_audits(dest: Path) -> dict[Case, list[Row]]:
     return results
 
 
-def window(trial: Trial, rows: list[Row], audit: list[Row], controls: dict[Case, list[Row]]) -> Stats:
+def window(trial: Trial, rows: list[Row], audit: list[Row], controls: dict[Case, list[Row]],
+           hierarchical: bool = False) -> Stats:
     api, height, readers, post, _, _ = trial
     case = (api, height, readers, post)
     name = label(trial)
@@ -104,7 +105,7 @@ def window(trial: Trial, rows: list[Row], audit: list[Row], controls: dict[Case,
     check(len(rows) == 1+2*n, f"missing samples {name}")
     total, frames, device = rows[0], rows[1:n+1], rows[n+1:]
     producers = 6//readers
-    dispatch = 3+post+2*producers
+    dispatch = 3+post+(2+hierarchical)*producers
     transferred = 32768+112*producers
     commands = []
     for i, (host, gpu) in enumerate(zip(frames, device, strict=True)):

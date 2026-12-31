@@ -219,7 +219,7 @@ static Frame direct_frame(Frame f, const Frustum views[2], uint64_t start, uint6
 			uploads[2 * v].extent.buffer     = (vrx_buffer_slice_t){s->payload, v * view_pitch(), count * 64};
 			uploads[2 * v + 1].extent.buffer = (vrx_buffer_slice_t){s->payload, v * view_pitch() + count * 64, sizeof(Frustum)};
 		}
-		inspect(file, i, &f, views, uploads);
+		inspect(file, i, &f, views, uploads, (vrx_buffer_slice_t){0});
 	}
 	return f;
 }

@@ -27,6 +27,8 @@ PYTHON
 }
 compile_shader classify "$lib/tests/visibility.comp"
 compile_shader scatter -DCOMPACT "$lib/tests/visibility.comp"
+compile_shader scan "$lib/tests/scan.comp"
+compile_shader prefix -DCOMPACT -DHIERARCHICAL "$lib/tests/visibility.comp"
 compile_shader shadows -DSHADOW "$src/field.comp"
 compile_shader lighting -DLIGHT "$src/field.comp"
 compile_shader filter -DBLUR "$src/field.comp"
@@ -48,5 +50,6 @@ if differences != [(128, 1408)]:
 PYTHON
 cc "${flags[@]}" -I"$out" -I"$lib/include" -I"$out/vendor/work/include" -I"$lib/tests/support" "$src/main.c" \
     "$lib"/src/{*,{recording,resources,graph,compiler,backend,backend/sdlgpu,backend/vulkan}/*}.c \
-    -Wl,--wrap={SDL_WaitForGPUFences,vkWaitForFences} $(pkg-config --cflags --libs sdl3 vulkan) -o "$out/probe"
+    -Wl,--wrap={SDL_WaitForGPUFences,vkWaitForFences} -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so \
+    $(pkg-config --cflags --libs sdl3 vulkan) -o "$out/probe"
 (cd "$out" && sha256sum probe timing.so *.spv)

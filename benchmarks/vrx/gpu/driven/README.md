@@ -8,6 +8,16 @@ uses the CPU instanced list on a plan with the same two ordered render
 groups and full uploads as strategy 1. A view with no draws still clears
 or loads its target. The original four visibility strategies stay available.
 
+The [strategy comparison](../strategy/README.md) also uses that plan for
+packed geometry. Prefix the visibility arguments with
+`--series SAMPLES HIERARCHICAL` to choose a window length and scan.
+For table update audits, append the total frame count after the edit
+rate to inspect longer traces. On VRX, slot fence waits are a subset
+of raw `record`. The direct Vulkan reference leaves the VRX `slot` and
+`wait` fields unused. The table probe reports preparation before its raw `wall`.
+The comparison accounts for both when reporting phases and latency.
+Use the historical revisions for the original clocks and executables.
+
 The scan comparison keeps the classifier, stable candidate ranks, arguments,
 records, guards and overflow semantics fixed. The original scatter reduces
 all preceding block totals for each block. A hierarchical variant inserts

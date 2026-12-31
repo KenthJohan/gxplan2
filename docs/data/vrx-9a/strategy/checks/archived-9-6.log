@@ -1,0 +1,8 @@
+test_final_compiler_parity (__main__.Experiments.test_final_compiler_parity) ... ok
+test_plans_match_original (__main__.Experiments.test_plans_match_original) ... ok
+test_run_controls (__main__.Experiments.test_run_controls) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.749s
+
+OK

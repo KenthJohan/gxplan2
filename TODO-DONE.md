@@ -4,6 +4,36 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 9A.2 Fix the rendering strategy
+
+Verified 2026-12-31 on `work-model` following `e0cf7b1` with the unchanged
+`cc82332` renderer. [Report](docs/benchmarks/strategy.md) ·
+[Raw evidence](docs/data/vrx-9a/strategy/) · [Reproduction](benchmarks/vrx/gpu/strategy/README.md)
+
+Required scheduling off, frustum-only selection and each shared producer
+charged once including dependencies. Keep ordered outputs, version lifetimes
+and 9A.1 controls. Compare table updates, CPU plans, GPU single commands,
+fixed and supported counted runs in matched workloads on SDL GPU and native
+Vulkan. Check both orders, unchanged variation, completion rates, tails
+against fixed, CPU phases, device time and memory. Choose the producer,
+scan, table and consumer per workload and recheck GPU and CPU sensitivity.
+
+- [Six views](docs/benchmarks/strategy.md#dynamic-frames) passed all 32 GPU
+  and four CPU checks on RTX 5080. Keep preceding sums and one generated
+  command per frustum shared by its readers. Neither scan beat variation
+  in 36 comparisons.
+- [Separate controls](docs/benchmarks/strategy.md#selected-controls) retain
+  stable tables, 64-record pages for 10% clustered edits and full repacking
+  for 50%, dispersed or complete edits. Keep CPU plans for sparse repeated
+  and known ranges, GPU single for populated, fixed for mixed. At 20k
+  sparse unique slots, native counted gained 28.8% over fixed with unresolved
+  P99. SDL uses fixed. The [extended table audit](docs/benchmarks/strategy.md#table-equivalence)
+  exposed a byte rounding tie. Corrected the benchmark shader before timing.
+- [Verification](docs/benchmarks/strategy.md#verification) reproduced 628
+  windows and 107 decisions. Synthetic offscreen workloads on one adapter.
+  Six-view slot reuse bounds latency. No policy or adoption decision.
+  [GPU-bound frame scheduling](TODO.md#gpu-bound-frame-scheduling) remains open.
+
 ## 9A.1 Establish the bottleneck
 
 Verified 2026-12-31 on `work-model` following `fa8a6ee` with the unchanged

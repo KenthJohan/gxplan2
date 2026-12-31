@@ -63,6 +63,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 9B.3 | [Graph contraction and incremental updates](benchmarks/contraction.md) | Exhaustive block orders, sparse and Boolean quotients, pass adjacency and ordered per-view selections after edits |
 | 9B | [Grouping and scheduling review](benchmarks/grouping-review.md) | [Work equivalence](work-equivalence.md), moving boundaries, recomputed frame costs, disabled and same-binary repeats, feasibility and adoption criteria |
 | 9A.1 | [Establish the bottleneck](benchmarks/bottleneck.md) | Continuous 1440p and 4K completions, shared visibility, matched shader costs and a CPU-limited control |
+| 9A.2 | [Fix the rendering strategy](benchmarks/strategy.md) | Matched table updates, CPU plans, GPU scans and run consumers with selection disabled |
 
 ## Using saved samples
 

@@ -1,0 +1,70 @@
+work-model
+e0cf7b17ab85fb3409612846f9ced461933097de
+cc8233222b1eb8a4573dc6fe181baa017d2c79e5
+Renderer sources, public contracts, work headers, timestamp layer and compute shaders unchanged
+7.3.0-27-generic
+cc (Ubuntu 15.3.0-4ubuntu1) 15.3.0
+Copyright (C) 2025 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+shaderc 2026.3-1
+spirv-tools
+glslang 16.2.0-2
+
+Target: SPIR-V 1.0
+1.4.357
+3.5.0
+Syntax and C format passed
+probe: OK
+timing.so: OK
+classify.spv: OK
+expand.spv: OK
+filter.spv: OK
+heavy.spv: OK
+light.spv: OK
+lighting.spv: OK
+prefix.spv: OK
+scan.spv: OK
+scatter.spv: OK
+shadows.spv: OK
+view.spv: OK
+table/driven: OK
+light/visibility: OK
+detail/visibility: OK
+light/timing.so: OK
+detail/timing.so: OK
+table/timing.so: OK
+table/fragment_spv.h: OK
+table/scatter.h: OK
+table/scene.h: OK
+light/compact_prefix_spv.h: OK
+light/compact_spv.h: OK
+light/fragment_spv.h: OK
+light/occlusion_spv.h: OK
+light/occlusion_vert.h: OK
+light/runs_spv.h: OK
+light/runs_vert.h: OK
+light/scan_runs_spv.h: OK
+light/scan_spv.h: OK
+light/scatter_prefix_spv.h: OK
+light/scatter_runs_spv.h: OK
+light/visibility_spv.h: OK
+light/visibility_vert.h: OK
+Scan SPIR-V validation passed
+Original shader binaries preserved
+Paired visibility executables identical, pinned probe sources match working files
+mypy 2.5.0 (compiled: yes)
+benchmarks/vrx/gpu/driven/run.py:64: note: By default the bodies of untyped functions are not checked, consider using --check-untyped-defs  [annotation-unchecked]
+Success: no issues found in 8 source files
+Success: no issues found in 3 source files
+test_archive (__main__.ReaderTests.test_archive) ... ok
+test_bad_frames (__main__.ReaderTests.test_bad_frames) ... ok
+test_bad_output (__main__.ReaderTests.test_bad_output) ... ok
+test_device_only (__main__.ReaderTests.test_device_only) ... ok
+test_noise_and_order (__main__.ReaderTests.test_noise_and_order) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.308s
+
+OK
