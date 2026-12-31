@@ -2,12 +2,10 @@
  * Replay just the bounded device ABI. An unrecognized command is a failure. */
 #include "observations.h"
 
-enum { PAYLOAD_BYTES = 2 * REF_CELLS * STRIDE };
-
 typedef struct {
 	uint8_t bytes[ARENA];
 	bool    uploaded[ARENA];
-	int     writer[2 * REF_CELLS];
+	int     writer[RESERVATIONS * REF_CELLS];
 } Storage;
 
 typedef struct {
@@ -30,10 +28,9 @@ void cut(Expansion *a)
 	CHECK(a->records < REF_TOTAL);
 	if (a->records)
 		a->cuts |= 1u << (a->records - 1);
-	++a->batches;
 }
 
-static void upload(Storage *memory, const vrx_t2cmd_list_t *list, Device device, vrx_t2cmd_upload_buffer_t cmd)
+static void upload(Counts *counts, Storage *memory, const vrx_t2cmd_list_t *list, Device device, vrx_t2cmd_upload_buffer_t cmd)
 {
 	unsigned dst = cmd.destination.byte_offset, n = cmd.destination.byte_size;
 	CHECK(cmd.source_generation == list->generation && list->generation == list->ring->generation);
@@ -43,9 +40,14 @@ static void upload(Storage *memory, const vrx_t2cmd_list_t *list, Device device,
 	 * of staging addresses and may lie inside a coalesced transfer. */
 	if (dst < PAYLOAD_BYTES)
 		CHECK(cmd.source_offset == dst);
+	++counts->uploads;
 	for (unsigned i = dst; i < dst + n; ++i) {
 		CHECK(!memory->uploaded[i]);
 		memory->uploaded[i] = true;
+		if (i < PAYLOAD_BYTES)
+			++counts->entry_bytes;
+		else
+			++counts->table_bytes;
 	}
 	memcpy(memory->bytes + dst, list->ring->mapped_base + cmd.source_offset, n);
 }
@@ -82,6 +84,8 @@ static void transfer(Expansion *a, Storage *memory, Device device, vrx_t2cmd_cop
 	CHECK(cmd.source_offset >= PAYLOAD_BYTES / 2);
 	RefCell src = payload(memory, cmd.source_offset);
 	cut(a);
+	++a->counts.copies;
+	a->counts.copy_bytes += cmd.destination.byte_size;
 	CHECK(a->trace.nsteps < REF_OPS);
 	RefExecution *run = &a->trace.run[a->trace.nsteps++];
 	int           c   = dst / STRIDE;
@@ -101,9 +105,11 @@ unsigned group, vrx_t2cmd_draw_t cmd)
 	CHECK(v.byte_size == TRIANGLE && (v.byte_offset == 0 || v.byte_offset == TRIANGLE));
 	CHECK(i.buffer.id == device.indices.id && b->indices.element_size == VRX_INDEX_U16);
 	CHECK(!i.byte_offset && i.byte_size == 6);
-	CHECK(b->payload && b->table && b->pushed && b->material != UINT32_MAX);
+	CHECK(b->payload && b->table && b->pushed && b->pipeline != UINT32_MAX && b->material != UINT32_MAX);
 	CHECK(cmd.instance_count && cmd.instance_count <= REF_TOTAL - a->records);
 	cut(a);
+	++a->counts.draws;
+	a->counts.instances += cmd.instance_count;
 	for (unsigned j = 0; j < cmd.instance_count; ++j) {
 		vrx_instance_record_t rec;
 		size_t                at = ((uint64_t)b->base + j) * sizeof(rec);
@@ -165,15 +171,19 @@ void decode(const vrx_t2cmd_list_t *list, Device device, Expansion *a)
 	*a              = (Expansion){0};
 	Storage  memory = {0};
 	Bindings b      = {0};
+	Counts  *counts = &a->counts;
 	bool     render = false, copy = false, drew = false;
 	unsigned group = 0;
 	CHECK(list->staging_size <= ARENA && list->ring->frame_index == 0);
 	for (size_t at = 0; at < list->head;) {
 		uint32_t       op;
 		const uint8_t *data = list->buffer + at;
-		at += command_size(list, at, &op);
+		size_t         n    = command_size(list, at, &op);
+		at += n;
+		counts->command_bytes += n;
 		if (op == VRX_T2OP_BEGIN_COPY_PASS) {
 			CHECK(!copy && !render);
+			++counts->copy_passes;
 			copy = true;
 		} else if (op == VRX_T2OP_END_COPY_PASS) {
 			CHECK(copy);
@@ -182,7 +192,7 @@ void decode(const vrx_t2cmd_list_t *list, Device device, Expansion *a)
 			vrx_t2cmd_upload_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
 			CHECK(copy && !a->records);
-			upload(&memory, list, device, cmd);
+			upload(counts, &memory, list, device, cmd);
 		} else if (op == VRX_T2OP_COPY_BUFFER) {
 			vrx_t2cmd_copy_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
@@ -198,6 +208,10 @@ void decode(const vrx_t2cmd_list_t *list, Device device, Expansion *a)
 			else
 				CHECK(cmd.pass.color.load == VRX_LOAD && group && cmd.work);
 			CHECK(cmd.work || !a->records);
+			++counts->passes;
+			counts->groups += cmd.work != 0;
+			counts->loads += cmd.pass.color.load == VRX_LOAD;
+			counts->stores += cmd.pass.color.store == VRX_STORE;
 			group  = 2 * cmd.work + (cmd.pass.color.load == VRX_LOAD);
 			render = true;
 			drew   = false;
@@ -214,6 +228,7 @@ void decode(const vrx_t2cmd_list_t *list, Device device, Expansion *a)
 				memcpy(&cmd, data, sizeof(cmd));
 				CHECK(group && cmd.work && cmd.work <= UINT32_MAX / 2 && drew);
 				/* A continuation preserves the preceding color. */
+				++counts->groups;
 				group = 2 * cmd.work + 1;
 				drew  = false;
 				break;
@@ -222,16 +237,21 @@ void decode(const vrx_t2cmd_list_t *list, Device device, Expansion *a)
 			case VRX_T2OP_BIND_MATERIAL: {
 				vrx_t2cmd_bind_handle_t cmd;
 				memcpy(&cmd, data, sizeof(cmd));
-				if (op == VRX_T2OP_BIND_PIPELINE)
+				if (op == VRX_T2OP_BIND_PIPELINE) {
+					++counts->pipeline_binds;
 					b = (Bindings){.pipeline = cmd.handle, .material = UINT32_MAX};
-				else
+				} else {
+					++counts->material_binds;
 					b.material = cmd.handle;
+				}
 				break;
 			}
 			case VRX_T2OP_BIND_VERTEX_BUFFER:
+				++counts->vertex_binds;
 				memcpy(&b.vertices, data, sizeof(b.vertices));
 				break;
 			case VRX_T2OP_BIND_INDEX_BUFFER:
+				++counts->index_binds;
 				memcpy(&b.indices, data, sizeof(b.indices));
 				break;
 			case VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER:
@@ -239,13 +259,17 @@ void decode(const vrx_t2cmd_list_t *list, Device device, Expansion *a)
 				vrx_t2cmd_bind_storage_t cmd;
 				memcpy(&cmd, data, sizeof(cmd));
 				CHECK(cmd.slot == (op == VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER) && cmd.buffer.id == device.storage.id);
-				if (cmd.slot)
+				if (cmd.slot) {
+					++counts->table_binds;
 					b.table = true;
-				else
+				} else {
+					++counts->payload_binds;
 					b.payload = true;
+				}
 				break;
 			}
 			case VRX_T2OP_PUSH_LOGICAL_ID_OFFSET: {
+				++counts->pushes;
 				vrx_t2cmd_instance_index_offset_t cmd;
 				memcpy(&cmd, data, sizeof(cmd));
 				b.base   = cmd.index;

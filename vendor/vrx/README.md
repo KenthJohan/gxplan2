@@ -1656,14 +1656,20 @@ the portable tests to print live IDs, pass, phase, declaration index,
 copy cut, sorted dependency reasons and rejection diagnostics.
 
 Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root
-for the separate [bounded work comparison](../../docs/work-equivalence.md#reusable-plans).
-It uses the SDL test device without a GPU and links the independent C11
-oracle from `vendor/work/tests`. The ordinary VRX targets have no dependency
-on that directory. The comparison counts every draw fragment and scheduled
-copy, checks the expanded shader inputs and distinguishes legal extra calls
-from incorrect observations. Each reusable definition is compiled once and
-tested across worker layouts and both modes. Structural failures at plan
-setup are counted once.
+for the [compiler command counts](../../docs/work-equivalence.md#compiler-command-counts).
+It uses the SDL test device without a GPU, display, Vulkan headers or timing
+thresholds. Only this target links the C11 oracle from `vendor/work/tests`.
+It exercises explicit frames, fresh graphs and plans reused across worker
+layouts and both modes. Structural failures at plan setup count once.
+
+First check the decoded T2 stream, tables, effects and cuts against all
+feasible answers. Then check draws, bindings, passes, copies and bytes
+against the fixture and reconcile the compiler counters. Each draw fragment
+and scheduled copy costs one call in the comparison. Reference mode keeps
+each input separate subject to capacity. At capacity two the only allowed
+optimized excess is one draw for the production unordered A B A case
+when the two A draws remain separated. A legal two-draw order passes.
+The private grouping build also checks individual calls per input header.
 
 Run `bash vendor/vrx/tests/run.sh --models` for the CPU-only
 [contiguity and view edit checks](../../docs/work-equivalence.md#contiguity-and-view-edits).

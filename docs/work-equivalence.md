@@ -84,8 +84,9 @@ frozen draw or expected selection to supply a missing observation.
 
 The original comparison below was verified 2026-12-30 on `work-model`
 following `f208eb2`. The same command now also runs the
-[reusable plan comparison](#reusable-plans), [private grouping](#early-draw-grouping)
-and [moving boundaries](#moving-interval-boundaries). Run from the
+[reusable plan comparison](#reusable-plans), [private grouping](#early-draw-grouping),
+[moving boundaries](#moving-interval-boundaries) and
+[compiler command counts](#compiler-command-counts). Run from the
 repository root with SDL3 development files, pkg-config and a GNU C11 compiler.
 
 ```sh
@@ -306,6 +307,74 @@ production streams (57 above minimum) and 342 private streams (48
 above minimum), with 88 expected rejections each and 186 / 222 detected
 faults. Each build rejects six extra attempts to remove the moving cut.
 Earlier rows and production ordering are unchanged.
+
+## Compiler command counts
+
+Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root.
+Both builds use the SDL test device at capacity two. The [runner](../vendor/vrx/tests/equivalence/main.c)
+checks each result in three stages.
+
+1. **Correctness.** Compare the [decoded T2 and tables](../vendor/vrx/tests/equivalence/decode.c)
+   with all feasible orders and partitions of the original inputs. Keep
+   the [read sources, IDs, effects and exports](#observation-boundary).
+   Both [moving boundaries](#moving-interval-boundaries) now also run
+   on fresh graphs and reused plans. A clear followed by a stored color
+   load gives two logical groups in one physical pass. The marker
+   preserves bindings and requires a draw cut.
+2. **Efficiency.** Derive [bounds](../vendor/vrx/tests/equivalence/counts.c)
+   from the matching reference order and device profile. Optimized draws
+   plus scheduled copies must reach the global minimum. Only production
+   [unordered A B A](#batch-counts) may exceed it by one, and only when
+   that order itself requires three calls. Reference mode issues individual
+   calls per input packet subject to capacity. The [fixtures](../vendor/vrx/tests/equivalence/compiler.c)
+   identify shared private headers independently of the producer.
+3. **Accounting.** Compare decoded counts with [compiler statistics](../vendor/vrx/README.md#measurements).
+   Count a combined draw once if it spans a T1 packet boundary. Count
+   each generated table as a request even when uploads merge. Include
+   scheduled copies in total bytes and regions while keeping them separate
+   from producer and table bytes. The [copy fixtures](../vendor/vrx/tests/equivalence/graph.c)
+   have no pair with adjacent ranges at both ends.
+
+The runner prints binds as pipeline / material / buffer. Each physical
+pass or pipeline change requires a material, vertex, index and two storage
+bindings. Only the vertex binding varies with the mesh. These materials
+have no samplers. Each draw needs a base push and one 16-byte record per
+instance. Encoded byte bounds use the sizes of the required T2 commands.
+
+| Strict five-input case | Optimized / reference draws | Binds in either mode | Passes | Optimized / reference upload regions | Bytes |
+|---|---:|---:|---:|---:|---:|
+| Materials 7 7 7 9 7 on pipeline 0 | 4 / 5 | 1 / 3 / 4 | 1 | 1 / 7 | 512 + 80 |
+| Material 7 on pipelines 0 0 0 1 0 | 4 / 5 | 3 / 3 / 12 | 1 | 1 / 7 | 512 + 80 |
+
+The first three inputs share state and need two calls at capacity two. The next
+two transitions each require another call. Two adjacent 256-byte
+reservations and five records occupy one contiguous transfer in optimized
+mode. Reference uploads each reservation and each of five tables separately.
+
+**Verified 2026-12-31** on `work-model` starting at `1c7a9af`. Within
+each path and mode, counts agreed across contiguous, interleaved and
+shuffled recording.
+Strict A B A took three draws in both builds. The private producer reached
+two on unordered A B A. All unmodified compiler counters checked here agreed.
+
+| Build | Legal streams | Optimized above minimum | Reference above minimum | Expected rejections | Correctness faults detected | Count faults detected |
+|---|---:|---:|---:|---:|---:|---:|
+| Production | 312 | 9 unordered A B A | 72 | 88 | 216 | 99 |
+| Private grouping | 402 | 0 | 72 | 88 | 252 | 99 |
+
+Both builds accepted [alternate orders and cuts](../vendor/vrx/tests/equivalence/faults.c),
+including 2+1 and 1+2 for the first three inputs. In each build, nine extra draw
+splits, 36 duplicate material binds and 18 split uploads preserved legal
+observations and matched the adjusted counters. Only their command bounds
+failed. Another 36 changes to the material counter alone failed accounting.
+Merging three instances exceeded capacity in 18 cases. Removing a moving
+cut failed correctness even with matching exit values.
+
+Two headless runs produced byte-identical output with GCC 15.3 and SDL
+3.5 on x86-64 Linux. Both builds matched under address, undefined behavior
+and leak sanitizers. Leak inspection required running the instrumented
+binaries outside the sandbox. These tests stop at T2. They establish no
+native call counts, GPU results or timing claims.
 
 ## Contiguity and view edits
 

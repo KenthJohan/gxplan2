@@ -10,14 +10,16 @@
 
 ## Where to start
 
-**Next — [13.1 Compiler command counts](#compiler-command-counts).**
-The [bounded comparison](docs/benchmarks/generated-costs.md) stopped after
-the prescribed pairs. Keep grouped indirect draws. Four RTX comparisons
-remain open and do not block deterministic tests.
+**Next — [13.2 Vulkan command recording](#vulkan-command-recording).**
+[Compiler command counts](TODO-DONE.md#131-compiler-command-counts) are
+verified through T2. Check native calls for those draws and copies and
+for a separate indexed indirect run. Keep grouped indirect
+draws while the [four RTX comparisons](docs/benchmarks/generated-costs.md#open-comparisons)
+remain open.
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Deterministic command tests](#deterministic-command-tests) | Protect compiler and native Vulkan optimizations without FPS thresholds. Start with compiler counts. |
+| 1 | [Deterministic command tests](#deterministic-command-tests) | Use the verified compiler fixtures to check native Vulkan recording without FPS thresholds. |
 | 2 | [Renderer performance priorities](#renderer-performance-priorities) | Isolate [compact recording](#compact-recording), then improve [draw validation and packet traversal](#draw-validation-and-packet-traversal). |
 | Deferred | [GPU-generated commands](#gpu-generated-commands) | No repeatable gain at equal work. Revisit only with a specific change to resolve the open cases. |
 | Suspended | [GPU-bound frame scheduling](#gpu-bound-frame-scheduling) | Revisit with a workload where sharing could change which requests fit. |
@@ -226,7 +228,6 @@ The 10.2 controls reproduced byte for byte. No cost or adoption result.
     [prescribed pairs](docs/data/vrx-10/costs/cases.csv) are exhausted.
     Keep grouped execution. If a decision depends on those cases, client
     isolation could test the observed generation and fence variation.
-    Proceed to [13.1](#compiler-command-counts).
 
 **Done when** matched repeats establish the incremental benefit or cost over the best supported grouped control
 by state distribution. Adopt only repeatable completed-frame gains that preserve behavior and justify
@@ -270,34 +271,25 @@ may satisfy the same bounds. Keep timing and benchmark code out of the tests.
 
 <a name="compiler-command-counts"></a>
 
-- [ ] **Compiler command counts.** Extend the GPU-free [equivalence comparison](vendor/vrx/tests/equivalence/)
-  across explicit frames, fresh graphs and reused plans. Derive legal orders,
-  cuts and batch minima from the original inputs and capabilities. Decode the
-  actual T2 and tables under shuffled recording. Preserve read sources, IDs,
-  effects, splits, overwrites and [moving boundaries](docs/work-equivalence.md#moving-interval-boundaries).
-  Check optimized counts separately from the reference mode's individual calls.
-  - At capacity two, [strict A B A](docs/work-equivalence.md#batch-counts) requires
-    three draws. Unordered permits two. Report the known extra draw separately
-    and fail any new excess on cases already at their minimum. Accept a legal
-    improvement. Inject a legal extra split and require only the count check
-    to fail. An illegal merge must still fail correctness.
-  - Include a repeated-material case at fixed order and capacity. Derive
-    bounds on draws, bindings, passes, upload regions and bytes from the
-    fixture. Check decoded commands against them and reconcile the compiler
-    counters. Report the case, mode, expected bound and observed excess.
+**Verified — [13.1 Compiler command counts](TODO-DONE.md#131-compiler-command-counts).**
+The [GPU-free comparison](docs/work-equivalence.md#compiler-command-counts)
+checks legal observations, T2 bounds and compiler counters separately.
 
 <a name="vulkan-command-recording"></a>
 
-- [ ] **Vulkan command recording.** Feed validated cases from the compiler
-  checks through [native replay](vendor/vrx/src/backend/vulkan/replay.c) with
+- [ ] **Vulkan command recording.** Feed validated direct draws and copies
+  from [13.1](docs/work-equivalence.md#compiler-command-counts)
+  through [native replay](vendor/vrx/src/backend/vulkan/replay.c) with
   test doubles recording the actual Vulkan calls. Use stable resource names
   and relative offsets. Derive expectations from the fixture and enabled
   features independently of replay. Check pass boundaries, effective bindings,
   draw arguments, copy ranges and required synchronization before reads and
   overwrites. Detect a redundant bind, a wrong offset and a missing dependency.
-  - For a [compatible run](vendor/vrx/README.md#compatible-indexed-runs) of
-    capacity three, require three individual calls, one fixed call or one
-    counted call according to the selected mode. Verify the count address,
+  - Add a separate validated [compatible indexed run](vendor/vrx/README.md#compatible-indexed-runs)
+    with three command slots. See the [visibility plan](vendor/vrx/tests/support/visibility.h)
+    for the prefix declaration. All three modes emit one T2 run. Require
+    three individual Vulkan calls, one fixed call or one counted call
+    according to the selected mode. Verify argument offsets, count address,
     capacity and stride. Keep device-written counts and pixels in the
     [untimed execution tests](vendor/vrx/tests/support/visibility_images.h).
 
@@ -730,7 +722,7 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 13 | [Deterministic command tests](#deterministic-command-tests) |
-| 13.1 | [Compiler command counts](#compiler-command-counts) |
+| 13.1 | [Compiler command counts](TODO-DONE.md#131-compiler-command-counts) |
 | 13.2 | [Vulkan command recording](#vulkan-command-recording) |
 | 12 | [Work compiler](TODO-DONE.md#12-work-compiler) |
 | 12.1 | [Work model](TODO-DONE.md#121-work-model) |

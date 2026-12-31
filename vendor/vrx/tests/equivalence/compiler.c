@@ -8,11 +8,13 @@
 typedef struct {
 	unsigned sequence, slot, count, mesh, pipeline, material, depth, flags;
 	bool     indivisible;
+	unsigned header; /* Private fixtures only. Zero starts a packet named by sequence. */
 } Draw;
 
 typedef enum {
 	UI,
-	RELAXED,
+	UNORDERED_ABA,
+	MATERIALS,
 	TIES,
 	OWNERS,
 	SPLIT,
@@ -47,6 +49,23 @@ static const Draw meshes[] = {
 {.sequence = 2, .slot = 1, .count = 1, .mesh = 1},
 {.sequence = 3, .slot = 4, .count = 1}};
 
+/* Three A inputs cross capacity, then a state change and a return to A.
+ * Alternating owners keep the first three private headers distinct too. */
+static const Draw materials[] = {
+{.sequence = 1, .slot = 0, .count = 1, .material = 7},
+{.sequence = 2, .slot = 4, .count = 1, .material = 7},
+{.sequence = 3, .slot = 1, .count = 1, .material = 7},
+{.sequence = 4, .slot = 2, .count = 1, .material = 9},
+{.sequence = 5, .slot = 3, .count = 1, .material = 7}};
+
+/* Same material throughout. Crossing pipelines invalidates every binding. */
+static const Draw pipelines[] = {
+{.sequence = 1, .slot = 0, .count = 1, .material = 7},
+{.sequence = 2, .slot = 4, .count = 1, .material = 7},
+{.sequence = 3, .slot = 1, .count = 1, .material = 7},
+{.sequence = 4, .slot = 2, .count = 1, .material = 7, .pipeline = 1},
+{.sequence = 5, .slot = 3, .count = 1, .material = 7}};
+
 /* Same depths and materials as shuffled() in ../compiler.c. */
 static const Draw depths[] = {
 {.sequence = 1, .slot = 0, .count = 1, .pipeline = 1, .material = 7, .depth = 42},
@@ -64,14 +83,17 @@ static const Draw readers[] = {
 
 static const Case cases[] = {
 #ifdef VRX_TEST_GROUPING
-{"repeat-merge", VRX_PHASE_STRICT, 2, REPEATED, 4, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .count = 1}, {.sequence = 3, .count = 1}, {.sequence = 4, .count = 1}}},
-{"member-split", VRX_PHASE_STRICT, 2, MEMBER_SPLIT, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 3}}},
-{"gaps", VRX_PHASE_STRICT, 1, GAPS, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 3, .count = 1}}},
+/* Declare shared headers independently of the experimental producer. */
+{"repeat-merge", VRX_PHASE_STRICT, 2, REPEATED, 4, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .count = 1, .header = 1}, {.sequence = 3, .count = 1, .header = 1}, {.sequence = 4, .count = 1, .header = 1}}},
+{"member-split", VRX_PHASE_STRICT, 2, MEMBER_SPLIT, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 3, .header = 1}}},
+{"gaps", VRX_PHASE_STRICT, 1, GAPS, 2, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 3, .count = 1, .header = 1}}},
 {"opaque-aba", VRX_PHASE_OPAQUE, 3, UI, 3, meshes},
-{"same-owner-aba", VRX_PHASE_UNORDERED, 2, RELAXED, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .mesh = 1, .count = 1}, {.sequence = 3, .slot = 2, .count = 1}}},
+{"same-owner-aba", VRX_PHASE_UNORDERED, 2, UNORDERED_ABA, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .mesh = 1, .count = 1}, {.sequence = 3, .slot = 2, .count = 1, .header = 1}}},
 #endif
 {"strict-ui", VRX_PHASE_STRICT, 3, UI, 3, meshes},
-{"unordered", VRX_PHASE_UNORDERED, 2, RELAXED, 3, meshes},
+{"unordered", VRX_PHASE_UNORDERED, 2, UNORDERED_ABA, 3, meshes},
+{"materials", VRX_PHASE_STRICT, 4, MATERIALS, 5, materials},
+{"pipelines", VRX_PHASE_STRICT, 4, MATERIALS, 5, pipelines},
 {"front-ties", VRX_PHASE_FRONT_TO_BACK, 3, TIES, 4, depths},
 {"alpha-ties", VRX_PHASE_BACK_TO_FRONT, 4, TIES, 4, depths},
 {"opaque", VRX_PHASE_OPAQUE, 3, TIES, 4, depths},
@@ -79,8 +101,8 @@ static const Case cases[] = {
 {"split", VRX_PHASE_STRICT, 2, SPLIT, 2, (const Draw[]){{.sequence = 1, .slot = 4, .count = 1}, {.sequence = 2, .slot = 1, .count = 3}}},
 {"indivisible", VRX_PHASE_STRICT, 1, FIXED, 1, (const Draw[]){{.sequence = 1, .slot = 1, .count = 2, .indivisible = true}}},
 {"boundary", VRX_PHASE_STRICT, 2, BOUNDARY, 2, boundary},
-/* Explicit intervals. The marked second draw moves behind the third.
- * The first two emitted inputs cannot join. The last two can in depth order. */
+/* The marked second draw can move behind the third. The first pair
+ * cannot join. The last two can in depth order, even after a group marker. */
 {"moving-cut", VRX_PHASE_UNORDERED, 3, MOVING_CUT, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 1, .material = 1, .flags = VRX_BOUNDARY_BEFORE}, {.sequence = 3, .slot = 2, .count = 1}}},
 {"inner-join", VRX_PHASE_FRONT_TO_BACK, 2, INNER_JOIN, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 1, .depth = 2, .flags = VRX_BOUNDARY_BEFORE}, {.sequence = 3, .slot = 2, .count = 1, .depth = 1}}},
 {"effects", VRX_PHASE_UNORDERED, 2, EFFECTS, 2, (const Draw[]){{.sequence = 2, .slot = 0, .count = 1, .pipeline = EFFECT_PIPELINE, .flags = VRX_SIDE_EFFECT}, {.sequence = 3, .slot = 4, .count = 1, .pipeline = EFFECT_PIPELINE, .flags = VRX_SIDE_EFFECT}}},
@@ -92,7 +114,7 @@ static const Case cases[] = {
 {"inner-bound", VRX_PHASE_STRICT, 2, INTERIOR, 2, boundary},
 {"mixed-effect", VRX_PHASE_STRICT, 2, MIXED_EFFECT, 2, (const Draw[]){{.sequence = 1, .slot = 1, .count = 1}, {.sequence = 2, .slot = 1, .count = 1, .pipeline = EFFECT_PIPELINE, .flags = VRX_SIDE_EFFECT}}}};
 
-static const unsigned values[2][REF_CELLS] = {{7, 9, 11, 13}, {7, 9, 17, 19}};
+static const unsigned values[RESERVATIONS][REF_CELLS] = {{7, 9, 11, 13}, {7, 9, 17, 19}};
 
 static bool replacement(const Case *c)
 {
@@ -104,11 +126,34 @@ static unsigned copy_source(const Case *c)
 	return c->scenario == OVERWRITE ? 2 : PATCH_CELL;
 }
 
+static bool intervals(const Case *c)
+{
+	return c->scenario == BOUNDARY || c->scenario == MOVING_CUT || c->scenario == INNER_JOIN;
+}
+
 static unsigned group(const Case *c, Path path, Draw d)
 {
 	if (path == EXPLICIT)
 		return 0;
-	return replacement(c) || c->scenario == EFFECTS || c->scenario == BOUNDARY ? d.sequence : 10;
+	if (intervals(c)) {
+		unsigned id = 1;
+		for (unsigned i = 0; i < c->n; ++i)
+			if ((c->draw[i].flags & VRX_BOUNDARY_BEFORE) && c->draw[i].sequence <= d.sequence)
+				id = c->draw[i].sequence;
+		return id;
+	}
+	return replacement(c) || c->scenario == EFFECTS ? d.sequence : 10;
+}
+
+static unsigned render_ids(const Case *c, vrx_work_id_t ids[REF_OPS])
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < c->n; ++i) {
+		unsigned id = group(c, GRAPH, c->draw[i]);
+		if (!n || id != ids[n - 1])
+			ids[n++] = id;
+	}
+	return n;
 }
 
 static int selected(const Case *c, Draw d)
@@ -190,11 +235,11 @@ static void interval_cuts(const Case *c, RefAnswers *answers)
 
 static void enumerate(const Case *c, Path path, RefAnswers *answers)
 {
-	Invocation  inv            = {.profile = {.capacity = 2, .carry = true, .binding_supported = true}};
+	Invocation  inv            = {.profile = {.capacity = DRAW_CAPACITY, .carry = true, .binding_supported = true}};
 	RefProgram *p              = &inv.program;
 	p->version[p->nversions++] = (RefVersion){VERTICES, 2, 0, true, {1, 2}};
 	p->version[p->nversions++] = (RefVersion){INDICES, 1, 0, true, {3}};
-	for (int i = 0; i < 2; ++i) {
+	for (int i = 0; i < RESERVATIONS; ++i) {
 		RefVersion *v = &p->version[p->nversions++];
 		*v            = (RefVersion){.name = FIRST + i, .extent = REF_CELLS, .imported = true};
 		memcpy(v->entry, values[i], sizeof(v->entry));
@@ -212,7 +257,7 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 		RefOperation *op     = &p->op[p->nops++];
 		/* Pack the bounded work ID and preservation bit together.
 		 * Only the second boundary group loads its predecessor. */
-		bool preserve            = path != EXPLICIT && c->scenario == BOUNDARY && i > 0;
+		bool preserve            = path != EXPLICIT && intervals(c) && group(c, path, d) != 1;
 		op->step                 = (RefStep){.name = d.sequence, .function = REF_MAXIMUM, .nrecords = d.count, .parameter = {d.pipeline, d.material, 3, 2 * group(c, path, d) + preserve}};
 		op->event[op->nevents++] = (RefEffect){DRAW_EVENT, true};
 		if (effect)
@@ -257,19 +302,19 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 
 static void graph_groups(const Case *c, vrx_frame_t *frame, Layout layout)
 {
-	vrx_encoder_t e        = vrx_frame_encoder(frame, 0);
-	bool          multiple = group(c, GRAPH, c->draw[0]) != 10;
-	unsigned      n        = multiple ? c->n : 1;
+	vrx_encoder_t e = vrx_frame_encoder(frame, 0);
+	vrx_work_id_t ids[REF_OPS];
+	unsigned      n = render_ids(c, ids);
 	for (unsigned i = n; i-- > 0;) {
-		unsigned           id = group(c, GRAPH, c->draw[i]);
+		unsigned           id = ids[i];
 		vrx_graph_render_t g  = {.id = id, .order = c->order, .color.output = 20 + id, .observable = replacement(c) || c->scenario == EFFECTS || c->scenario == MIXED_EFFECT};
-		if (i && c->scenario == BOUNDARY) {
+		if (i && intervals(c)) {
 			g.color.load  = VRX_LOAD;
-			g.color.input = 20 + c->draw[i - 1].sequence;
+			g.color.input = 20 + ids[i - 1];
 		}
 		CHECK(vrx_graph_render(worker(frame, layout, i, n), &g));
 		if (i)
-			CHECK(vrx_graph_edge(e, c->draw[i - 1].sequence, id));
+			CHECK(vrx_graph_edge(e, ids[i - 1], id));
 		if (!g.observable && i == n - 1)
 			CHECK(vrx_graph_root(e, VRX_ROOT_PRESENT, g.color.output));
 	}
@@ -314,7 +359,7 @@ static vrx_execution_plan_t *draw_plan(const Case *c)
 			ids[n]                = id;
 			versions[buffers + n] = plan_image(20 + id, 20, VRX_PRODUCED);
 			color[n]              = (vrx_attachment_t){.view = versions[buffers + n].extent.texture, .output = 20 + id};
-			if (n && c->scenario == BOUNDARY) {
+			if (n && intervals(c)) {
 				color[n].load  = VRX_LOAD;
 				color[n].input = color[n - 1].output;
 			}
@@ -365,8 +410,8 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 			graph_groups(c, frame, layout);
 		CHECK(vrx_graph_mesh(e, (vrx_mesh_t){VERTICES, INDICES}, &mesh));
 	}
-	vrx_gring_slice_t arrays[2];
-	for (unsigned i = 0; i < 2; ++i) {
+	vrx_gring_slice_t arrays[RESERVATIONS];
+	for (unsigned i = 0; i < RESERVATIONS; ++i) {
 		vrx_allocation_t alloc = {VRX_ALLOC_INSTANCE, REF_CELLS, {1, STRIDE, STRIDE}};
 		unsigned        *data;
 		if (graph)
@@ -417,12 +462,25 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	describe(c->name, path, layout, mode);
 	vrx_backend_t b;
 	test_backend_init(&b, ARENA);
-	b.max_instances_per_draw = 2;
+	b.max_instances_per_draw = DRAW_CAPACITY;
 	vrx_frame_t frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, REF_OPS, 1024}));
 	CHECK(vrx_backend_begin(&b));
-	Device           device   = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
-	            b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
+	Device  device  = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
+	  b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
+	Profile profile = {.mode = mode, .copy_size = STRIDE};
+#ifndef VRX_TEST_GROUPING
+	profile.unordered_aba = c->scenario == UNORDERED_ABA;
+#endif
+	for (unsigned i = 0; i < c->n; ++i) {
+		Draw d = c->draw[i];
+		CHECK(d.sequence && d.sequence <= REF_OPS && d.header <= REF_OPS);
+		profile.packet[d.sequence] = d.header ? d.header : d.sequence;
+	}
+	if (path != EXPLICIT) {
+		vrx_work_id_t ids[REF_OPS];
+		profile.declared_groups = render_ids(c, ids) + replacement(c);
+	}
 	bool             recorded = record(c, path, layout, &b, &frame, device, plan);
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = recorded && vrx_frame_compile(&frame, &list, mode);
@@ -436,14 +494,14 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 			CHECK(answers->verdict == REF_UNSAFE && strstr(vrx_logical_error(), "cycle"));
 		if (c->scenario == INTERIOR || c->scenario == MIXED_EFFECT)
 			CHECK(answers->verdict == REF_OK && strstr(vrx_logical_error(), c->scenario == INTERIOR ? "boundary inside" : "side effect"));
-		report(answers, NULL);
+		report_rejection(answers);
 	} else {
 		CHECK(compiled && answers->verdict == REF_OK);
 #ifdef VRX_TEST_GROUPING
 		if (c->scenario == GAPS)
 			reject_member(&frame, layout, path, mode, &list);
 #endif
-		for (unsigned i = 0; i < 2; ++i) {
+		for (unsigned i = 0; i < RESERVATIONS; ++i) {
 			vrx_version_t v;
 			CHECK(vrx_upload_version(&list, i, FIRST + i, &v));
 			CHECK(v.extent.buffer.buffer.id == device.storage.id && v.extent.buffer.byte_offset == i * STRIDE * REF_CELLS);
@@ -461,44 +519,55 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		}
 		Expansion actual;
 		decode(&list, device, &actual);
-		report(answers, &actual);
+		report(answers, &profile, &actual, &list);
 #ifdef VRX_TEST_GROUPING
-		compact_check(c, path, mode, &b, &list, &actual, &frame);
+		compact_check(c, path, &b, &list, &frame);
 #endif
+		DrawResult result = {&list, device, answers, &profile, &actual};
 		switch (c->scenario) {
 		case UI:
-			exercise(CHANGE_MESH, &list, device, answers, &actual);
+			exercise(&result, CHANGE_MESH);
 			break;
+		case MATERIALS: {
+			exercise(&result, REBIND_MATERIAL);
+			vrx_compile_stats_t wrong = list.stats;
+			++wrong.material_changes;
+			count_fault(check_counters(&profile, &actual, &wrong), "material_changes");
+			if (mode == VRX_COMPILE_OPTIMIZED) {
+				exercise(&result, RECUT);
+				exercise(&result, MERGE_OVER_LIMIT);
+				exercise(&result, SPLIT_UPLOAD);
+			}
+			break;
+		}
 		case OWNERS:
-			exercise(CHANGE_SEQUENCE, &list, device, answers, &actual);
-			exercise(CHANGE_OWNER, &list, device, answers, &actual);
-			exercise(SWAP_INDEPENDENT, &list, device, answers, &actual);
+			if (mode == VRX_COMPILE_OPTIMIZED)
+				exercise(&result, SPLIT_LEGAL);
+			exercise(&result, CHANGE_SEQUENCE);
+			exercise(&result, CHANGE_OWNER);
+			exercise(&result, SWAP_INDEPENDENT);
 			break;
 		case EFFECTS:
-			exercise(REVERSE_EFFECTS, &list, device, answers, &actual);
+			exercise(&result, REVERSE_EFFECTS);
 			if (path != EXPLICIT)
-				exercise(CHANGE_LOAD, &list, device, answers, &actual);
+				exercise(&result, CHANGE_LOAD);
 			break;
 		case EQUAL_WRITE:
-			exercise(EARLY_COPY, &list, device, answers, &actual);
+			exercise(&result, EARLY_COPY);
 			break;
 		case MEMBER_SPLIT:
 		case SPLIT:
-			exercise(RESET_LOCAL, &list, device, answers, &actual);
+			exercise(&result, RESET_LOCAL);
 			break;
 		case FIXED:
-			exercise(SPLIT_FIXED, &list, device, answers, &actual);
+			exercise(&result, SPLIT_FIXED);
 			break;
 		case BOUNDARY:
-			exercise(CHANGE_BASE, &list, device, answers, &actual);
-			exercise(path != EXPLICIT ? CHANGE_GROUP : REMOVE_BREAK, &list, device, answers, &actual);
+			exercise(&result, CHANGE_BASE);
+			exercise(&result, path != EXPLICIT ? CHANGE_GROUP : REMOVE_BREAK);
 			break;
 		case MOVING_CUT:
-			CHECK(actual.trace.run[1].step.name == 3);
-			exercise(REMOVE_BREAK, &list, device, answers, &actual);
-			break;
-		case INNER_JOIN:
-			CHECK(actual.cuts == (mode == VRX_COMPILE_OPTIMIZED ? 1u : 3u));
+			exercise(&result, REMOVE_BREAK);
 			break;
 		default:
 			break;
@@ -516,8 +585,6 @@ void test_compiler(void)
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
 		const Case *c = &cases[i];
 		for (int path = EXPLICIT; path <= PLAN; ++path) {
-			if (path != EXPLICIT && (c->scenario == MOVING_CUT || c->scenario == INNER_JOIN))
-				continue;
 			if (path == EXPLICIT && (replacement(c) || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT))
 				continue;
 			describe(c->name, path, CONTIGUOUS, VRX_COMPILE_OPTIMIZED);
@@ -527,7 +594,7 @@ void test_compiler(void)
 			vrx_execution_plan_t *plan = path == PLAN ? draw_plan(c) : NULL;
 			if (path == PLAN && c->scenario == EARLY) {
 				CHECK(!plan && strstr(vrx_logical_error(), "cycle"));
-				report(&answers, NULL);
+				report_rejection(&answers);
 				continue;
 			}
 			CHECK(path != PLAN || plan);

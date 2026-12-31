@@ -184,21 +184,12 @@ static void inspect(const vrx_graph_t *graph, const vrx_logical_desc_t *joined, 
 	CHECK(ref_check(answers, &a.trace, a.cuts) == REF_OK);
 	/* VRX reports inclusive whole steps. The oracle separates the
 	 * read and write instants, including entry zero and terminal exit. */
-	for (int i = 0; i < answers->logical; ++i) {
-		const RefOrder *o = &answers->order[i];
-		int             j = 0;
-		while (j < a.trace.nsteps && o->trace.run[j].step.name == a.trace.run[j].step.name)
-			++j;
-		if (j != a.trace.nsteps)
-			continue;
-		for (int v = SEED; v <= UNUSED; ++v)
-			for (int c = 0; c < (v == SEED ? 2 : 1); ++c) {
-				RefLifetime life = o->life[v][c];
-				check_bytes(graph, v, 4 * c, 4, life.begin / 2, (life.end + 1) / 2);
-			}
-		return;
-	}
-	CHECK(false);
+	const RefOrder *order = matching_order(answers, &a.trace);
+	for (int v = SEED; v <= UNUSED; ++v)
+		for (int c = 0; c < (v == SEED ? 2 : 1); ++c) {
+			RefLifetime life = order->life[v][c];
+			check_bytes(graph, v, 4 * c, 4, life.begin / 2, (life.end + 1) / 2);
+		}
 }
 
 static void replay(Expansion *a, const vrx_t2cmd_list_t *list, vrx_root_set_t roots, Buffers b)
@@ -208,9 +199,12 @@ static void replay(Expansion *a, const vrx_t2cmd_list_t *list, vrx_root_set_t ro
 	for (size_t at = 0; at < list->head;) {
 		uint32_t       op;
 		const uint8_t *data = list->buffer + at;
-		at += command_size(list, at, &op);
+		size_t         n    = command_size(list, at, &op);
+		at += n;
+		a->counts.command_bytes += n;
 		if (op == VRX_T2OP_BEGIN_COPY_PASS) {
 			CHECK(!copying);
+			++a->counts.copy_passes;
 			copying = true;
 		} else if (op == VRX_T2OP_END_COPY_PASS) {
 			CHECK(copying);
@@ -220,6 +214,8 @@ static void replay(Expansion *a, const vrx_t2cmd_list_t *list, vrx_root_set_t ro
 			vrx_t2cmd_copy_buffer_t cmd;
 			memcpy(&cmd, data, sizeof(cmd));
 			cut(a);
+			++a->counts.copies;
+			a->counts.copy_bytes += cmd.destination.byte_size;
 			execute(a, &memory, b, (vrx_buffer_slice_t){cmd.source, cmd.source_offset, cmd.destination.byte_size},
 			cmd.destination, NULL);
 		}
@@ -276,6 +272,7 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 		v == SEED ? VRX_IMPORTED_INITIALIZED : VRX_PRODUCED));
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = vrx_frame_compile(&frame, &list, mode);
+	Profile          profile  = {.mode = mode, .declared_groups = sizeof(copies) / sizeof(*copies), .copy_size = copies[0].read.size};
 	CHECK(compiled == !w->reject);
 	if (!compiled)
 		CHECK(!list.head && strstr(vrx_logical_error(), w->reject));
@@ -285,19 +282,19 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 		 * T2 and use the selected root set only to name exit observations. */
 		Expansion actual = {0};
 		replay(&actual, &list, vrx_plan_definition(plan)->choices[frame.recording->plan.choice], buffers);
-		report(answers, &actual);
+		report(answers, &profile, &actual, &list);
 	} else {
 		vrx_logical_t *logical = vrx_expand_recording(frame.recording->joined);
 		CHECK(logical);
 		vrx_graph_t *graph = vrx_graph_build(logical);
 		if (w->reject) {
 			CHECK(!graph && strstr(vrx_logical_error(), w->reject));
-			report(answers, NULL);
+			report_rejection(answers);
 		} else {
 			CHECK(graph);
 			Expansion actual = {0};
 			replay(&actual, &list, (vrx_root_set_t){logical->desc->roots, logical->desc->root_count}, buffers);
-			report(answers, &actual);
+			report(answers, &profile, &actual, &list);
 			inspect(graph, logical->desc, buffers, answers, actual.cuts);
 			if (graph->live_count)
 				wrong_version(graph, logical->desc, buffers, answers, actual.cuts);
@@ -355,7 +352,7 @@ void test_graph(void)
 		vrx_execution_plan_t *plan = writer_plan(cases + i);
 		if (cases[i].reject) {
 			CHECK(!plan && strstr(vrx_logical_error(), cases[i].reject));
-			report(&answers, NULL);
+			report_rejection(&answers);
 			continue;
 		}
 		CHECK(plan);

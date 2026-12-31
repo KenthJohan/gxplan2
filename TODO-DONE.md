@@ -4,6 +4,32 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 13.1 Compiler command counts
+
+Verified 2026-12-31 on `work-model` starting at `1c7a9af`.
+[Results and limits](docs/work-equivalence.md#compiler-command-counts) ·
+[Command bounds and counters](vendor/vrx/tests/equivalence/counts.c) ·
+[Fault controls](vendor/vrx/tests/equivalence/faults.c) ·
+[Open parent](TODO.md#deterministic-command-tests)
+
+Required independent legal orders, cuts and minima from the inputs and
+device profile. Decode shuffled explicit frames, fresh graphs and reused
+plans. Preserve sources, IDs, effects, splits, overwrites and moving cuts.
+Check reference calls separately. Bound draws, bindings, passes, upload
+regions and bytes for repeated materials, reconcile counters and report
+the case, mode, bound and excess. Reject illegal merges and new optimized
+excess while accepting equivalent partitions and legal improvements.
+
+Two headless `bash vendor/vrx/tests/run.sh --equivalence` runs and both
+sanitized builds matched byte for byte. Production passed 312 streams and
+detected 216 correctness faults. Private grouping passed 402 and detected
+252. Each had 88 expected rejections and 99 detected count faults, including
+nine legal draw splits that failed only the bound. At capacity two strict
+A B A required three draws. The only optimized excess occurred on nine
+production unordered A B A streams with three draws against a minimum of
+two. Private grouping reached two. No renderer changes, native replay,
+GPU execution or timings. [13.2](TODO.md#vulkan-command-recording) remains open.
+
 ## 10.4 Measure end-to-end costs
 
 **Verified cases only, 2026-12-31.** On `work-model` starting at `4225f40`

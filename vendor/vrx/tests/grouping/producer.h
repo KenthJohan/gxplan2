@@ -59,7 +59,7 @@ static bool merge_inputs(const Case *c, Layout layout, vrx_frame_t *frame, Draw 
 }
 
 static bool compact_record(const Case *c, Path path, Layout layout, vrx_frame_t *frame,
-vrx_geometry_t mesh, const vrx_gring_slice_t arrays[2])
+vrx_geometry_t mesh, const vrx_gring_slice_t arrays[RESERVATIONS])
 {
 	Draw source[REF_OPS], ordered[REF_OPS];
 	if (!merge_inputs(c, layout, frame, source))
@@ -128,15 +128,11 @@ vrx_geometry_t mesh, const vrx_gring_slice_t arrays[2])
 	return true;
 }
 
-static void compact_check(const Case *c, Path path, vrx_compile_mode_t mode, vrx_backend_t *b, vrx_t2cmd_list_t *list, const Expansion *actual, const vrx_frame_t *frame)
+static void compact_check(const Case *c, Path path, vrx_backend_t *b, vrx_t2cmd_list_t *list, const vrx_frame_t *frame)
 {
 	CHECK(b->ring.uploads->selection_count == c->n);
 	vrx_validated_frame_t checked;
 	CHECK(!vrx_validate_commands(b, list, &checked));
-	if (c->scenario == RELAXED && mode == VRX_COMPILE_OPTIMIZED)
-		CHECK(actual->batches == 2 && actual->trace.run[1].step.name == 3);
-	if (c->scenario == UI)
-		CHECK(actual->batches == 3);
 	if (c->scenario == REPEATED || c->scenario == MEMBER_SPLIT || c->scenario == GAPS)
 		CHECK(list->stats.input_draws == 1 && list->stats.t1_bytes == 80 + early_bytes(c->n));
 	if (c->scenario == MEMBER_SPLIT || c->scenario == OWNERS) {

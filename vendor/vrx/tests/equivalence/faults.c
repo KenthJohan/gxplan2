@@ -51,7 +51,14 @@ static uint8_t *record(const vrx_t2cmd_list_t *list, unsigned index)
 	return NULL;
 }
 
-static void split_fixed(vrx_t2cmd_list_t *list, uint8_t *bytes)
+static void insert(vrx_t2cmd_list_t *list, uint8_t *bytes, size_t at, size_t extra)
+{
+	CHECK(at <= list->head && list->head + extra <= ARENA);
+	memmove(bytes + at + extra, bytes + at, list->head - at);
+	list->head += extra;
+}
+
+static void split_draw(vrx_t2cmd_list_t *list, uint8_t *bytes)
 {
 	vrx_t2cmd_instance_index_offset_t push;
 	vrx_t2cmd_draw_t                  draw;
@@ -63,21 +70,49 @@ static void split_fixed(vrx_t2cmd_list_t *list, uint8_t *bytes)
 	memcpy(bytes + at, &draw, sizeof(draw));
 	at += sizeof(draw);
 	++push.index;
-	size_t extra = sizeof(push) + sizeof(draw);
-	CHECK(list->head + extra <= ARENA);
-	memmove(bytes + at + extra, bytes + at, list->head - at);
+	insert(list, bytes, at, sizeof(push) + sizeof(draw));
 	memcpy(bytes + at, &push, sizeof(push));
 	memcpy(bytes + at + sizeof(push), &draw, sizeof(draw));
-	list->head += extra;
 }
 
-static void remove_break(vrx_t2cmd_list_t *list, uint8_t *bytes)
+/* Undo coalescing at the first whole producer reservation. */
+static void split_upload(vrx_t2cmd_list_t *list, uint8_t *bytes)
+{
+	size_t                    at = find(list, VRX_T2OP_UPLOAD_BUFFER, 0);
+	vrx_t2cmd_upload_buffer_t cmd;
+	memcpy(&cmd, bytes + at, sizeof(cmd));
+	unsigned n = REF_CELLS * STRIDE;
+	CHECK(!cmd.destination.byte_offset && cmd.destination.byte_size > n);
+	vrx_t2cmd_upload_buffer_t prefix = cmd;
+	prefix.destination.byte_size     = n;
+	cmd.source_offset += n;
+	cmd.destination.byte_offset += n;
+	cmd.destination.byte_size -= n;
+	insert(list, bytes, at, sizeof(cmd));
+	memcpy(bytes + at, &prefix, sizeof(prefix));
+	memcpy(bytes + at + sizeof(prefix), &cmd, sizeof(cmd));
+}
+
+/* The first three equal inputs fit as 1+2 or 2+1. Retain the same
+ * records and effective state when moving the cut or removing it. */
+static void change_cut(vrx_t2cmd_list_t *list, uint8_t *bytes, bool recut)
 {
 	size_t           first  = find(list, VRX_T2OP_DRAW_INDEXED, 0);
 	size_t           second = find(list, VRX_T2OP_DRAW_INDEXED, 1);
-	vrx_t2cmd_draw_t draw;
+	vrx_t2cmd_draw_t draw, next;
 	memcpy(&draw, bytes + first, sizeof(draw));
-	draw.instance_count = 2;
+	memcpy(&next, bytes + second, sizeof(next));
+	if (recut) {
+		CHECK(draw.instance_count + next.instance_count == 3 && draw.instance_count != next.instance_count);
+		vrx_t2cmd_instance_index_offset_t base;
+		memcpy(&base, bytes + find(list, VRX_T2OP_PUSH_LOGICAL_ID_OFFSET, 0), sizeof(base));
+		base.index += next.instance_count;
+		memcpy(bytes + find(list, VRX_T2OP_PUSH_LOGICAL_ID_OFFSET, 1), &base, sizeof(base));
+		memcpy(bytes + first, &next, sizeof(next));
+		memcpy(bytes + second, &draw, sizeof(draw));
+		return;
+	}
+	draw.instance_count += next.instance_count;
 	memcpy(bytes + second, &draw, sizeof(draw));
 	memmove(bytes + first, bytes + second, list->head - second);
 	list->head -= second - first;
@@ -94,12 +129,16 @@ static void early_copy(vrx_t2cmd_list_t *list, uint8_t *bytes)
 	memcpy(bytes + pass, transfer, sizeof(transfer));
 }
 
-void exercise(Mutation change, const vrx_t2cmd_list_t *list, Device device,
-const RefAnswers *answers, const Expansion *original)
+void exercise(const DrawResult *result, Mutation change)
 {
-	uint8_t               bytes[ARENA], staging[ARENA];
-	vrx_t2cmd_list_t      modified = *list;
-	vrx_gring_allocator_t ring     = *list->ring;
+	const vrx_t2cmd_list_t *list     = result->list;
+	const RefAnswers       *answers  = result->answers;
+	const Profile          *profile  = result->profile;
+	const Expansion        *original = result->original;
+	const char             *excess   = NULL;
+	uint8_t                 bytes[ARENA], staging[ARENA];
+	vrx_t2cmd_list_t        modified = *list;
+	vrx_gring_allocator_t   ring     = *list->ring;
 	CHECK(list->head <= sizeof(bytes) && list->staging_size <= sizeof(staging));
 	memcpy(bytes, list->buffer, list->head);
 	memcpy(staging, ring.mapped_base, list->staging_size);
@@ -169,27 +208,68 @@ const RefAnswers *answers, const Expansion *original)
 	case EARLY_COPY:
 		early_copy(&modified, bytes);
 		break;
+	case SPLIT_LEGAL:
+		/* Replace one combined draw with two individual calls over
+		 * the same contiguous bytes. Only efficiency should fail. */
+		split_draw(&modified, bytes);
+		++modified.stats.emitted_draws;
+		--modified.stats.batches;
+		++modified.stats.uploads.tables;
+		++modified.stats.requested_copies;
+		excess = "draws";
+		break;
 	case SPLIT_FIXED:
-		split_fixed(&modified, bytes);
+		split_draw(&modified, bytes);
 		why = REF_BAD_CUT;
 		break;
+	case REBIND_MATERIAL: {
+		size_t at   = find(list, VRX_T2OP_BIND_MATERIAL, 0);
+		size_t size = sizeof(vrx_t2cmd_bind_handle_t);
+		insert(&modified, bytes, at, size);
+		memcpy(bytes + at, bytes + at + size, size);
+		++modified.stats.material_changes;
+		excess = "material_binds";
+		break;
+	}
+	case SPLIT_UPLOAD:
+		split_upload(&modified, bytes);
+		++modified.stats.emitted_copies;
+		excess = "uploads";
+		break;
+	case RECUT:
+	case MERGE_OVER_LIMIT:
 	case REMOVE_BREAK:
-		remove_break(&modified, bytes);
-		why = REF_BAD_CUT;
+		change_cut(&modified, bytes, change == RECUT);
+		why = change == MERGE_OVER_LIMIT ? REF_UNSUPPORTED : REF_BAD_CUT;
 		break;
 	}
 	Expansion observed;
-	decode(&modified, device, &observed);
+	decode(&modified, result->device, &observed);
 	const RefTrace *before = &original->trace, *after = &observed.trace;
 	CHECK(before->noutputs == 1 && after->noutputs == 1);
 	for (int c = 0; c < REF_CELLS; ++c) {
 		RefCell x = before->output[0].cell[c], y = after->output[0].cell[c];
 		CHECK(x.value == y.value && x.version == y.version && x.writer == y.writer);
 	}
-	if (change == SWAP_INDEPENDENT) {
-		CHECK(after->run[0].step.name == before->run[1].step.name);
+	if (change == SWAP_INDEPENDENT || change == RECUT || excess) {
 		RefVerdict legal = ref_check(answers, after, observed.cuts);
 		CHECK(legal == REF_OK || legal == REF_NONMINIMAL);
+		Counts     limit = bounds(matching_order(answers, after), answers->minimum, profile);
+		Difference d     = check_counts(profile, &limit, &observed);
+		CHECK(!check_counters(profile, &observed, &modified.stats).field);
+		if (!excess) {
+			if (change == SWAP_INDEPENDENT)
+				CHECK(after->run[0].step.name == before->run[1].step.name);
+			else
+				CHECK(legal == REF_OK && original->cuts != observed.cuts);
+			CHECK(!d.field);
+		} else {
+			if (change == SPLIT_LEGAL)
+				CHECK(legal == REF_NONMINIMAL && ref_check(answers, after, original->cuts) == REF_OK);
+			else
+				CHECK(original->cuts == observed.cuts);
+			count_fault(d, excess);
+		}
 		return;
 	}
 	if (change == EARLY_COPY) {
@@ -200,7 +280,15 @@ const RefAnswers *answers, const Expansion *original)
 		CHECK(after->nevents == 4 && after->event[1].effect.kind == EFFECT_EVENT);
 		CHECK(after->event[1].op == before->event[3].op && after->event[3].op == before->event[1].op);
 	}
-	if (why == REF_BAD_CUT)
+	if (change == REMOVE_BREAK) {
+		CHECK(ref_check(answers, before, observed.cuts) == REF_BAD_CUT);
+		/* A merge across a marker loses the group. In the alternate
+		 * order (1 | 2 3) it also loses the second material. */
+		if (before->run[0].step.parameter[3] != before->run[1].step.parameter[3] ||
+		    before->run[0].step.parameter[1] != before->run[1].step.parameter[1])
+			why = REF_WRONG_TRACE;
+	}
+	if (why == REF_BAD_CUT || why == REF_UNSUPPORTED)
 		CHECK(ref_check(answers, after, original->cuts) == REF_OK);
 	reject_fault(answers, &observed, why);
 }
