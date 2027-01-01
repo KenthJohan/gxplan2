@@ -57,7 +57,7 @@ Multi-interval emission still fails a one-byte-short cumulative budget.
 
 Step and slice counts start after the first safe Work order or production
 packet sort. The public Work allocation probe covers the whole compile.
-The [original controls](../../vendor/vrx/WORK.md#selection-comparison) and
+The [original controls](work-selection.md#selection-comparison) and
 [native costs](../work-equivalence.md#native-costs-and-limits) give the
 inputs and bounds. Positive requested heap bytes exclude allocator
 metadata, stack, zero-byte calls and caller inputs.
@@ -127,9 +127,10 @@ private code size and stack lines. Each main build checked 384 streams,
 the 36 draw and 45 T2 buffer-bind savings. The command checks use test
 devices and independent decoders. No device execution or FPS runs.
 
+Use `e7ac1bd` for these results with its own fixtures and runners.
 Run from the root with Bash, GNU binutils, SDL 3.5.0 and Vulkan 1.4.357
 headers for integration. Standalone C11 checks need no rendering SDK.
-Use the [sanitizer command](../../vendor/vrx/WORK.md#selection-comparison)
+Use the [sanitizer command](work-selection.md#isolation-and-reproduction)
 with leak detection outside process tracing. Work links use C11
 `-O2 -g`, headless links GNU C11 `-O2`, without LTO.
 

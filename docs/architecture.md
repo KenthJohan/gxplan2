@@ -132,7 +132,7 @@ renderer, SDL, Vulkan, GPU or ECS.
 Preparation leaves a safe order, its validated classes and its exact
 batch count. The public compiler always runs one adjacent exchange search.
 The [test driver](../vendor/vrx/tests/work/policies.c) compares that
-entry point, the original order, class grouping and [selection without hints](../vendor/vrx/WORK.md#selection-without-hints).
+entry point, the original order, class grouping and [selection without hints](benchmarks/work-selection.md#selection-without-hints).
 It shares preparation, scoring, exchange and publication with the library.
 The [Work region proof](../vendor/vrx/tests/work/regions.h) marks membership
 after the final graph sort. The [private merge](../vendor/vrx/tests/work/classes.h)

@@ -58,6 +58,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 9.5 | [Multi-draw and occlusion](benchmarks/runs.md) | Fixed, compacted and GPU-counted runs, two-view coverage, limits and direct controls |
 | 9.6 | [Integrated GPU-driven selection](benchmarks/integrated-9.md) · [Independent review](benchmarks/integrated-9-review.md) | Tables, CPU and GPU visibility, two scans, occupancy, disabled costs and permanent comparisons |
 | Follow-up | [Recording across windows](benchmarks/windows.md) | Per-window order and presentation, lifetime, single-target controls and five-path comparisons |
+| 12.3 | [Stable order baseline](benchmarks/work-scheduling.md#stable-order-baseline) | Exhaustive orders, lifetimes, graph ancestry, rejections and plan faults |
 | 12.4 | [Rendering specialization](benchmarks/specialization.md) | Shared graph traversal, storage proof, range and packet costs, matched renderer and external controls |
 | 9B.2 | [Early draw grouping](benchmarks/grouping.md) | Preserving selections and logical IDs, producer and frame costs, ordering at fixed draws, disabled regressions |
 | 9B.3 | [Graph contraction and incremental updates](benchmarks/contraction.md) | Exhaustive block orders, sparse and Boolean quotients, pass adjacency and ordered per-view selections after edits |
@@ -69,12 +70,17 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 10.2 | [Isolate state changes](benchmarks/generated-state.md) | Untimed direct Vulkan execution, matched fixed and counted groups, independent images and valid selection swaps |
 | 10.3 | [Verify execution](benchmarks/generated-execution.md) | Independent sequence and draw counts, order-sensitive images, preprocessing dependencies and fenced scratch reuse |
 | 10.4 | [Measure end-to-end costs](benchmarks/generated-costs.md) | Grouped indirect versus explicit generated execution at equal work, 44 losses and four open RTX cases |
+| 13 | [Compiler command counts](work-equivalence.md#compiler-command-counts) and [Vulkan recording](work-equivalence.md#vulkan-command-recording) | Independent decoding, native dependencies, command bounds and accounting |
 | 14.1 | [Isolated compact recording](benchmarks/compact-recording.md) | Consecutive runs and stable material distribution at fixed commands, worker merge, splitting, memory and interleaved ordinary controls |
 | 14.2 | [Whole-frame recording choice](benchmarks/frame-recording.md) | Format choice and retries, per-group and per-plan dispatch against the pinned renderer, matched SDL and Vulkan stages and tails |
 | 14.3 | [Isolate code placement](benchmarks/frame-recording.md#isolate-code-placement) | Fresh Vulkan asteroid bins at matched function offsets, fixed compilers and identical release controls |
 | 15.1 | [Draw validation](benchmarks/draw-validation.md) | Historical controls, sealed and submitting walks, draw and owner costs, mixed producers and rejection of the private validator |
+| 16 | [One exchange](benchmarks/work-scheduling.md#scheduling-comparison), [storage](benchmarks/work-scheduling.md#storage-comparison) and [grouping](benchmarks/work-scheduling.md#grouping-comparison) | Matched minima, counterexamples, binding budgets and four layouts with [original revisions](benchmarks/work-scheduling.md#reproduction) |
+| 16.4 | [Work on typed packets](work-equivalence.md#work-on-typed-packets) | Two retired prefix mappings, exact spans, command streams, code size and reproduction |
+| 18 | [Work scheduling on unordered draws](work-equivalence.md#work-scheduling-on-unordered-draws) | Portable exchange witnesses, native permissions, draws, binds and scoring cost |
+| 19 | [Class grouping](benchmarks/work-selection.md#scalable-work-scheduling) and [scaling comparison](benchmarks/work-selection.md#scaling-comparison) | Independent regions, class bound, exhaustive patterns and work through 10,000 events |
 | 20 | [Architectural consolidation](benchmarks/consolidation.md) | Algorithm ownership, isolated Work policies, matched executable size, plans, commands and scratch |
-| 21 | [Work selection without hints](../vendor/vrx/WORK.md#selection-comparison) and [selection on native packets](work-equivalence.md#selection-on-native-packets) | Independent replay, draw and bind counts, scheduling work, linked sizes and scratch |
+| 21 | [Work selection without hints](benchmarks/work-selection.md#selection-comparison) and [selection on native packets](work-equivalence.md#selection-on-native-packets) | Independent replay, draw and bind counts, scheduling work, linked sizes and scratch |
 | 22 | [Work comparison tests](benchmarks/work-comparisons.md) | Case ownership, fault isolation, four layouts, matched plans, work counts, source and linked sizes and heap use |
 | 22 | [Production batch scheduling in Work](benchmarks/work-batches.md) | Shared fixed-order decisions, independent traces, matched commands, linked sizes, scratch and portable and renderer CPU costs |
 | 22 | [Native packet classes and batch traversal](benchmarks/native-batches.md) | Matched commands by variant, field controls, linked sizes, allocations and CPU batch planning |

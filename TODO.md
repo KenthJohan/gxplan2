@@ -10,131 +10,19 @@
 
 ## Where to start
 
-**Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Continue with **Separate contracts from research history**. Keep the
-[verified Work checks](TODO-DONE.md#simplify-comparisons) reproducible
-as the package documentation and comparison reports are separated.
-Then begin [Work graph compilation consolidation](#work-graph-compilation-consolidation)
-(23) with **Move graph state into Work**.
+**Next — [Work graph compilation consolidation](#work-graph-compilation-consolidation) (23).**
+Start with [Move graph state into Work](docs/work-graph-compilation.md#1-move-graph-state-into-work).
+Record the unchanged revision when starting that step.
 
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
 
-<a name="choose-algorithms-from-work-properties"></a>
+<a name="compiler-architecture-consolidation"></a>
 
-**Verified — [21 Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties).**
-[Private selection](docs/work-equivalence.md#orders-and-commands) reached three
-draws on free A B C A where one exchange needed four. Strict order kept
-four. Share the decision and merge on certified units. Keep packet
-permissions, native costs and emission in VRX. No new caller hint.
-
-<a name="architectural-consolidation"></a>
-
-**Verified — [20 Architectural consolidation](TODO-DONE.md#20-architectural-consolidation).**
-The [Work-only executable](docs/benchmarks/consolidation.md#source-and-linked-size)
-excluded research scheduling and counters. This milestone retained one
-exchange in Work, class grouping in tests and native batching in rendering.
-
-<a name="scalable-work-scheduling"></a>
-
-**Verified — [19 Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling).**
-[Stable class grouping](vendor/vrx/WORK.md#scaling-comparison) reached
-6,667 batches in one unordered interval of 10,000 unit inputs.
-[Selection](vendor/vrx/WORK.md#selection-comparison) retained that bound.
-Production scheduling is unchanged.
-
-<a name="test-work-scheduling-on-unordered-draws"></a>
-
-**Verified — [18 Test Work scheduling on unordered draws](TODO-DONE.md#18-test-work-scheduling-on-unordered-draws).**
-The [shared exchange search](docs/work-equivalence.md#work-scheduling-on-unordered-draws)
-reached two draws in all nine unordered A B A cases. Keep the renderer
-build private. Scoring rescans the entire interval for each trial.
-
-<a name="work-compiler-research"></a>
-<a name="choose-a-schedule-at-fixed-storage"></a>
-<a name="schedule-with-batch-classes-and-capacity"></a>
-<a name="compare-storage-choices"></a>
-<a name="generalize-grouping-and-cost"></a>
-<a name="share-grouping-across-data-layouts"></a>
-<a name="check-transfer-to-rendering"></a>
-<a name="verify-the-rendering-specialization"></a>
-
-**Verified — [16 Work compiler research](TODO-DONE.md#16-work-compiler-research).**
-The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
-[typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
-tests. [Milestone 22](#compiler-architecture-consolidation) moved
-that rule into both production compilers. Rendering retains phase and reuse proofs.
-
-## Compiler architecture consolidation
-
-**Verified — [Separate analysis, selection and execution](TODO-DONE.md#separate-analysis-selection-and-execution).**
-Against [renderer transfer](TODO-DONE.md#21-choose-algorithms-from-work-properties)
-(21), [candidate evaluation](docs/benchmarks/scheduling-state.md) preserves
-the starting order and keeps scores independent of test counters.
-
-**Verified — [Share equivalent decisions](TODO-DONE.md#share-equivalent-decisions).**
-The [native comparison and walk](docs/benchmarks/native-batches.md) keep
-renderer cuts fixed and Work break owners movable. Production emission
-and private trials share one traversal. The exchange patch is gone.
-
-**Verified — [Move production batch scheduling into Work](TODO-DONE.md#move-production-batch-scheduling-into-work).**
-[One scan](docs/benchmarks/work-batches.md) chooses joins and splits
-for both production compilers and private trials. Rendering supplies
-packet facts and emits ranges. The native cut loops and prefix patch
-are gone. Keep the [bounded state-only follow-up](docs/benchmarks/work-batches.md#optimization-decisions)
-for the next change to the shared scan.
-
-**Verified — [Simplify comparisons](TODO-DONE.md#simplify-comparisons).**
-[Work comparisons](docs/benchmarks/work-comparisons.md) share one check
-for scheduling and fixed layouts. Cases own the answers and policy
-observations. Every plan is freed before its declarations are reused.
-
-**Work must own reusable scheduling algorithms inside VRX.**
-When a decision follows from dependencies, legal cuts, classes, widths and
-capacity, implement it once in [Work](vendor/vrx/src/work/). Rendering
-establishes those facts from packets, resources and device limits, then
-emits the chosen plan. Keep a decision local only where the semantics
-differ. Show the smallest counterexample, such as the [different cut rules](docs/benchmarks/scheduling-state.md#order-and-cut-traces)
-for fixed renderer intervals and movable Work break owners.
-
-Major internal refactoring is expected. Redesign private types, layouts
-and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
-independent C11 Work builds and public behavior. The first migration
-preserves the current order. Experimental reordering stays private.
-
-- [ ] **Separate contracts from research history.** Document the
-  [retained checks](TODO-DONE.md#simplify-comparisons). Keep current guarantees
-  and reproduction entry points in [Work](vendor/vrx/WORK.md) and
-  [renderer](vendor/vrx/README.md) documentation. Link detailed comparisons
-  from the [benchmark index](docs/benchmarks.md). Remove superseded
-  experiments only after preserving unique controls, evidence and
-  reproduction instructions. Check existing links and anchors.
-
-**Done when** a before-and-after comparison identifies which decisions or
-dependencies were removed and why each remaining specialization is needed.
-Verify unchanged public plans, diagnostics, reads, lifetimes, outputs,
-effects and command streams against matched controls. Preserve the private
-selection results and [consumer isolation](docs/benchmarks/consolidation.md#source-and-linked-size).
-Apply [verification by change](#verification-by-change) and [package checks](#package-checks).
-Report source and linked sizes, work, allocations and peak scratch separately
-for production and tests.
-
-**Improve the shared algorithm in Work.** Extra traversals, allocations
-and runtime dispatch are acceptable. Measure them against the
-[native baseline](docs/benchmarks/native-batches.md#work-and-storage).
-They do not block ownership or justify a second renderer implementation.
-For added overhead, identify the dominant cost, consult the
-[research guide](docs/research.md#sharing-an-algorithm-across-layouts)
-and read relevant primary research. Cite the applicable results and
-assumptions there. Optimize in Work and verify on the same inputs.
-For remaining costs, record a bounded follow-up with a workload, metric
-and stopping condition. Preserve correctness, failure handling and
-resource limits.
-
-Revisit a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c)
-show many expensive misses and an exact index is too costly. Verify
-possible hits exactly.
+**Verified — [22 Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation).**
+Both production callers use [one fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-order-grouping).
+Graph traversal is shared, but [each caller still owns graph state and rollback](vendor/vrx/WORK.md#rendering-specialization).
 
 ## Work graph compilation consolidation
 
@@ -143,10 +31,9 @@ Make rendering a consumer of the same private graph compiler as portable
 Work. Use the design for implementation and review, including the required
 deletions and each step's exit conditions.
 
-Start after [Compiler architecture consolidation](#compiler-architecture-consolidation)
-(22). Preserve its [shared scheduler](TODO-DONE.md#move-production-batch-scheduling-into-work)
-and [independent comparisons](TODO-DONE.md#simplify-comparisons). Take the
-first unverified step in order. Verify it before moving on.
+Preserve the [shared scheduler from Milestone 22](TODO-DONE.md#move-production-batch-scheduling-into-work)
+and the independent [Work](vendor/vrx/WORK.md#compiler-verification) and
+[renderer checks](vendor/vrx/README.md#tests). Verify each step before moving on.
 
 - [ ] [Move graph state into Work](docs/work-graph-compilation.md#1-move-graph-state-into-work)
 - [ ] [Make portable Work use the complete driver](docs/work-graph-compilation.md#2-make-portable-work-use-the-complete-driver)
@@ -696,6 +583,16 @@ The [Radeon discrepancy](docs/benchmarks/compact-asteroids.md#cross-device-proje
 
 ## Conditional research
 
+### Work scheduling and definition lookup
+
+At the next change to the shared batch scan, apply the
+[bounded state-only comparison](docs/benchmarks/work-batches.md#optimization-decisions).
+Keep the scheduler in Work. A graph change alone does not trigger this check.
+
+Revisit a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c)
+show many expensive misses and an exact index is too costly. Verify
+possible hits exactly.
+
 <a name="8d5-and-8d6-conditional-container-experiments"></a>
 
 ### Scoped allocation and in-place heaps
@@ -887,6 +784,19 @@ separately. A command count alone cannot establish a frame-time gain.
 
 <a name="previous-milestone-ids"></a>
 
+<a name="choose-algorithms-from-work-properties"></a>
+<a name="architectural-consolidation"></a>
+<a name="scalable-work-scheduling"></a>
+<a name="test-work-scheduling-on-unordered-draws"></a>
+<a name="work-compiler-research"></a>
+<a name="choose-a-schedule-at-fixed-storage"></a>
+<a name="schedule-with-batch-classes-and-capacity"></a>
+<a name="compare-storage-choices"></a>
+<a name="generalize-grouping-and-cost"></a>
+<a name="share-grouping-across-data-layouts"></a>
+<a name="check-transfer-to-rendering"></a>
+<a name="verify-the-rendering-specialization"></a>
+
 ## Milestone ID lookup
 
 Use names for active work. The IDs below connect the roadmap to [completed milestones](TODO-DONE.md)
@@ -895,7 +805,7 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 23 | [Work graph compilation consolidation](#work-graph-compilation-consolidation) |
-| 22 | [Compiler architecture consolidation](#compiler-architecture-consolidation) |
+| 22 | [Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation) |
 | 21 | [Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties) |
 | 20 | [Architectural consolidation](TODO-DONE.md#20-architectural-consolidation) |
 | 19 | [Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling) |

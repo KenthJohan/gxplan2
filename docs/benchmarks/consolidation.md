@@ -131,7 +131,7 @@ After the first safe order there are at most n−1 exchanges for n live
 steps. One trial can scan all records, operands, exits, sources and
 co-located source pairs. The last term can be quadratic in sources.
 On unit events the public search is quadratic in n and still emits
-9,999 batches at 10,000. The [test-only class merge](../../vendor/vrx/WORK.md#scaling-comparison)
+9,999 batches at 10,000. The [test-only class merge](work-selection.md#scaling-comparison)
 retains O(n log n) work on that family, one extra 160,000 B block
 and 6,667 batches. The original order gives 10,000. No new permission
 to reorder follows from class equality.
@@ -166,7 +166,8 @@ to reorder follows from class equality.
 
 ## Reproduction
 
-Run at repository root with Git history, GCC, Clang 19, GNU binutils,
+Use `3e33b8b` for these results with its own fixtures and runners.
+Run at the repository root with Git history, GCC, Clang 19, GNU binutils,
 Bake and SDL3 and Vulkan headers (tested with 3.5.0 and 1.4.357).
 The [standalone C11 checks](../../vendor/vrx/WORK.md#build-and-test)
 remain SDK-free. The measurement harness uses the existing allocation

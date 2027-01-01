@@ -215,6 +215,7 @@ A remaining difference does not justify another renderer scheduler.
 
 ## Reproduction
 
+Use `2c50978` for these results with its own fixtures and runners.
 Run from the root with Bake, Bash, GCC, Clang 19, GNU binutils,
 SDL 3.5.0 and Vulkan 1.4.357 headers. The renderer uses GNU C11 and
 portable tests use strict C11. The probes check the two implementations

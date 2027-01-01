@@ -8,6 +8,10 @@ frame payloads, one color target and scheduled buffer copies.
 compute-produced indexed run and the dependencies recorded for these
 fixtures. Neither target executes commands on a GPU.
 
+Use the [current test commands](../vendor/vrx/README.md#headless-command-checks)
+for the retained cases. Counts below describe the fixtures and builds at
+each revision. Compare each current policy with its own [saved report](benchmarks/work-batches.md#matched-outcomes).
+
 ## From rendering to work
 
 | Decision | Rendering rule |
@@ -84,18 +88,10 @@ frozen draw or expected selection to supply a missing observation.
 ## Batch counts
 
 The original comparison below was verified 2026-12-30 on `work-model`
-following `f208eb2`. The same command now also runs the
-[reusable plan comparison](#reusable-plans), [private grouping](#early-draw-grouping),
-[moving boundaries](#moving-interval-boundaries),
-[compiler command counts](#compiler-command-counts),
-[Work on typed packets](#work-on-typed-packets) and
-[whole-frame recording choice](#whole-frame-recording-choice). Run from
-the repository root with SDL3 development files, pkg-config, pthreads,
-GNU `patch` and a GNU C11 compiler.
-
-```sh
-bash vendor/vrx/tests/run.sh --equivalence
-```
+following `f208eb2`. The [headless targets](../vendor/vrx/README.md#headless-command-checks)
+now run the [shared production scan](benchmarks/work-batches.md) and
+private exchange and selection. Use the [pinned comparisons](#work-on-typed-packets)
+to reproduce the two earlier prefix variants.
 
 The [draw cases](../vendor/vrx/tests/equivalence/compiler.c) extend the
 [compiler controls](../vendor/vrx/tests/compiler.c). The [copy cases](../vendor/vrx/tests/equivalence/graph.c)
@@ -400,8 +396,8 @@ or new order are needed to plan the batches.
 
 | Work decision | Rendering constraint and result |
 |---|---|
-| [Exchange adjacent operations](../vendor/vrx/WORK.md#scheduling-comparison) | Leave [phase ordering](#draw-order-and-boundaries) intact. Only unordered intervals generally permit an exchange. Strict and unordered A B A distinguish an illegal move from a missed opportunity. No new ordering policy tested. |
-| [Compare bindings](../vendor/vrx/WORK.md#storage-comparison) | Keep the actual storage, generation and [proof of reuse direction](#storage-and-rejected-inputs). The ambiguous writers have two safe general orders. VRX rejected both the fresh graph and plan setup. An old read still precedes an equal-valued overwrite. |
+| [Exchange adjacent operations](benchmarks/work-scheduling.md#scheduling-comparison) | Leave [phase ordering](#draw-order-and-boundaries) intact. Only unordered intervals generally permit an exchange. Strict and unordered A B A distinguish an illegal move from a missed opportunity. No new ordering policy tested. |
+| [Compare bindings](benchmarks/work-scheduling.md#storage-comparison) | Keep the actual storage, generation and [proof of reuse direction](#storage-and-rejected-inputs). The ambiguous writers have two safe general orders. VRX rejected both the fresh graph and plan setup. An old read still precedes an equal-valued overwrite. |
 | Class and breaks | Start a new run at each ordered interval boundary, including the edges of an effect. Within a proven single-instance interval the high key word suffices. Otherwise the renderer compares pipeline, material, payload binding, flags and full geometry with the first packet of the open draw. Supply incompatibility as a required break. Copy adjacency is directional and stays separate. |
 | Units and capacity | The caller supplies the device limit and N width-one units per divisible packet. Reference mode requires a break before every packet. An isolated draw can use one width-N unit with breaks on both sides (`widths`) or stay entirely in VRX (`divisible`). Width alone would let two fixed one-instance draws join at capacity two. |
 
@@ -482,7 +478,7 @@ This comparison initially retained native loops. The later
 measures the cost of sharing the implementation.
 
 **Reproduce** from the repository root at `1b19876` with GNU binutils
-and the [compiler test prerequisites](#batch-counts). These runs used SDL 3.5
+and the [compiler test prerequisites](../vendor/vrx/README.md#headless-command-checks). These runs used SDL 3.5
 and, for the last command, Vulkan 1.4.357 headers. The first two
 commands also print object, stack and disassembly observations.
 
@@ -529,10 +525,17 @@ reuse decision. The same compatibility tests, split permissions, device
 limits and table budget apply during scoring and emission. Binding
 changes are measured separately and never break a scheduling tie.
 
-**Controls.** The [isolated comparison](../vendor/vrx/WORK.md#rendering-specialization)
-checked both winning neighbours against exhaustive answers. Names 1
-and 3 denote distinct A inputs. The leftmost exchange gives `2 | 1 3`
-(cut mask `0x1`). The other gives `1 3 | 2` (`0x2`).
+**Portable controls.** Three [events](../vendor/vrx/tests/work/compiler.c)
+read separate cells with classes A B A. At capacity two the
+[independent reference](../vendor/vrx/WORK.md#independent-reference)
+admits six orders and ten partitions without precedence. Order 123 needs
+three batches. Both `2 | 1 3` (mask `0x1`) and `1 3 | 2` (`0x2`) reach
+two. The leftmost exchange selects 213. At capacity one every order
+costs three. With explicit 1 → 2 → 3 only 123 with both cuts survives.
+Both controls retain 123. Including declaration permutations, the 21
+inputs gave seven gains and fourteen ties, 63 stable batches and 56
+after exchange, matching the exhaustive minimum.
+
 The [phase controls](../vendor/vrx/tests/exchange/packets.c)
 start from reverse recording and run the real sequence and interval sort.
 
@@ -606,7 +609,8 @@ budget failed and retry required no further growth. GCC's static stack
 estimates were 208 B for production `vrx_batch_phase` and 224 B plus a
 separate 112 B `build` frame in the private object.
 
-**Reproduce** with the [direct and isolated Work commands](../vendor/vrx/WORK.md#build-and-test)
+**Reproduce** at `d0a57db` with its `vendor/vrx/tests/exchange/batch.patch`,
+the [direct and isolated Work commands](../vendor/vrx/WORK.md#build-and-test)
 and the two commands below. GCC 15.3 and Clang 19.1 gave identical
 C11 reports. Headless checks used GCC 15.3, GNU C11 `-O2`, SDL 3.5
 and Vulkan 1.4.357 headers on Linux x86-64. The nine cases exercise the
@@ -639,7 +643,7 @@ expands instances for search or allocates a class index.
 |---|---|
 | Permit movement | [VRX ordering](../vendor/vrx/src/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
 | Certify a class | After [validation](../vendor/vrx/src/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. Read pipeline and material from the packet. Compare flags including ID mode, [payload binding](../vendor/vrx/src/resources/upload.h) and all [geometry fields](../vendor/vrx/src/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. The [native comparison](../vendor/vrx/src/compiler/class.h) defines both equality and order on these units. The proof expires with the ordered interval and snapshot. |
-| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](../vendor/vrx/WORK.md#scalable-work-scheduling). For an inversion score the original with the production Work scan. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
+| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](benchmarks/work-selection.md#scalable-work-scheduling). For an inversion score the original with the production Work scan. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
 | Emit and verify | Run the shared batch scan over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
 
 ### Orders and commands
@@ -748,13 +752,13 @@ state key alone even merges two different meshes incorrectly. In 21
 the comparator repeated the batcher's field list and read the sort key.
 [Milestone 22](benchmarks/native-batches.md) removed this dependency
 and the exchange patch while retaining the field controls.
-Work's [mixed case](../vendor/vrx/WORK.md#selection-comparison) can move a break owner
+Work's [mixed case](benchmarks/work-selection.md#selection-comparison) can move a break owner
 and must compare candidates from the same safe order. VRX cuts separate
 sets permanently. Sharing that boundary rule would give an illegal join
 in A \| B A. Preserve native authority over these proofs, costs and
 emission. A reduction in calls alone cannot justify production adoption.
 
-**Reproduce** with the [Work checks](../vendor/vrx/WORK.md#build-and-test)
+**Reproduce** at `7f46578` with its exchange patch, the [Work checks](../vendor/vrx/WORK.md#build-and-test)
 and both commands [above](#work-scheduling-on-unordered-draws).
 [SDL report](data/vrx-21/native-equivalence.log.gz) ·
 [Vulkan report](data/vrx-21/native-vulkan.log.gz) ·
@@ -766,16 +770,9 @@ These are deterministic host checks without device execution or timings.
 
 ## Vulkan command recording
 
-Run from the repository root with the [compiler test prerequisites](#batch-counts)
-and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
-production with [Work scheduling](benchmarks/work-batches.md),
-the [unordered search](#work-scheduling-on-unordered-draws),
-[native selection](#selection-on-native-packets), early
-grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.
-
-```sh
-bash vendor/vrx/tests/run.sh --vulkan-commands
-```
+Use [`--vulkan-commands`](../vendor/vrx/README.md#headless-command-checks)
+with Vulkan headers. The runner repeats the compiler fixtures for each
+production and private build before comparing native calls.
 
 For each successful [compiler fixture](#compiler-command-counts), the
 [test device](../vendor/vrx/tests/vulkan_commands/device.c) provides
@@ -924,7 +921,17 @@ for image, storage, command digest and performance checks.
 
 ## Whole-frame recording choice
 
-Verified 2026-12-31 from `cba5df1`. Run
+Verified 2026-12-31 from `cba5df1`. Use `9af4e82` for these counts.
+The [private format](benchmarks/frame-recording.md#frame-contract) fixes
+one API across all workers, including later arrivals. A failed begin
+cannot replace it. Sealing and retries retain it. Reusable plans select
+their implementation once per plan. Only adjacent compatible selections
+can share state. Effects and indivisible draws keep separate headers.
+Check sequence spans across workers, cuts and ordered groups. See the
+[placement controls](benchmarks/frame-recording.md#isolate-code-placement)
+for the unresolved ordinary-packet cost.
+
+Run
 `bash vendor/vrx/tests/run.sh --equivalence` and
 `bash vendor/vrx/tests/run.sh --vulkan-commands`. Both targets repeat the
 [extended fixtures](#isolated-compact-recording) in one private build

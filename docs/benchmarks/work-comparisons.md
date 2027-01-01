@@ -147,6 +147,7 @@ and archive checks found no private scheduler or reference code.
 
 ## Reproduction
 
+Use `ae5a57d` for these results with its own fixtures and runners.
 Run in Bash from the repository root. Direct and isolated tests require
 only C11. The separate archive and allocation checks use SDK headers.
 

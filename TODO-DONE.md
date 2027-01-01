@@ -6,10 +6,43 @@ Each entry below records a verified scope. To audit the original tasks, verifica
 
 ## 22 Compiler architecture consolidation
 
+Verified 2027-01-01 on `work-model` against [Milestone 21](#21-choose-algorithms-from-work-properties)
+at `7f46578`. Implementation through `ae5a57d`, documentation based on `084c2ef`.
+
+Required one Work implementation of each shared scheduling rule, a reason for each
+specialization and matched plans, diagnostics, reads, lifetimes, outputs,
+effects and command streams. Preserve the private selection results,
+[one VRX archive and isolated C11 consumption](docs/architecture.md#work-within-vrx).
+Compare production and test costs separately.
+
+[Read-only trials](docs/benchmarks/scheduling-state.md#state-ownership)
+removed dependence on counters and order restoration. [One packet class](docs/benchmarks/native-batches.md#decision-ownership)
+and [one Work scan](docs/benchmarks/work-batches.md#decision-ownership)
+replaced duplicate comparisons, native cut loops and both scheduling patches.
+Work checks semantic arcs and storage because moving a break owner can
+change both joins and lifetimes. Renderer cuts separate fixed sets,
+even when the marked packet moves. VRX proves movement, device limits and
+binding equality, charges table bytes and emits commands. Copy joins
+require directional adjacency. Exchange and class selection in rendering
+remain private.
+
+| Matched cost | Before → after |
+|---|---|
+| Production | [All sources](docs/benchmarks/scheduling-state.md#source-and-linked-size) 13,382 → 13,574 lines, 511,329 → 516,767 B. GCC `.text` in the Work consumer 14,032 → 14,726 B and [renderer core](docs/benchmarks/native-batches.md#source-and-linked-size) 132,537 → [133,446 B](docs/benchmarks/work-batches.md#source-and-linked-size). |
+| Tests | All test files 25,700 → 25,765 lines, 1,069,604 → 1,073,060 B. GCC `.text` in the [Work comparison](docs/benchmarks/work-comparisons.md#source-and-linked-size) 86,736 → 89,600 B. SDL and Vulkan selection links 195,902 → 198,206 B and 221,438 → 223,806 B. |
+| [Production work and heap](docs/benchmarks/work-batches.md#work-and-storage) | One scan linear in runs plus batches after input discovery, no added heap. At 10,000 unit events exchange still gives 9,999 batches, five positive requests and 880,000 B temporary. Trial rank writes fell from 39,998 to two. |
+| [Private selection](docs/benchmarks/scheduling-state.md#work-and-storage) and [test drivers](docs/benchmarks/work-comparisons.md#work-and-storage) | Same 6,667 batches, 50,000 visits, 140,000 copies and one extra 160,000 B allocation. Computing ancestry once per input cut order visits by 74%. Each driver now allocates one workspace. Peak requested heap stayed 2,320,000 B for the comparison and rose from zero to 1,700,424 B for the standalone reference. |
+
+The [matched CPU results](docs/benchmarks/work-batches.md#batch-cpu-time)
+include a 7% state-only slowdown. Keep the [bounded follow-up](TODO.md#work-scheduling-and-definition-lookup)
+for a future scan change. No new public policy, device execution or
+frame-time claim. Graph state, projection and rollback remain separate
+until the [graph migration](docs/work-graph-compilation.md).
+
 ### Separate analysis, selection and execution
 
 Verified 2027-01-01 on `work-model` starting at `e22910e` against
-Milestone 21 at `7f46578`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+Milestone 21 at `7f46578`.
 [Ownership and traces](docs/benchmarks/scheduling-state.md) ·
 [Checks and sizes](docs/data/vrx-22/checks.txt)
 
@@ -34,7 +67,7 @@ No new policy, public API, GPU execution or frame timings.
 ### Share equivalent decisions
 
 Verified 2027-01-01 on `work-model` starting at `eb611e2` against
-`e7ac1bd`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+`e7ac1bd`.
 [Ownership, counterexamples and costs](docs/benchmarks/native-batches.md) ·
 [Matched controls](docs/data/vrx-22/native/checks.txt)
 
@@ -62,7 +95,7 @@ GPU execution or frame-time claim.
 ### Move production batch scheduling into Work
 
 Verified 2027-01-01 on `work-model`, working tree based on `23d6143`
-against `a862ca2`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+against `a862ca2`.
 [Decisions, traces and costs](docs/benchmarks/work-batches.md) ·
 [Checks and matched reports](docs/data/vrx-22/batching/checks.txt)
 
@@ -90,7 +123,7 @@ frame-time claim.
 ### Simplify comparisons
 
 Verified 2027-01-01 on `work-model`, working tree based on `34f0667`
-against `2c50978`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+against `2c50978`.
 [Removed checks and costs](docs/benchmarks/work-comparisons.md) ·
 [Evidence](docs/data/vrx-22/comparisons/checks.txt) ·
 [Matched report](docs/data/vrx-22/batching/work.log)
@@ -111,15 +144,36 @@ lost 79 lines and 255 B. Compiler test text shrank, but standalone
 fixture setup and inlining grew combined text by 632 B with GCC and
 6,470 B with Clang. Each driver now allocates one workspace.
 
+### Separate contracts from research history
+
+Verified 2027-01-01 on `work-model` based on `084c2ef`. Required current
+guarantees and runnable checks in [Work](vendor/vrx/WORK.md#compiler-verification)
+and [rendering](vendor/vrx/README.md#tests), with unique controls, results
+and reproduction preserved. The [index](docs/benchmarks.md) now leads to
+[scheduling and storage](docs/benchmarks/work-scheduling.md),
+[class policies](docs/benchmarks/work-selection.md) and
+[native comparisons](docs/work-equivalence.md#work-on-typed-packets).
+Removed duplicate narratives and corrected the standalone fixture list.
+Retained every test, probe and raw sample.
+
+Direct, isolated and archive C11 runs matched the [saved report](docs/data/vrx-22/batching/work.log).
+The [public probe](benchmarks/vrx/cpu/selection.sh) matched all 19,441 calls
+against `7f46578` with GCC and Clang. All [990 projections](docs/data/vrx-20/portable.log.gz)
+and [six headless reports](docs/data/vrx-22/native/) matched byte for byte.
+Each main build retained 384 streams and 88 expected rejections. Selection
+still saved 36 draws and 45 T2 binds. Doxygen, local links, anchors and
+pinned reproduction paths passed. Documentation only. Reused the verified
+costs above.
+
 ## 21 Choose algorithms from work properties
 
 Verified 2027-01-01 on `work-model` using the checklist at `38b6afb`,
 Work results at `36389eb` and renderer transfer starting at `85b9b43`.
 [Native comparison](docs/work-equivalence.md#selection-on-native-packets) ·
-[Control results and costs](vendor/vrx/WORK.md#selection-comparison) ·
+[Control results and costs](docs/benchmarks/work-selection.md#selection-comparison) ·
 [C11 checks](docs/data/vrx-21/work.log) · [Matched links](docs/data/vrx-21/links.txt)
 
-**Identify the missing information.** The [input audit](vendor/vrx/WORK.md#selection-without-hints)
+**Identify the missing information.** The [input audit](docs/benchmarks/work-selection.md#selection-without-hints)
 records each proof's owner, preconditions, validity and cost. Work reuses
 the scored safe order, live arcs, sorted bindings and validated classes.
 Native permissions and costs still belong to rendering.
@@ -138,7 +192,7 @@ passed. All 19,439 public results and allocation reports matched. The
 public API and production policy are unchanged.
 
 **Decide whether to propose a public hint.** Skip the prototype when
-existing facts suffice. The [input audit](vendor/vrx/WORK.md#selection-without-hints)
+existing facts suffice. The [input audit](docs/benchmarks/work-selection.md#selection-without-hints)
 and matched controls justify no new field for batch count at fixed binding
 and executor. Even an exact class count cannot distinguish A A B from A B A.
 Reopen only for a specific objective with missing caller information.
@@ -194,8 +248,8 @@ binds. No new policy, renderer transfer, GPU execution or frame timings.
 ## 19 Scalable work scheduling
 
 Verified 2027-01-01 on `work-model` starting at `7ab88cb`.
-[Bounds and independence](vendor/vrx/WORK.md#scalable-work-scheduling) ·
-[Counts, memory and limitations](vendor/vrx/WORK.md#scaling-comparison) ·
+[Bounds and independence](docs/benchmarks/work-selection.md#scalable-work-scheduling) ·
+[Counts, memory and limitations](docs/benchmarks/work-selection.md#scaling-comparison) ·
 [Exhaustive comparisons](vendor/vrx/tests/work/compiler.c) ·
 [Scaling controls](vendor/vrx/tests/work/large.c)
 
@@ -341,7 +395,7 @@ tests only. No GPU execution, timing or production changes.
 Verified 2027-01-01 on `work-model` starting at `570700d`.
 [Work compiler research](#16-work-compiler-research) ·
 [Prefix contract](vendor/vrx/WORK.md#fixed-order-grouping) ·
-[Traversal costs and controls](vendor/vrx/WORK.md#grouping-comparison) ·
+[Traversal costs and controls](docs/benchmarks/work-scheduling.md#grouping-comparison) ·
 [C11 comparison](vendor/vrx/tests/work/grouping.c)
 
 Required one cut rule at fixed legal order and storage, native explicit
@@ -370,7 +424,7 @@ limit. Renderer transfer and speed remain open.
 
 Verified 2027-01-01 on `work-model` starting at `125b8c6`.
 [Work compiler research](#16-work-compiler-research) ·
-[Budget and witnesses](vendor/vrx/WORK.md#storage-comparison) ·
+[Budget and witnesses](docs/benchmarks/work-scheduling.md#storage-comparison) ·
 [C11 comparison](vendor/vrx/tests/work/compiler.c)
 
 Required comparing the retained policy with the independent minimum
@@ -396,7 +450,7 @@ No allocator or timing decision.
 Verified 2027-01-01 on `work-model` starting at `dc12914`.
 [Work compiler research](#16-work-compiler-research) ·
 [Policy and bounds](vendor/vrx/WORK.md#how-a-plan-is-chosen) ·
-[Matched results and smallest cases](vendor/vrx/WORK.md#scheduling-comparison) ·
+[Matched results and smallest cases](docs/benchmarks/work-scheduling.md#scheduling-comparison) ·
 [C11 comparison](vendor/vrx/tests/work/compiler.c)
 
 Required one deterministic policy at fixed inputs, binding, executor and
@@ -444,7 +498,7 @@ consumers rebuilt. The full headless renderer suite passed. Portable,
 model, equivalence and Vulkan command outputs matched byte for byte,
 including 990 graph and plan projections. Verification covered command
 recording without device execution or performance measurements.
-[Work compiler research](TODO.md#work-compiler-research) remains separate.
+[Work compiler research](#16-work-compiler-research) remains separate.
 
 ## 15.1 Isolate draw validation
 
@@ -884,7 +938,7 @@ losses and keep measured specializations.
 Verified 2026-12-30 on `work-model` in the working tree following `a3e5500` ([9B.1](#9b1-work-equivalence)).
 [Contract and isolated build](vendor/vrx/WORK.md#build-and-test) ·
 [Algorithms](vendor/vrx/WORK.md#how-a-plan-is-chosen) ·
-[Evidence](vendor/vrx/WORK.md#compiler-verification) · [Work compiler](#12-work-compiler)
+[Evidence](docs/benchmarks/work-scheduling.md#stable-order-baseline) · [Work compiler](#12-work-compiler)
 
 Required a standalone standard C package and Bake project with a test-only
 reference. Preserve cycle diagnostics, deterministic ordering, producer liveness

@@ -74,7 +74,7 @@ can read `lengths[i]` through the same accessor name. The shared loop
 sees a direct function call in each build. This lets the compiler inline
 the access without a function pointer or a layout switch per item.
 
-**Fixed-order grouping.** The [portable comparison](../vendor/vrx/WORK.md#grouping-comparison)
+**Fixed-order grouping.** The [portable comparison](benchmarks/work-scheduling.md#grouping-comparison)
 established that widths, permitted gaps, breaks, class equality and a
 count limit suffice. The [production scan](../vendor/vrx/src/work/prefix.h)
 also owns the cursor. A typed reader supplies one run at a time and
@@ -114,7 +114,7 @@ can also be indices. Both [Work](../vendor/vrx/src/work/internal.h) and
 indices in private graph records. Compile-time specialization can work
 with either embedded or external state.
 
-In [16.3](../vendor/vrx/WORK.md#grouping-comparison) the scan needed
+In [16.3](benchmarks/work-scheduling.md#grouping-comparison) the scan needed
 only the next span in an existing order. An external `order[k]` selected
 `spans[order[k]]` without moving the inputs. Building it solely for
 grouping added a write and a read per run. Indexing the ends of explicit

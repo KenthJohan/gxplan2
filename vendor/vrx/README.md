@@ -6,6 +6,10 @@ capabilities. Rendering compiles typed packets for SDL GPU and Vulkan.
 It specializes Work's private [graph traversal](src/work/graph.h).
 Include `<vrx/vrx_work.h>` for Work alone or `<vrx.h>` for both interfaces.
 
+[Graph rules](#dependencies-and-liveness) · [Reusable plans](#reusable-execution-plans) ·
+[Draw contract](#draw-contract) · [Measurements](#measurements) ·
+[Tests](#tests)
+
 ## Backend selection and capabilities
 
 Include `<vrx.h>` for portable recording, compilation, resources and frame
@@ -68,28 +72,19 @@ The entire three-slot storage buffer must fit maxStorageBufferRange.
 The [owned device](src/backend/vulkan/device.c) does not enable
 `VK_EXT_device_generated_commands`. [Compatible indexed runs](#compatible-indexed-runs)
 use ordinary indirect commands. They keep pipeline and geometry bindings
-fixed within a run. The [support probe and untimed execution controls](../../benchmarks/vrx/gpu/generated/README.md)
-create their own devices and pipelines. Both direct execution paths use
-fixed-offset uniforms and dynamic vertex stride. Generated state selection
-is confined to that experiment. The [generated-only checks](../../benchmarks/vrx/gpu/generated/README.md#103-verify-execution)
-use independent sequence and draw limits, explicit or implicit preprocessing
-and fence-owned scratch. These checks grant no
-additional capability to VRX on owned or borrowed devices.
+fixed within a run. The [generated-command controls](../../benchmarks/vrx/gpu/generated/README.md#103-verify-execution)
+create separate devices and pipelines. The [support and execution probes](../../benchmarks/vrx/gpu/generated/README.md)
+grant no additional capability to VRX on owned or borrowed devices.
 
-The private placement experiment requires mirrored partitions. Producer
-storage and generated records can independently use the regular source,
-a coherent mapped device-local source, or the coherent mapped frame
-destination. Bulk variants populate the local source or destination from
-cached staging only after validation. Whole-frame bulk staging also repacks
-geometry. Other variants keep geometry on its regular source.
-The private planner keeps CPU-read inputs and generated records on the
-regular source through validation. Only write-only producer storage can
-select local or direct stores. Bulk routes move validated bytes afterwards.
-Explicit record-local and record-direct controls exercise the cost of
-reading uncached records. Local staging requires an additional full
-mapping per slot, charged to a separate three-slot budget at setup.
-Unsupported memory requirements or an insufficient budget fail setup.
-The public factories retain the regular source for all writes.
+Public factories use regular staging for all writes. [Private placement tests](../../docs/benchmarks/upload-budgets.md#native-placement)
+require mirrored partitions. They vary producer and generated-record routes
+independently. The planner keeps CPU-read inputs and generated records
+in regular staging through validation. It permits local staging or direct
+coherent stores only for write-only producers. The [uncached read controls](../../docs/benchmarks/placement.md#where-the-bytes-go)
+bypass this choice for generated records. Bulk routes copy validated data
+afterwards. Only whole-frame bulk staging also repacks geometry. Local
+staging needs another full mapping per slot. Unsupported memory types or
+an insufficient three-slot budget fail setup.
 
 Opening a frame resolves the writer base of each producer arena once
 for that slot. Reservations address the arena relative to its logical
@@ -327,53 +322,32 @@ requires a new plan. Replacing compatible descriptions does not.
 
 ## Temporal selection experiment
 
-The separate [GPU bottleneck control](../../benchmarks/vrx/gpu/bottleneck/README.md)
-executes all producers and readers every frame. Several draws may read
-one [generated prefix](#compute-generated-indexed-draws) when each uses
-the same guarded record range, command and candidate table. Each view
-exports its own color. Completion intervals include queue gaps. A slot
-wait alone does not establish a device bottleneck.
+Selection is optional and belongs to the application before plan begin. Choose a compiled
+producer and root set, then record fresh commands. Required views and effects
+must run. An export can expire only if no required reader or effect needs
+it. Every declared [generated prefix](#compute-generated-indexed-draws)
+needs its overflow root even without a draw. Omitting its producer requires
+a definition without that prefix and no obligation to publish its flag.
+Priority cannot change phase order.
 
-The [rendering strategy experiment](../../benchmarks/vrx/gpu/strategy/README.md)
-also runs every update. The optional scan replaces only a producer's
-block totals. All readers keep the same guarded records, table and
-argument dependencies. Choose the producer and consumer in the application
-for a fixed workload and enabled features. A known contiguous range can
-use a direct instanced plan. A table patch requires the destination's
-own retired revision. Neither choice implies a temporal policy.
+The [private coordinator](tests/support/temporal.h) adds no renderer state
+or public API. It accepts one update per job per frame and reserves room
+for one submission before selection. Skippable contributions expire each
+frame. Deferred updates keep the newest input and earliest outstanding
+deadline, including on retry. Resolve readers against the same
+completed version or an earlier producer in the current schedule.
+Publish successful versions of the current epoch in increasing source order
+only after a fence or device idle proves completion. Protect storage through
+completion even after partial submission. Pre-submission cancellation needs
+no fence. Transient output keys alone cannot retain a version across frames.
 
-The [admission experiment](../../benchmarks/vrx/gpu/admission/README.md)
-prices separate application declarations before recording. An optional
-export can expire only when no required reader or effect needs it.
-Every declared indexed prefix still needs its overflow root, even without
-a draw. Omitting a producer requires a definition without that prefix
-and no obligation to publish its flag. The main view keeps its current
-inputs. All admitted views read current versions. No transient output
-serves a later frame.
-
-The [8C test policy](tests/support/temporal.h) is private to tests and
-[benchmarks](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap). It adds no
-renderer state or public API. The coordinator accepts one update per job
-per frame and reserves room for one submission before selection.
-Selection is an optional application step before plan begin. Choose a
-compiled producer and root set, then record fresh commands. Required
-views and observable effects always run. A skippable contribution expires
-with this frame. A deferred, replaceable update keeps the earliest
-outstanding deadline and newest inputs. A failed refresh still ahead of the
-published source returns to that queue, preserving an earlier deadline
-even when newer inputs are waiting. Resolve all readers against the
-same completed version or a producer earlier in the current schedule.
-Measure age from the source frame. A tighter reader, invalidation or
-a due update can force a refresh over budget.
-Priority never changes phase order.
-
-Waiting successfully on the submission fence or for device idle proves
-completion. Publish only successful versions of the current epoch,
-in increasing source order. Keep resident
-writes off every buffer still pinned by a reader or writer. Cancellation
-before submission needs no fence. After partial submission, retain storage
-through completion even when the result cannot publish. Transient output
-keys alone cannot provide this lifetime. See the [experiment](../../docs/architecture.md#target-temporal-scheduling).
+See [deadlines, retries and retirement](../../docs/benchmarks/temporal.md#required-work-and-retirement),
+the [two-view workload](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap)
+and the [target design](../../docs/architecture.md#target-temporal-scheduling).
+The [bottleneck](../../benchmarks/vrx/gpu/bottleneck/README.md) and
+[strategy](../../benchmarks/vrx/gpu/strategy/README.md) controls run all updates.
+[Admission](../../benchmarks/vrx/gpu/admission/README.md) prices current-frame
+declarations before recording.
 
 ## Frame representations
 
@@ -959,14 +933,12 @@ This removes source fragmentation from alternating usages without any
 second payload copy. Smaller staging budgets use a shared linear source.
 Both layouts have independent destination heads and the same fence owner.
 
-The private quota comparison can partition a smaller shared mapping before
-the first claim. Supply aligned producer high-water bounds including gaps
-and transfer tails. Fixed quotas split the source into thirds. Adaptive
-quotas round vertex and index bounds up to 256 and leave the remainder
-for storage. Check both the source quota and the original destination
-limit on every claim. Slot strides never change. An infeasible manifest
-leaves the shared cursor intact. A failed allocation is a separate error.
-At the next begin, unknown demand uses the original layout again.
+[Private quotas](../../docs/benchmarks/upload-budgets.md#scheduled-quotas)
+require aligned producer high-water bounds before the first claim, including gaps
+and transfer tails. Enforce both the source quota and the original destination
+limit without changing slot strides. An infeasible manifest preserves the
+shared cursor. Allocation failure is an error. Unknown demand at the next
+begin restores the original layout.
 
 The selected plan describes permitted reads, including dead declarations.
 It cannot predict actual reservations or record counts. After scheduling,
@@ -1192,7 +1164,9 @@ dispatch per frame. Use compute plus indirect usage for the command and
 compute plus graphics storage for the 16-byte aligned records.
 
 Declare whole indirect and guarded vertex storage reads of the corresponding
-command and records. Select that command at relative offset zero on a
+command and records. Multiple draws can share a prefix when each uses
+the same guarded record range, command and candidate table.
+Select that command at relative offset zero on a
 non-batchable draw of the whole named payload. Set `instance_range` to
 zero for that whole version. The selected index count
 must match. The capacity fits both the candidate range and device limit.
@@ -1679,156 +1653,132 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
 
-Build from the repository root with `bake rebuild vendor/vrx`. Direct
-source builds use `-Ivendor/vrx/include` for either module. The
-[Work checks](WORK.md) compile the portable sources separately and exercise
-the public interface against the combined archive. Set `VRX_TRACE_PROJECTIONS=1` for
-the portable tests to print live IDs, pass, phase, declaration index,
-copy cut, sorted dependency reasons and rejection diagnostics.
+Run [tests/run.sh](tests/run.sh) from the repository root with Bash,
+a GNU C11 compiler and pthreads. The runner treats warnings as errors.
+Build the library with `bake rebuild vendor/vrx`. Direct source builds use
+`-Ivendor/vrx/include`. The [Work checks](WORK.md#build-and-test) also
+exercise the installed archive and an isolated C11 build.
 
-Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root
-for the [compiler command counts](../../docs/work-equivalence.md#compiler-command-counts).
-It uses the SDL test device without a GPU, display, Vulkan headers or timing
-thresholds. It shares the C11 oracle from [Work tests](tests/work/) with the
-native command recording target.
-It exercises explicit frames, fresh graphs and plans reused across worker
-layouts and both modes. Structural failures at plan setup count once.
+### Graph and plan checks
 
-First check the decoded T2 stream, tables, effects and cuts against all
-feasible answers. Then check draws, bindings, passes, copies and bytes
-against the fixture and reconcile the compiler counters. Each draw fragment
-and scheduled copy costs one call in the comparison. Reference mode keeps
-each input separate subject to capacity. At capacity two the only allowed
-optimized excess is one draw for a separated repeat in the unordered
-A B A, A B C A, split-middle and moving-cut fixtures. Joining the
-pair within its interval must attain the minimum.
-The private grouping build also checks individual calls per input header.
+```sh
+VRX_TRACE_PROJECTIONS=1 bash vendor/vrx/tests/run.sh --portable
+bash vendor/vrx/tests/run.sh
+```
 
-Both command targets also test the [single adjacent exchange](WORK.md#choosing-one-exchange)
-on native entries in [private builds](tests/exchange/trials.c). The same
-[Work scheduler](WORK.md#fixed-order-grouping) reads phase entries or
-trial positions through the same [packet facts](src/compiler/batch.h).
-The trial receives a local count and byte budget. The production emitter
-alone grows the output and updates cumulative totals. After production sorting,
-only an optimized unordered interval can supply a search range. Interval
-ends, graph order, storage and reuse proofs stay fixed. Only the winner
-changes interval entries. Emit once over the chosen intervals. Check
-feasibility and command bounds before comparing decoded orders, cuts,
-draws and binds to production.
-At capacity two the candidate must select B A A for unordered A B A
-and preserve strict A B A. Reference mode retains the production order.
-The [native phase controls](tests/exchange/packets.c) also check capacity
-one, independent field changes, interval proofs, table budgets and retries.
-Set `VRX_TEST_REPORTS` to a new absolute directory per target to retain
-the three decoded reports for [matched comparisons](../../docs/benchmarks/work-batches.md#reproduction).
+The first command runs with a test device and no native SDKs. Compare the
+[projection traces](tests/support/projection.h) across revisions for
+each root choice. Require identical live work IDs in order, pass, phase,
+declaration index, copy cut and sorted pairs with combined reasons, or
+the exact rejection diagnostic. The [projection controls](../../docs/benchmarks/specialization.md#graph-projections)
+include a cycle whose witness changes if parallel edges are merged early.
 
-The [private selection build](tests/exchange/select.h) uses these same intervals. Only optimized
-unordered phases permit movement. A side effect is a singleton. The cut
-before an interval stays in scratch when its first packet moves. Within
-a closed interval, certify unit, batchable direct indexed packets and
-order by the [complete native batch class](#draw-contract) directly from
-the packet. The comparison returns zero exactly for equal classes on
-these units. The device instance limit is the class capacity. Keep
-production order on a draw tie. For other movable intervals use the
-native exchange comparison.
-Among production, exchange and selection, require strict A B C A to keep
-four draws and free A B C A to reach three only under selection. Verify
-binds independently of the draw score. See [native results and costs](../../docs/work-equivalence.md#selection-on-native-packets).
+| Tests | Checks to preserve |
+|---|---|
+| [Logical](tests/logical.c), [graph](tests/graph.c) and [plans](tests/plans.c) | Public headers, coverage through inherited gaps, liveness, storage hazards, shuffled schedules and [consumer-first recording](tests/support/variable_work.h). Match public and compact schedules, including failures. Compare plan choices with fresh builds, lifetimes, dead branches and retained earlier revisions. |
+| [Arrays and joins](tests/arrays.c) | Inject allocation failure during graph growth, transient binding and draw-list construction. Check overflow, preserved data and capacity, rollback, relocation on sealed retry, wrong operation kinds, the 65,536-group limit and reuse for empty frames. |
+| [Reference counts](tests/refcount.c) and [temporal selection](tests/temporal.c) | Saturation, rollback, cancelled edits and concurrent destruction. Shuffle requests, exceed independent budgets, enforce deadlines and deliver completions out of order. |
 
-Both targets check [native packet spans](tests/prefix/packets.c)
-against independently calculated offsets, lengths and draw counts
-without generating instance tables. Use `bash vendor/vrx/tests/run.sh --prefix`
-to run just those production span and retry checks. Check exact cuts separately from
-legality and command bounds. Two partitions can have the same cost.
-The [original prefix experiment](../../docs/work-equivalence.md#work-on-typed-packets)
-is reproducible at its pinned revision.
+The second command adds the SDL test device and requires SDL3 development
+files and pkg-config. It runs without a display, GPU or Flecs. The
+[reuse test](tests/reuse.c) counts plan builds, structural analysis,
+projections and instantiations through 10k draws, including changed instance
+counts and a read across an overwrite. Check one structural build, one
+projection per choice and no graph rebuild on frame reuse.
 
-Both command targets also [corrupt the live mapping](tests/equivalence/faults.c)
-one record word at a time. Exercise aligned substitutions, other owners,
-misalignment, sequence, local ID, reserved words and each physical draw's
-base and ID mode. Require rejection before publishing the list, restore
-the field and validate again before replay. These assertions are separate
-from the oracle fault counts and efficiency limits. The
-[draw validation experiment](../../docs/benchmarks/draw-validation.md)
-retains the production walk on every real submission.
+| Additional suites | Checks to preserve |
+|---|---|
+| [Dynamic lists](tests/dynamic.c), [elements](tests/elements.c) and [managed frames](tests/renderer.c) | Four workers versus fresh recording through growth, shrinkage, empty lists and replacement. Check ranges and overwrites, independent revisions, stale handles and generations, rejected frames, cancellation and delayed completion across all slots. |
+| [Stream](tests/stream.c), [integration](tests/integration.c) and [replay](tests/replay.c) | Reject overlapping claims, over-budget suffixes, dead duplicate sequences and wrong bindings. Verify slot strides, quota reset, joined views, generated table replacement, empty submissions, ordered geometry, expanded instances and bytes in both modes. |
+| [Planning](tests/planning.c), [copies](tests/copies.c) and [compute](tests/compute.c) | Check empty groups, partial inputs, splits, cuts across dead groups and inline versus parallel output. Reject corrupt ranges, pass order, missing dispatches and incorrect bindings. Retain both copy endpoints on failed waits. Check limits, retries and pipeline retirement. |
+| [Transients](tests/transients.c) and [SDL doubles](tests/support/) | Check input columns after operand scratch, cancelled and failed bindings, skipped work, unfenced submission, allocation and fence ownership and delayed slot retirement. |
 
-Run `bash vendor/vrx/tests/run.sh --vulkan-commands` for
-[Vulkan command recording](../../docs/work-equivalence.md#vulkan-command-recording).
-This separate target uses SDL3 and Vulkan headers. All builds
-run the same direct draw and copy cases as `--equivalence`, including
-fresh graphs, reused plans and empty schedules. It links the production
-validator, Vulkan replay, descriptor and compute code to test doubles
-without a Vulkan loader, driver, GPU, display or timing threshold.
-The [observer](tests/vulkan_commands/observe.c) checks pass boundaries,
-effective bindings, draw arguments, copy ranges and [dependencies](tests/vulkan_commands/dependencies.c)
-against the original inputs and enabled capabilities before checking
-command bounds. A redundant bind can preserve the draw. A missing
-dependency can leave every argument unchanged.
-The three-slot [indexed run](#compatible-indexed-runs) requires three
-individual calls, one fixed call or one counted call. Recording ends
-before queue submission. The real-device tests below cover execution,
-generated contents, images and retirement.
+### Headless command checks
 
-Run `bash vendor/vrx/tests/run.sh --models` for the CPU-only
-[contiguity and view edit checks](../../docs/work-equivalence.md#contiguity-and-view-edits).
-The experiment inspects live plans and maintains derived lists for fixed
-views across published edits. It leaves smallest-ready-ID scheduling,
-physical pass rules and per-frame recording unchanged. See the
-[plan and update controls](../../docs/benchmarks/contraction.md#renderer-counterexamples).
+Both targets need SDL3, pkg-config, GNU binutils and `patch`.
+The second also needs Vulkan headers. Neither requires a GPU, display
+or timing threshold. Vulkan recording uses test doubles without a loader
+or driver and ends before queue submission.
 
-The [early grouping experiment](../../docs/work-equivalence.md#early-draw-grouping)
-uses a disposable build of the private compiler. It shares draw state
-while retaining each original selection. A graph still checks each
-selected range against its named version. The ordinary indexed API
-describes one contiguous input with one sequence. Replacing several
-inputs with one such draw changes the logical IDs even if the image
-stays the same. Production recording and the reference mode keep their
-existing contracts. The [grouping evaluation](../../docs/benchmarks/grouping-review.md#decisions)
-separates header sharing, binding reuse and draw reduction. The prototype
-adds compilation cost even on ordinary plan frames. Keep the existing
-packet representation and smallest-ready-ID schedule as the controls.
+```sh
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/run.sh --vulkan-commands
+```
 
-The [private whole-frame experiment](tests/compact/) chooses ordinary
-packets or compact runs when claiming a mapped generation. The choice
-applies to every worker, including workers used only after another worker
-finishes. Only the selected draw API accepts the generation. Graph declarations
-and allocations remain available to both. Failed begins cannot replace
-the choice. Joining, sealing, failed compilation and recompilation retain
-it. Cancel and begin again to change it. The same compiler reads the choice
-from the recording. Run frames require optimized serial compilation and
-reject reference and parallel requests. A compact frame accepts
-only direct indexed runs over typed frame slices with logical IDs. Each
-member retains its own sequence, relative first element and positive count.
-Only adjacent compatible selections can share state. An effect or indivisible
-draw occupies one header. Sequence spans cannot overlap across workers,
-cuts or ordered groups. The optional material distribution requires a whole
-uncut, zero-depth opaque or unordered interval with a checked dense permutation
-and stable ties. No mesh key participates. Each member contributes one exact
-read and one independent frozen selection. The instance table remains dense
-across physical splits. Ordinary frames and reference compilation use the
-ordinary packet path. The private build specializes reusable plan permissions
-from one source and selects the implementation once per plan. There is no
-public run encoder or production dispatch. The
-[command checks](../../docs/work-equivalence.md#whole-frame-recording-choice)
-use GNU `patch` in a temporary directory. They compare
-the same fixtures with ordinary packets and runs after checking legality,
-efficiency and accounting separately. The [cost comparison](../../docs/benchmarks/frame-recording.md)
-keeps unique geometry and strict UI as negative controls.
-With ordinary packets on fresh Vulkan asteroid bins, the
-[placement comparison](../../docs/benchmarks/frame-recording.md#isolate-code-placement)
-matched compiler function entries and physical work. It could not
-isolate the cause of the earlier slowdown. The placement controls
-apply only to the benchmark executables.
+1. Decode actual T2 commands, selections, shader IDs, bindings, tables,
+   effects and cuts. Check [feasible traces](../../docs/work-equivalence.md#observation-boundary)
+   across explicit frames, fresh graphs and reused plans in both modes
+   and multiple worker layouts. Count structural failures once at setup.
+   [Corrupt](tests/equivalence/faults.c) mapped records, offsets, owners,
+   sequences, local IDs, reserved words, draw bases and ID modes. Require
+   rejection before publication, restore and validate again before replay.
+2. Check [command bounds](../../docs/work-equivalence.md#compiler-command-counts)
+   and [counters](#measurements) independently of legality. Count each
+   draw fragment and scheduled copy. At capacity two allow one excess
+   optimized draw only for a separated repeat in unordered A B A, A B C A,
+   split-middle and moving-cut cases. Check calls per input in reference
+   mode and per header in the grouping variant.
+3. For [Vulkan recording](../../docs/work-equivalence.md#vulkan-command-recording)
+   the [observer](tests/vulkan_commands/observe.c) checks native
+   passes, effective bindings, draw arguments, copy ranges and
+   [dependencies](tests/vulkan_commands/dependencies.c) separately.
+   Three indexed slots require three individual calls, one fixed call
+   or one counted call according to the enabled capabilities.
+4. Compare [orders, cuts, draws and binds](tests/exchange/compare.awk)
+   for production, [exchange](tests/exchange/trials.c) and
+   [selection](tests/exchange/select.h). Private trials may move entries
+   only inside optimized unordered intervals. Cuts stay fixed, effects
+   stay isolated and ties keep production order. Trial counts and bytes
+   are local. Only emission accumulates the phase budget. Check independent
+   field changes, capacity one, allocation failure and [retry](tests/exchange/packets.c).
+   At capacity two, [free A B A](../../docs/work-equivalence.md#orders-and-commands)
+   reaches two draws under either search. Only selection reaches three
+   on free A B C A. Strict and reference controls keep the original orders.
 
-The GPU suite also checks resident tables against frame repacking, swaps
-pinned payload bindings, and exercises failed waits and skipped writes.
-The [indirect cases](tests/support/table_images.h) compare uploaded and
-copied arguments, logical IDs, direct and indirect commands, and full
-images. They check rejection while mapped and read back a later overwrite.
-The [visibility cases](tests/support/visibility_images.h) run two frusta
-through one plan with distinct or overwritten outputs. They compare
-stable IDs, every defined output word and full images against CPU controls,
-including empty draws and overflow through all three frame slots.
+Set `VRX_TEST_REPORTS` to a fresh absolute directory per target. Compare
+each report with its own backend and policy control. For example, to
+recheck the [shared scheduler](../../docs/benchmarks/work-batches.md#matched-outcomes)
+against the retained reports, run in Bash.
+
+```bash
+set -eo pipefail
+out=$(mktemp -d)
+for target in equivalence vulkan-commands; do
+    VRX_TEST_REPORTS="$out/$target" bash vendor/vrx/tests/run.sh "--$target" > "$out/$target.log"
+    for policy in production exchange select; do
+        gzip -dc "docs/data/vrx-22/native/$target-$policy.log.gz" | cmp - "$out/$target/$policy.log"
+    done
+done
+```
+
+Both targets also run [early grouping](../../docs/work-equivalence.md#early-draw-grouping)
+and [whole-frame recording](../../docs/work-equivalence.md#whole-frame-recording-choice)
+in temporary builds. The [span checks](tests/prefix/packets.c) compare
+packet offsets, lengths, exact cuts and retries without instance tables.
+Run them alone with `bash vendor/vrx/tests/run.sh --prefix`. Use
+`bash vendor/vrx/tests/run.sh --models` for CPU-only
+[contiguity and view edits](../../docs/work-equivalence.md#contiguity-and-view-edits).
+See the [original prefix mappings](../../docs/work-equivalence.md#work-on-typed-packets)
+and [native trials](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws)
+for reproduction with the retired patches.
+
+### Device execution
+
+Run `bash vendor/vrx/tests/run.sh --gpu` for both native paths. This adds
+`glslc`, Vulkan headers and loader, the Khronos validation layer, a display
+with a resizable surface, SDL GPU with SPIR-V and a linker supporting
+GNU `--wrap`. Use `--offscreen` for the two image builds without presentation.
+Run with merging enabled and with `-DVRX_SEPARATE_PASSES`. Verify full
+images, buffers, shader IDs, loads, sampler changes, batching, synchronization
+and slot reuse against independent controls. Keep timing runs separate.
+
+| Fixtures | Device observations |
+|---|---|
+| [Graphs](tests/support/graph_images.h) and [layouts](tests/support/instance_images.h) | Clears, two loads, empty and culled groups, inherited transforms and 16, 48, 64 and 80-byte records. Reject deleted, repeated or reordered groups, wrong bodies, missing pushes and swapped instance records before unmap. Restore commands and match full images and buffers. |
+| [Copies](tests/support/copy_images.h) and [compute](tests/support/compute_images.h) | Intermediate pixels and values, preserved gaps, copy-only submissions, same-buffer dependencies and dispatch chains around a draw. Reject body and matrix swaps across overwrites and missing updates while mapped. Compare restored submissions with controls. |
+| [Elements](tests/support/element_images.h) and [transients](tests/support/transient_images.h) | Keep both older readers alive across replacement and slot reuse. Check depth, camera changes, persistent-only image faults and incompatible layouts. Submit three frames before reading five buffers and two exports. Check pooling, culled binds and attachment substitutions. |
+| [Tables](tests/support/table_images.h) and [visibility](tests/support/visibility_images.h) | Resident versus repacked inputs, pinned payload swaps, failed waits and skipped writes. Check uploaded and copied arguments, overwrites, direct and indirect commands, logical IDs, every defined word and full images for two frusta, empty draws and overflow across all slots. |
+| [Temporal](tests/support/temporal_images.h) and [window](tests/support/compute_window.h) | Compare both views and an unconditional marker with repacking through resize, cuts, cancellation, failure, delayed publication and reuse. Force image loss and compare exports, increments and slot ownership. Exercise memory selection, borrowing and injected failures with synchronization validation. |
 
 Run `bash vendor/vrx/tests/run.sh --windows` to compare complete presented
 images on SDL GPU and Vulkan in both compile modes. The [window test](tests/windows.c)
@@ -1837,113 +1787,6 @@ X11 window manager that supports minimizing and restoring windows. Keep both
 test windows visible on a standard RGB display. The test compares interleaved
 draws with independently ordered frames and expected pixels, changes the live
 window set and injects failed acquisition and release.
-
-Run `bash vendor/vrx/tests/run.sh --portable` from the repository root to
-compile and link the common modules with a test device and no native SDK.
-It exercises capability rejection, range validation, reuse and completion retry.
-The [array tests](tests/arrays.c) inject allocation failures into graph
-links, transient bindings and a mixed draw list. They check overflow,
-retained capacity, unchanged live data and recompilation after rollback.
-Join tests force relocation on sealed retry with a copy and a render in
-different declaration orders. They reject a draw naming a copy and a
-dispatch naming a render, check the 65,536-group limit and reuse
-a larger block for empty frames. The [transient
-tests](tests/transients.c) check the input column after operand scratch.
-The portable run also builds [logical declarations](tests/logical.c) using
-only public headers. The [graph suite](tests/graph.c) checks dependency
-diagnostics, coverage of inherited gaps, liveness, storage reuse and shuffled schedules,
-including the [consumer-first visibility fixture](tests/support/variable_work.h).
-It compares public schedules with the compiler's compact projection for
-every graph build, including failures, live group identity and copy cuts.
-The [plan suite](tests/plans.c) compares each selection with fresh builds
-and exercises lifetime bounds, dead branches and retained earlier revisions.
-The [reference count suite](tests/refcount.c) checks saturation, rollback,
-cancelled edits and final destruction during concurrent releases.
-The [temporal suite](tests/temporal.c) shuffles requests, verifies deadlines
-and independent budgets under overload, and delivers completions out of order.
-The portable device also verifies a zero-byte graph submission,
-[duplicate sequence rejection in dead work](tests/integration.c) and
-[copy boundaries across dead groups](tests/copies.c).
-
-With SDL3 development files, pkg-config, pthreads and a GNU C11 compiler,
-run `bash tests/run.sh` from this package or `bash vendor/vrx/tests/run.sh`
-from the repository root. The suite needs no display, GPU or Flecs installation.
-
-The [dynamic suite](tests/dynamic.c) compares four workers filling a plan
-with fresh recording through growth, shrinkage, empty lists and replacement.
-It exercises active copy lengths, translated slots, nested buffer ranges,
-sampled subresources, dead groups and reads across an overwrite.
-The [element suite](tests/elements.c) checks independent revisions, stale
-handles, changed runs, cancellation and commands for two older views.
-With `--gpu`, [image comparisons](tests/support/element_images.h) cover
-the replacement and both readers across three slots on each backend.
-Overlapping materials expose reversed depths and the vertex shader moves
-geometry with the camera. Separate persistent-only faults must change the
-image. Compatible pipelines share a plan. Rebinding a different instance
-layout must fail while mapped before a new plan renders it.
-[Renderer tests](tests/renderer.c) cover revision replacement,
-stale generations, rejected frames and delayed completion across all slots.
-The [reuse test](tests/reuse.c) counts builds through 10k draws, changes
-instance counts independently and adds a read across a scheduled overwrite.
-
-The runner compiles recording, compiler, planning, backend dispatch, resource,
-upload, coalescing, managed renderer and replay tests with warnings as errors. SDL doubles in
-`tests/support/` track allocation and fence ownership. The replay oracle checks
-geometry, order, expanded instances and uploaded bytes against independently
-constructed expectations for both compilation modes.
-The [stream tests](tests/stream.c) reject overlapping source claims and
-over-budget suffixes, check slot strides and reset quota choices on begin.
-The [compiler integration suite](tests/integration.c) checks two joined views, reordered groups, exact
-binding contracts, generated table replacement, empty submissions and fence
-ownership. The managed suite exercises released pipeline and material handles.
-The [copy tests](tests/copies.c) compare inline and parallel output, corrupt
-ranges and pass order, and check retention of both endpoints on failed waits.
-The [compute suite](tests/compute.c) checks limits, binding order, exact
-ranges, corrupted and missing commands, retries and pipeline retirement.
-
-[Transient lifetime tests](tests/transients.c) exercise cancelled and failed
-bindings, skipped work, unfenced submission and delayed slot retirement.
-The [GPU comparison](tests/support/transient_images.h) submits three frames
-before checking all five buffer outputs and both exported images. It reports
-capacity and pool counts for independent and pooled storage. The test
-also inserts a bind of a culled buffer and substitutes an attachment
-before restoring and submitting the original commands.
-
-Add `--gpu` to the full runner for both native paths. This requires glslc,
-Vulkan headers and loader, the Khronos validation layer, a display with a
-resizable surface, SDL GPU with SPIR-V and a linker supporting GNU --wrap.
-The tests compare full images across backends and modes, check shader IDs,
-pass loads, sampler changes, batching and slot reuse.
-The runner builds the image tests with merging enabled and with
-`-DVRX_SEPARATE_PASSES`. The [graph image fixture](tests/support/graph_images.h)
-checks the same clear and two loads with empty groups, mixed draws and
-inherited transforms. Removing, duplicating or swapping groups, exchanging
-indexed and array bodies, skipping required pushes and substituting
-instance records must fail before unmap. Restored commands reproduce the
-full image and buffer. The same plan selects a clear and a culled frame. The
-[mixed-layout fixture](tests/support/instance_images.h) checks compute writes
-and indexed reads of 16, 48, 64 and 80-byte records across slot reuse. The
-[scheduled copy fixture](tests/support/copy_images.h) checks intermediate
-pixels, final bytes, preserved gaps, copy-only submissions and same-buffer
-dependencies. The [compute fixture](tests/support/compute_images.h) reads
-between adjacent updates with no render pass, copies the shader result and
-checks a dispatch chain around a draw. It exchanges indexed and array draw
-bodies across both a dispatch and a scheduled copy. It also swaps only
-array matrices across each overwrite and removes an update within a pass.
-It requires rejection while mapped and compares restored submissions,
-including inherited transforms, with unmodified controls. The
-[planning tests](tests/planning.c) cover empty groups, splits, combinations
-and partial inputs at group boundaries. The [window tests](tests/support/compute_window.h)
-force image loss and compare exports, increments and slot ownership with
-successful acquisition and frames without rendering. Tests also exercise native
-memory selection, resize, borrowing and injected failures with synchronization
-validation.
-Use `--offscreen` for the two image builds without presentation tests.
-The [temporal image trace](tests/support/temporal_images.h) checks
-both views and an unconditional marker through resize, cuts, cancellation,
-failure, delayed publication and slot reuse. It compares with repacking
-the selected source every frame. Run timing experiments separately with
-validation disabled.
 
 On devices with coherent host-visible device-local memory, run
 `bash vendor/vrx/tests/run.sh --placement` for the additional offscreen
