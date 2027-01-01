@@ -11,7 +11,8 @@
 ## Where to start
 
 **Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Use the [native selection results](docs/work-equivalence.md#selection-on-native-packets)
+Start by separating scheduling decisions from graph scratch and test
+counters. Use the [native selection results](docs/work-equivalence.md#selection-on-native-packets)
 to distinguish shared decisions from renderer proofs.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
@@ -68,8 +69,8 @@ Adopting the shared implementation would require a separate decision.
 [Milestone 20](docs/benchmarks/consolidation.md#assessment-and-ownership)
 isolated research policies. The [shared interval decision](vendor/vrx/tests/work/classes.h)
 now runs on ranks and native entries. The [Work selector](vendor/vrx/tests/work/policies.c)
-still interprets graph scratch, restores candidate orders and updates
-lifetimes. The [native comparison](docs/work-equivalence.md#native-costs-and-limits)
+still interprets graph scratch and reads `work_policy_stats` to choose a
+winner and size allocations. The [native comparison](docs/work-equivalence.md#native-costs-and-limits)
 repeats compatibility fields and patches the mutable batcher to score
 trials. Preserve the distinction between fixed interval cuts and movable
 break owners when reducing these dependencies.
@@ -85,7 +86,11 @@ out of shipped code.
   and executor support with the domain. Let Work compare legal candidates
   from the same starting order. Publish only the winner.
   Make scratch reuse and lifetime restoration explicit so policy code
-  need not interpret graph queue slots or pending counts.
+  need not interpret graph queue slots or pending counts. Keep candidate
+  scores and allocation sizes in algorithm state. Test counters only
+  report them. Use the [mixed Work cases](vendor/vrx/tests/work/large.c)
+  to verify the exact order and cuts both when grouping wins and when
+  exchange beats an improving group. Preserve the [fixed renderer cuts](docs/work-equivalence.md#orders-and-commands).
 - [ ] **Share equivalent decisions.** Use [dense indices and typed accessors](docs/research.md#sharing-an-algorithm-across-layouts)
   where both callers agree on permissions, units, costs and ties. Remove
   duplicate logic and obsolete paths. Keep a concrete counterexample for
