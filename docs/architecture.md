@@ -23,6 +23,8 @@ Combining them still requires compatible bindings, batching permission and
 enough device capacity. In the [bounded comparison](work-equivalence.md#batch-counts),
 both modes kept A B A at equal pipeline and material. Three calls were
 necessary for painter order. The unordered minimum was two.
+The [private scheduling comparison](work-equivalence.md#work-scheduling-on-unordered-draws)
+reached that minimum by exchanging the first two native entries.
 
 **Current implementation.** The VRX renderer is written in C. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
@@ -116,6 +118,9 @@ renderer, SDL, Vulkan, GPU or ECS.
 The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
 directly on its graph. It retains its storage admission rules, packet
 grouping and command formats. Work never imports rendering contracts.
+In [private command tests](work-equivalence.md#work-scheduling-on-unordered-draws),
+VRX also supplies an ordered interval and a native batch count to the
+same adjacent exchange search that Work uses on its live node indices.
 The exhaustive reference lives in [Work tests](../vendor/vrx/tests/work/).
 [Renderer fixtures](../vendor/vrx/tests/equivalence/) decode commands
 before submitting observations to the reference.
@@ -143,8 +148,12 @@ flowchart TD
     subgraph Library[VRX archive]
         Private -->|Graph analysis| Walk[src/work/graph.h]
         Work[Work compiler] --> Walk
+        Work --> Exchange[src/work/exchange.h]
+        Work --> Prefix[src/work/prefix.h]
         Work --> Header[vrx/vrx_work.h]
     end
+    Comparison -->|Private unordered build| Exchange
+    Comparison -->|Private fixed order builds| Prefix
     Consumer[Work application] --> Header
     Consumer --> Work
     WorkTests[Work tests] --> Blocks[Contiguity tests]
@@ -177,7 +186,7 @@ include/vrx/            public contracts and backend-specific headers
 tests/                  rendering fixtures and integration checks
   work/                 C11 reference, compiler replay and contiguity tests
 src/
-  work/                 portable compiler and private graph.h traversal
+  work/                 portable compiler, graph traversal, exchange and prefix rules
   core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis

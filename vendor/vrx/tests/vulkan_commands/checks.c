@@ -189,6 +189,13 @@ void check_recording(const Fixture *f)
 	unsigned first = find(COPY, 0);
 	bool     draws = f->profile->scenario != WRITERS;
 	if (draws) {
+		/* Count actual API calls for paired builds. A storage bind
+		 * can include the uniform set in the same call. */
+		unsigned calls[INDIRECT_COUNT + 1] = {0};
+		for (unsigned i = 0; i < recording.count; ++i)
+			++calls[recording.calls[i].kind];
+		printf("  Vulkan draws=%u pipeline=%u vertex=%u index=%u descriptors=%u\n",
+		calls[DRAW], calls[PIPELINE], calls[VERTICES_BIND], calls[INDICES_BIND], calls[STORAGE_SET] + calls[UNIFORM_SET]);
 		draw_controls(f);
 		weaken(f, 0, 0, VK_ACCESS_SHADER_READ_BIT, "write before read");
 	}

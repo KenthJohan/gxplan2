@@ -434,7 +434,7 @@ static void permute(const char *title, Case *t, int at, unsigned long expected)
 	}
 }
 
-static void row(const char *title, const Case *test, int safe, int partitions, int minimum)
+static const RefOrder *row(const char *title, const Case *test, int safe, int partitions, int minimum)
 {
 	variant                = 0;
 	unsigned long expected = compare(title, test);
@@ -455,8 +455,10 @@ static void row(const char *title, const Case *test, int safe, int partitions, i
 		for (int j = 0; j < p->op[i].step.nwrites; ++j)
 			p->op[i].step.write[j] = test->program.op[i].step.write[p->op[i].step.nwrites - j - 1];
 	permute(title, &t, 0, expected);
-	variant = 0;
+	variant                = 0;
+	const RefOrder *chosen = matching_order();
 	work_free(&plan);
+	return chosen; /* Borrowed from answers until the next comparison. */
 }
 
 static void replacement(void)
@@ -1046,6 +1048,36 @@ static void capacity(void)
 	row("capacity fixed split", &t, 1, 24, 2);
 }
 
+/* Three distinct observations with classes A B A. Check both equally
+ * cheap neighbours independently of the policy's chosen order. */
+static void alternating(void)
+{
+	Case t               = start(1, 3);
+	t.program.version[0] = (RefVersion){.name = 1, .extent = 3, .imported = true, .entry = {7, 9, 11}};
+	for (int i = 1; i <= 3; ++i) {
+		read_one(&t, i, 1, 1u << (i - 1));
+		event(&t, i, i);
+		t.program.op[i - 1].batch_class = i == 2 ? 'B' : 'A';
+	}
+	output(&t, 1, 1, 1);
+	const unsigned char original[] = {1, 2, 3}, left[] = {2, 1, 3};
+	const RefOrder     *chosen = row("A B A unordered", &t, 6, 10, 2);
+	CHECK(partition_verdict("123", "123", 3) == REF_NONMINIMAL);
+	CHECK(partition_verdict("123", "213", 1) == REF_OK);
+	CHECK(partition_verdict("123", "132", 2) == REF_OK);
+	CHECK(chosen == find_order(policy == WORK_STABLE ? original : left, 3));
+
+	t.profile.capacity = 1;
+	chosen             = row("A B A capacity one", &t, 6, 6, 3);
+	CHECK(chosen == find_order(original, 3));
+
+	t.profile.capacity = 2;
+	before(&t, 1, 2);
+	before(&t, 2, 3);
+	chosen = row("A B A strict", &t, 1, 1, 3);
+	CHECK(chosen == find_order(original, 3));
+}
+
 /* Two live steps are necessary and sufficient for an ordering gain. */
 static void one_break(void)
 {
@@ -1305,6 +1337,7 @@ int main(void)
 	family("storage choices", storage_choices);
 	CHECK(counts.unsafe - prior.unsafe == 24 && counts.gain - prior.gain == 2 && counts.tie - prior.tie == 6);
 	CHECK(counts.adjacent - prior.adjacent == 23 && counts.minimum - prior.minimum == 22);
+	family("A B A", alternating);
 	check_grouping();
 	work_free(&plan);
 	label = "outside oracle bounds";

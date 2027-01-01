@@ -1687,6 +1687,17 @@ optimized excess is one draw for the production unordered A B A case
 when the two A draws remain separated. A legal two-draw order passes.
 The private grouping build also checks individual calls per input header.
 
+Both command targets also test the [single adjacent exchange](WORK.md#choosing-one-exchange)
+on native entries in a [private batch build](tests/exchange/batch.patch). After production sorting,
+only an optimized unordered interval can supply a search range. Interval
+ends, graph order, storage and reuse proofs stay fixed. Score with the same
+batch formation and limits used for emission. Check feasibility and command
+bounds before comparing decoded orders, cuts, draws and binds to production.
+At capacity two the candidate must select B A A for unordered A B A
+and preserve strict A B A. Reference mode retains the production order.
+The [native phase controls](tests/exchange/packets.c) also check capacity
+one, interval boundaries and the table budget. See the [paired results and search costs](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws).
+
 Both command targets include the [Work prefix comparison](../../docs/work-equivalence.md#work-on-typed-packets)
 with two [private variants](tests/prefix/batch.patch) of [batch.c](src/compiler/batch.c).
 Run `bash vendor/vrx/tests/run.sh --prefix` for just production and these

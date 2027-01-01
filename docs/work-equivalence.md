@@ -496,11 +496,131 @@ a GCC address and undefined behavior sanitizer build of `--prefix`
 also agreed with both compilers. No device execution, frame timings or
 claims about other grouping predicates.
 
+## Work scheduling on unordered draws
+
+**Decision (18), verified 2027-01-01 on `work-model` starting at `2ffa115`.**
+Share the [single adjacent exchange search](../vendor/vrx/src/work/exchange.h).
+Keep the renderer specialization private. It removed the extra draw in
+all nine optimized unordered cases without a draw or bind regression
+elsewhere in the matrix. Its repeated scans make a general production
+change premature. Further study is justified if it can bound the cost
+of scoring the same moves on realistic intervals.
+
+**What transfers.** Each build supplies two typed operations on its own
+data, access to the order entry at a dense position and evaluation of
+the current order. The search owns enumeration, trial restoration,
+comparison and committing the first lowest-cost exchange. An equal
+cost keeps the original order. No runtime layout switch or second
+ordering algorithm is needed.
+
+| Caller | Entry and permission | Score |
+|---|---|---|
+| [Work](../vendor/vrx/src/work/batch.c) | Node rank in the first safe order. Reject a reversed semantic edge or a new storage conflict. | Count batches with the [fixed-order prefix](../vendor/vrx/WORK.md#fixed-order-grouping). Restore inclusive lifetimes before emission. |
+| [Private VRX build](../vendor/vrx/tests/exchange/batch.patch) | Packet pointer and key after [production sorting](../vendor/vrx/src/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Run [native batch formation](../vendor/vrx/src/compiler/batch.c) in count mode on that interval. Run it once in output mode on the chosen phase. |
+
+VRX stores interval ends and the proof for state-only batching in
+separate scratch. Those stay in place when an entry moves. Cuts at both
+ends make draw counts additive across intervals. Effects are isolated.
+No trial crosses a phase, group or copy, changes a binding or reopens a
+reuse decision. The same compatibility tests, split permissions, device
+limits and table budget apply during scoring and emission. Binding
+changes are measured separately and never break a scheduling tie.
+
+**Controls.** The [isolated comparison](../vendor/vrx/WORK.md#rendering-specialization)
+checked both winning neighbours against exhaustive answers. Names 1
+and 3 denote distinct A inputs. The leftmost exchange gives `2 | 1 3`
+(cut mask `0x1`). The other gives `1 3 | 2` (`0x2`).
+The [phase controls](../vendor/vrx/tests/exchange/packets.c)
+start from reverse recording and run the real sequence and interval sort.
+
+| Input | Production → private result |
+|---|---|
+| Strict A B A, capacity two | 123 → 123, three draws, mask `0x3` |
+| Unordered A B A, capacity two | 123 → 213, three draws → two |
+| Unordered A B A, capacity one | 123 → 123, three draws despite the potential bind saving |
+| A then a boundary before B A, capacity two | 123 → 123, three draws |
+| Two unordered A B A intervals, capacity two | 123456 → 213546, six draws → four |
+| One unordered A B A A B A interval, capacity four | 123456 → 213456, five draws → four. A second exchange could produce 213465 in three draws. |
+
+**Emitted commands at capacity two.** For each backend test the
+[runner](../vendor/vrx/tests/run.sh) changes only the batch object between
+the two links. First check [decoded selections, shader IDs, tagged reads,
+effects, exports and cuts](#observation-boundary) against feasible traces.
+Then check the [command bounds and counters](#compiler-command-counts)
+and [Vulkan calls](#vulkan-command-recording). Finally [compare the two reports](../vendor/vrx/tests/exchange/compare.awk)
+including the exact chosen orders and cuts. All nine gains used 213 across
+contiguous, interleaved and shuffled workers on explicit frames, fresh
+graphs and reused plans. Each changed stream had these costs.
+
+| Observation | Production | Private |
+|---|---:|---:|
+| Draws and base pushes, each | 3 | 2 |
+| T2 pipeline / material / buffer binds | 1 / 1 / 6 | 1 / 1 / 5 |
+| T2 bytes, explicit / graph or plan | 280 / 284 | 236 / 240 |
+| Entry + table bytes, one upload | 512 + 48 | 512 + 48 |
+| Vulkan pipeline / vertex / index / descriptor bind calls | 1 / 3 / 1 / 4 | 1 / 2 / 1 / 3 |
+
+Both builds passed 312 streams, 88 expected rejections, 216 correctness
+faults and 99 count or accounting faults. The other 303 reports matched,
+including reference mode with 72 results above the global minimum.
+All optimized candidate streams reached their minima. [Lifetime checks](../vendor/vrx/tests/equivalence/compiler.c)
+verified that geometry and selected payload bytes stayed live through the
+one render group, unused bytes had no lifetime and color stayed live
+through exit. Rebuilding the public graph from the joined recording
+exposes physical reservation offsets. The retained plan schedule uses
+separate symbolic slots.
+The [copy tests](../vendor/vrx/tests/equivalence/graph.c) retain the
+independent replacement, lifetime and rejection checks.
+
+The Vulkan doubles also passed 12 generated runs and rejected 12
+unsupported requests per build. They detected 661 argument or binding
+faults, 456 missing dependencies and 18 redundant binds each. Changing
+the first vertex offset in 213 exposed a diagnostic ambiguity. The
+corrupted geometry matched A while the selected record still named B.
+The [observer](../vendor/vrx/tests/vulkan_commands/observe.c) now breaks
+ties at the same failing command by the number of matching records.
+Every accepted order still needs correct bindings, records and barriers.
+
+**Search costs.** In an eligible interval of `n ≥ 2` packets, scoring
+visits the original and `n − 1` independent exchanges. Each of these
+`n` scans costs O(n + d) for at most `d` draws including capacity splits.
+The search costs O(n(n + d)) before one final scan for emission.
+Single-instance packets therefore
+take quadratic work. A B A at capacity two visits 12 packet slices over
+four scans versus three in production. It counts 3, 2 and 2 draws before
+emitting two. A 4,096-packet single-instance interval would require
+16,781,312 slice visits including emission, by calculation.
+
+Scratch is constant. On x86-64 the input view is 24 B in VRX and 16 B
+in Work. Each swap takes one temporary entry, 16 B or one 8 B rank.
+Two swaps per trial restore the original, plus one swap for a winner.
+For 213 this gives ten 16 B entry stores, excluding temporaries. No
+packet or payload copies, expanded instances, new order array or trial
+allocations are required for scheduling. Actual emission still builds
+the normal tables and frozen selections. Each small phase control used
+one output allocation retaining 160 B in both builds. A one-byte-short
+budget failed and retry required no further growth. GCC's static stack
+estimates were 208 B for production `vrx_batch_phase` and 224 B plus a
+separate 112 B `build` frame in the private object.
+
+**Reproduce** with the [direct and isolated Work commands](../vendor/vrx/WORK.md#build-and-test)
+and the two commands below. GCC 15.3 and Clang 19.1 gave identical
+C11 reports. Headless checks used GCC 15.3, GNU C11 `-O2`, SDL 3.5
+and Vulkan 1.4.357 headers on Linux x86-64. The nine cases exercise the
+same geometry pattern. Other workloads, GPU results and frame costs
+remain untested.
+
+```sh
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/run.sh --vulkan-commands
+```
+
 ## Vulkan command recording
 
 Run from the repository root with the [compiler test prerequisites](#batch-counts)
 and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
-production, the [Work prefix variants](#work-on-typed-packets), early
+production, the [Work prefix variants](#work-on-typed-packets),
+the [unordered search](#work-scheduling-on-unordered-draws), early
 grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.
 
 ```sh

@@ -140,6 +140,24 @@ prefix from another partition leaves a feasible suffix with at least one
 fewer batch. Repeat for the suffix. This proof assumes equality classes,
 a count limit and allowed gaps. It gives no global ordering optimum.
 
+### Choosing one exchange
+
+The private [C11 search](src/work/exchange.h) operates on dense positions
+in a caller-owned order. Supply the domain type, the native type of each
+order entry, a typed accessor and a scorer. Position zero as a score
+request denotes the original order, including empty work. A positive
+position denotes the right member of an already exchanged pair. The
+scorer can rule out a trial or report a failure. A failure aborts the
+search. It cannot count as a rejected move.
+
+The search restores each pair before considering the next. It keeps
+only the first strict improvement at each new lowest count and applies
+at most one exchange. Scoring must leave the order and its extent intact.
+The caller rebuilds any derived state for the winner before publishing.
+Work swaps node indices. The [private renderer test](README.md#tests)
+swaps native entries within an interval. Neither domain lends permission
+to reorder work in the other.
+
 ### Fixed-order grouping
 
 The private [prefix rule](src/work/prefix.h) consumes one ordered run
@@ -319,7 +337,7 @@ both orders of two steps.
 
 **Search and scratch.** After the existing storage search, at most
 `n − 1` exchanges are tried for `n` live steps in nonempty work.
-The [scheduler](src/work/batch.c) scans each outgoing arc at most once
+The [Work scorer](src/work/batch.c) scans each outgoing arc at most once
 across the trials. Each trial visits at most all live records, operand
 indices, exit requests and sources, plus all source pairs sharing a
 location. That last count can be quadratic in sources. Trials reuse
@@ -524,9 +542,10 @@ The two implementations assign different bit values to the same semantic reasons
 | [Full graph validation, deterministic ready order, producer liveness and explicit bridges](src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
 | [Disjoint coverage and gap inheritance](src/graph/dependencies.c), [last use by source](src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
 | Reader protection after a reuse direction is established | [The renderer requires prior proof](../../docs/work-equivalence.md#storage-and-rejected-inputs) for overlapping writers. Accepting a direction found by search would widen its contract. |
+| [Single adjacent exchange](#choosing-one-exchange) in a private build | VRX supplies one optimized unordered interval after sorting and scores it with the original packet batching rules. Group membership, boundaries and reuse proofs stay fixed. |
 | [Fixed-order grouping](#fixed-order-grouping) on [typed packets in tests](README.md#tests) | The renderer establishes order, interval boundaries, geometry, payload and shader compatibility, device limits and split permission. Directional copy adjacency needs a different compatibility test. |
 
-For this comparison the renderer supplies the existing ordered entries.
+For fixed-order grouping the renderer supplies the existing ordered entries.
 One divisible indexed packet of N instances supplies N width-one units.
 An indivisible draw requires isolation. The [packet comparison](../../docs/work-equivalence.md#work-on-typed-packets)
 verified both passing one width-N unit with breaks at each end and
@@ -537,11 +556,26 @@ renderer encodes the resulting packet spans and instance tables. Both
 test builds reproduced the exact cuts. Keep [production batching](src/compiler/batch.c)
 local given the larger objects and unchanged allocation counts.
 
-The [exchange policy](#scheduling-comparison) requires permission to
-change order. The [storage comparison](#storage-comparison) requires
-alternative bindings. Neither permission follows from equal draw state.
-The test leaves both decisions with VRX. The portable compiler and the
-exhaustive reference have no dependency on this test.
+**Scheduling on unordered draws (18).** The [portable controls](tests/work/compiler.c)
+use three events reading separate cells, with classes A B A. At capacity
+two, the [independent reference](#independent-reference) admits six
+orders and ten partitions without precedence. Order 123 needs three
+batches. Both 213 with a cut after one and 132 with a cut after two
+reach the minimum. The shared search picks 213. At capacity one all six
+orders require three batches. With explicit 1 → 2 → 3 at capacity two,
+only the original order and both cuts survive. Work retains 123 in both
+controls. Including all declaration permutations, the stable and exchange
+policies gave 63 and 56 batches for 21 inputs, with seven gains and
+fourteen ties. The exhaustive minimum totaled 56.
+
+Work scores each trial after swapping two ranks. Check the original
+predecessor on the right, reject required edges before recomputing
+lifetimes and check the fixed binding before counting. Even a forbidden
+pair now incurs the temporary rank swap and restoration. Only the
+[private renderer build](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws)
+treats every pair in its supplied range as movable. Equal state cannot
+grant that permission or supply alternative [bindings](#storage-comparison).
+Keep the reference independent of both specializations.
 
 Two details matter when sharing these algorithms. Rendering keeps separate
 arcs until publication. Combining reasons before culling requires testing

@@ -4,6 +4,35 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 18 Test Work scheduling on unordered draws
+
+Verified 2027-01-01 on `work-model` starting at `2ffa115`.
+[Controls and search contract](vendor/vrx/WORK.md#choosing-one-exchange) ·
+[Command comparison, costs and reproduction](docs/work-equivalence.md#work-scheduling-on-unordered-draws) ·
+[Private build](vendor/vrx/tests/exchange/batch.patch) · [Paired checks](vendor/vrx/tests/exchange/compare.awk)
+
+Required the same C11 decision on dense positions in Work and native
+renderer entries, starting from production order. Stop if scheduling
+needs packet conversion, instance expansion or a second search. Permit
+one exchange per optimized unordered interval. Keep groups, reuse proofs,
+bindings, device limits and batch formation fixed. Further study required
+nine deterministic wins and no other draw or bind regressions.
+
+Both capacity-two exchanges reached the exhaustive minimum. Work chose
+B A A. Strict and capacity-one controls kept A B A at three calls.
+Direct and isolated GCC and Clang checks agreed. Both headless targets
+passed across three worker layouts, explicit frames, fresh graphs and
+reused plans. Each build passed 312 streams and 88 expected rejections,
+including read, lifetime, effect, export, selection and ID checks.
+Separate command checks found one fewer draw, vertex bind and Vulkan
+descriptor bind in each of the nine cases. The other 303 reports matched.
+
+Share the [search](vendor/vrx/src/work/exchange.h). VRX supplies legal
+intervals and native costs. Constant scratch and zero trial allocations
+still leave quadratic scans for single-instance packets. Further study
+would need a bounded scoring cost. Production rendering is unchanged.
+No new heuristics, GPU execution or timing tests.
+
 ## 14.3 Isolate code placement
 
 Verified 2027-01-01 on `work-model` starting at `1b19876`.

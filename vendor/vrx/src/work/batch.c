@@ -71,11 +71,26 @@ static bool required(const work_build *g, size_t a, size_t b)
 	return false;
 }
 
-static void exchange(size_t *order, size_t i)
+typedef struct {
+	work_build         *graph;
+	const work_profile *profile;
+} work_exchange_input;
+typedef size_t work_exchange_item;
+
+static inline work_exchange_item *work_exchange_at(work_exchange_input *input, size_t i)
 {
-	size_t a     = order[i - 1];
-	order[i - 1] = order[i];
-	order[i]     = a;
+	return &input->graph->order[i];
+}
+
+#include "exchange.h"
+
+static inline work_score work_exchange_score(work_exchange_input *input, size_t right, size_t *count)
+{
+	work_build *g = input->graph;
+	/* In the trial order the original predecessor is on the right. */
+	if (right && (required(g, g->order[right], g->order[right - 1]) || !work_safe_order(g)))
+		return WORK_FORBIDDEN;
+	return partition(g, *input->profile, right ? TRIAL : INITIAL, count) ? WORK_SCORED : WORK_SCORE_ERROR;
 }
 
 bool work_group(work_build *g, work_profile profile, work_policy policy)
@@ -85,30 +100,14 @@ bool work_group(work_build *g, work_profile profile, work_policy policy)
 	if (g->live_count && !profile.classify)
 		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
 	size_t best;
-	if (!partition(g, profile, INITIAL, &best))
-		return false;
 	if (policy == WORK_ADJACENT) {
-		size_t winner = 0;
-		for (size_t i = 1; i < g->live_count; ++i) {
-			if (required(g, g->order[i - 1], g->order[i]))
-				continue;
-			exchange(g->order, i);
-			if (work_safe_order(g)) {
-				size_t count;
-				if (!partition(g, profile, TRIAL, &count))
-					return false;
-				if (count < best) {
-					best   = count;
-					winner = i;
-				}
-			}
-			exchange(g->order, i);
-		}
-		if (winner)
-			exchange(g->order, winner);
+		work_exchange_input input = {g, &profile};
+		if (!work_choose_exchange(&input, g->live_count, &best))
+			return false;
 		/* Even a rejected trial wrote its own intervals. */
 		work_lifetimes(g);
-	}
+	} else if (!partition(g, profile, INITIAL, &best))
+		return false;
 	work_plan *p = &g->plan;
 	p->batches   = calloc(best, sizeof(*p->batches));
 	if (best && !p->batches)

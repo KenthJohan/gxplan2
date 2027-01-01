@@ -2,6 +2,7 @@
  * ../compiler.c. Feed exactly the same selections to explicit and graph
  * recording. No VRX ordering or compatibility code builds the oracle. */
 #include "observations.h"
+#include "lifetimes.h"
 #include "plan_inputs.h"
 #include "../../src/recording/graph.h"
 
@@ -468,6 +469,37 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 #include "../compact/choice.h"
 #endif
 
+/* The two meshes and the three selected records all live through the
+ * same render group, independently of which draw is first or last. */
+static void mesh_lifetimes(const vrx_recording_t *recording, Path path)
+{
+	vrx_logical_t *logical = NULL;
+	vrx_graph_t   *fresh   = NULL;
+	if (path == GRAPH) {
+#ifdef VRX_TEST_COMPACT
+		logical = vrx_expand_recording(recording);
+#else
+		logical = vrx_expand_recording(recording->joined);
+#endif
+		CHECK(logical);
+		fresh = vrx_graph_build(logical);
+	}
+	const vrx_graph_t *graph = path == GRAPH ? fresh : recording->plan.schedule->graph;
+	CHECK(graph && graph->live_count == 1 && graph->schedule[0]->work->id == 10);
+	check_bytes(graph, VERTICES, 0, 2 * TRIANGLE, 0, 1);
+	check_bytes(graph, INDICES, 0, 6, 0, 1);
+	/* Fresh accesses use the two consecutive physical reservations.
+	 * The reusable plan names a separate symbolic slot for each. */
+	unsigned second = path == GRAPH ? REF_CELLS * STRIDE : 0;
+	for (unsigned i = 0; i < REF_CELLS; ++i) {
+		check_bytes(graph, FIRST, i * STRIDE, STRIDE, 0, i < 2);
+		check_bytes(graph, SECOND, second + i * STRIDE, STRIDE, 0, i == 0);
+	}
+	check_use(graph, 30, 0, 0, VRX_ASPECT_COLOR, 1, 2);
+	vrx_graph_free(fresh);
+	vrx_logical_free(logical);
+}
+
 static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode, const RefAnswers *answers, vrx_execution_plan_t *plan)
 {
 	describe(c->name, path, layout, mode);
@@ -545,6 +577,8 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		decode(&list, device, &actual);
 		check_submission(&b, &list, &actual.counts);
 		report(answers, &profile, &actual, &list);
+		if (c->draw == meshes && path != EXPLICIT)
+			mesh_lifetimes(frame.recording, path);
 #ifdef VRX_TEST_VULKAN
 		check_vulkan_draws(&b, &list, device, answers, &profile);
 #endif

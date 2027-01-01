@@ -153,22 +153,26 @@ static const char *draw(const Recording *r, const Fixture *f, const Expected *e,
 	unsigned start  = PAYLOAD_BYTES + 16 * s->instances;
 	unsigned packet = f->profile->packet[e->items[s->position].step->name];
 	for (unsigned i = 0; i < d.instanceCount; ++i) {
-		Item           item = e->items[s->position++];
+		Item           item = e->items[s->position];
 		const RefStep *step = item.step;
 		if (step->function != REF_MAXIMUM || d.indexCount != step->parameter[2] || item.pass != s->cost.passes)
 			return "draw order or pass";
 		if (f->profile->mode == VRX_COMPILE_REFERENCE && f->profile->packet[step->name] != packet)
 			return "reference packet boundary";
 		const RefRecord *record = step->record + item.local;
-		unsigned         vertex = __builtin_ctz(record->read[0].region) * TRIANGLE;
-		if (!graphics(r, s, step->parameter[0], vertex, 0, FRAME, start / 16, start + d.instanceCount * 16))
-			return "effective binding";
+		/* The table has a fixed position in this fixture. Match its
+		 * records before testing the geometry of this candidate order.
+		 * graphics still requires the actual descriptors and base. */
 		unsigned              address = start + i * 16;
 		vrx_instance_record_t rec;
 		CHECK(address <= ARENA - sizeof rec);
 		memcpy(&rec, r->staging + address, sizeof rec);
 		if (rec.sequence != (unsigned)step->name || rec.local_id != (unsigned)record->local || rec.byte_offset != record->constant || rec.reserved)
 			return "instance selection";
+		++s->position;
+		unsigned vertex = __builtin_ctz(record->read[0].region) * TRIANGLE;
+		if (!graphics(r, s, step->parameter[0], vertex, 0, FRAME, start / 16, start + d.instanceCount * 16))
+			return "effective binding";
 		use(&s->history, at, (Range){FRAME, address, 16}, VERTEX_READ);
 		use(&s->history, at, (Range){FRAME, rec.byte_offset, STRIDE}, VERTEX_READ);
 	}
@@ -345,8 +349,9 @@ static Result match(const Recording *r, const Fixture *f, const RefOrder *order,
 
 Result inspect(const Recording *r, const Fixture *f)
 {
-	Result best   = {0};
-	int    orders = f->mode ? 1 : f->answers->logical;
+	Result   best    = {0};
+	unsigned matched = 0;
+	int      orders  = f->mode ? 1 : f->answers->logical;
 	for (int i = 0; i < orders; ++i) {
 		const RefOrder *order = f->mode ? NULL : f->answers->order + i;
 		if (order && !order->partitions)
@@ -355,8 +360,12 @@ Result inspect(const Recording *r, const Fixture *f)
 		State    s      = {.pipeline = UINT32_MAX};
 		Result   result = match(r, f, order, &e, &s);
 		if (result.error) {
-			if (!best.error || result.at > best.at)
-				best = result;
+			/* Two orders can fail at the same draw. Prefer the one
+			 * matching more selected records, regardless of oracle order. */
+			if (!best.error || result.at > best.at || (result.at == best.at && s.position > matched)) {
+				best    = result;
+				matched = s.position;
+			}
 			continue;
 		}
 		/* Once all selections and addresses match, the access history

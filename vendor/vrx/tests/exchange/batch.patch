@@ -1,0 +1,61 @@
+--- src/compiler/batch.c
++++ exchange/compiler/batch.c
+@@ -26 +26,2 @@
+-static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
++/* Count or publish the very same batches over whole ordered intervals. */
++static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs, uint32_t i, uint32_t end, size_t *count)
+@@ -29,2 +30,2 @@
+-	uint32_t       i = 0, skip = 0;
+-	vrx_interval_t interval = {0};
++	uint32_t       skip = 0;
++	vrx_interval_t interval = {.end = i};
+@@ -32 +33 @@
+-	while (i < phase->count) {
++	while (i < end) {
+@@ -83 +84,3 @@
+-		if (!append(phase, batch))
++		if (count)
++			++*count;
++		else if (!append(phase, batch))
+@@ -88,0 +92,38 @@
++typedef struct {
++	vrx_phase_plan_t   *phase;
++	const vrx_inputs_t *inputs;
++	uint32_t            first, end;
++} work_exchange_input;
++typedef vrx_entry_t work_exchange_item;
++
++static inline work_exchange_item *work_exchange_at(work_exchange_input *input, size_t i)
++{
++	return &input->phase->entries[input->first + i];
++}
++
++#include "../work/exchange.h"
++
++static inline work_score work_exchange_score(work_exchange_input *input, size_t right, size_t *count)
++{
++	/* Every pair in this interval is permitted. The interval proof
++	 * lives in scratch, independent of which entry now comes first. */
++	(void)right;
++	*count = 0;
++	return build(input->phase, input->inputs, input->first, input->end, count) ? WORK_SCORED : WORK_SCORE_ERROR;
++}
++
++static bool schedule(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
++{
++	if (inputs->mode == VRX_COMPILE_OPTIMIZED && phase->order == VRX_PHASE_UNORDERED) {
++		for (uint32_t first = 0; first < phase->count;) {
++			uint32_t end = phase->scratch[first].interval.end;
++			work_exchange_input input = {phase, inputs, first, end};
++			size_t best;
++			if (end - first > 1 && !work_choose_exchange(&input, end - first, &best))
++				return false;
++			first = end;
++		}
++	}
++	return build(phase, inputs, 0, phase->count, NULL);
++}
++
+@@ -94 +135 @@
+-	bool             ok     = build(&result, inputs);
++	bool             ok     = schedule(&result, inputs);
