@@ -4,10 +4,66 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 16 Work compiler research
+
+Verified 2027-01-01 on `work-model` with 16.4 based on `deb05ef`.
+[Work contract](vendor/vrx/WORK.md#how-a-plan-is-chosen) ·
+[Model](docs/work-model.md#three-separate-decisions) ·
+[Rendering evidence](docs/work-equivalence.md#work-on-typed-packets)
+
+Required decisions on scheduling, binding costs and grouping across
+layouts while preserving read sources, outputs and ordered effects.
+Separate legality, executor capabilities and policy. Keep the exhaustive
+reference independent, check Work in isolation and verify transfer with
+headless renderer fixtures.
+
+- [16.1](#161-schedule-with-batch-classes-and-capacity) retained a single
+  adjacent exchange at fixed binding. Three events with two breaks
+  demonstrate its limit.
+- [16.2](#162-compare-storage-choices) separated the savings from reordering
+  and from extra storage. Policy can miss a binding's minimum.
+- [16.3](#163-share-grouping-across-data-layouts) verified one count rule
+  on explicit records and compact runs. Retain the existing order.
+- [16.4](#164-verify-the-rendering-specialization) reproduced native cuts
+  without transferring permission to reorder or choose storage. Both
+  private objects grew. Keep production rendering unchanged.
+
+Direct and isolated GCC and Clang C11 reruns agreed on the worked cases,
+policy and binding comparisons, 9,216 grouping profiles and 54,253
+partition cases. Both headless command targets passed. This closes
+[research and test-only verification](TODO.md#verification-by-change).
+Timing and renderer adoption remain separate.
+
+## 16.4 Verify the rendering specialization
+
+Verified 2027-01-01 on `work-model` starting at `deb05ef`.
+[Parent](#16-work-compiler-research) ·
+[Constraints, controls and sizes](docs/work-equivalence.md#work-on-typed-packets) ·
+[Test builds](vendor/vrx/tests/prefix/batch.patch) · [Native spans](vendor/vrx/tests/prefix/packets.c)
+
+Required direct use of the shared source on typed packets, retaining
+renderer order, effects, geometry, bindings, limits and storage proofs.
+Check legality, command bounds and fixed-order cuts separately. Account
+for repeated decisions, copies, allocations and code size before adoption.
+
+Both packet mappings matched production on 312 streams, 88 rejections,
+216 correctness faults and 99 count faults. Strict A B A required three
+draws. Unordered kept three against a minimum of two. At capacity two,
+inputs of one and three split into two draws of two with original owner,
+selection and local IDs. The Vulkan doubles also checked 12 generated
+runs and 12 unsupported requests. GCC address and undefined behavior
+checks passed on the focused SDL comparison.
+
+Work chose the fitting lengths. The renderer still checks compatibility,
+sometimes after a full batch. No extra order, input copies or allocations.
+One packet of 134,217,728 instances needed three slices. Batch text grew
+685–2,246 B across GCC and Clang on x86-64. Retain both mappings as
+tests only. No GPU execution, timing or production changes.
+
 ## 16.3 Share grouping across data layouts
 
 Verified 2027-01-01 on `work-model` starting at `570700d`.
-[Work compiler research](TODO.md#work-compiler-research) ·
+[Work compiler research](#16-work-compiler-research) ·
 [Prefix contract](vendor/vrx/WORK.md#fixed-order-grouping) ·
 [Traversal costs and controls](vendor/vrx/WORK.md#grouping-comparison) ·
 [C11 comparison](vendor/vrx/tests/work/grouping.c)
@@ -37,7 +93,7 @@ limit. Renderer transfer and speed remain open.
 ## 16.2 Compare storage choices
 
 Verified 2027-01-01 on `work-model` starting at `125b8c6`.
-[Work compiler research](TODO.md#work-compiler-research) ·
+[Work compiler research](#16-work-compiler-research) ·
 [Budget and witnesses](vendor/vrx/WORK.md#storage-comparison) ·
 [C11 comparison](vendor/vrx/tests/work/compiler.c)
 
@@ -62,7 +118,7 @@ No allocator or timing decision.
 ## 16.1 Schedule with batch classes and capacity
 
 Verified 2027-01-01 on `work-model` starting at `dc12914`.
-[Work compiler research](TODO.md#work-compiler-research) ·
+[Work compiler research](#16-work-compiler-research) ·
 [Policy and bounds](vendor/vrx/WORK.md#how-a-plan-is-chosen) ·
 [Matched results and smallest cases](vendor/vrx/WORK.md#scheduling-comparison) ·
 [C11 comparison](vendor/vrx/tests/work/compiler.c)

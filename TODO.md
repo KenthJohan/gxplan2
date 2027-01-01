@@ -10,61 +10,24 @@
 
 ## Where to start
 
-**Next — [Verify the rendering specialization](#verify-the-rendering-specialization) (16.4).**
-Test the [fixed-order prefix rule](vendor/vrx/WORK.md#fixed-order-grouping) on typed packets.
-[Renderer performance](#renderer-performance-priorities) follows a separate
-track. A named request takes precedence.
+**Next — [Isolate code placement](#compact-recording-adoption).**
+This is the first ready [renderer study](#renderer-performance-priorities).
+A named request takes precedence.
 
-## Work compiler research
-
-Decide which scheduling and grouping rules Work can own across data layouts
-and which [portable results](#share-grouping-across-data-layouts) transfer to rendering.
-Preserve [read sources, outputs and ordered effects](docs/work-model.md#observations-and-correctness).
-Keep [legality, executor support and policy](docs/work-model.md#three-separate-decisions)
-separate. Use the [isolated C11 checks](vendor/vrx/WORK.md#build-and-test)
-through 16.3 and headless rendering fixtures in 16.4. Keep the exhaustive
-reference independent of the algorithms being tested.
-
+<a name="work-compiler-research"></a>
 <a name="choose-a-schedule-at-fixed-storage"></a>
 <a name="schedule-with-batch-classes-and-capacity"></a>
-
-[Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity)
-(16.1) retained a single adjacent exchange. The [two-break case](vendor/vrx/WORK.md#scheduling-comparison)
-shows why the chosen order can still miss a binding's minimum.
-
 <a name="compare-storage-choices"></a>
-
-[Compare storage choices](TODO-DONE.md#162-compare-storage-choices)
-(16.2) verified the [batch minima by storage budget](vendor/vrx/WORK.md#storage-comparison).
-One extra location enabled two batches in both worked cases. With the
-update named last, the policy missed that saving in partial replacement.
-
 <a name="generalize-grouping-and-cost"></a>
 <a name="share-grouping-across-data-layouts"></a>
-
-[Share grouping across data layouts](TODO-DONE.md#163-share-grouping-across-data-layouts)
-(16.3) verified [one C11 count rule](vendor/vrx/WORK.md#grouping-comparison)
-on explicit records and compact runs. Keep input traversal and output
-encoding local. A forward scan of the existing order suffices.
-
 <a name="check-transfer-to-rendering"></a>
+<a name="verify-the-rendering-specialization"></a>
 
-### Verify the rendering specialization
-
-- [ ] For each surviving rule, identify the matching rendering constraints.
-  Use the shared source directly on typed packets in a test build. Keep
-  phase order, effects, geometry, bindings, device limits and [reuse proofs](docs/work-equivalence.md#storage-and-rejected-inputs)
-  in the renderer. If no rule applies, document why and stop.
-- [ ] Compare against the current renderer with [headless command tests](#deterministic-command-tests).
-  Check legality and command bounds separately, including strict and
-  unordered A B A, capacity splits, selections and logical IDs. For fixed
-  orders require matching cuts. Report any duplicate decision logic,
-  extra copies, allocations and code size changes before recommending adoption.
-
-Close this research milestone with the verified decisions, limitations
-and smallest reproducing examples. Keep a negative result distinct from
-an untested case. Only a separate [renderer adoption decision](#verification-by-change)
-calls for performance measurements. Leave production rendering unchanged here.
+**Verified — [16 Work compiler research](TODO-DONE.md#16-work-compiler-research).**
+The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
+[typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
+tests. Keep production batching, phase order and reuse proofs in VRX.
+Adopting the shared implementation would require a separate decision.
 
 ## Renderer performance priorities
 
@@ -794,11 +757,11 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
-| 16 | [Work compiler research](#work-compiler-research) |
+| 16 | [Work compiler research](TODO-DONE.md#16-work-compiler-research) |
 | 16.1 | [Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity) |
 | 16.2 | [Compare storage choices](TODO-DONE.md#162-compare-storage-choices) |
 | 16.3 | [Share grouping across data layouts](TODO-DONE.md#163-share-grouping-across-data-layouts) |
-| 16.4 | [Verify the rendering specialization](#verify-the-rendering-specialization) |
+| 16.4 | [Verify the rendering specialization](TODO-DONE.md#164-verify-the-rendering-specialization) |
 | 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |
 | 15.1 | [Isolate draw validation](TODO-DONE.md#151-isolate-draw-validation) |
 | 15.2 | [Check compiler packet traversal](#check-compiler-packet-traversal) |

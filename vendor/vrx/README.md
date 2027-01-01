@@ -1687,6 +1687,19 @@ optimized excess is one draw for the production unordered A B A case
 when the two A draws remain separated. A legal two-draw order passes.
 The private grouping build also checks individual calls per input header.
 
+Both command targets include the [Work prefix comparison](../../docs/work-equivalence.md#work-on-typed-packets)
+with two [private variants](tests/prefix/batch.patch) of [batch.c](src/compiler/batch.c).
+Run `bash vendor/vrx/tests/run.sh --prefix` for just production and these
+variants with the SDL test device, object sizes and static stack reports.
+Only the private builds use the [Work rule](WORK.md#fixed-order-grouping)
+to choose packet cuts. Both retain the ordered entries, interval proofs,
+full binding comparisons and table budget. Check each build independently
+for legality and command bounds before requiring identical orders and
+exact cut masks for the same policies.
+An equally cheap alternative cut can pass the first two checks.
+Compare [native packet spans](tests/prefix/packets.c) separately without
+generating instance tables.
+
 Both command targets also [corrupt the live mapping](tests/equivalence/faults.c)
 one record word at a time. Exercise aligned substitutions, other owners,
 misalignment, sequence, local ID, reserved words and each physical draw's
@@ -1698,7 +1711,7 @@ retains the production walk on every real submission.
 
 Run `bash vendor/vrx/tests/run.sh --vulkan-commands` for
 [Vulkan command recording](../../docs/work-equivalence.md#vulkan-command-recording).
-This separate target uses SDL3 and Vulkan headers. All three builds
+This separate target uses SDL3 and Vulkan headers. All builds
 run the same direct draw and copy cases as `--equivalence`, including
 fresh graphs, reused plans and empty schedules. It links the production
 validator, Vulkan replay, descriptor and compute code to test doubles

@@ -87,7 +87,8 @@ The original comparison below was verified 2026-12-30 on `work-model`
 following `f208eb2`. The same command now also runs the
 [reusable plan comparison](#reusable-plans), [private grouping](#early-draw-grouping),
 [moving boundaries](#moving-interval-boundaries),
-[compiler command counts](#compiler-command-counts) and
+[compiler command counts](#compiler-command-counts),
+[Work on typed packets](#work-on-typed-packets) and
 [whole-frame recording choice](#whole-frame-recording-choice). Run from
 the repository root with SDL3 development files, pkg-config, pthreads,
 GNU `patch` and a GNU C11 compiler.
@@ -379,11 +380,128 @@ and leak sanitizers. Leak inspection required running the instrumented
 binaries outside the sandbox. These tests stop at T2. They establish no
 native call counts, GPU results or timing claims.
 
+## Work on typed packets
+
+**Verified 2027-01-01** on `work-model` starting at `deb05ef`. The
+[fixed-order rule](../vendor/vrx/src/work/prefix.h) transfers directly.
+Keep [production batching](../vendor/vrx/src/compiler/batch.c) in VRX.
+Neither tested mapping saved a traversal or allocation, and both
+increased compiled code size.
+
+For this comparison the [runner](../vendor/vrx/tests/run.sh) links the
+same renderer, fixtures and independent reference with three different
+batch objects, the original and two [private builds](../vendor/vrx/tests/prefix/batch.patch).
+The patch replaces both capacity loops and includes the actual Work
+header. No Work operations, instance expansion or new order are needed
+to plan the batches.
+
+| Work decision | Rendering constraint and result |
+|---|---|
+| [Exchange adjacent operations](../vendor/vrx/WORK.md#scheduling-comparison) | Leave [phase ordering](#draw-order-and-boundaries) intact. Only unordered intervals generally permit an exchange. Strict and unordered A B A distinguish an illegal move from a missed opportunity. No new ordering policy tested. |
+| [Compare bindings](../vendor/vrx/WORK.md#storage-comparison) | Keep the actual storage, generation and [proof of reuse direction](#storage-and-rejected-inputs). The ambiguous writers have two safe general orders. VRX rejected both the fresh graph and plan setup. An old read still precedes an equal-valued overwrite. |
+| Class and breaks | Start a new run at each ordered interval boundary, including the edges of an effect. Within a proven single-instance interval the high key word suffices. Otherwise the renderer compares pipeline, material, payload binding, flags and full geometry with the first packet of the open draw. Supply incompatibility as a required break. Copy adjacency is directional and stays separate. |
+| Units and capacity | The caller supplies the device limit and N width-one units per divisible packet. Reference mode requires a break before every packet. An isolated draw can use one width-N unit with breaks on both sides (`widths`) or stay entirely in VRX (`divisible`). Width alone would let two fixed one-instance draws join at capacity two. |
+
+**Three checks.** For each build, [decode the actual commands and tables](#observation-boundary)
+and test membership in the exhaustive answers. Then apply the independent
+[command bounds and accounting](#compiler-command-counts). Finally compare
+the complete reports, including order and cut mask for every successful
+invocation. The first two checks allow equivalent cuts. Only the last
+requires the same policy choice as production. The native span checks
+below also specify exact first packet, local offset, length and exclusive end.
+
+Each build passed **312 streams** (276 with draws, 24 copy-only, 12
+empty), **88 expected rejections**, 216 correctness faults and 99 count
+or accounting faults across explicit frames, fresh graphs and reused
+plans. All orders and cuts matched in both modes and all three worker
+layouts. Reference mode exceeded the global minimum in 72 cases.
+
+| Capacity two | Optimized result in all three builds |
+|---|---|
+| Strict / unordered meshes A B A, equal pipeline and material | Both kept A B A with cuts `0x3`. Strict needs three calls. A A then B needs two when unordered. Those nine unordered cases account for all optimized excess. |
+| Three compatible instances | `2 + 1`. The [recut control](../vendor/vrx/tests/equivalence/faults.c) accepts `1 + 2` at equal cost. Only one gap exists for two instances, so three is the first tie. |
+| One instance then three from a different frame owner | `2 + 2` (mask `0x2`) versus reference `1 + 2 + 1` (`0x5`). The second packet retains local IDs 0, 1, 2 and its own selected byte offsets. Resetting the ID fails. An indivisible three is rejected before grouping. |
+| [Moving boundary](#moving-interval-boundaries) | Both examples order the draws 1, 3, 2. Different bindings require three calls. Equal bindings allow 3 and 2 to join after the cut following 1. |
+
+[Vulkan recording](#vulkan-command-recording) also matched. Per build,
+12 generated runs passed and 12 unsupported requests failed before
+replay. The observer detected 661 argument or binding faults, 456 missing
+dependencies and 18 redundant binds that failed only the efficiency check.
+It accepted 18 equivalent orders and 18 alternate cuts.
+
+**Traversal and storage.** The [phase fixture](../vendor/vrx/tests/prefix/packets.c)
+uses the [earlier class lengths](benchmarks/specialization.md#grouping-a-fixed-order)
+of 128 packets and a large single packet. Both mappings use one prefix
+call per packet slice here. Wrapped `realloc` counts growth of the native
+batch array from empty. All three builds gave these results.
+
+| Packets × instances | Limit | Draws | Packet slices | Allocations | Retained output |
+|---|---:|---:|---:|---:|---:|
+| 4,096 × 1 | 127 | 64 | 4,096 | 4 | 1,280 B |
+| 4,096 × 17 | 127 | 576 | 4,608 | 8 | 20,480 B |
+| 1 × 134,217,728 | 67,108,863 | 3 | 3 | 1 | 160 B |
+
+One byte short of the table budget failed in each case. Restoring it
+allowed a retry with zero further allocations. The mixed fixture also
+checks ID mode, resident identity, fixed draws, arrays and generated
+table ownership. These are batch plans only. Actual T2 still needs the
+renderer’s frozen selections and 16-byte records for CPU indexed draws.
+
+One forward scan uses the existing entry and scratch spans. Each variant
+keeps a 24 B prefix and 32 B run on x86-64, a packet index and local
+offset, and one pending native batch. The phase header is still copied
+in and published once. Each output gets one 20 B batch as before. There
+are no additional packet, order or payload copies.
+
+Only Work chooses a fitting count. The general path checks the packet
+tag and divisibility before calling the unchanged compatibility predicate,
+which can repeat both checks. It can also compare bindings after a full batch.
+For example, after packet 127 of each 128-packet class of 17, the
+preceding draw is full. This adds 32 compatibility calls in that case.
+Avoiding them by testing remaining capacity would duplicate a cut test.
+
+**Code size.** Linux x86-64, GNU C11 `-O2`, no LTO. Bytes below are
+the batch object's `.text` and the compiler's static stack estimate for
+`vrx_batch_phase`. GCC also reports a separate 48 B `append` frame in
+both variants. Stack estimates include compiler decisions about spills
+and inlining. They are separate from retained output.
+
+| Batch object | GCC 15.3 text (change) | Clang 19.1 text (change) | GCC / Clang stack | x86 div sites, GCC / Clang |
+|---|---:|---:|---:|---:|
+| Production | 1,332 | 1,199 | 208 / 184 | 0 / 0 |
+| `widths` | 2,172 (+840) | 2,823 (+1,624) | 288 / 280 | 1 / 4 |
+| `divisible` | 2,017 (+685) | 3,445 (+2,246) | 240 / 248 | 0 / 0 |
+
+Keeping indivisible draws local removed division but grew Clang text
+relative to `widths`. Instruction sites give no execution frequency.
+These results support sharing the rule and retaining the native loops.
+Reconsider implementation sharing only with a specific saving and
+separate [adoption evidence](../TODO.md#verification-by-change).
+
+**Reproduce** from the repository root with GNU binutils and the
+[compiler test prerequisites](#batch-counts). These runs used SDL 3.5
+and, for the last command, Vulkan 1.4.357 headers. The first two
+commands also print object, stack and disassembly observations.
+
+```sh
+CC=gcc bash vendor/vrx/tests/run.sh --prefix
+CC=clang-19 bash vendor/vrx/tests/run.sh --prefix
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/run.sh --vulkan-commands
+```
+
+Compiler reports matched between compilers, both headless targets and
+a GCC address and undefined behavior sanitizer build of `--prefix`
+(leak detection disabled). The [direct and isolated Work checks](../vendor/vrx/WORK.md#build-and-test)
+also agreed with both compilers. No device execution, frame timings or
+claims about other grouping predicates.
+
 ## Vulkan command recording
 
 Run from the repository root with the [compiler test prerequisites](#batch-counts)
 and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
-production, early grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.
+production, the [Work prefix variants](#work-on-typed-packets), early
+grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.
 
 ```sh
 bash vendor/vrx/tests/run.sh --vulkan-commands

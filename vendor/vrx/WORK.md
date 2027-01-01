@@ -524,7 +524,24 @@ The two implementations assign different bit values to the same semantic reasons
 | [Full graph validation, deterministic ready order, producer liveness and explicit bridges](src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
 | [Disjoint coverage and gap inheritance](src/graph/dependencies.c), [last use by source](src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
 | Reader protection after a reuse direction is established | [The renderer requires prior proof](../../docs/work-equivalence.md#storage-and-rejected-inputs) for overlapping writers. Accepting a direction found by search would widen its contract. |
-| [Consecutive grouping and permitted splits](src/compiler/batch.c) for equal classes | Geometry, binding, device limits, shader IDs and effect permissions. Directional copy adjacency needs a different compatibility test. |
+| [Fixed-order grouping](#fixed-order-grouping) on [typed packets in tests](README.md#tests) | The renderer establishes order, interval boundaries, geometry, payload and shader compatibility, device limits and split permission. Directional copy adjacency needs a different compatibility test. |
+
+For this comparison the renderer supplies the existing ordered entries.
+One divisible indexed packet of N instances supplies N width-one units.
+An indivisible draw requires isolation. The [packet comparison](../../docs/work-equivalence.md#work-on-typed-packets)
+verified both passing one width-N unit with breaks at each end and
+emitting that validated draw directly.
+Reference mode also isolates each packet but retains permitted internal
+splits. The returned lengths advance a packet-local offset. Only the
+renderer encodes the resulting packet spans and instance tables. Both
+test builds reproduced the exact cuts. Keep [production batching](src/compiler/batch.c)
+local given the larger objects and unchanged allocation counts.
+
+The [exchange policy](#scheduling-comparison) requires permission to
+change order. The [storage comparison](#storage-comparison) requires
+alternative bindings. Neither permission follows from equal draw state.
+The test leaves both decisions with VRX. The portable compiler and the
+exhaustive reference have no dependency on this test.
 
 Two details matter when sharing these algorithms. Rendering keeps separate
 arcs until publication. Combining reasons before culling requires testing

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
-# The private variants copy src and tests. All builds use the same headers.
+# All private variants use the same public headers.
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$PWD/include" -Itests/support)
 sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
 if [[ ${1:-} == --models ]]; then
@@ -13,9 +13,11 @@ if [[ ${1:-} == --models ]]; then
     "$build/views"
     exit 0
 fi
-if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
+if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-commands ]]; then
     reference=(-I"$PWD/tests/work" "$PWD/tests/work/reference.c")
-    read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
+    read -ra includes <<<"$(pkg-config --cflags sdl3)"
+    read -ra sdl <<<"$(pkg-config --libs sdl3)"
+    flags+=("${includes[@]}")
     if [[ $1 == --vulkan-commands ]]; then
         read -ra headers <<<"$(pkg-config --cflags vulkan)"
         flags+=(-DVRX_TEST_VULKAN "${headers[@]}")
@@ -23,15 +25,53 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     else
         sources+=(tests/support/test_gpu.c src/backend/sdlgpu/*.c)
     fi
-    cc "${flags[@]}" tests/equivalence/*.c "${reference[@]}" \
-        "${sources[@]}" "${sdl[@]}" -o "$build/equivalence"
-    "$build/equivalence"
+    # Compile the oracle, fixtures and all other renderer sources once.
+    # Only the object defining vrx_batch_phase changes between links.
+    compiler=${CC:-cc}
+    common=()
+    for src in "${sources[@]}"; do
+        if [[ $src != src/compiler/batch.c ]]; then common+=("$src"); fi
+    done
+    "$compiler" "${flags[@]}" tests/equivalence/*.c "${reference[@]}" \
+        "${common[@]}" -r -o "$build/common.o"
+    patch --batch --fuzz=0 -s -o "$build/batch.c" src/compiler/batch.c < tests/prefix/batch.patch
+    for kind in production widths divisible; do
+        case $kind in
+            production) batch=(src/compiler/batch.c) ;;
+            widths) batch=(-DVRX_TEST_PREFIX_WIDTHS "$build/batch.c") ;;
+            divisible) batch=("$build/batch.c") ;;
+        esac
+        "$compiler" "${flags[@]}" -Isrc/compiler -fstack-usage -c "${batch[@]}" -o "$build/$kind.o"
+        "$compiler" "${flags[@]}" tests/prefix/packets.c "$build/$kind.o" \
+            -Wl,--wrap=realloc -o "$build/packets"
+        "$build/packets" > "$build/$kind.spans"
+        "$compiler" -pthread "$build/common.o" "$build/$kind.o" "${sdl[@]}" -o "$build/equivalence"
+        "$build/equivalence" > "$build/$kind.log"
+        if [[ $kind == production ]]; then
+            cat "$build/$kind.log" "$build/$kind.spans"
+        else
+            # Each run has already checked legality and command bounds.
+            # The decoded reports include every order and exact cut mask.
+            diff -u "$build/production.log" "$build/$kind.log"
+            diff -u "$build/production.spans" "$build/$kind.spans"
+            echo "Work prefix ($kind) matched production orders, cuts, counts and packet spans"
+        fi
+    done
+    if [[ $1 == --prefix ]]; then
+        for kind in production widths divisible; do
+            echo "$kind object (bytes)"
+            size -A "$build/$kind.o" | awk '$1 ~ /^\.text/ { print $1, $2 }'
+            awk -F '[:\t]' '{ print "stack", $(NF-2), $(NF-1), $NF }' "$build/$kind.su"
+            objdump -d --no-show-raw-insn "$build/$kind.o" | awk '$2 ~ /^div[lq]?$/ { print "divide", $1, $2 }'
+        done
+        exit 0
+    fi
     echo "Early grouping experiment"
     bash tests/grouping/variant.sh "$build/group"
     cp -R tests "$build/group"
     (
         cd "$build/group"
-        cc "${flags[@]}" -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "${reference[@]}" \
+        "$compiler" "${flags[@]}" -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "${reference[@]}" \
             "${sources[@]}" "${sdl[@]}" -o ../grouping
         ../grouping
     )
@@ -40,7 +80,7 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     cp -R tests "$build/choice"
     (
         cd "$build/choice"
-        cc "${flags[@]}" -DVRX_TEST_COMPACT -Isrc tests/equivalence/*.c "${reference[@]}" \
+        "$compiler" "${flags[@]}" -DVRX_TEST_COMPACT -Isrc tests/equivalence/*.c "${reference[@]}" \
             "${sources[@]}" src/compiler/{runs,run_plan}.c "${sdl[@]}" -o ../compact
     )
     env -u VRX_TEST_RUNS "$build/compact" > "$build/packets.log"
