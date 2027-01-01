@@ -7,8 +7,18 @@
 
 typedef enum {
 	WORK_STABLE,
-	WORK_ADJACENT
+	WORK_ADJACENT,
+	WORK_BY_CLASS
 } work_policy;
+
+/* Private comparison, from the first safe order to the chosen order.
+ * The existing rank and class arrays are borrowed. Count rank stores
+ * in the merge passes separately from writing the chosen permutation. */
+typedef struct {
+	size_t steps, arcs, destinations;
+	size_t regions, scored, comparisons, copies, committed, saved;
+	size_t allocations, scratch_bytes;
+} work_class_stats;
 
 typedef struct {
 	work_step step;
@@ -65,10 +75,10 @@ bool   work_schedule(work_build *g, bool live_only);
 bool   work_store(work_build *g, work_binding binding);
 void   work_lifetimes(work_build *g);
 bool   work_safe_order(work_build *g);
-bool   work_group(work_build *g, work_profile profile, work_policy policy);
+bool   work_group(work_build *g, work_profile profile, work_policy policy, work_class_stats *stats);
 
-/* The comparison selects the control privately. Callers use work_compile. */
+/* WORK_BY_CLASS writes its counts to stats. Other policies ignore it. */
 work_diagnostic work_compile_policy(const work_program *program, work_binding binding,
-work_profile profile, work_policy policy, work_plan *plan);
+work_profile profile, work_policy policy, work_class_stats *stats, work_plan *plan);
 
 #endif

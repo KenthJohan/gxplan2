@@ -4,6 +4,38 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 19 Scalable work scheduling
+
+Verified 2027-01-01 on `work-model` starting at `7ab88cb`.
+[Bounds and independence](vendor/vrx/WORK.md#scalable-work-scheduling) ·
+[Counts, memory and limitations](vendor/vrx/WORK.md#scaling-comparison) ·
+[Exhaustive comparisons](vendor/vrx/tests/work/compiler.c) ·
+[Scaling controls](vendor/vrx/tests/work/large.c)
+
+Required one deterministic C11 policy at fixed binding, original order
+on ties and matching observations and rejections. Compare with the
+original, one exchange and the independent reference. Recommend transfer
+only on reaching the class bound in one unordered interval with
+subquadratic total scheduling work and passing isolated Work checks.
+
+Stable class grouping attained the minimum on all 3,052 free unit cases.
+On A B A B at capacity two the two end swaps cost three batches each,
+four together and two under grouping. Strict order, capacity one, forced
+cuts, shared reads and overwrites passed. Across the original 2,145
+feasible inputs grouping saved one batch versus 154 for one exchange.
+Both preserved the 4,866 rejections. Keep the general policy unchanged.
+
+At 3, 6, 30, 300 and 10,000 unit events, each A B A used fresh classes
+without exposing triple boundaries. At 10,000, original / exchange /
+grouping gave 10,000 / 9,999 / 6,667. Scheduling from the first safe
+order took O(n log n) on this family and one extra allocation of
+160,000 B at 10,000 on x86-64. Direct and isolated GCC and Clang C11
+results agreed. Address, leak and undefined behavior checks passed.
+
+Recommend a private renderer transfer test only for certified free unit
+intervals with equivalent batching rules. No general optimum, renderer
+integration, GPU execution or timing claim.
+
 ## 18 Test Work scheduling on unordered draws
 
 Verified 2027-01-01 on `work-model` starting at `2ffa115`.

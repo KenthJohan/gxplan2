@@ -229,7 +229,8 @@ static bool inputs(work_build *g, const work_program *p)
 	return true;
 }
 
-static bool compile(work_build *g, const work_program *p, work_binding binding, work_profile profile, work_policy policy)
+static bool compile(work_build *g, const work_program *p, work_binding binding, work_profile profile,
+work_policy policy, work_class_stats *stats)
 {
 	if ((p->version_count && !p->versions) || (p->operation_count && (!p->operations || !p->valid)) ||
 	    (p->order_count && !p->order) || (p->output_count && !p->outputs))
@@ -241,7 +242,7 @@ static bool compile(work_build *g, const work_program *p, work_binding binding, 
 		return exhausted(g);
 	bool ok = writes(g, p, written);
 	free(written);
-	if (!ok || !inputs(g, p) || !work_project(g) || !work_store(g, binding) || !work_group(g, profile, policy))
+	if (!ok || !inputs(g, p) || !work_project(g) || !work_store(g, binding) || !work_group(g, profile, policy, stats))
 		return false;
 
 	/* Transfer live operands only after every check has passed. */
@@ -278,10 +279,12 @@ void work_free(work_plan *p)
 }
 
 work_diagnostic work_compile_policy(const work_program *program, work_binding binding, work_profile profile,
-work_policy policy, work_plan *plan)
+work_policy policy, work_class_stats *stats, work_plan *plan)
 {
 	work_build g = {0};
-	if (!compile(&g, program, binding, profile, policy))
+	if (policy == WORK_BY_CLASS)
+		*stats = (work_class_stats){0};
+	if (!compile(&g, program, binding, profile, policy, stats))
 		work_free(&g.plan);
 	for (size_t i = 0; i < g.count; ++i)
 		free_step(g.nodes[i].step);
@@ -296,5 +299,5 @@ work_policy policy, work_plan *plan)
 
 work_diagnostic work_compile(const work_program *program, work_binding binding, work_profile profile, work_plan *plan)
 {
-	return work_compile_policy(program, binding, profile, WORK_ADJACENT, plan);
+	return work_compile_policy(program, binding, profile, WORK_ADJACENT, NULL, plan);
 }

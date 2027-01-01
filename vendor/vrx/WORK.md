@@ -158,6 +158,78 @@ Work swaps node indices. The [private renderer test](README.md#tests)
 swaps native entries within an interval. Neither domain lends permission
 to reorder work in the other.
 
+### Scalable work scheduling
+
+**Private comparison (19).** Start at the same first safe order with
+the same binding, live dependencies, operation support, class IDs and
+capacity. The public compiler still chooses one exchange. A class ID
+permits batching and supplies a deterministic sort key. It grants no
+permission to move an operation.
+
+**Bound.** For unit steps and positive capacity `C`, a class with `m`
+members needs at least `ceil(m / C)` batches. Each batch serves only one
+class. Sum over classes, including zero for empty work. If every
+permutation is legal and no break intervenes, sorting by class attains
+the sum. The [prefix rule](#fixed-order-grouping) fills all but possibly
+the last batch of each class. More generally, in a feasible partition
+with `b` batches of a class, its unused slots total `b C − m`. Equality
+holds exactly when this is less than `C` for every class. A strict
+A → B → A chain needs three batches at capacity two despite the lower
+bound of two.
+
+**Independent regions.** Keep membership and region order fixed. At
+fixed binding, individually legal permutations within disjoint contiguous
+regions preserve [semantic order and storage](../../docs/work-model.md#storage-and-lifetimes)
+when combined. A reversed precedence has two witnesses. A storage violation
+needs at most three instants from the installation of a source through
+an intervening clobber to a read. Entry and exit are fixed. Among three instants,
+at most one region can contain two or more. Only that region can change
+their relative order. Any violation would already occur in that region's
+individual trial. Simultaneous writes and read-before-write within one
+step never change.
+
+Batch costs can still interact. Work uses this sufficient test to
+certify free permutation and additive costs on the first safe order.
+
+1. Split at required gaps. Keep any piece containing a break owner or
+   a non-unit step fixed. Every movable piece therefore has program ends
+   or breaks imposed by fixed neighbours on both sides. A break moves
+   with its owner. No cut is inserted by the scheduler.
+2. Require no internal live arc. This includes data and explicit order
+   through omitted steps, hence required event order. A path between
+   members cannot leave and reenter a contiguous piece of a topological
+   order. All crossing arcs still point forward.
+3. Require each possible destination in the piece to be the only source
+   at its location in the live binding. The location-sorted source
+   table makes two neighbour checks sufficient. This includes possible
+   clobbers. No other installation can destroy a moved result. Internal
+   reads of those results would require a data arc. All other reads see
+   the same tags since they stay between the same outside installations.
+   Repeated reads may share a source. Recompute inclusive lifetimes once
+   after committing the winners.
+
+These are conservative conditions. They exclude some useful legal
+orders, including the [separate replacement](../../docs/work-model.md#two-reads-across-a-replacement)
+with an internal producer edge. Given the fixed pieces, forced gaps make
+the costs additive. The sum of the movable pieces' bounds and the fixed
+pieces' prefix costs is optimal under those restrictions.
+
+**Decision rule.** On each admitted piece, [stably order ranks](src/work/classes.h) by
+ascending class, preserving input order within equal classes. Score the
+original and the entire candidate with the same unit prefix rule. Commit
+only a strict decrease. No sequence of local savings is assumed.
+See the [comparison and cost bounds](#scaling-comparison).
+
+| Capacity two | Original | First pair exchanged | Last pair exchanged | Both | Grouped |
+|---|---|---|---|---|---|
+| Free A B A B | A B A B, 4 | B A A B, 3 | A B B A, 3 | B A B A, 4 | A A B B, 2 |
+
+Even a single change can lose across unprotected edges. In
+`B | B A B | B` the middle alone improves from three to two. Without
+forced cuts, `[B B] [A] [B B]` becomes `[B] [A] [B B] [B]`.
+With forced gaps on both sides of the middle, its saving is real.
+The [admission check](src/work/batch.c) requires the latter guarantee.
+
 ### Fixed-order grouping
 
 The private [prefix rule](src/work/prefix.h) consumes one ordered run
@@ -350,6 +422,110 @@ and `CC=clang-19` gave identical output under GCC 15.3 and Clang 19.1.
 Address and undefined behavior checks passed the paired compiler tests.
 These are deterministic batch counts on bounded programs. No rendering
 or timing measurements enter the decision.
+
+### Scaling comparison
+
+**Decision (19).** Recommend testing [stable class grouping](#scalable-work-scheduling)
+on independently certified unordered renderer intervals of unit inputs.
+Keep the public Work policy and production rendering unchanged. A renderer
+must establish that native compatibility really is an equality class,
+that capacity counts the same units and that no outside batch can join.
+These results establish neither a native preparation cost nor a frame
+time benefit.
+
+**Small cases.** The [compiler tests](tests/work/compiler.c) check each
+policy against the same [independent reference](#independent-reference).
+Enumerate every ordering of equality classes through five live steps by
+using every word whose distinct keys are exactly `0..k−1`. Larger keys
+can be ranked without changing equality or order. Try capacities one
+through the word length, plus empty work once. Each step reads a shared
+import and emits an event. Up to four steps also write named outputs.
+Check the full decoded trace, locations, lifetimes, dependencies, cuts
+and predicted savings against exhaustive orders and partitions.
+
+| Feasible inputs, including declaration permutations where tested | Original batches | One exchange | By class | Global minimum |
+|---|---:|---:|---:|---:|
+| 3,052 free class patterns and capacities | 13,572 | 12,844 | 12,216 | 12,216 |
+| 2,145 [original inputs](#scheduling-comparison) | 6,013 | 5,859 | 6,012 | 5,859 |
+| 85 capacity and break controls | 227 | 192 | 227 | 185 |
+| 8 storage choices | 25 | 23 | 25 | 22 |
+| 21 A B A inputs including strict and capacity one | 63 | 56 | 56 | 56 |
+| 6 interaction and storage controls | 21 | 15 | 17 | 14 |
+
+Grouping attained every free minimum, improving 1,150 inputs and
+keeping all 1,902 ties. On the original inputs it improved only one,
+versus 154 for one exchange. A break before the second of two equal
+steps is already a miss. The policy fixes both pieces while reversing
+the steps moves the break outside. The three policies agreed on all
+4,866 original rejections and 24 further unsafe bindings. Each detected
+all 16 original plan faults.
+
+The oracle confirmed all five A B A B costs above and both middle
+permutations with and without forced cuts. In B A B with no edges, the
+first B reads an import and A replaces it with the same value. With
+separate storage A B B is safe. With sharing, three of six orders are
+unsafe, including A B B, even for an unguaranteed clobber. B B A remains
+legal, but the conservative test retains B A B. Beyond the oracle, two
+regions around one fixed step with breaks on both sides saved two batches
+with one allocation and preserved a crossing edge.
+
+**Scheduling cost.** Start at the first safe order. Include classification,
+admission, scoring, committing ranks, lifetime updates and batch emission.
+For `n` live steps, let `R` count records, `E` live arcs including storage
+constraints, `A` read and possible write indices plus exit requests and
+their indices, and `F` the cost of the classifier calls. The initial scan
+classifies once per step. [Admission](src/work/batch.c) reuses the pending
+counts for positions and scans each incoming arc and destination at most
+once. Each admitted piece of length `m > 1` uses two full prefix scans and
+`ceil(log2 m)` bottom-up merge passes. Each pass copies `m` ranks and
+makes at most `m` comparisons. Equal keys take the left rank first.
+The commit writes at most `m` ranks. All piece lengths sum to `n`.
+One lifetime refresh suffices for all improvements.
+
+Total work is **O(F + R + E + A + n log(n+1))**, or **O(n log n)**
+on the unit family below. Dense dependencies or many operands need not
+be subquadratic in step count alone. Declaration lookup, graph projection
+and the potentially exponential [first safe order search](#how-a-plan-is-chosen)
+precede all three policies and have no such guarantee.
+
+**Scaling control.** The [C11 test](tests/work/large.c) runs all three
+policies on one unordered interval of unit events at capacity two.
+Each A B A has its own two keys and the single trailing event has a
+fresh key. Only the fixture knows the triples. Every adjacent pair
+differs. Exchanging neighbours within a triple joins its two As.
+Exchanging neighbours across triples moves both away from their
+partners. A singleton tail has no partner. Sorting joins all
+`floor(n / 3)` pairs. The test checks the exact event order, batch slices
+and classes. The remaining columns count class scheduling.
+
+| Steps | Original | Exchange | Grouped | Linear scan visits | Key comparisons | Merge copies | Committed ranks | Peak extra bytes |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3 | 3 | 2 | 2 | 18 | 3 | 6 | 3 | 48 |
+| 6 | 6 | 5 | 4 | 36 | 10 | 18 | 6 | 96 |
+| 30 | 30 | 29 | 20 | 180 | 82 | 150 | 30 | 480 |
+| 300 | 300 | 299 | 200 | 1,800 | 1,466 | 2,700 | 300 | 4,800 |
+| 10,000 | 10,000 | 9,999 | 6,667 | 60,000 | 73,379 | 140,000 | 10,000 | 160,000 |
+
+Linear visits add the admission and score counters to one step visit
+each for initial support, lifetime refresh and emission. There are no
+arcs or operands here. Original order needs two scans. One exchange
+uses `n` partition scans plus emission and `n` lifetime scans including
+restoration, or `2n² + n` step visits. It writes `4(n−1) + 2` ranks on
+these winning inputs. Both controls use constant extra scratch.
+
+All policies borrow the order and class arrays (160,000 B together at
+10,000 on x86-64). Grouping allocates two more arrays of `n` ranks in
+one block on the first admitted nontrivial piece. It reuses that block
+and frees it before allocating batches. No operation or payload is copied
+by the sort. Bytes above count additional heap scratch, excluding allocator
+metadata, constant stack state, the input graph and returned plan. All
+policies publish one step per event and one batch slice per batch.
+
+The [direct C11 checks](#build-and-test) and isolated builds with
+`CC=gcc` (15.3) and `CC=clang-19` (19.1) produced identical output.
+The compiler comparison also matched with Clang address and undefined
+behavior sanitizers. LeakSanitizer required running the same binary
+outside process tracing. No rendering SDK, GPU execution or timings.
 
 ### Storage comparison
 
