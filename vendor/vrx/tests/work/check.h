@@ -41,10 +41,8 @@ typedef enum {
 	WORK_POLICIES
 } work_policy;
 
-/* Private comparison, from the first safe order to the chosen order.
- * The existing rank and class arrays are borrowed. Count rank stores
- * in the merge passes separately from committing a class candidate.
- * Exchange trials may compete with that candidate on mixed inputs. */
+/* Observations only. Saved measures the class candidate even on a loss.
+ * Committed counts ranks installed when that candidate wins. */
 typedef struct {
 	size_t steps, arcs, destinations;
 	size_t order_checks, trials;

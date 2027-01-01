@@ -4,6 +4,33 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 22 Compiler architecture consolidation
+
+### Separate analysis, selection and execution
+
+Verified 2027-01-01 on `work-model` starting at `e22910e` against
+Milestone 21 at `7f46578`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+[Ownership and traces](docs/benchmarks/scheduling-state.md) ·
+[Checks and sizes](docs/data/vrx-22/checks.txt)
+
+Required free and constrained traces in both compilers, domain-owned
+proofs and executor support, explicit scratch lifetimes, independent
+candidate scores and sizes, winner-only publication and exact mixed
+orders and cuts. Exchange returns a pair position without editing the
+input. Work compares the grouped order in merge scratch with exchange
+from the original ranks. Counters only report results. Finalization
+restores winning source endpoints. VRX retains fixed cuts and local
+trial counts even when the marked packet moves.
+
+Both mixed winners passed with and without distinct read cells.
+GCC and Clang direct and isolated C11, sanitizers, Bake, archive and
+consumer isolation passed. All 19,441 public calls matched. SDL and
+Vulkan headless reports retained 384 streams and 88 expected rejections
+per main build. Heap scratch stayed fixed. Index tests and an extra
+unchanged-order control scan remain. The native comparator still repeats
+compatibility fields and private builds still patch the batcher.
+No new policy, public API, GPU execution or frame timings.
+
 ## 21 Choose algorithms from work properties
 
 Verified 2027-01-01 on `work-model` using the checklist at `38b6afb`,

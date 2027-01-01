@@ -11,9 +11,10 @@
 ## Where to start
 
 **Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Start by separating scheduling decisions from graph scratch and test
-counters. Use the [native selection results](docs/work-equivalence.md#selection-on-native-packets)
-to distinguish shared decisions from renderer proofs.
+Continue with **Share equivalent decisions** after the
+[verified separation of analysis, selection and execution](TODO-DONE.md#separate-analysis-selection-and-execution).
+Use the [order and cut traces](docs/benchmarks/scheduling-state.md#order-and-cut-traces)
+to distinguish shared decisions from domain proofs.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -65,32 +66,19 @@ Adopting the shared implementation would require a separate decision.
 
 ## Compiler architecture consolidation
 
-**After [renderer transfer](TODO-DONE.md#21-choose-algorithms-from-work-properties) (21).**
-[Milestone 20](docs/benchmarks/consolidation.md#assessment-and-ownership)
-isolated research policies. The [shared interval decision](vendor/vrx/tests/work/classes.h)
-now runs on ranks and native entries. The [Work selector](vendor/vrx/tests/work/policies.c)
-still interprets graph scratch and reads `work_policy_stats` to choose a
-winner and size allocations. The [native comparison](docs/work-equivalence.md#native-costs-and-limits)
-repeats compatibility fields and patches the mutable batcher to score
-trials. Preserve the distinction between fixed interval cuts and movable
-break owners when reducing these dependencies.
+**Verified — [Separate analysis, selection and execution](TODO-DONE.md#separate-analysis-selection-and-execution).**
+Against [renderer transfer](TODO-DONE.md#21-choose-algorithms-from-work-properties)
+(21), [candidate evaluation](docs/benchmarks/scheduling-state.md) preserves
+the starting order and keeps scores independent of test counters.
+The [native comparator](vendor/vrx/tests/exchange/select.h) still repeats
+compatibility fields. The private command builds still patch the batcher.
+Preserve fixed renderer cuts and movable Work break owners.
 
 **Major internal refactoring is encouraged.** Change module boundaries,
 layouts and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
 independent C11 Work builds and public behavior. Keep experimental policies
 out of shipped code.
 
-- [ ] **Separate analysis, selection and execution.** Trace one free
-  interval and one constrained case through both compilers. Give each
-  fact an owner and validity period. Keep movement proofs, storage safety
-  and executor support with the domain. Let Work compare legal candidates
-  from the same starting order. Publish only the winner.
-  Make scratch reuse and lifetime restoration explicit so policy code
-  need not interpret graph queue slots or pending counts. Keep candidate
-  scores and allocation sizes in algorithm state. Test counters only
-  report them. Use the [mixed Work cases](vendor/vrx/tests/work/large.c)
-  to verify the exact order and cuts both when grouping wins and when
-  exchange beats an improving group. Preserve the [fixed renderer cuts](docs/work-equivalence.md#orders-and-commands).
 - [ ] **Share equivalent decisions.** Use [dense indices and typed accessors](docs/research.md#sharing-an-algorithm-across-layouts)
   where both callers agree on permissions, units, costs and ties. Remove
   duplicate logic and obsolete paths. Keep a concrete counterexample for

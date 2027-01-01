@@ -1,70 +1,73 @@
 --- src/compiler/batch.c
 +++ exchange/compiler/batch.c
-@@ -26 +26,2 @@
+@@ -26 +26,12 @@
 -static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
-+/* Count or publish the very same batches over whole ordered intervals. */
-+static bool build(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs, uint32_t i, uint32_t end, size_t *count)
-@@ -29,2 +30,2 @@
--	uint32_t       i = 0, skip = 0;
--	vrx_interval_t interval = {0};
-+	uint32_t       skip = 0;
-+	vrx_interval_t interval = {.end = i};
-@@ -32 +33 @@
--	while (i < phase->count) {
-+	while (i < end) {
-@@ -83 +84,3 @@
--		if (!append(phase, batch))
-+		if (count)
-+			++*count;
-+		else if (!append(phase, batch))
-@@ -88,0 +92,47 @@
 +typedef struct {
-+	vrx_phase_plan_t   *phase;
++	const vrx_entry_t  *entries;
 +	const vrx_inputs_t *inputs;
-+	uint32_t            first, end;
++	uint32_t            first;
++	vrx_interval_t      interval;
 +} work_exchange_input;
-+typedef vrx_entry_t work_exchange_item;
-+
-+static inline work_exchange_item *work_exchange_at(work_exchange_input *input, size_t i)
-+{
-+	return &input->phase->entries[input->first + i];
-+}
 +
 +#include "../work/exchange.h"
 +
-+static inline work_score work_exchange_score(work_exchange_input *input, size_t right, size_t *count)
-+{
-+	/* Every pair in this interval is permitted. The interval proof
-+	 * lives in scratch, independent of which entry now comes first. */
-+	(void)right;
-+	*count = 0;
-+	return build(input->phase, input->inputs, input->first, input->end, count) ? WORK_SCORED : WORK_SCORE_ERROR;
-+}
++/* A closed nonempty interval produces at least one draw. Zero signals
++ * failure. Only emission receives the phase and its cumulative budget. */
++static size_t scan(const work_exchange_input *view, size_t right, vrx_phase_plan_t *phase)
+@@ -28,8 +39,8 @@
+-	const uint32_t limit = inputs->snapshot->device.max_instances;
+-	uint32_t       i = 0, skip = 0;
+-	vrx_interval_t interval = {0};
+-	phase->used = phase->generated = phase->combined = phase->tables = phase->table_bytes = 0;
+-	while (i < phase->count) {
+-		if (i == interval.end)
+-			interval = phase->scratch[i].interval;
+-		const vrx_entry_t *first = &phase->entries[i];
++	const vrx_inputs_t *inputs   = view->inputs;
++	const uint32_t      limit    = inputs->snapshot->device.max_instances;
++	vrx_interval_t      interval = view->interval;
++	uint32_t            i = view->first, skip = 0;
++	uint32_t            table_bytes = phase ? phase->table_bytes : 0;
++	size_t              count       = 0;
++	while (i < interval.end) {
++		const vrx_entry_t *first = &view->entries[work_position(i, right)];
+@@ -47 +58,2 @@
+-			++phase->generated;
++			if (phase)
++				++phase->generated;
+@@ -55 +67 @@
+-				} while (i < interval.end && i - batch.first < limit && phase->entries[i].key >> 32 == state);
++				} while (i < interval.end && i - batch.first < limit && view->entries[work_position(i, right)].key >> 32 == state);
+@@ -62 +74 @@
+-					const vrx_indexed_packet_t *input     = vrx_payload(phase->entries[i].packet);
++					const vrx_indexed_packet_t *input     = vrx_payload(view->entries[work_position(i, right)].packet);
+@@ -74 +86 @@
+-				} while (combine && batch.instances < limit && i < interval.end && compatible(first, &phase->entries[i]));
++				} while (combine && batch.instances < limit && i < interval.end && compatible(first, &view->entries[work_position(i, right)]));
+@@ -76 +87,0 @@
+-			phase->combined += batch.end - batch.first > 1;
+@@ -78,4 +89,8 @@
+-			if (bytes > inputs->snapshot->uploads->limits.storage_bytes - phase->table_bytes)
+-				return false;
+-			phase->table_bytes += bytes;
+-			++phase->tables;
++			if (bytes > inputs->snapshot->uploads->limits.storage_bytes - table_bytes)
++				return 0;
++			table_bytes += bytes;
++			if (phase) {
++				phase->combined += batch.end - batch.first > 1;
++				phase->table_bytes = table_bytes;
++				++phase->tables;
++			}
+@@ -83,2 +98,3 @@
+-		if (!append(phase, batch))
+-			return false;
++		if (phase && !append(phase, batch))
++			return 0;
++		++count;
+@@ -86 +102 @@
+-	return true;
++	return count;
+@@ -87,0 +104,2 @@
 +
-+#ifdef VRX_TEST_SELECT
-+#include "select.h"
-+#else
-+static bool select_interval(work_exchange_input *input, size_t n)
-+{
-+	size_t best;
-+	return work_choose_exchange(input, n, &best);
-+}
-+#endif
-+
-+static bool schedule(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
-+{
-+	if (inputs->mode == VRX_COMPILE_OPTIMIZED && phase->order == VRX_PHASE_UNORDERED) {
-+		for (uint32_t first = 0; first < phase->count;) {
-+			uint32_t end = phase->scratch[first].interval.end;
-+			work_exchange_input input = {phase, inputs, first, end};
-+			if (end - first > 1 && !select_interval(&input, end - first))
-+				return false;
-+			first = end;
-+		}
-+	}
-+	return build(phase, inputs, 0, phase->count, NULL);
-+}
-+
-@@ -94 +144 @@
--	bool             ok     = build(&result, inputs);
-+	bool             ok     = schedule(&result, inputs);
++#include "trials.h"

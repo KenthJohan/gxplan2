@@ -73,6 +73,7 @@ flowchart TD
     subgraph Library[libvrx.a]
         subgraph Portable[Work · C11]
             Work[Work compiler] --> Walk[Graph traversal and pair reduction]
+            Work -->|Score legal pairs| Exchange[Choose one adjacent exchange]
         end
         subgraph Rendering
             Renderer[Rendering compiler] --> Backends[SDL GPU and Vulkan]
@@ -82,9 +83,10 @@ flowchart TD
     Tests[Work tests] --> Reference[Exhaustive test reference]
     Tests --> Policies[Scheduling comparisons]
     Policies -->|Public API and private stages| Work
-    Policies -->|Node ranks| Selection[Private interval selection and stable merge]
+    Policies -->|Certified ranks| Selection[Private interval selection and stable merge]
     Integration[Command tests] --> Renderer
-    Integration -->|Native packet references| Selection
+    Integration -->|Certified native entries| Selection
+    Integration -->|Score unordered pairs| Exchange
     Integration --> Reference
     Reference --> Model[Work model and observations]
     Work --> Model
@@ -124,9 +126,12 @@ batch count. The public compiler always runs one adjacent exchange search.
 The [test driver](../vendor/vrx/tests/work/policies.c) compares that
 entry point, the original order, class grouping and [selection without hints](../vendor/vrx/WORK.md#selection-without-hints).
 It shares preparation, scoring, exchange and publication with the library.
-The test selector proves movement permissions on Work's graph and binding.
-The [private merge](../vendor/vrx/tests/work/classes.h) operates on typed
-order entries. Work compares the class IDs of node ranks.
+The [Work region proof](../vendor/vrx/tests/work/regions.h) marks membership
+after the final graph sort. The [private merge](../vendor/vrx/tests/work/classes.h)
+borrows typed entries and returns an improvement in scratch. The
+[exchange search](../vendor/vrx/src/work/exchange.h) sees positions and
+scores. Both candidates read the original order. Work installs the
+winner and restores source lifetimes before emitting batch slices.
 
 The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
 directly on its graph. It retains its storage admission rules, packet
@@ -134,8 +139,11 @@ grouping and command formats. Work never imports rendering contracts.
 In [private command tests](work-equivalence.md#selection-on-native-packets),
 VRX supplies closed unordered intervals, a native class comparison and
 device capacity. Both tests share the choice for a certified interval,
-the stable merge and the adjacent exchange search. VRX scores exchanges
-with its batcher. Work checks graph order and storage for each trial.
+the stable merge and the adjacent exchange search. VRX scores native
+entries with local counts and builds the phase over the winning intervals.
+Work breaks follow their owners. VRX cuts stay fixed even when the marked
+entry moves. The [order and cut traces](benchmarks/scheduling-state.md#order-and-cut-traces)
+show where the proof and the score expire.
 The exhaustive reference lives in [Work tests](../vendor/vrx/tests/work/).
 [Renderer fixtures](../vendor/vrx/tests/equivalence/) decode commands
 before submitting observations to the reference.
@@ -164,10 +172,13 @@ flowchart TD
         Private -->|Graph analysis| Walk[src/work/graph.h]
         Work[Work compiler] --> Walk
         Work --> Exchange[src/work/exchange.h]
+        Exchange --> Position[src/work/order.h]
         Work --> Prefix[src/work/prefix.h]
         Work --> Header[vrx/vrx_work.h]
     end
-    Comparison -->|Private unordered build| Exchange
+    Comparison -->|Private unordered builds| Trials[tests/exchange/trials.h]
+    Trials --> Exchange
+    Trials -->|Selection build| Classes
     Comparison -->|Private fixed order builds| Prefix
     Consumer[Work application] --> Header
     Consumer --> Work
@@ -175,6 +186,7 @@ flowchart TD
     WorkTests --> Oracle[Exhaustive reference]
     WorkTests --> Policies[tests/work/policies.c]
     Policies --> Work
+    Policies --> Regions[tests/work/regions.h]
     Policies --> Classes[tests/work/classes.h]
     Classes --> Prefix
     WorkTests --> Prefix

@@ -35,15 +35,11 @@ static inline int work_class_compare(const void *table, const vrx_entry_t *a, co
 
 #include "../work/classes.h"
 
-static bool select_interval(work_exchange_input *input, size_t n)
+#include <string.h>
+
+static work_method analyze_interval(const vrx_entry_t *order, size_t n)
 {
-	size_t capacity = input->inputs->snapshot->device.max_instances;
-	/* State-only proof plus production state order already groups
-	 * every class. No other interval inherits this proof. */
-	if (work_at_bound(n, capacity, 0) || input->phase->scratch[input->first].interval.state_batches)
-		return true;
-	vrx_entry_t *order     = work_exchange_at(input, 0);
-	bool         certified = true, inverted = false;
+	bool certified = true, inverted = false;
 	for (size_t i = 0; i < n; ++i) {
 		const vrx_packet_t *packet = order[i].packet;
 		if (packet->tag != VRX_INDEXED || (packet->flags & (VRX_PACKET_INDIRECT | VRX_PACKET_GENERATED))) {
@@ -58,13 +54,23 @@ static bool select_interval(work_exchange_input *input, size_t n)
 		if (i && !inverted)
 			inverted = work_class_compare(NULL, order + i - 1, order + i) > 0;
 	}
-	size_t      before;
-	work_method method = work_select_interval(n, certified, inverted);
+	return work_select_interval(n, certified, inverted);
+}
+
+static bool select_interval(const work_exchange_input *view, size_t n, vrx_entry_t *order)
+{
+	size_t capacity = view->inputs->snapshot->device.max_instances;
+	/* Production state order already groups state-only intervals. */
+	if (work_at_bound(n, capacity, 0) || view->interval.state_batches)
+		return true;
+	work_method method = analyze_interval(order, n);
 	if (method == WORK_TRY_EXCHANGE)
-		return work_choose_exchange(input, n, &before);
+		return exchange_interval(view, n, order);
 	if (method == WORK_KEEP_ORDER)
 		return true;
-	if (work_exchange_score(input, 0, &before) != WORK_SCORED)
+
+	size_t before = scan(view, 0, NULL);
+	if (!before)
 		return false;
 	if (work_at_bound(n, capacity, before))
 		return true;
@@ -73,7 +79,9 @@ static bool select_interval(work_exchange_input *input, size_t n)
 	vrx_entry_t *scratch = malloc(2 * n * sizeof(*order));
 	if (!scratch)
 		return false;
-	work_group_classes(order, NULL, n, capacity, before, scratch);
+	work_class_result result = work_group_classes(order, NULL, n, capacity, before, scratch);
+	if (result.order)
+		memcpy(order, result.order, n * sizeof(*order));
 	free(scratch);
 	return true;
 }

@@ -16,25 +16,24 @@ static size_t span_end(const work_operation *op, size_t start, bool carry)
 /* Classify while scoring the first safe order. The ready heap is dead
  * after storage search, so its slots can hold classes by node rank for
  * every subsequent scan. Only the winning order needs output storage. */
-bool work_partition(work_build *g, work_profile profile, partition_pass pass, size_t *batches)
+bool work_partition(work_build *g, work_profile profile, partition_pass pass, size_t right, size_t *batches)
 {
-	size_t     *classes = g->queue;
-	work_prefix prefix  = {0};
-	size_t      first   = 0;
+	work_prefix prefix = {0};
+	size_t      first  = 0;
 	for (size_t i = 0; i < g->live_count; ++i) {
-		size_t                id = g->order[i];
+		size_t                id = g->order[work_position(i, right)];
 		const work_operation *op = g->nodes[id].step.operation;
 		if (pass == INITIAL) {
 			work_support support = profile.classify(profile.context, op);
 			if (!support.supported)
 				return fail(g, WORK_UNSUPPORTED, "operation unsupported", op->id, 0);
-			classes[id] = support.batch_class;
+			g->classes[id] = support.batch_class;
 			if (op->record_count > SIZE_MAX - first)
 				return exhausted(g);
 		}
 		for (size_t start = 0; start < op->record_count;) {
 			size_t   end = span_end(op, start, profile.carry_snapshot);
-			work_run run = {1, end - start, classes[id], !start && op->break_before,
+			work_run run = {1, end - start, g->classes[id], !start && op->break_before,
 			end == op->record_count && op->break_after};
 			if (!work_prefix_take(&prefix, profile.capacity, &run))
 				return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity", op->id, run.width);
@@ -69,34 +68,19 @@ typedef struct {
 	work_build         *graph;
 	const work_profile *profile;
 } work_exchange_input;
-typedef size_t work_exchange_item;
-
-static inline work_exchange_item *work_exchange_at(work_exchange_input *input, size_t i)
-{
-	return &input->graph->order[i];
-}
 
 #include "exchange.h"
 
-static inline work_score work_exchange_score(work_exchange_input *input, size_t right, size_t *count)
+static inline work_score work_exchange_score(const work_exchange_input *input, size_t right, size_t *count)
 {
 	work_build *g = input->graph;
-	if (!right) {
-		*count = g->plan.batch_count;
-		return WORK_SCORED;
-	}
-	/* In the trial order the original predecessor is on the right. */
-	if (required(g, g->order[right], g->order[right - 1]) || !work_safe_order(g))
+	if (required(g, g->order[right - 1], g->order[right]) || !work_safe_order(g, right))
 		return WORK_FORBIDDEN;
-	return work_partition(g, *input->profile, TRIAL, count) ? WORK_SCORED : WORK_SCORE_ERROR;
+	return work_partition(g, *input->profile, TRIAL, right, count) ? WORK_SCORED : WORK_SCORE_ERROR;
 }
 
-bool work_exchange(work_build *g, work_profile profile)
+bool work_exchange(work_build *g, work_profile profile, work_choice *choice)
 {
 	work_exchange_input input = {g, &profile};
-	if (!work_choose_exchange(&input, g->live_count, &g->plan.batch_count))
-		return false;
-	/* Even a rejected trial wrote its own intervals. */
-	work_lifetimes(g);
-	return true;
+	return work_choose_exchange(&input, g->live_count, g->initial_batches, choice);
 }

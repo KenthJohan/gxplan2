@@ -75,11 +75,11 @@ static bool bind_sources(work_build *g, work_binding binding)
 	return true;
 }
 
-void work_lifetimes(work_build *g)
+void work_lifetimes(work_build *g, size_t right)
 {
 	work_plan *p = &g->plan;
 	for (size_t i = 0; i < g->live_count; ++i) {
-		work_step step  = g->nodes[g->order[i]].step;
+		work_step step  = g->nodes[g->order[work_position(i, right)]].step;
 		size_t    write = 2 * (i + 1);
 		for (size_t r = 0; r < step.read_count; ++r)
 			p->sources[step.reads[r]].last = write - 1;
@@ -141,10 +141,10 @@ static bool conflict(const work_plan *p, direction *pair)
 }
 
 /* A scheduling trial can only accept or discard this concrete order. */
-bool work_safe_order(work_build *g)
+bool work_safe_order(work_build *g, size_t right)
 {
 	direction pair;
-	work_lifetimes(g);
+	work_lifetimes(g, right);
 	return !conflict(&g->plan, &pair);
 }
 
@@ -168,7 +168,7 @@ bool work_store(work_build *g, work_binding binding)
 			}
 			d = alternatives[--used];
 		} else {
-			work_lifetimes(g);
+			work_lifetimes(g, 0);
 			if (!conflict(&g->plan, &d)) {
 				ok = true;
 				break;

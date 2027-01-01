@@ -1693,8 +1693,11 @@ The private grouping build also checks individual calls per input header.
 Both command targets also test the [single adjacent exchange](WORK.md#choosing-one-exchange)
 on native entries in a [private batch build](tests/exchange/batch.patch). After production sorting,
 only an optimized unordered interval can supply a search range. Interval
-ends, graph order, storage and reuse proofs stay fixed. Score with the same
-batch formation and limits used for emission. Check feasibility and command
+ends, graph order, storage and reuse proofs stay fixed. Score a read-only
+view of each trial with the same batch formation and limits used for
+emission. Trial counts and table bytes are local. Only the winner changes
+interval entries. Build phase totals and output batches once over the
+chosen intervals, enforcing the cumulative budget. Check feasibility and command
 bounds before comparing decoded orders, cuts, draws and binds to production.
 At capacity two the candidate must select B A A for unordered A B A
 and preserve strict A B A. Reference mode retains the production order.

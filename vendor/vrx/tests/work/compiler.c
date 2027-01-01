@@ -1270,7 +1270,7 @@ static void interactions(void)
 	t.program.op[0].after = t.program.op[4].before = true;
 	compare("forced edges", &t);
 	CHECK(find_order(start_order, 5)->minimum == 5 && find_order(middle, 5)->minimum == 4);
-	CHECK(stats[WORK_BY_CLASS].regions == 1 && stats[WORK_BY_CLASS].committed == 3 && chosen[WORK_BY_CLASS].order == find_order(middle, 5));
+	CHECK(stats[WORK_BY_CLASS].regions == 1 && stats[WORK_BY_CLASS].committed == 5 && chosen[WORK_BY_CLASS].order == find_order(middle, 5));
 	CHECK(stats[WORK_SELECT].trials == 4 && stats[WORK_SELECT].saved == 1);
 
 	/* No internal edge, equal values. Moving the writer ahead of the

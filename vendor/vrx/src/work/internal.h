@@ -4,11 +4,16 @@
 #include <vrx/vrx_work.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include "order.h"
 
 typedef struct {
 	work_step step;
-	size_t    incoming, outgoing, pending;
-	bool      live, seen;
+	size_t    incoming, outgoing;
+	union {
+		size_t pending; /* Graph ordering and cycle diagnosis. */
+		size_t region;  /* After storage, only for the private movement proof. */
+	};
+	bool live, seen;
 } work_node;
 
 typedef struct {
@@ -24,13 +29,18 @@ typedef struct {
 } work_definition;
 
 typedef struct {
-	work_plan        plan;
-	work_diagnostic  error;
-	work_node       *nodes; /* Sorted by operation name. One-based adjacency links. */
-	size_t           count, live_count;
-	work_arc        *arcs;
-	size_t           arc_count, arc_capacity;
-	size_t          *order, *queue;
+	work_plan       plan;
+	work_diagnostic error;
+	work_node      *nodes; /* Sorted by operation name. One-based adjacency links. */
+	size_t          count, live_count;
+	work_arc       *arcs;
+	size_t          arc_count, arc_capacity;
+	size_t         *order;
+	union {
+		size_t *queue;   /* Ready heap until the last storage retry. */
+		size_t *classes; /* Executor classes by rank through emission. */
+	};
+	size_t           initial_batches;
 	work_definition *definitions;
 	size_t           definition_count, definition_capacity;
 } work_build;
@@ -63,12 +73,12 @@ bool   work_link(work_build *g, size_t from, size_t to, unsigned reasons);
 bool   work_project(work_build *g);
 bool   work_schedule(work_build *g, bool live_only);
 bool   work_store(work_build *g, work_binding binding);
-void   work_lifetimes(work_build *g);
-bool   work_safe_order(work_build *g);
+void   work_lifetimes(work_build *g, size_t right);
+bool   work_safe_order(work_build *g, size_t right);
 
-/* Begin with a zeroed build. Preparation leaves the first safe order,
- * lifetimes, classes by rank in queue and its exact plan.batch_count.
- * Exchange consumes that state. Always finish with the overall result. */
+/* Preparation fixes order, classes and initial_batches. Trials borrow
+ * first/last in sources as scratch. Finish installs the winning exchange,
+ * restores lifetimes and emits once. Pass NULL on failure to discard. */
 typedef enum {
 	INITIAL,
 	TRIAL,
@@ -76,8 +86,8 @@ typedef enum {
 } partition_pass;
 
 bool            work_prepare(work_build *g, const work_program *program, work_binding binding, work_profile profile);
-bool            work_partition(work_build *g, work_profile profile, partition_pass pass, size_t *batches);
-bool            work_exchange(work_build *g, work_profile profile);
-work_diagnostic work_finish(work_build *g, work_profile profile, bool ok, work_plan *plan);
+bool            work_partition(work_build *g, work_profile profile, partition_pass pass, size_t right, size_t *batches);
+bool            work_exchange(work_build *g, work_profile profile, work_choice *choice);
+work_diagnostic work_finish(work_build *g, work_profile profile, const work_choice *choice, work_plan *plan);
 
 #endif

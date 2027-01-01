@@ -30,7 +30,9 @@ static inline work_method work_select_interval(size_t n, bool certified, bool in
 }
 
 typedef struct {
-	size_t scored, comparisons, copies, committed, saved;
+	const work_class_item *order; /* Borrowed from scratch on improvement. */
+	size_t                 saved;
+	size_t                 scored, comparisons, copies; /* Observations only. */
 } work_class_result;
 
 static size_t work_class_batches(const work_class_item *order, const work_class_table *classes, size_t n, size_t capacity,
@@ -51,7 +53,7 @@ work_class_result *result)
 
 /* Two n-entry runs. Keep the original until a strict improvement.
  * Pass the known score or zero for an unscored subinterval. */
-static work_class_result work_group_classes(work_class_item *order, const work_class_table *classes, size_t n,
+static work_class_result work_group_classes(const work_class_item *order, const work_class_table *classes, size_t n,
 size_t capacity, size_t before, work_class_item *scratch)
 {
 	work_class_result result = {0};
@@ -82,11 +84,8 @@ size_t capacity, size_t before, work_class_item *scratch)
 	}
 	size_t after = work_class_batches(src, classes, n, capacity, &result);
 	if (after < before) {
+		result.order = src;
 		result.saved = before - after;
-		for (size_t i = 0; i < n; ++i) {
-			order[i] = src[i];
-			++result.committed;
-		}
 	}
 	return result;
 }

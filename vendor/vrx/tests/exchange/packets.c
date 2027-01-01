@@ -151,10 +151,22 @@ unsigned merges, unsigned longest)
 		exhaust = true;
 		assert(!vrx_batch_phase(&phase, &inputs));
 		exhaust = false;
+		/* Counting the original before the failed first merge must
+		 * leave both production order and retained accounting intact. */
+		assert(phase.used == strlen(ends) && phase.tables == phase.used);
+		assert(phase.table_bytes == uploads.limits.storage_bytes && !live);
+		for (unsigned i = 0; i < n; ++i)
+			assert(phase.entries[i].packet == &packets[i].header);
 	}
 	assert(vrx_order_phase(&phase, &inputs));
 	--uploads.limits.storage_bytes;
 	assert(!vrx_batch_phase(&phase, &inputs));
+	if (policy == EXCHANGE && !inputs.has_boundaries) {
+		/* The single interval failed during scoring, before emission. */
+		assert(phase.used == strlen(ends) && phase.table_bytes == uploads.limits.storage_bytes + 1);
+		for (unsigned i = 0; i < n; ++i)
+			assert(phase.entries[i].packet == &packets[i].header);
+	}
 	++uploads.limits.storage_bytes;
 	assert(vrx_order_phase(&phase, &inputs));
 	assert(vrx_batch_phase(&phase, &inputs) && !allocations && !live);

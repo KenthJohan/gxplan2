@@ -1,0 +1,168 @@
+Separate analysis, selection and execution (22, first subsection)
+2027-01-01. Milestone 21 at 7f46578 vs working tree based on e22910e.
+Ryzen 7 7800X3D, x86-64 Linux 7.3.0-27, GCC 15.3, Clang 19.1.7,
+SDL 3.5.0 and Vulkan 1.4.357 headers. Untimed. No GPU execution.
+
+Final exit 0 for each command in the reproduction section of
+docs/benchmarks/scheduling-state.md. Work output matches vrx-21/work.log.
+The first development compile used a private name already taken by the
+public work_region. Renamed it region_proof before these checks.
+Bake initially could not update the installed headers under ~/bake3.
+Rebuild passed with write access. LeakSanitizer initially reported
+process tracing. The same binary passed outside tracing with leaks enabled.
+
+run gcc matched
+isolate gcc matched
+run clang-19 matched
+isolate clang-19 matched
+Fresh Bake archive and isolated consumer passed. Archive report matched.
+Sanitized compiler comparison matched.
+
+bash benchmarks/vrx/cpu/selection.sh "$out/links" 7f46578
+before src/work lines / bytes    1067   34402
+before tests/work lines / bytes    4850  165244
+before gcc
+consumer  :
+.text                14032    4352
+.bss                     8   28688
+tests  :
+.text                  86736     4800
+.bss                  855536   127008
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+before clang-19
+consumer  :
+.text                14589    4224
+.bss                     8   28720
+tests  :
+.text                 118759     4448
+.bss                  855376   155808
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after src/work lines / bytes    1071   34752
+after tests/work lines / bytes    4911  167359
+after gcc
+consumer  :
+.text                14022    4352
+.bss                     8   28688
+tests  :
+.text                  87808     4800
+.bss                  855536   127008
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after clang-19
+consumer  :
+.text                14122    4224
+.bss                     8   28720
+tests  :
+.text                 119191     4448
+.bss                  855376   159904
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+Matched public plans, diagnostics, replays and allocation reports
+
+19,437 common public records match vrx-20/plans.log.gz. The two event-only
+mixed records match vrx-21/links.txt. Two additional public records follow
+for the mixed controls with distinct input cells. Trailing spaces stripped.
+work 7 0 allocations=17 peak_requested_B=2008 temporary_B=1264 plan_B=744
+result 0 0 0
+step 0 [ 0 ] [ ]
+step 1 [ 1 ] [ ]
+step 2 [ 2 ] [ ]
+step 5 [ 4 ] [ ]
+step 4 [ 3 ] [ ]
+step 6 [ 5 ] [ ]
+source 0 0 0 1 0 0 1
+source 0 1 0 1 1 0 3
+source 0 2 0 1 2 0 5
+source 0 4 0 1 4 0 9
+source 0 5 0 1 5 0 7
+source 0 6 0 1 6 0 11
+edge 2 6 2
+batch 0 1 0
+batch 1 1 18446744073709551615
+batch 2 2 0
+batch 4 2 18446744073709551615
+work 7 0 allocations=17 peak_requested_B=2152 temporary_B=1256 plan_B=896
+result 0 0 0
+step 1 [ 1 ] [ ]
+step 0 [ 0 ] [ ]
+step 2 [ 2 ] [ ]
+step 3 [ 3 ] [ ]
+step 4 [ 4 ] [ ]
+step 5 [ 5 ] [ ]
+step 6 [ 6 ] [ ]
+source 0 0 0 1 0 0 3
+source 0 1 0 1 1 0 1
+source 0 2 0 1 2 0 5
+source 0 3 0 1 3 0 7
+source 0 4 0 1 4 0 9
+source 0 5 0 1 5 0 11
+source 0 6 0 1 6 0 13
+edge 2 6 2
+batch 0 1 18446744073709551615
+batch 1 2 0
+batch 3 1 0
+batch 4 1 18446744073709551615
+batch 5 1 0
+batch 6 1 18446744073709551615
+
+All VRX source and test files, GCC -fstack-usage (bytes per frame)
+before lines and bytes
+src   13382  511329
+tests   25700 1069604
+tests/work    4881  166379
+tests/exchange     442   15747
+src/work/batch.c:19:6:work_partition	128	static
+src/work/batch.c:94:6:work_exchange	112	dynamic,bounded
+src/work/compile.c:232:6:work_prepare	240	dynamic,bounded
+src/work/compile.c:295:17:work_finish	112	dynamic,bounded
+src/work/compile.c:310:17:work_compile	288	dynamic,bounded
+tests/work/policies.c:125:17:compile_comparison	544	dynamic,bounded
+src/work/storage.c:78:6:work_lifetimes	40	static
+src/work/storage.c:144:6:work_safe_order	48	static
+after lines and bytes
+src   13386  511679
+tests   25837 1074875
+tests/work    4942  168494
+tests/exchange     518   18903
+src/work/batch.c:19:6:work_partition	128	static
+src/work/batch.c:82:6:work_exchange	96	dynamic,bounded
+src/work/compile.c:232:6:work_prepare	240	dynamic,bounded
+src/work/compile.c:304:17:work_finish	112	dynamic,bounded
+src/work/compile.c:319:17:work_compile	320	dynamic,bounded
+tests/work/policies.c:90:17:compile_comparison	608	dynamic,bounded
+src/work/storage.c:78:6:work_lifetimes	48	static
+src/work/storage.c:144:6:work_safe_order	48	static
+
+Headless equivalence. Matched vrx-21/native-equivalence.log.gz except for the following size and stack lines.
+-exchange linked .text 194126
++exchange linked .text 194462
+-stack build 112 static
+-stack vrx_batch_phase 224 static
+-select linked .text 195902
++stack scan 128 static
++stack vrx_batch_phase 272 static
++select linked .text 195822
+-stack work_class_batches.constprop 64 static
+-stack build 112 static
++stack scan 128 static
+
+Headless vulkan. Matched vrx-21/native-vulkan.log.gz except for the following size and stack lines.
+-exchange linked .text 219662
++exchange linked .text 219998
+-stack build 112 static
+-stack vrx_batch_phase 224 static
+-select linked .text 221438
++stack scan 128 static
++stack vrx_batch_phase 272 static
++select linked .text 221358
+-stack work_class_batches.constprop 64 static
+-stack build 112 static
++stack scan 128 static
+
+SHA-256 of matched current reports, including the updated sizes.
+805b77cee1112c006e24e293415762c65410769d56735b61dabe982537d51602  gcc-run.log
+9557cbd4cfc95a1c5f26c90272a4bd0169e278608b977bcf972e7a0232c6f9a4  links/after-gcc/plans.log
+c595f5918389eaedc46f3159d0b71a76d81b25bf07d37eed25518a32cc55d5c0  equivalence.log
+0b0d7e833e4a5648e1bb6ee2e94f8b92e431b478dee1f0069fad71359610dfa5  vulkan.log

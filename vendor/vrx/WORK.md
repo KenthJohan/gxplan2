@@ -134,11 +134,15 @@ checking storage and rebuilding batches and lifetimes.
    The binding and public dependencies stay fixed.
 
 The private compiler boundary is the **scored** first safe order. Preparation
-resolves and checks the binding before executor support, scores that
-order once and reuses the ready queue for classes by node rank.
-The scheduler starts with the validated order and its exact batch count.
-It leaves the chosen ranks, lifetimes and exact batch count together.
-Finalization emits the winning slices, transfers live operands and
+resolves and checks the binding before executor support. After the last
+storage search the ready heap becomes a class table indexed by rank.
+Live pending counts are spent. The private region proof can reuse their
+slots for membership while walking the original order once.
+
+All candidates start from those ranks and the same exact score. Trial
+lifetimes borrow the source endpoints until execution. A rejected trial
+can leave them stale. Only the chosen order is installed. Finalization
+reconstructs its endpoints, emits its slices, transfers live operands and
 releases scratch, including on failure. Test controls use the same
 preparation, partition scan and finalization. The adjacent control always
 calls the public entry point.
@@ -158,22 +162,17 @@ a count limit and allowed gaps. It gives no global ordering optimum.
 
 ### Choosing one exchange
 
-The private [C11 search](src/work/exchange.h) operates on dense positions
-in a caller-owned order. Supply the domain type, the native type of each
-order entry, a typed accessor and a scorer. Position zero as a score
-request denotes the original order, including empty work. Work returns
-the score already established during preparation. A positive
-position denotes the right member of an already exchanged pair. The
-scorer can rule out a trial or report a failure. A failure aborts the
-search. It cannot count as a rejected move.
+The private [C11 search](src/work/exchange.h) takes a count, the original
+score and a typed domain scorer. It returns a score and the right position
+of one pair. Zero keeps the original, including empty work. Strict
+improvement preserves the leftmost tie. A forbidden move is skipped.
+A scoring error aborts the search.
 
-The search restores each pair before considering the next. It keeps
-only the first strict improvement at each new lowest count and applies
-at most one exchange. Scoring must leave the order and its extent intact.
-The caller rebuilds any derived state for the winner before publishing.
-Work swaps node indices. The [private renderer test](README.md#tests)
-swaps native entries within an interval. Neither domain lends permission
-to reorder work in the other.
+The [position mapping](src/work/order.h) reads each trial from the
+unchanged order. Work checks semantic arcs and recomputes storage
+lifetimes before counting batches. The [private renderer test](README.md#tests)
+scores native entries within a fixed interval. Each domain applies its
+own winner. Neither lends permission to reorder work in the other.
 
 ### Scalable work scheduling
 
@@ -245,7 +244,7 @@ Even a single change can lose across unprotected edges. In
 `B | B A B | B` the middle alone improves from three to two. Without
 forced cuts, `[B B] [A] [B B]` becomes `[B] [A] [B B] [B]`.
 With forced gaps on both sides of the middle, its saving is real.
-The [admission check](tests/work/policies.c) requires the latter guarantee.
+The [admission check](tests/work/regions.h) requires the latter guarantee.
 
 ### Selection without hints
 
@@ -268,7 +267,12 @@ minimum without running exchange. Any feasible score of `ceil(records / capacity
 also proves optimality. On mixed inputs a break owner can move
 in an exchange. Compare the certified pieces' combined score with one
 exchange **from the same starting order**. Never add their savings.
-Exhaustion aborts the compilation. See the [control results and costs](#selection-comparison).
+Keep improving pieces in two temporary runs. Only the winning grouped
+order is copied to the compiler, including unchanged gaps. Release the
+block before allocating batches. Exhaustion aborts the compilation.
+The selector owns the score and request size. Counters report the
+grouping gain even on a loss and count only ranks installed on a win.
+See the [control results](#selection-comparison) and [current costs](../../docs/benchmarks/scheduling-state.md#work-and-storage).
 
 **Public hint decision.** The [comparison](#selection-comparison) supports
 using the existing declarations for batch count at fixed binding and
@@ -540,12 +544,13 @@ admission, scoring, committing ranks, lifetime updates and batch emission.
 For `n` live steps, let `R` count records, `E` live arcs including storage
 constraints, `A` read and possible write indices plus exit requests and
 their indices, and `F` the cost of the classifier calls. The initial scan
-classifies once per step. [Admission](tests/work/policies.c) reuses the pending
-counts for positions and scans each incoming arc and destination at most
+classifies once per step. [Admission](tests/work/regions.h) reuses the pending
+slots for region membership and scans each incoming arc and destination at most
 once. Each admitted piece of length `m > 1` uses two full prefix scans and
 `ceil(log2 m)` bottom-up merge passes. Each pass copies `m` ranks and
 makes at most `m` comparisons. Equal keys take the left rank first.
-The commit writes at most `m` ranks. All piece lengths sum to `n`.
+All piece lengths sum to `n`. The current selector can copy up to `n`
+ranks to assemble a mixed candidate and `n` to install a winner.
 One lifetime refresh suffices for all improvements.
 
 Total work is **O(F + R + E + A + n log(n+1))**, or **O(n log n)**
@@ -574,10 +579,12 @@ and classes. The remaining columns count class scheduling.
 
 Linear visits add the admission and score counters to one step visit
 each for initial support, lifetime refresh and emission. There are no
-arcs or operands here. Original order needs two scans. One exchange
+arcs or operands here. Original order needed two scans in this control.
+The [current finalizer](../../docs/benchmarks/scheduling-state.md#work-and-storage)
+also refreshes lifetimes on unchanged orders. One exchange
 uses `n` partition scans plus emission and `n` lifetime scans including
-restoration, or `2n² + n` step visits. It writes `4(n−1) + 2` ranks on
-these winning inputs. Both controls use constant extra scratch.
+restoration, or `2n² + n` step visits. Rank writes on these winning
+inputs fell from `4(n−1) + 2` to two. Both controls use constant extra scratch.
 
 All policies borrow the order and class arrays (160,000 B together at
 10,000 on x86-64). Grouping allocates two more arrays of `n` ranks in
@@ -646,9 +653,9 @@ cannot beat its minimum. With at most two outside members, a swap across
 its boundary moves the forced cut one position and can save at most one
 batch. Swapping the two outside members on the same side also retains
 the owner's forced cut between them and can add only one join to the piece.
-On mixed work the selector saves improved ranks in the merge block and
-restores the original via the positions used for admission. It restores
-the winner's lifetimes before emission.
+Milestone 21 restored the original via the positions used for admission.
+The [current selector](../../docs/benchmarks/scheduling-state.md#order-and-cut-traces)
+keeps it intact and restores the winner's lifetimes before emission.
 
 **Work and memory.** From the first safe order through batch emission,
 including selection, the [unit family](#scaling-comparison) takes
@@ -671,8 +678,8 @@ used 73,379 key comparisons, 140,000 rank copies and 10,000 commits.
 Both free their two temporary rank arrays before batch allocation.
 Peak requested scratch on x86-64 grows from 880,000 B to 1,040,000 B.
 No payloads are copied. Mixed work can pay both the [grouping bound](#scaling-comparison)
-and [exchange cost](#scheduling-comparison), plus linear rank restoration
-and one lifetime refresh. These bounds exclude preparation of the first
+and [exchange cost](#scheduling-comparison). The table records Milestone 21's
+scan counts. These bounds exclude preparation of the first
 safe order. There is no general subquadratic or frame-time claim.
 
 **Isolation and reproduction.** On Ryzen 7 7800X3D, x86-64 Linux
@@ -934,10 +941,9 @@ controls. Including all declaration permutations, the stable and exchange
 policies gave 63 and 56 batches for 21 inputs, with seven gains and
 fourteen ties. The exhaustive minimum totaled 56.
 
-Work scores each trial after swapping two ranks. Check the original
-predecessor on the right, reject required edges before recomputing
-lifetimes and check the fixed binding before counting. Even a forbidden
-pair now incurs the temporary rank swap and restoration. Only the
+Work now checks the original predecessor on the left. Reject required
+edges before recomputing trial lifetimes and checking the fixed binding.
+The [position mapping](#choosing-one-exchange) leaves ranks intact. Only the
 [private renderer build](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws)
 treats every pair in its supplied range as movable. Equal state cannot
 grant that permission or supply alternative [bindings](#storage-comparison).

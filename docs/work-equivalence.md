@@ -507,12 +507,12 @@ elsewhere in the matrix. Its repeated scans make a general production
 change premature. Further study is justified if it can bound the cost
 of scoring the same moves on realistic intervals.
 
-**What transfers.** Each build supplies two typed operations on its own
-data, access to the order entry at a dense position and evaluation of
-the current order. The search owns enumeration, trial restoration,
-comparison and committing the first lowest-cost exchange. An equal
-cost keeps the original order. No runtime layout switch or second
-ordering algorithm is needed.
+**What transfers.** In 18 each caller supplied mutable entry access and
+a scorer. The search swapped and restored each pair and committed the
+first lowest-cost exchange. An equal cost kept the original order.
+[Milestone 22](benchmarks/scheduling-state.md) keeps enumeration and
+ties in the search. Each caller scores a position mapping and applies
+only the winner. The swap counts and stack sizes below describe 18.
 
 | Caller | Entry and permission | Score |
 |---|---|---|
@@ -623,6 +623,8 @@ Share the [closed-interval decision and stable merge](../vendor/vrx/tests/work/c
 and [one exchange](#work-scheduling-on-unordered-draws) in tests. VRX
 can prove the preconditions on its own packets. No caller estimate is
 needed for draw count. Keep both production policies unchanged.
+The [22 comparison](benchmarks/scheduling-state.md) preserves these
+orders and commands with read-only trial views and separate phase accounting.
 
 The [runner](../vendor/vrx/tests/run.sh) links each of three batch objects
 with the same fixtures, independent C11 reference and renderer. Each starts

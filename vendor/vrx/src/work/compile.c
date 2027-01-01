@@ -248,16 +248,25 @@ bool work_prepare(work_build *g, const work_program *p, work_binding binding, wo
 		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
 	if (g->live_count && !profile.classify)
 		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
-	return work_partition(g, profile, INITIAL, &g->plan.batch_count);
+	g->classes = g->queue;
+	return work_partition(g, profile, INITIAL, 0, &g->initial_batches);
 }
 
-static bool publish(work_build *g, work_profile profile)
+static bool publish(work_build *g, work_profile profile, work_choice choice)
 {
+	if (choice.right) {
+		size_t *pair = g->order + choice.right - 1;
+		size_t  left = pair[0];
+		pair[0]      = pair[1];
+		pair[1]      = left;
+	}
+	/* The last trial may have been forbidden, even on an unchanged order. */
+	work_lifetimes(g, 0);
 	work_plan *plan = &g->plan;
-	plan->batches   = calloc(plan->batch_count, sizeof(*plan->batches));
-	if (plan->batch_count && !plan->batches)
+	plan->batches   = calloc(choice.batches, sizeof(*plan->batches));
+	if (choice.batches && !plan->batches)
 		return exhausted(g);
-	if (!work_partition(g, profile, EMIT, &plan->batch_count))
+	if (!work_partition(g, profile, EMIT, 0, &plan->batch_count))
 		return false;
 
 	/* Transfer live operands only after every check has passed. */
@@ -292,9 +301,9 @@ void work_free(work_plan *p)
 	*p = (work_plan){0};
 }
 
-work_diagnostic work_finish(work_build *g, work_profile profile, bool ok, work_plan *plan)
+work_diagnostic work_finish(work_build *g, work_profile profile, const work_choice *choice, work_plan *plan)
 {
-	if (!ok || !publish(g, profile))
+	if (!choice || !publish(g, profile, *choice))
 		work_free(&g->plan);
 	for (size_t i = 0; i < g->count; ++i)
 		free_step(g->nodes[i].step);
@@ -309,7 +318,8 @@ work_diagnostic work_finish(work_build *g, work_profile profile, bool ok, work_p
 
 work_diagnostic work_compile(const work_program *program, work_binding binding, work_profile profile, work_plan *plan)
 {
-	work_build g  = {0};
-	bool       ok = work_prepare(&g, program, binding, profile) && work_exchange(&g, profile);
-	return work_finish(&g, profile, ok, plan);
+	work_build  g = {0};
+	work_choice choice;
+	bool        ok = work_prepare(&g, program, binding, profile) && work_exchange(&g, profile, &choice);
+	return work_finish(&g, profile, ok ? &choice : NULL, plan);
 }

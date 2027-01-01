@@ -36,16 +36,28 @@ static work_operation unit(size_t id, const work_record *record, const size_t *k
 	return (work_operation){.id = id, .function = key, .records = record, .record_count = 1, .events = key, .event_count = 1};
 }
 
-static void two_regions(void)
+static void two_regions(bool read_cells)
 {
 	const size_t   keys[] = {0, SIZE_MAX, 0, 0, SIZE_MAX, 0, SIZE_MAX};
-	work_record    record = {0};
+	work_version   entry  = {1, 7, 0, true, keys};
+	size_t         cells[7];
+	work_read      reads[7];
+	work_record    records[7] = {0};
 	work_operation ops[7];
-	for (size_t i = 0; i < 7; ++i)
-		ops[i] = unit(i + 1, &record, keys + i);
+	for (size_t i = 0; i < 7; ++i) {
+		cells[i] = i;
+		reads[i] = (work_read){entry.id, {cells + i, 1}};
+		if (read_cells)
+			records[i] = (work_record){.reads = reads + i, .read_count = 1};
+		ops[i] = unit(i + 1, records + i, keys + i);
+	}
 	work_pair    edge    = {2, 6};
 	work_program program = {.operations = ops, .operation_count = 7, .order = &edge, .order_count = 1, .valid = valid};
 	work_profile profile = {2, false, true, event_class, keys};
+	if (read_cells) {
+		program.versions      = &entry;
+		program.version_count = 1;
+	}
 	/* A B A | A | B A B favours two independent merges. Cull 4 and
 	 * put the break on 5 instead. On A B A | B A B exchanging 5 and
 	 * 6 beats the first piece's real saving. Never compose the two. */
@@ -62,13 +74,18 @@ static void two_regions(void)
 		for (work_policy p = WORK_STABLE; p < WORK_POLICIES; ++p) {
 			work_policy_stats stats;
 			work_plan         plan;
-			CHECK(compile_comparison(&program, (work_binding){0}, profile, p, &stats, &plan).status == WORK_OK);
+			work_binding      binding = {.locate = read_cells ? locate : NULL};
+			CHECK(compile_comparison(&program, binding, profile, p, &stats, &plan).status == WORK_OK);
 			CHECK(plan.step_count == strlen(orders[fixed][p]) && plan.batch_count == strlen(lengths[fixed][p]));
+			CHECK(plan.source_count == (read_cells ? plan.step_count : 0));
 			if (p == WORK_BY_CLASS || p == WORK_SELECT) {
 				/* The crossing arc is inspected only if step 6 belongs
 				 * to a piece still eligible for free permutation. */
 				CHECK(stats.steps == plan.step_count && stats.arcs == fixed && stats.allocations == 1);
-				CHECK(stats.regions == 1u + fixed && stats.committed == 3 * stats.regions && stats.saved == stats.regions);
+				CHECK(stats.regions == 1u + fixed && stats.saved == stats.regions);
+				CHECK(stats.scratch_bytes == 2 * plan.step_count * sizeof(size_t));
+				/* Both groups improve. Only the winning candidate is installed. */
+				CHECK(stats.committed == (p == WORK_SELECT && !fixed ? 0 : plan.step_count));
 				CHECK(stats.trials == (p == WORK_SELECT ? plan.step_count - 1 : 0));
 			}
 			size_t at = 0;
@@ -78,6 +95,13 @@ static void two_regions(void)
 				for (size_t i = 0; i < batch.count; ++i, ++at) {
 					size_t id = orders[fixed][p][at] - '1';
 					CHECK(plan.steps[at].operation == ops + id && batch.batch_class == keys[id]);
+					if (read_cells) {
+						/* Last use distinguishes both winners from the last trial. */
+						work_step step = plan.steps[at];
+						CHECK(step.read_count == 1 && step.reads[0] < plan.source_count);
+						work_source source = plan.sources[step.reads[0]];
+						CHECK(source.cell == id && source.first == 0 && source.last == 2 * at + 1);
+					}
 				}
 			}
 			CHECK(at == plan.step_count);
@@ -149,7 +173,8 @@ static void scaling(size_t n)
  * the number of records fits a small bit mask. */
 void check_large(void)
 {
-	two_regions();
+	two_regions(false);
+	two_regions(true);
 	const size_t sizes[] = {3, 6, 30, 300, 10000};
 	for (size_t i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i)
 		scaling(sizes[i]);

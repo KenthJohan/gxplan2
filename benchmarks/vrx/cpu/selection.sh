@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Untimed Work-only links and public comparison. Run from repository root.
+# Untimed Work-only links and public comparison. Optional second argument
+# selects the control revision. The original Milestone 21 control is the default.
 set -euo pipefail
 out=$(realpath -m "${1:?Supply a fresh output directory}")
 mkdir "$out"
-git archive 38b6afb vendor/vrx/{src/work,tests/work,include/vrx/vrx_work.h} | tar -xf - -C "$out"
+git archive "${2:-38b6afb}" vendor/vrx/{src/work,tests/work,include/vrx/vrx_work.h} | tar -xf - -C "$out"
 current=$PWD/vendor/vrx
 cmp "$out/vendor/vrx/include/vrx/vrx_work.h" "$current/include/vrx/vrx_work.h"
 flags=(-std=c11 -pedantic-errors -O2 -g -Wall -Wextra -Werror -Iinclude)
@@ -33,7 +34,7 @@ for side in before after; do
             echo "$side $compiler"
             size -A consumer tests | grep -E '(:$|^\.(text|bss) )'
             objdump -dl consumer > code
-            if grep -E 'classes\.h:|policies\.c:|compile_comparison|work_group_classes|schedule_classes' code; then exit 1; fi
+            if grep -E '(classes|regions)\.h:|policies\.c:|compile_comparison|work_group_classes|schedule_classes' code; then exit 1; fi
             # Only the public entry of this revision is visible to the probe.
             ld -r ./*.c.o -o module.o
             objcopy -G work_compile module.o
