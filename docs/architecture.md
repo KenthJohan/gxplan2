@@ -42,6 +42,11 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 ## Work compiler
 
+**Target for graph compilation.** [One graph compiler in Work](work-graph-compilation.md)
+is the authoritative design for [Milestone 23](../TODO.md#work-graph-compilation-consolidation).
+It assigns graph state and the full projection lifecycle to Work. The
+following sections describe the current implementation.
+
 **Work module.** The compiler [validates and projects](../vendor/vrx/src/work/graph.c)
 the dependency graph before choosing a storage order. Only explicit order
 crosses omitted steps. For each [overlapping pair](../vendor/vrx/src/work/storage.c)

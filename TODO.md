@@ -14,6 +14,9 @@
 Continue with **Separate contracts from research history**. Keep the
 [verified Work checks](TODO-DONE.md#simplify-comparisons) reproducible
 as the package documentation and comparison reports are separated.
+Then begin [Work graph compilation consolidation](#work-graph-compilation-consolidation)
+(23) with **Move graph state into Work**.
+
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -132,6 +135,31 @@ resource limits.
 Revisit a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c)
 show many expensive misses and an exact index is too costly. Verify
 possible hits exactly.
+
+## Work graph compilation consolidation
+
+**Authoritative design — [One graph compiler in Work](docs/work-graph-compilation.md).**
+Make rendering a consumer of the same private graph compiler as portable
+Work. Use the design for implementation and review, including the required
+deletions and each step's exit conditions.
+
+Start after [Compiler architecture consolidation](#compiler-architecture-consolidation)
+(22). Preserve its [shared scheduler](TODO-DONE.md#move-production-batch-scheduling-into-work)
+and [independent comparisons](TODO-DONE.md#simplify-comparisons). Take the
+first unverified step in order. Verify it before moving on.
+
+- [ ] [Move graph state into Work](docs/work-graph-compilation.md#1-move-graph-state-into-work)
+- [ ] [Make portable Work use the complete driver](docs/work-graph-compilation.md#2-make-portable-work-use-the-complete-driver)
+- [ ] [Replace the renderer graph compiler](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler)
+- [ ] [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)
+
+**Done when** Work alone controls graph state, projection, ordering,
+rollback and retry for both production callers. Verify the removal of both
+independent drivers and preserve public behavior, renderer diagnostics,
+command streams and isolated C11 builds. Apply the design's
+[evidence and stopping rule](docs/work-graph-compilation.md#evidence-and-stopping-rule)
+and [verification by change](#verification-by-change). Keep the
+[per-frame performance study](#per-frame-graph-compilation) separate.
 
 ## Renderer performance priorities
 
@@ -866,6 +894,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 23 | [Work graph compilation consolidation](#work-graph-compilation-consolidation) |
 | 22 | [Compiler architecture consolidation](#compiler-architecture-consolidation) |
 | 21 | [Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties) |
 | 20 | [Architectural consolidation](TODO-DONE.md#20-architectural-consolidation) |
