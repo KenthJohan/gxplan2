@@ -18,7 +18,8 @@ track. A named request takes precedence.
 
 ## Work compiler research
 
-Decide which scheduling and grouping rules Work can own across data layouts.
+Decide which scheduling and grouping rules Work can own across data layouts
+and what traversal state [shared grouping](#share-grouping-across-data-layouts) needs.
 Preserve [read sources, outputs and ordered effects](docs/work-model.md#observations-and-correctness).
 Keep [legality, executor support and policy](docs/work-model.md#three-separate-decisions)
 separate. Use the [isolated C11 checks](vendor/vrx/WORK.md#build-and-test)
@@ -71,6 +72,11 @@ Every partition was minimal for its chosen order.
   for explicit records and compact runs. Use two portable test layouts.
   Keep the choice of cuts in Work and the representation of inputs and
   outputs local. Avoid expanding runs into per-instance storage.
+- [ ] Compare direct traversal with a non-intrusive array of span indices
+  for the same order. Assess [embedded links](docs/research.md#intrusive-and-non-intrusive-traversal)
+  only in compiler-owned records. Prototype links only if a concrete
+  operation can avoid copying or rebuilding the order. Count setup
+  work, metadata bytes and allocations for each traversal.
 - [ ] Compare expanded observations, cut positions, minimum counts and
   rejection results with the reference. Include incompatible classes,
   required breaks, irregular split permissions and oversized indivisible

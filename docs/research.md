@@ -98,6 +98,25 @@ whole spans. Retain that ability. A single source can still generate
 multiple machine-code copies. Check code size and scratch use, and keep
 the independent reference free of the shared implementation.
 
+#### Intrusive and non-intrusive traversal
+
+The [Linux linked list](https://docs.kernel.org/core-api/list.html) is
+intrusive because each item embeds a `struct list_head`. Embedded links
+can also be indices. Both [Work](../vendor/vrx/src/work/internal.h) and
+[rendering](../vendor/vrx/src/graph/internal.h) use one-based adjacency
+indices in private graph records. Compile-time specialization can work
+with either embedded or external state.
+
+For [16.3](../TODO.md#share-grouping-across-data-layouts), keep the cut
+rule and logical span order fixed. A direct scan reads `spans[k]`.
+An external `order[k]` can select `spans[order[k]]` without rearranging
+the inputs. Count any work needed to build that array and distinguish
+it from reusing an order the scheduler already produced.
+
+If a fixture needs relinking, compare an external `next[i]` with an
+embedded `spans[i].next` of the same index width. Keep [borrowed inputs](../vendor/vrx/WORK.md#input-and-ownership)
+immutable. If a single forward scan suffices, record why and stop there.
+
 ### What early grouping saved
 
 The [9.6 resident materials comparison](benchmarks/integrated-9.md#permanent-external-comparisons) has [one render group](../benchmarks/external/graph.h). There is only one possible group schedule. [Grouping in the producer](../benchmarks/external/draws.h) reduced 10,000 T1 packets to 256 and 800,000 packet bytes to 20,480. Both paths still processed 10,000 instances, issued 256 draws and uploaded 800,000 bytes.
