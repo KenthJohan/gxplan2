@@ -74,6 +74,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 14.3 | [Isolate code placement](benchmarks/frame-recording.md#isolate-code-placement) | Fresh Vulkan asteroid bins at matched function offsets, fixed compilers and identical release controls |
 | 15.1 | [Draw validation](benchmarks/draw-validation.md) | Historical controls, sealed and submitting walks, draw and owner costs, mixed producers and rejection of the private validator |
 | 20 | [Architectural consolidation](benchmarks/consolidation.md) | Algorithm ownership, isolated Work policies, matched executable size, plans, commands and scratch |
+| 21 | [Work selection without hints](../vendor/vrx/WORK.md#selection-comparison) | Deterministic controls, independent replay, scheduling work, linked sizes and scratch |
 
 ## Using saved samples
 

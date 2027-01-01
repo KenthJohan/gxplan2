@@ -1,11 +1,12 @@
 #include "check.h"
 #include "../../src/work/internal.h"
 #include "classes.h"
+#include <string.h>
 
 /* In a safe order every incoming predecessor has already been visited.
  * The exhausted heap's pending counts now hold one-based positions.
  * Internal arcs forbid free permutation, including ordered effects. */
-static bool movable(const work_build *g, const work_node *node, size_t first, work_class_stats *stats)
+static bool movable(const work_build *g, const work_node *node, size_t first, work_policy_stats *stats)
 {
 	const work_operation *op = node->step.operation;
 	if (op->record_count != 1 || op->break_before || op->break_after)
@@ -29,23 +30,72 @@ static bool movable(const work_build *g, const work_node *node, size_t first, wo
 	return true;
 }
 
-static bool schedule_classes(work_build *g, size_t capacity, work_class_stats *stats)
+/* In mixed work a neighbour can move a break. Restore the original
+ * ranks and keep the class candidate in the unused merge space.
+ * Neither candidate needs another classification or storage search. */
+static bool choose(work_build *g, work_profile profile, bool compare, size_t *scratch, work_policy_stats *stats)
 {
+	size_t grouped = g->plan.batch_count - stats->saved;
+	if (compare) {
+		if (stats->saved) {
+			memcpy(scratch, g->order, g->live_count * sizeof(*scratch));
+			for (size_t i = 0; i < g->live_count; ++i)
+				g->order[g->nodes[scratch[i]].pending - 1] = scratch[i];
+		}
+		stats->trials = g->live_count - 1;
+		if (!work_exchange(g, profile))
+			return false;
+		if (!stats->saved || g->plan.batch_count < grouped)
+			return true;
+		memcpy(g->order, scratch, g->live_count * sizeof(*scratch));
+	}
+	g->plan.batch_count = grouped;
+	if (stats->saved)
+		work_lifetimes(g);
+	return true;
+}
+
+/* Initial scoring proved positive capacity for nonempty work and
+ * checked that the sum of all record counts fits. Round up safely. */
+static size_t capacity_bound(size_t records, size_t capacity)
+{
+	return 1 + (records - 1) / capacity;
+}
+
+static bool schedule_classes(work_build *g, work_profile profile, bool select, work_policy_stats *stats)
+{
+	/* Each live step contributes at least one record. After support,
+	 * nonempty work has positive capacity, even for split operations. */
+	if (select && (g->live_count < 2 || profile.capacity == 1 ||
+	               g->plan.batch_count == capacity_bound(g->live_count, profile.capacity)))
+		return true;
+
 	size_t *scratch    = NULL;
 	size_t  first      = 0;
+	size_t  records    = 0;
 	bool    free_order = true;
+	bool    inverted   = false;
+	bool    whole      = false;
 	for (size_t i = 0; i < g->live_count; ++i) {
 		work_node *node = g->nodes + g->order[i];
 		++stats->steps;
+		records += node->step.operation->record_count;
 		node->pending = i + 1;
 		free_order    = free_order && movable(g, node, first, stats);
+		if (select && free_order && i > first && !inverted) {
+			++stats->order_checks;
+			inverted = g->queue[g->order[i - 1]] > g->queue[g->order[i]];
+		}
 		/* Only a forced gap or the end closes a piece. The piece
 		 * containing the break owner stays fixed, so the gap survives. */
 		if (i + 1 < g->live_count && !node->step.operation->break_after &&
 		    !g->nodes[g->order[i + 1]].step.operation->break_before)
 			continue;
 		size_t n = i + 1 - first;
-		if (free_order && n > 1) {
+		whole    = free_order && n == g->live_count;
+		/* For one or two unit steps every class is contiguous. A
+		 * nondecreasing interval has the same property at any size. */
+		if (free_order && (select ? n > 2 && inverted : n > 1)) {
 			if (!scratch) {
 				if (g->live_count > SIZE_MAX / sizeof(*scratch) / 2)
 					return exhausted(g);
@@ -55,7 +105,8 @@ static bool schedule_classes(work_build *g, size_t capacity, work_class_stats *s
 					return exhausted(g);
 				++stats->allocations;
 			}
-			work_class_result result = work_group_classes(g->order + first, g->queue, n, capacity, scratch);
+			size_t            before = select && whole ? g->plan.batch_count : 0;
+			work_class_result result = work_group_classes(g->order + first, g->queue, n, profile.capacity, before, scratch);
 			++stats->regions;
 			stats->scored += result.scored;
 			stats->comparisons += result.comparisons;
@@ -65,25 +116,27 @@ static bool schedule_classes(work_build *g, size_t capacity, work_class_stats *s
 		}
 		first      = i + 1;
 		free_order = true;
+		inverted   = false;
 	}
+	bool compare = select && !whole && g->plan.batch_count - stats->saved > capacity_bound(records, profile.capacity);
+	bool ok      = choose(g, profile, compare, scratch, stats);
 	free(scratch);
-	g->plan.batch_count -= stats->saved;
-	if (stats->committed)
-		work_lifetimes(g);
-	return true;
+	return ok;
 }
 
 work_diagnostic compile_comparison(const work_program *program, work_binding binding,
-work_profile profile, work_policy policy, work_class_stats *stats, work_plan *plan)
+work_profile profile, work_policy policy, work_policy_stats *stats, work_plan *plan)
 {
+	*stats = (work_policy_stats){0};
 	if (policy == WORK_ADJACENT)
 		return work_compile(program, binding, profile, plan);
 
-	work_build g = {0};
-	*stats       = (work_class_stats){0};
-	bool ok      = work_prepare(&g, program, binding, profile) &&
-	          work_partition(&g, profile, INITIAL, &g.plan.batch_count);
-	if (ok && policy == WORK_BY_CLASS)
-		ok = schedule_classes(&g, profile.capacity, stats);
-	return work_finish(&g, profile, ok, plan);
+	work_build g  = {0};
+	bool       ok = work_prepare(&g, program, binding, profile);
+	if (ok && policy != WORK_STABLE)
+		ok = schedule_classes(&g, profile, policy == WORK_SELECT, stats);
+	size_t          predicted = g.plan.batch_count;
+	work_diagnostic result    = work_finish(&g, profile, ok, plan);
+	CHECK(result.status != WORK_OK || plan->batch_count == predicted);
+	return result;
 }

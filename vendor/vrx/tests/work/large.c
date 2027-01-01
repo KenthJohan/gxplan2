@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static bool valid(const work_operation *op)
 {
@@ -42,21 +43,47 @@ static void two_regions(void)
 	work_operation ops[7];
 	for (size_t i = 0; i < 7; ++i)
 		ops[i] = unit(i + 1, &record, keys + i);
-	ops[3].break_before = ops[3].break_after = true;
-	work_pair        edge                    = {2, 6};
-	work_program     program                 = {.operations = ops, .operation_count = 7, .order = &edge, .order_count = 1, .valid = valid};
-	work_profile     profile                 = {2, false, true, event_class, keys};
-	work_plan        plan;
-	work_class_stats stats;
-	CHECK(compile_comparison(&program, (work_binding){0}, profile, WORK_BY_CLASS, &stats, &plan).status == WORK_OK);
-	CHECK(stats.steps == 7 && stats.arcs == 1 && stats.regions == 2 && stats.committed == 6 && stats.saved == 2 && stats.allocations == 1);
-	const size_t ids[] = {1, 3, 2, 4, 6, 5, 7}, lengths[] = {2, 1, 1, 1, 2};
-	CHECK(plan.step_count == 7 && plan.batch_count == 5);
-	for (size_t i = 0; i < 7; ++i)
-		CHECK(plan.steps[i].operation == ops + ids[i] - 1);
-	for (size_t i = 0; i < 5; ++i)
-		CHECK(plan.batches[i].count == lengths[i]);
-	work_free(&plan);
+	work_pair    edge    = {2, 6};
+	work_program program = {.operations = ops, .operation_count = 7, .order = &edge, .order_count = 1, .valid = valid};
+	work_profile profile = {2, false, true, event_class, keys};
+	/* A B A | A | B A B favours two independent merges. Cull 4 and
+	 * put the break on 5 instead. On A B A | B A B exchanging 5 and
+	 * 6 beats the first piece's real saving. Never compose the two. */
+	const char *orders[][WORK_POLICIES] = {
+	{"123567", "123657", "132567", "123657"},
+	{"1234567", "2134567", "1324657", "1324657"}};
+	const char *lengths[][WORK_POLICIES] = {
+	{"111111", "1122", "21111", "1122"},
+	{"1111111", "121111", "21112", "21112"}};
+	for (size_t fixed = 0; fixed <= 1; ++fixed) {
+		ops[3].event_count  = fixed;
+		ops[3].break_before = ops[3].break_after = fixed;
+		ops[4].break_before                      = !fixed;
+		for (work_policy p = WORK_STABLE; p < WORK_POLICIES; ++p) {
+			work_policy_stats stats;
+			work_plan         plan;
+			CHECK(compile_comparison(&program, (work_binding){0}, profile, p, &stats, &plan).status == WORK_OK);
+			CHECK(plan.step_count == strlen(orders[fixed][p]) && plan.batch_count == strlen(lengths[fixed][p]));
+			if (p == WORK_BY_CLASS || p == WORK_SELECT) {
+				/* The crossing arc is inspected only if step 6 belongs
+				 * to a piece still eligible for free permutation. */
+				CHECK(stats.steps == plan.step_count && stats.arcs == fixed && stats.allocations == 1);
+				CHECK(stats.regions == 1u + fixed && stats.committed == 3 * stats.regions && stats.saved == stats.regions);
+				CHECK(stats.trials == (p == WORK_SELECT ? plan.step_count - 1 : 0));
+			}
+			size_t at = 0;
+			for (size_t b = 0; b < plan.batch_count; ++b) {
+				work_batch batch = plan.batches[b];
+				CHECK(batch.first == at && batch.count == (size_t)(lengths[fixed][p][b] - '0'));
+				for (size_t i = 0; i < batch.count; ++i, ++at) {
+					size_t id = orders[fixed][p][at] - '1';
+					CHECK(plan.steps[at].operation == ops + id && batch.batch_class == keys[id]);
+				}
+			}
+			CHECK(at == plan.step_count);
+			work_free(&plan);
+		}
+	}
 }
 
 static void scaling(size_t n)
@@ -69,14 +96,15 @@ static void scaling(size_t n)
 		keys[i] = 2 * (i / 3) + (i % 3 == 1);
 		ops[i]  = unit(i + 1, &record, keys + i);
 	}
-	work_program      program    = {.operations = ops, .operation_count = n, .valid = valid};
-	work_profile      profile    = {2, false, true, event_class, keys};
-	const work_policy policies[] = {WORK_STABLE, WORK_ADJACENT, WORK_BY_CLASS};
-	size_t            batches[3];
-	work_class_stats  stats;
-	for (size_t p = 0; p < 3; ++p) {
-		work_plan plan;
-		CHECK(compile_comparison(&program, (work_binding){0}, profile, policies[p], &stats, &plan).status == WORK_OK);
+	work_program program = {.operations = ops, .operation_count = n, .valid = valid};
+	work_profile profile = {2, false, true, event_class, keys};
+	size_t       batches[WORK_POLICIES], passes = 0;
+	for (size_t width = 1; width < n; width *= 2)
+		++passes;
+	for (work_policy p = WORK_STABLE; p < WORK_POLICIES; ++p) {
+		work_policy_stats stats;
+		work_plan         plan;
+		CHECK(compile_comparison(&program, (work_binding){0}, profile, p, &stats, &plan).status == WORK_OK);
 		CHECK(plan.step_count == n && !plan.dependency_count && !plan.source_count);
 		batches[p] = plan.batch_count;
 		size_t pos = 0;
@@ -85,9 +113,9 @@ static void scaling(size_t n)
 			CHECK(batch.first == pos && batch.count && batch.count <= 2 && batch.count <= n - pos);
 			for (size_t j = 0; j < batch.count; ++j, ++pos) {
 				size_t expected = pos;
-				if (policies[p] == WORK_ADJACENT && pos < 2)
+				if (p == WORK_ADJACENT && pos < 2)
 					expected = 1 - pos;
-				if (policies[p] == WORK_BY_CLASS && pos % 3)
+				if ((p == WORK_BY_CLASS || p == WORK_SELECT) && pos % 3)
 					expected = pos % 3 == 1 ? pos + 1 : pos - 1;
 				CHECK(expected < n && plan.steps[pos].operation == ops + expected);
 				CHECK(batch.batch_class == keys[expected]);
@@ -95,22 +123,25 @@ static void scaling(size_t n)
 		}
 		CHECK(pos == n);
 		work_free(&plan);
+		if (p == WORK_STABLE || p == WORK_ADJACENT) {
+			CHECK(batches[p] == (p == WORK_STABLE ? n : n - 1));
+			continue;
+		}
+		CHECK(batches[p] == n - n / 3 && !stats.trials);
+		CHECK(stats.regions == 1 && stats.steps == n && !stats.arcs && !stats.destinations);
+		CHECK(stats.order_checks == (p == WORK_SELECT ? 2u : 0u));
+		CHECK(stats.scored == (p == WORK_SELECT ? n : 2 * n));
+		CHECK(stats.copies == passes * n && stats.comparisons <= stats.copies);
+		CHECK(stats.committed == n && stats.saved == n / 3 && stats.allocations == 1 && stats.scratch_bytes == 2 * n * sizeof(size_t));
+		/* Count support, admission (including selection), class scores,
+		 * lifetime refresh and emission. Count key tests and stores separately. */
+		size_t visits = n + stats.steps + stats.scored + n + n;
+		printf("%s scale n=%zu batches=%zu/%zu/%zu visits=%zu order_checks=%zu trials=%zu comparisons=%zu copies=%zu commit=%zu allocations=%zu scratch=%zu B\n",
+		p == WORK_SELECT ? "select" : "class", n, batches[WORK_STABLE], batches[WORK_ADJACENT], batches[p],
+		visits, stats.order_checks, stats.trials, stats.comparisons, stats.copies, stats.committed, stats.allocations, stats.scratch_bytes);
 	}
 	free(ops);
 	free(keys);
-	CHECK(batches[0] == n && batches[1] == n - 1 && batches[2] == n - n / 3);
-	size_t passes = 0;
-	for (size_t width = 1; width < n; width *= 2)
-		++passes;
-	CHECK(stats.regions == 1 && stats.steps == n && !stats.arcs && !stats.destinations);
-	CHECK(stats.scored == 2 * n && stats.copies == passes * n && stats.comparisons <= stats.copies);
-	CHECK(stats.committed == n && stats.saved == n / 3 && stats.allocations == 1 && stats.scratch_bytes == 2 * n * sizeof(size_t));
-	/* Initial support, region admission, both scores, refreshed lifetimes
-	 * and final emission. Merge comparisons and rank stores are separate. */
-	size_t visits = n + stats.steps + stats.scored + n + n;
-	printf("class scale n=%zu batches=%zu/%zu/%zu regions=%zu visits=%zu comparisons=%zu copies=%zu commit=%zu allocations=%zu scratch=%zu B\n",
-	n, batches[0], batches[1], batches[2], stats.regions, visits, stats.comparisons, stats.copies, stats.committed,
-	stats.allocations, stats.scratch_bytes);
 }
 
 /* Beyond the oracle. An explicit chain, declared backwards, spans two

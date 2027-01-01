@@ -4,6 +4,32 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 21 Choose algorithms from work properties
+
+Verified the first two items on 2027-01-01 on `work-model` starting at
+`38b6afb`. [Active parent](TODO.md#choose-algorithms-from-work-properties) ·
+[Control results and costs](vendor/vrx/WORK.md#selection-comparison) ·
+[C11 checks](docs/data/vrx-21/work.log) · [Matched links](docs/data/vrx-21/links.txt)
+
+**Identify the missing information.** The [input audit](vendor/vrx/WORK.md#selection-without-hints)
+records each proof's owner, preconditions, validity and cost. Work reuses
+the scored safe order, live arcs, sorted bindings and validated classes.
+Native permissions and costs still belong to rendering.
+
+**Test selection without hints.** Run original order, exchange and
+certified grouping separately. The test selector reached 6,667 batches
+on 10,000 free unit events in O(n log n) work including selection after
+the first safe order. It tied exchange on all 2,145 original feasible
+inputs and improved 604 of 3,052 free cases with no losses. Independent
+replay checked read sources, lifetimes, outputs, effects and cuts. All
+4,866 original rejections and 16 faults per policy matched expectations.
+Mixed work can pay both searches and still miss the global optimum.
+
+GCC and Clang direct and isolated C11, Bake, archive and sanitizer checks
+passed. All 19,439 public results and allocation reports matched. The
+public API and production policy are unchanged. The hint decision and
+renderer transfer remain open.
+
 ## 20 Architectural consolidation
 
 Verified 2027-01-01 on `work-model` starting at `0e14fe9` against `429fd35`.

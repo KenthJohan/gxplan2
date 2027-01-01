@@ -117,10 +117,13 @@ The [isolated tests](../vendor/vrx/tests/work/isolate.sh) take just this
 header, these sources and the Work tests. They need no Bake installation,
 renderer, SDL, Vulkan, GPU or ECS.
 
-The public compiler chooses one adjacent exchange directly. Only the
-[test driver](../vendor/vrx/tests/work/policies.c) chooses between that
-entry point, the original order and class grouping. It links the same
-compiler stages for preparation, partitioning and publication.
+Preparation leaves a safe order, its validated classes and its exact
+batch count. The public compiler always runs one adjacent exchange search.
+The [test driver](../vendor/vrx/tests/work/policies.c) compares that
+entry point, the original order, class grouping and [selection without hints](../vendor/vrx/WORK.md#selection-without-hints).
+It shares preparation, scoring, exchange and publication with the library.
+The test selector proves movement permissions on Work's graph and binding.
+The merge uses only ranks and class keys.
 
 The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
 directly on its graph. It retains its storage admission rules, packet

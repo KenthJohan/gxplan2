@@ -66,9 +66,9 @@ bool   work_store(work_build *g, work_binding binding);
 void   work_lifetimes(work_build *g);
 bool   work_safe_order(work_build *g);
 
-/* Begin with a zeroed build. After preparation, choose an order and set
- * plan.batch_count using the initial scan's classes in queue. Always
- * finish, passing the success of the complete sequence. */
+/* Begin with a zeroed build. Preparation leaves the first safe order,
+ * lifetimes, classes by rank in queue and its exact plan.batch_count.
+ * Exchange consumes that state. Always finish with the overall result. */
 typedef enum {
 	INITIAL,
 	TRIAL,

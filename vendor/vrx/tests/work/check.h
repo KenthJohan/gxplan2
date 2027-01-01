@@ -37,20 +37,23 @@ typedef enum {
 	WORK_STABLE,
 	WORK_ADJACENT,
 	WORK_BY_CLASS,
+	WORK_SELECT,
 	WORK_POLICIES
 } work_policy;
 
 /* Private comparison, from the first safe order to the chosen order.
  * The existing rank and class arrays are borrowed. Count rank stores
- * in the merge passes separately from writing the chosen permutation. */
+ * in the merge passes separately from committing a class candidate.
+ * Exchange trials may compete with that candidate on mixed inputs. */
 typedef struct {
 	size_t steps, arcs, destinations;
+	size_t order_checks, trials;
 	size_t regions, scored, comparisons, copies, committed, saved;
 	size_t allocations, scratch_bytes;
-} work_class_stats;
+} work_policy_stats;
 
 work_diagnostic compile_comparison(const work_program *program, work_binding binding,
-work_profile profile, work_policy policy, work_class_stats *stats, work_plan *plan);
+work_profile profile, work_policy policy, work_policy_stats *stats, work_plan *plan);
 
 Replay execute(const work_plan *plan);
 bool   matches_storage(const work_plan *plan, const RefBinding *binding, const RefOrder *order);

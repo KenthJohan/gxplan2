@@ -248,7 +248,7 @@ bool work_prepare(work_build *g, const work_program *p, work_binding binding, wo
 		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
 	if (g->live_count && !profile.classify)
 		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
-	return true;
+	return work_partition(g, profile, INITIAL, &g->plan.batch_count);
 }
 
 static bool publish(work_build *g, work_profile profile)

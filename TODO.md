@@ -11,8 +11,9 @@
 ## Where to start
 
 **Next — [Choose algorithms from work properties](#choose-algorithms-from-work-properties) (21).**
-Start with the inputs VRX already has. Establish what the compiler can
-choose without new API fields. [First-index addressing](#first-index-addressing)
+Decide whether a public hint would supply any missing information after
+the [verified selection tests](TODO-DONE.md#21-choose-algorithms-from-work-properties).
+[First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
 
@@ -57,12 +58,14 @@ Adopting the shared implementation would require a separate decision.
 
 **Target design.** Applications describe the work, its permissions and
 the intended outcome. Work selects among legal schedules. Rendering supplies
-native packet facts, device limits and costs. [Milestone 19](vendor/vrx/WORK.md#scaling-comparison)
-shows why the choice matters. Class grouping took 6,667 batches versus
-9,999 for one exchange on 10,000 independent unit inputs. Across the
-original 2,145 feasible inputs, grouping improved one and exchange improved
-154. The [public compiler](docs/architecture.md#work-within-vrx) still uses
-one exchange.
+native packet facts, device limits and costs. The [public compiler](docs/architecture.md#work-within-vrx)
+still uses one exchange.
+
+**Verified — [Identify the missing information and test selection without hints](TODO-DONE.md#21-choose-algorithms-from-work-properties).**
+The [private selector](vendor/vrx/WORK.md#selection-comparison) tied
+exchange on all 2,145 feasible original inputs and reached 6,667 batches with
+subquadratic scheduling work on 10,000 free unit events. Mixed inputs
+can require both searches. Keep those costs separate from the free case.
 
 **Major internal refactoring is encouraged.** Redesign module boundaries,
 data layouts and callers together when that removes duplicated decisions.
@@ -80,18 +83,6 @@ VRX and preserve the
 | Optional application estimates | Expected class count or future reuse may guide which optimization to try. A hint cannot authorize a move, suppress validation or prove a binding safe. |
 | Optimization objective | Rank feasible plans by a stated cost. Fewer batches, less compilation work and lower scratch use can favor different choices. |
 
-- [ ] **Identify the missing information.** For each candidate path, name
-  its preconditions, who can establish them, when they expire and the cost
-  of checking them. Reuse facts collected during validation. Distinguish
-  [legality, executor support and policy](docs/work-model.md#three-separate-decisions).
-- [ ] **Test selection without hints.** In [isolated Work tests](vendor/vrx/WORK.md#build-and-test),
-  choose deterministically among the original order, one exchange and
-  grouping in [certified regions](vendor/vrx/WORK.md#scalable-work-scheduling).
-  Run each policy separately as a control. Target 6,667 batches on the
-  10,000-input family with subquadratic scheduling work including selection.
-  Report gains, ties and losses against exchange on the original cases.
-  On small inputs check read sources, lifetimes, outputs, effects, cuts and rejections
-  against the [independent reference](vendor/vrx/WORK.md#independent-reference).
 - [ ] **Decide whether to propose a public hint.** Skip the prototype if
   existing facts suffice. Otherwise test one estimate privately with
   absent, accurate, stale and incorrect values. Require unchanged legality

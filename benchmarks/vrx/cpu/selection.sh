@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Untimed Work-only links and public comparison. Run from repository root.
+set -euo pipefail
+out=$(realpath -m "${1:?Supply a fresh output directory}")
+mkdir "$out"
+git archive 38b6afb vendor/vrx/{src/work,tests/work,include/vrx/vrx_work.h} | tar -xf - -C "$out"
+current=$PWD/vendor/vrx
+cmp "$out/vendor/vrx/include/vrx/vrx_work.h" "$current/include/vrx/vrx_work.h"
+flags=(-std=c11 -pedantic-errors -O2 -g -Wall -Wextra -Werror -Iinclude)
+cases=(tests/work/{compiler,reference,replay,large,grouping,blocks,policies}.c)
+probe=$PWD/benchmarks/vrx/cpu/consolidation.c
+read -ra sdl <<<"$(pkg-config --cflags sdl3)"
+for side in before after; do
+    root=$current
+    if [[ $side == before ]]; then root=$out/vendor/vrx; fi
+    for area in src/work tests/work; do
+        printf '%s %s lines / bytes ' "$side" "$area"
+        cat "$root/$area/"*.[ch] | wc -lc
+    done
+    for compiler in gcc clang-19; do
+        dir=$out/$side-$compiler
+        mkdir "$dir"
+        (
+            cd "$root"
+            for file in src/work/*.c; do
+                "$compiler" "${flags[@]}" -c "$file" -o "$dir/${file##*/}.o"
+            done
+            ar rcs "$dir/work.a" "$dir"/*.c.o
+            "$compiler" "${flags[@]}" tests/work/consumer.c "$dir/work.a" -o "$dir/consumer"
+            "$dir/consumer"
+            "$compiler" "${flags[@]}" "${cases[@]}" "$dir/work.a" -o "$dir/tests"
+            cd "$dir"
+            echo "$side $compiler"
+            size -A consumer tests | grep -E '(:$|^\.(text|bss) )'
+            objdump -dl consumer > code
+            if grep -E 'classes\.h:|policies\.c:|compile_comparison|work_group_classes|schedule_classes' code; then exit 1; fi
+            # Only the public entry of this revision is visible to the probe.
+            ld -r ./*.c.o -o module.o
+            objcopy -G work_compile module.o
+            objcopy --redefine-sym work_compile=measured_compile module.o
+        )
+        (
+            cd "$current"
+            # Same current fixtures on both sides. Only this allocation probe
+            # uses the SDL headers. No rendering source or library is linked.
+            "$compiler" "${flags[@]}" "${sdl[@]}" "${cases[@]}" src/work/*.c "$probe" "$dir/module.o" \
+                -Wl,--wrap={malloc,calloc,realloc,free,work_compile} -o "$dir/check"
+            "$dir/check" > "$dir/plans.log"
+            grep -c '^work ' "$dir/plans.log"
+            grep '^work 10000 0 ' "$dir/plans.log"
+            cmp "$out/before-gcc/plans.log" "$dir/plans.log"
+        )
+    done
+done
+echo "Matched public plans, diagnostics, replays and allocation reports"

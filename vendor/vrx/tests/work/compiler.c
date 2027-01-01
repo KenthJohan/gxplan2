@@ -31,8 +31,9 @@ static work_diagnostic   diagnostic;
 static const char       *label;
 static unsigned          variant, faults[WORK_POLICIES], layouts;
 static work_policy       policy;
-static work_class_stats  stats;
-static const char *const policy_name[] = {"stable", "adjacent", "class"};
+static work_policy_stats stats[WORK_POLICIES];
+static const char *const policy_name[] = {"stable", "adjacent", "class", "select"};
+static unsigned          classified;
 
 /* The answers and chosen orders belong to just one input. Each policy
  * gets fresh mutable declarations and one plan for fault injection. */
@@ -54,6 +55,9 @@ typedef struct {
 	unsigned gain, tie, loss, invalid, unsafe, unsupported;
 	size_t   stable, adjacent, grouped, minimum;
 	unsigned grouped_gain, grouped_tie;
+	size_t   selected;
+	unsigned better, equal, worse;
+	unsigned direct, exchange, merge, both;
 } Counts;
 
 /* Hand witnesses from the worked examples. In the paired order both
@@ -114,6 +118,8 @@ static work_support classify(const void *ctx, const work_operation *op)
 {
 	const Input *in = ctx;
 	CHECK(op->id <= REF_OPS);
+	CHECK(!(classified & (1u << op->id)));
+	classified |= 1u << op->id;
 	return in->support[op->id];
 }
 
@@ -193,10 +199,25 @@ static const RefOrder *matching_order(void)
 static void check_choice(const RefOrder *order)
 {
 	const RefOrder *stable = chosen[WORK_STABLE].order;
+	if (policy == WORK_SELECT) {
+		Choice exchange = chosen[WORK_ADJACENT], group = chosen[WORK_BY_CLASS];
+		Choice expected = group.batches <= exchange.batches ? group : exchange;
+		CHECK(order == expected.order && chosen[policy].cuts == expected.cuts);
+		counts.selected += plan.batch_count;
+		counts.better += plan.batch_count < exchange.batches;
+		counts.equal += plan.batch_count == exchange.batches;
+		counts.worse += plan.batch_count > exchange.batches;
+		bool trials = stats[policy].trials != 0, merge = stats[policy].regions != 0;
+		counts.direct += !trials && !merge;
+		counts.exchange += trials && !merge;
+		counts.merge += !trials && merge;
+		counts.both += trials && merge;
+		return;
+	}
 	if (policy == WORK_BY_CLASS) {
 		CHECK(order == stable || order->minimum < stable->minimum);
-		CHECK((order == stable) == !stats.committed);
-		CHECK(stats.saved == (size_t)(stable->minimum - order->minimum));
+		CHECK((order == stable) == !stats[policy].committed);
+		CHECK(stats[policy].saved == (size_t)(stable->minimum - order->minimum));
 		counts.grouped_gain += order != stable;
 		counts.grouped_tie += order == stable;
 		counts.grouped += order->minimum;
@@ -307,7 +328,14 @@ static void compile_case(const Case *test)
 	work_binding      binding = {locate, &test->binding};
 	const RefProfile *p       = &test->profile;
 	work_profile      profile = {p->capacity, p->carry, p->binding_supported, classify, &input};
-	diagnostic                = compile_comparison(&input.program, binding, profile, policy, &stats, &plan);
+	classified                = 0;
+	diagnostic                = compile_comparison(&input.program, binding, profile, policy, &stats[policy], &plan);
+	if (diagnostic.status == WORK_OK) {
+		unsigned live = 0;
+		for (size_t i = 0; i < plan.step_count; ++i)
+			live |= 1u << plan.steps[i].operation->id;
+		CHECK(classified == live);
+	}
 }
 
 Fixed compile_fixed(const Case *test, unsigned number)
@@ -1124,7 +1152,7 @@ static void alternating(void)
 		t.program.op[i - 1].batch_class = i == 2 ? 'B' : 'A';
 	}
 	output(&t, 1, 1, 1);
-	const unsigned char expected[][3] = {{1, 2, 3}, {2, 1, 3}, {1, 3, 2}};
+	const unsigned char expected[][3] = {{1, 2, 3}, {2, 1, 3}, {1, 3, 2}, {1, 3, 2}};
 	row("A B A unordered", &t, 6, 10, 2);
 	CHECK(partition_verdict("123", "123", 3) == REF_NONMINIMAL);
 	CHECK(partition_verdict("123", "213", 1) == REF_OK);
@@ -1134,6 +1162,7 @@ static void alternating(void)
 
 	t.profile.capacity = 1;
 	row("A B A capacity one", &t, 6, 6, 3);
+	CHECK(!stats[WORK_SELECT].steps && !stats[WORK_SELECT].trials && !stats[WORK_SELECT].allocations);
 	for (int i = 0; i < WORK_POLICIES; ++i)
 		CHECK(chosen[i].order == find_order(expected[WORK_STABLE], 3));
 
@@ -1188,7 +1217,8 @@ static void class_words(void)
 				CHECK(answers.minimum == bound && answers.safe == answers.logical);
 				Choice grouped = chosen[WORK_BY_CLASS];
 				CHECK(grouped.batches == (size_t)bound);
-				if (stats.committed) {
+				CHECK(chosen[WORK_SELECT].batches == (size_t)bound && !stats[WORK_SELECT].trials);
+				if (stats[WORK_BY_CLASS].committed) {
 					size_t pos = 0;
 					for (int key = 0; key < n; ++key)
 						for (int i = 0; i < n; ++i)
@@ -1235,12 +1265,13 @@ static void interactions(void)
 	compare("open edges", &t);
 	const unsigned char start_order[] = {1, 2, 3, 4, 5}, middle[] = {1, 3, 2, 4, 5};
 	CHECK(find_order(start_order, 5)->minimum == 3 && find_order(middle, 5)->minimum == 4);
-	CHECK(!stats.regions && chosen[WORK_BY_CLASS].order == find_order(start_order, 5));
+	CHECK(!stats[WORK_BY_CLASS].regions && chosen[WORK_BY_CLASS].order == find_order(start_order, 5));
 	t.program.op[0].before = t.program.op[4].after = false;
 	t.program.op[0].after = t.program.op[4].before = true;
 	compare("forced edges", &t);
 	CHECK(find_order(start_order, 5)->minimum == 5 && find_order(middle, 5)->minimum == 4);
-	CHECK(stats.regions == 1 && stats.committed == 3 && chosen[WORK_BY_CLASS].order == find_order(middle, 5));
+	CHECK(stats[WORK_BY_CLASS].regions == 1 && stats[WORK_BY_CLASS].committed == 3 && chosen[WORK_BY_CLASS].order == find_order(middle, 5));
+	CHECK(stats[WORK_SELECT].trials == 4 && stats[WORK_SELECT].saved == 1);
 
 	/* No internal edge, equal values. Moving the writer ahead of the
 	 * reader is legal only on separate storage. Even a possible clobber
@@ -1257,7 +1288,7 @@ static void interactions(void)
 	}
 	compare("distinct destination", &t);
 	CHECK(partition_verdict("123", "213", 1) == REF_OK);
-	CHECK(stats.committed == 3 && chosen[WORK_BY_CLASS].order->trace.run[0].step.name == 2);
+	CHECK(stats[WORK_BY_CLASS].committed == 3 && chosen[WORK_BY_CLASS].order->trace.run[0].step.name == 2);
 	t.binding.cell[2][0] = t.binding.cell[1][0];
 	for (variant = 0; variant < 2; ++variant) {
 		t.program.noutputs                       = 1 - variant;
@@ -1266,7 +1297,8 @@ static void interactions(void)
 			CHECK(!plan.dependency_count && answers.logical == 6 && answers.safe == 3);
 		CHECK(partition_verdict("123", "213", 1) == REF_UNSAFE);
 		CHECK(partition_verdict("123", "132", 2) == REF_OK);
-		CHECK(!stats.regions && stats.destinations == 1 && chosen[WORK_BY_CLASS].batches == 3);
+		CHECK(!stats[WORK_BY_CLASS].regions && stats[WORK_BY_CLASS].destinations == 1 && chosen[WORK_BY_CLASS].batches == 3);
+		CHECK(stats[WORK_SELECT].trials == 2 && !stats[WORK_SELECT].regions && chosen[WORK_SELECT].batches == 2);
 	}
 	variant = 0;
 }
@@ -1279,6 +1311,7 @@ static void one_break(void)
 	event(&t, 2, 2);
 	t.program.op[1].before = true;
 	row("one break", &t, 2, 3, 1);
+	CHECK(stats[WORK_SELECT].trials == 1 && !stats[WORK_SELECT].allocations);
 }
 
 /* Either exchange removes one break. Only 3 2 1 puts both outside. */
@@ -1475,11 +1508,14 @@ static void combinations(void)
 
 static void report(const char *title, Counts before)
 {
-	printf("%-20s gain=%u tie=%u loss=%u class_gain=%u class_tie=%u batches=%zu/%zu/%zu/%zu invalid=%u unsafe=%u unsupported=%u\n",
+	printf("%-20s gain=%u tie=%u loss=%u class_gain=%u class_tie=%u batches=%zu/%zu/%zu/%zu/%zu invalid=%u unsafe=%u unsupported=%u "
+	       "vs_exchange=%u/%u/%u searches=%u/%u/%u/%u\n",
 	title, counts.gain - before.gain, counts.tie - before.tie, counts.loss - before.loss,
 	counts.grouped_gain - before.grouped_gain, counts.grouped_tie - before.grouped_tie,
-	counts.stable - before.stable, counts.adjacent - before.adjacent, counts.grouped - before.grouped, counts.minimum - before.minimum,
-	counts.invalid - before.invalid, counts.unsafe - before.unsafe, counts.unsupported - before.unsupported);
+	counts.stable - before.stable, counts.adjacent - before.adjacent, counts.grouped - before.grouped, counts.selected - before.selected,
+	counts.minimum - before.minimum, counts.invalid - before.invalid, counts.unsafe - before.unsafe, counts.unsupported - before.unsupported,
+	counts.better - before.better, counts.equal - before.equal, counts.worse - before.worse,
+	counts.direct - before.direct, counts.exchange - before.exchange, counts.merge - before.merge, counts.both - before.both);
 }
 
 static void family(const char *title, void (*run)(void))
@@ -1491,7 +1527,8 @@ static void family(const char *title, void (*run)(void))
 
 int main(void)
 {
-	puts("Work comparisons, batches = stable / adjacent / class / global minimum");
+	puts("Work comparisons, batches = stable / adjacent / class / select / global minimum");
+	puts("Select vs_exchange = gains / ties / losses, searches = none / exchange / merge / both");
 	family("replacement", replacement);
 	family("effects", effects);
 	family("partial", partial);
@@ -1513,6 +1550,8 @@ int main(void)
 		CHECK(faults[i] == 16);
 	CHECK(counts.stable == 6013 && counts.adjacent == counts.minimum && counts.minimum == 5859);
 	CHECK(counts.grouped == 6012 && counts.grouped_gain == 1 && counts.grouped_tie == 2144);
+	CHECK(counts.selected == 5859 && !counts.better && counts.equal == 2145 && !counts.worse);
+	CHECK(counts.direct == 1130 && counts.exchange == 1014 && counts.merge == 1 && !counts.both);
 	Counts original = counts;
 	family("capacity", capacity);
 	family("one break", one_break);
@@ -1526,7 +1565,10 @@ int main(void)
 	CHECK(counts.adjacent - prior.adjacent == 23 && counts.minimum - prior.minimum == 22);
 	family("A B A", alternating);
 	family("interacting moves", interactions);
+	prior = counts;
 	family("free class words", class_words);
+	CHECK(counts.better - prior.better == 604 && counts.equal - prior.equal == 2448 && !counts.worse);
+	CHECK(counts.direct - prior.direct == 770 && counts.merge - prior.merge == 2282);
 	check_grouping();
 	work_free(&plan);
 	label = "outside oracle bounds";

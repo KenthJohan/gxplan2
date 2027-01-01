@@ -6,6 +6,7 @@
 /* A freely permutable interval of unit records, closed at both ends,
  * with positive capacity. The caller has established executor support.
  * Ranks index the caller's class table. Scratch holds two n-rank runs.
+ * Pass the known positive score or zero for an unscored subinterval.
  * No operation, graph, binding or payload belongs to this algorithm. */
 typedef struct {
 	size_t scored, comparisons, copies, committed, saved;
@@ -24,12 +25,13 @@ work_class_result *result)
 }
 
 static work_class_result work_group_classes(size_t *order, const size_t *classes, size_t n,
-size_t capacity, size_t *scratch)
+size_t capacity, size_t before, size_t *scratch)
 {
 	work_class_result result = {0};
-	size_t            before = work_class_batches(order, classes, n, capacity, &result);
-	const size_t     *src    = order;
-	size_t           *dst    = scratch;
+	if (!before)
+		before = work_class_batches(order, classes, n, capacity, &result);
+	const size_t *src = order;
+	size_t       *dst = scratch;
 	/* The two buffers leave the original intact on ties. Their combined
 	 * extent also bounds twice any width or index used here. */
 	for (size_t width = 1; width < n; width *= 2) {

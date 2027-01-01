@@ -81,10 +81,14 @@ static inline work_exchange_item *work_exchange_at(work_exchange_input *input, s
 static inline work_score work_exchange_score(work_exchange_input *input, size_t right, size_t *count)
 {
 	work_build *g = input->graph;
+	if (!right) {
+		*count = g->plan.batch_count;
+		return WORK_SCORED;
+	}
 	/* In the trial order the original predecessor is on the right. */
-	if (right && (required(g, g->order[right], g->order[right - 1]) || !work_safe_order(g)))
+	if (required(g, g->order[right], g->order[right - 1]) || !work_safe_order(g))
 		return WORK_FORBIDDEN;
-	return work_partition(g, *input->profile, right ? TRIAL : INITIAL, count) ? WORK_SCORED : WORK_SCORE_ERROR;
+	return work_partition(g, *input->profile, TRIAL, count) ? WORK_SCORED : WORK_SCORE_ERROR;
 }
 
 bool work_exchange(work_build *g, work_profile profile)

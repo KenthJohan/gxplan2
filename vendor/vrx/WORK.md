@@ -27,7 +27,7 @@ The [archive check](tests/archive.sh) builds VRX in a fresh Bake environment.
 Building the complete library needs the rendering SDK headers. The check
 then links the consumer with only the installed headers and `libvrx.a`,
 checks the symbols and compares the same tests against the isolated build.
-The [comparison driver](tests/work/policies.c), class sort, counters,
+The [comparison driver](tests/work/policies.c), [selector](#selection-without-hints), class sort, counters,
 exhaustive reference and partition checks belong to tests. The [Work-only link](../../docs/benchmarks/consolidation.md#source-and-linked-size)
 contains only the adjacent exchange scheduler. The direct and archive
 builds exercise the same compiled stages without a production policy switch.
@@ -133,9 +133,10 @@ checking storage and rebuilding batches and lifetimes.
    lifetimes for the chosen order and emit its batches with the same rule.
    The binding and public dependencies stay fixed.
 
-The private compiler boundary is the first safe order. Preparation
-resolves and checks the binding before executor support. The scheduler
-scores that order once and reuses the ready queue for classes.
+The private compiler boundary is the **scored** first safe order. Preparation
+resolves and checks the binding before executor support, scores that
+order once and reuses the ready queue for classes by node rank.
+The scheduler starts with the validated order and its exact batch count.
 It leaves the chosen ranks, lifetimes and exact batch count together.
 Finalization emits the winning slices, transfers live operands and
 releases scratch, including on failure. Test controls use the same
@@ -160,7 +161,8 @@ a count limit and allowed gaps. It gives no global ordering optimum.
 The private [C11 search](src/work/exchange.h) operates on dense positions
 in a caller-owned order. Supply the domain type, the native type of each
 order entry, a typed accessor and a scorer. Position zero as a score
-request denotes the original order, including empty work. A positive
+request denotes the original order, including empty work. Work returns
+the score already established during preparation. A positive
 position denotes the right member of an already exchanged pair. The
 scorer can rule out a trial or report a failure. A failure aborts the
 search. It cannot count as a rejected move.
@@ -244,6 +246,43 @@ Even a single change can lose across unprotected edges. In
 forced cuts, `[B B] [A] [B B]` becomes `[B] [A] [B B] [B]`.
 With forced gaps on both sides of the middle, its saving is real.
 The [admission check](tests/work/policies.c) requires the latter guarantee.
+
+### Selection without hints
+
+**Private comparison (21).** Minimize batches at fixed declarations,
+entry values, binding and executor. Keep the first safe order on ties.
+When both alternatives improve it equally prefer stable class grouping.
+One exchange retains its own leftmost tie break. The [three decisions](../../docs/work-model.md#three-separate-decisions)
+have different owners and lifetimes. No fact survives a new compilation.
+
+| Decision | Established by | Valid until | Check or reuse cost |
+|---|---|---|---|
+| Semantic legality of the starting order | Work resolves reads and roots, projects live arcs including explicit bridges, binds possible writes and proves inclusive lifetimes. | Moving a step invalidates positions and lifetimes. Changing roots, accesses or binding requires new preparation. | Reuse the [first safe order](#how-a-plan-is-chosen). Storage search can be exponential. No repeat search. |
+| Executor support for every path | The profile supplies binding support, operation support, equality classes, capacity and snapshot carry. Work checks indivisible spans and required gaps. | Classes follow ranks across moves at this profile. Counts and cuts belong to an order. | One classifier call per live step and one initial record scan. Reuse the score and class array. Emit the selected partition once. |
+| Keep the order | Work has fewer than two steps, capacity one, or a score equal to the capacity lower bound. | For this profile and live set. Each live step has at least one record. | Test the weaker step-count bound in constant time after support, including empty work at zero capacity. Accumulate exact record counts during admission. |
+| Group by class | Work proves [independent regions](#scalable-work-scheduling) from existing edges, breaks, widths and neighbours of each destination in the sorted source table. Class keys alone grant no permission. | Preserve region membership and order, binding and boundary owners. A certificate covering the whole order proves the global class bound. | One visit per step, at most one per incoming arc and destination. In a free unit region nondecreasing classes or fewer than three members already attain the bound. Otherwise use the stable merge. |
+| Try one exchange | Work checks the reversed pair against semantic arcs, then checks the trial's concrete lifetimes, including possible clobbers. | Only that pair in the original order at this binding. | [At most n−1 trials](#scheduling-comparison), each potentially revisiting all records, operands, sources and co-located pairs. Restore winning lifetimes. |
+
+The [test selector](tests/work/policies.c) accepts a whole free interval's
+minimum without running exchange. Any feasible score of `ceil(records / capacity)`
+also proves optimality. On mixed inputs a break owner can move
+in an exchange. Compare the certified pieces' combined score with one
+exchange **from the same starting order**. Never add their savings.
+Exhaustion aborts the compilation. See the [control results and costs](#selection-comparison).
+
+**What is missing?** The existing declarations suffice for this batch
+objective. Work cannot infer native reordering permission from a batch key,
+price binding changes or predict future reuse. Rendering would have to prove
+[independent ordering and batching permissions](README.md#ordering-and-reference-execution),
+stable boundaries, class equivalence and capacity units for each native
+interval. Recheck those facts when the packets, permissions, bindings or
+limits change. Native proof costs remain unmeasured.
+
+Work could count distinct classes exactly during the merge. A count alone
+cannot distinguish A A B from A B A. [Sequence density](src/compiler/sort.c)
+permits direct indexing for unique sequence IDs, whereas class IDs can
+repeat or span `size_t`. The rank merge needs neither a key-range allocation
+nor a definition lookup. No new caller data enters selection.
 
 ### Fixed-order grouping
 
@@ -541,6 +580,124 @@ The [direct C11 checks](#build-and-test) and isolated builds with
 The compiler comparison also matched with Clang address and undefined
 behavior sanitizers. LeakSanitizer required running the same binary
 outside process tracing. No rendering SDK, GPU execution or timings.
+
+### Selection comparison
+
+**Verified 2027-01-01 (21), starting at `38b6afb`.** The [four runs per input](tests/work/compiler.c)
+use independent mutable declarations with the same names, values, binding
+and executor. The three controls run separately. The [selector](#selection-without-hints)
+sees only the compiler state. Each successful path classifies every live
+operation exactly once. Compare the selected order and cuts to the cheaper
+control, preferring grouping on an improved tie. Independently check all
+four replays against one exhaustive enumeration of read sources, lifetimes,
+locations, dependencies, outputs, events, supported partitions and costs.
+
+| Feasible cases | Original | Exchange | Grouped | Selected | Minimum | Selected vs exchange, gains / ties / losses |
+|---|---:|---:|---:|---:|---:|---:|
+| 2,145 original | 6,013 | 5,859 | 6,012 | 5,859 | 5,859 | 0 / 2,145 / 0 |
+| 3,052 free unit | 13,572 | 12,844 | 12,216 | 12,216 | 12,216 | 604 / 2,448 / 0 |
+| 85 capacity and breaks | 227 | 192 | 227 | 192 | 185 | 0 / 85 / 0 |
+| 8 storage choices | 25 | 23 | 25 | 23 | 22 | 0 / 8 / 0 |
+| 21 A B A | 63 | 56 | 56 | 56 | 56 | 0 / 21 / 0 |
+| 6 interactions | 21 | 15 | 17 | 15 | 14 | 0 / 6 / 0 |
+
+Batch sums include declaration permutations. The [test log](../../docs/data/vrx-21/work.log)
+also records dispatch separately from wins. The selector skipped both
+searches on 1,130 original inputs, tried exchange alone on 1,014 and
+merged on one. Summing record counts during admission [removed 175 searches](../../docs/data/vrx-21/links.txt)
+over the step-count bound alone. On free words it skipped 770 searches
+and tried 2,282 merges. All 3,052 attained the class bound without exchange.
+All four paths matched the 4,866 original rejections and 24 further unsafe
+bindings, including diagnostic details and empty plans. Each detected
+all 16 original plan faults.
+
+**Limits of the rules.** At capacity two a [single break on two equal steps](#scheduling-comparison)
+already defeats unconditional grouping. Conversely, A B C A needs four
+batches after any one exchange and three after grouping. With at most
+three free units any separated repeat can join in one exchange. A B A
+also shows why a cost tie need not preserve order across policies.
+Selection chooses A A B and exchange chooses B A A. The [three-step,
+two-break miss](#scheduling-comparison) remains.
+
+The [mixed controls](tests/work/large.c) have unit records, two sparse
+keys, capacity two and a crossing edge. Vertical bars show forced cuts.
+
+| Initial order | Break owners | Exchange | Grouped | Selected |
+|---|---|---:|---:|---:|
+| `A B A \| A \| B A B` | Middle A owns both | 6 | 5 | 5 |
+| `A B A \| B A B` | First B of the second triple owns the break before it | 4 | 5 | 4 |
+
+The second case is a smallest unit example where a **positive** grouping
+gain still loses to exchange. Moving the break yields `A B A A | B B`.
+An improving free piece needs at least three members. A swap inside it
+cannot beat its minimum. With at most two outside members, a swap across
+its boundary moves the forced cut one position and can save at most one
+batch. Swapping the two outside members on the same side also retains
+the owner's forced cut between them and can add only one join to the piece.
+On mixed work the selector saves improved ranks in the merge block and
+restores the original via the positions used for admission. It restores
+the winner's lifetimes before emission.
+
+**Work and memory.** From the first safe order through batch emission,
+including selection, the [unit family](#scaling-comparison) takes
+**O(n log n)**. The five linear visits per step cover initial support and
+score, admission, scoring the sorted candidate, lifetime refresh and
+emission. The standalone grouping control also scores the original piece.
+The [full series](../../docs/data/vrx-21/work.log) checks exact orders,
+classes, cuts, zero exchange trials and at most one key comparison per
+merge copy at 3, 6, 30, 300 and 10,000 steps.
+
+| 10,000 events | Batches | Linear step visits including repeated scans | Extra allocations | Peak extra heap B |
+|---|---:|---:|---:|---:|
+| Original | 10,000 | 20,000 | 0 | 0 |
+| Exchange | 9,999 | 200,010,000 | 0 | 0 |
+| Grouped | 6,667 | 60,000 | 1 | 160,000 |
+| Selected | 6,667 | 50,000 | 1 | 160,000 |
+
+Selection found the first inversion on the second key check. Both merges
+used 73,379 key comparisons, 140,000 rank copies and 10,000 commits.
+Both free their two temporary rank arrays before batch allocation.
+Peak requested scratch on x86-64 grows from 880,000 B to 1,040,000 B.
+No payloads are copied. Mixed work can pay both the [grouping bound](#scaling-comparison)
+and [exchange cost](#scheduling-comparison), plus linear rank restoration
+and one lifetime refresh. These bounds exclude preparation of the first
+safe order. There is no general subquadratic or frame-time claim.
+
+**Isolation and reproduction.** On Ryzen 7 7800X3D, x86-64 Linux
+7.3.0-27, [matched links](../../docs/data/vrx-21/links.txt) used C11
+`-O2 -g` without LTO. Counts include all C and header lines in each Work
+directory. The public header is unchanged.
+
+| Work area | Lines / bytes before → after | GCC 15.3 executable .text B | Clang 19.1 executable .text B |
+|---|---:|---:|---:|
+| Production sources and consumer link | 1,063 / 34,292 → 1,067 / 34,402 | 14,113 → 14,032 | 14,555 → 14,589 |
+| Test sources and comparison link | 4,694 / 158,095 → 4,825 / 164,440 | 83,344 → 86,672 | 116,503 → 118,279 |
+
+The [link check](../../benchmarks/vrx/cpu/selection.sh) inspects disassembly
+including inlined sources. No selector, class merge or test counters
+entered either consumer. All 19,439 public calls matched byte for byte
+including plans, diagnostics and allocation reports. The [19,437 common calls](../../docs/data/vrx-20/plans.log.gz)
+also matched the previous log. The two additional calls are in the
+[link report](../../docs/data/vrx-21/links.txt). At 10,000 the public
+compiler still made five positive requests and retained 639,976 B.
+
+Run the [direct, isolated and archive checks](#build-and-test) from the
+repository root. GCC and Clang direct and isolated reports matched the
+archive. The extra link comparison uses GNU binutils and the existing
+allocation probe's SDL headers. The isolated suite needs no SDK.
+
+```bash
+out=$(mktemp -d)
+bash benchmarks/vrx/cpu/selection.sh "$out/links"
+clang-19 -std=c11 -pedantic-errors -Wall -Wextra -Werror -g -O1 -fno-omit-frame-pointer \
+  -fsanitize=address,undefined -fno-sanitize-recover=all -Ivendor/vrx/include \
+  vendor/vrx/tests/work/{compiler,reference,replay,large,policies,grouping,blocks}.c \
+  vendor/vrx/src/work/*.c -o "$out/check"
+ASAN_OPTIONS=detect_leaks=1 "$out/check"
+```
+
+Address, undefined behavior and leak checks passed. Leak inspection
+required running the same binary outside process tracing.
 
 ### Storage comparison
 
