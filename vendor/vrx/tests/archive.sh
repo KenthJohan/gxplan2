@@ -23,10 +23,10 @@ test -z "$(find "$dest/home" -name libwork.a)"
 find src -name '*.c' -exec basename {} \; | sed 's/$/.o/' | sort > "$dest/expected"
 ar t "$lib" | sort > "$dest/members"
 diff -u "$dest/expected" "$dest/members"
-nm -g "$lib" > "$dest/symbols"
+nm "$lib" > "$dest/symbols"
 grep ' T work_compile$' "$dest/symbols" >&2
 grep ' T work_free$' "$dest/symbols" >&2
-if grep -E ' (ref_[[:alnum:]_]+|check_blocks)$' "$dest/symbols" >&2; then
+if grep -E ' (ref_[[:alnum:]_]+|check_blocks|work_compile_policy|compile_comparison|schedule_classes|work_group_classes|work_class_batches)(\.|$)' "$dest/symbols" >&2; then
     exit 1
 fi
 

@@ -1,7 +1,7 @@
 #ifndef WORK_CLASSES_H
 #define WORK_CLASSES_H
 
-#include "prefix.h"
+#include "../../src/work/prefix.h"
 
 /* A freely permutable interval of unit records, closed at both ends,
  * with positive capacity. The caller has established executor support.

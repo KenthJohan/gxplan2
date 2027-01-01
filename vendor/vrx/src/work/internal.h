@@ -5,21 +5,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-typedef enum {
-	WORK_STABLE,
-	WORK_ADJACENT,
-	WORK_BY_CLASS
-} work_policy;
-
-/* Private comparison, from the first safe order to the chosen order.
- * The existing rank and class arrays are borrowed. Count rank stores
- * in the merge passes separately from writing the chosen permutation. */
-typedef struct {
-	size_t steps, arcs, destinations;
-	size_t regions, scored, comparisons, copies, committed, saved;
-	size_t allocations, scratch_bytes;
-} work_class_stats;
-
 typedef struct {
 	work_step step;
 	size_t    incoming, outgoing, pending;
@@ -61,6 +46,11 @@ static inline bool exhausted(work_build *g)
 	return fail(g, WORK_EXHAUSTED, "storage or count exhausted", 0, 0);
 }
 
+static inline bool work_same_location(work_location a, work_location b)
+{
+	return a.allocation == b.allocation && a.offset == b.offset;
+}
+
 static inline work_id name(const work_build *g, size_t i)
 {
 	return g->nodes[i].step.operation->id;
@@ -75,10 +65,19 @@ bool   work_schedule(work_build *g, bool live_only);
 bool   work_store(work_build *g, work_binding binding);
 void   work_lifetimes(work_build *g);
 bool   work_safe_order(work_build *g);
-bool   work_group(work_build *g, work_profile profile, work_policy policy, work_class_stats *stats);
 
-/* WORK_BY_CLASS writes its counts to stats. Other policies ignore it. */
-work_diagnostic work_compile_policy(const work_program *program, work_binding binding,
-work_profile profile, work_policy policy, work_class_stats *stats, work_plan *plan);
+/* Begin with a zeroed build. After preparation, choose an order and set
+ * plan.batch_count using the initial scan's classes in queue. Always
+ * finish, passing the success of the complete sequence. */
+typedef enum {
+	INITIAL,
+	TRIAL,
+	EMIT
+} partition_pass;
+
+bool            work_prepare(work_build *g, const work_program *program, work_binding binding, work_profile profile);
+bool            work_partition(work_build *g, work_profile profile, partition_pass pass, size_t *batches);
+bool            work_exchange(work_build *g, work_profile profile);
+work_diagnostic work_finish(work_build *g, work_profile profile, bool ok, work_plan *plan);
 
 #endif

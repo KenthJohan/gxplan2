@@ -27,7 +27,13 @@ The [archive check](tests/archive.sh) builds VRX in a fresh Bake environment.
 Building the complete library needs the rendering SDK headers. The check
 then links the consumer with only the installed headers and `libvrx.a`,
 checks the symbols and compares the same tests against the isolated build.
-The reference and partition checks are test-only.
+The [comparison driver](tests/work/policies.c), class sort, counters,
+exhaustive reference and partition checks belong to tests. The [Work-only link](../../docs/benchmarks/consolidation.md#source-and-linked-size)
+contains only the adjacent exchange scheduler. The direct and archive
+builds exercise the same compiled stages without a production policy switch.
+For each bounded scheduling input the [tests](tests/work/compiler.c)
+enumerate answers once and check each policy against that set. Corruptions
+run on fresh declarations and plans for every policy.
 
 ```sh
 bake rebuild vendor/vrx
@@ -127,6 +133,15 @@ checking storage and rebuilding batches and lifetimes.
    lifetimes for the chosen order and emit its batches with the same rule.
    The binding and public dependencies stay fixed.
 
+The private compiler boundary is the first safe order. Preparation
+resolves and checks the binding before executor support. The scheduler
+scores that order once and reuses the ready queue for classes.
+It leaves the chosen ranks, lifetimes and exact batch count together.
+Finalization emits the winning slices, transfers live operands and
+releases scratch, including on failure. Test controls use the same
+preparation, partition scan and finalization. The adjacent control always
+calls the public entry point.
+
 Each storage branch excludes its witnessed overlap for all descendants.
 Every safe order belongs to one of the two branches. This makes the search
 complete for one fixed binding, subject to available memory. It can take
@@ -214,7 +229,7 @@ with an internal producer edge. Given the fixed pieces, forced gaps make
 the costs additive. The sum of the movable pieces' bounds and the fixed
 pieces' prefix costs is optimal under those restrictions.
 
-**Decision rule.** On each admitted piece, [stably order ranks](src/work/classes.h) by
+**Decision rule.** On each admitted piece, [stably order ranks](tests/work/classes.h) by
 ascending class, preserving input order within equal classes. Score the
 original and the entire candidate with the same unit prefix rule. Commit
 only a strict decrease. No sequence of local savings is assumed.
@@ -228,7 +243,7 @@ Even a single change can lose across unprotected edges. In
 `B | B A B | B` the middle alone improves from three to two. Without
 forced cuts, `[B B] [A] [B B]` becomes `[B] [A] [B B] [B]`.
 With forced gaps on both sides of the middle, its saving is real.
-The [admission check](src/work/batch.c) requires the latter guarantee.
+The [admission check](tests/work/policies.c) requires the latter guarantee.
 
 ### Fixed-order grouping
 
@@ -474,7 +489,7 @@ admission, scoring, committing ranks, lifetime updates and batch emission.
 For `n` live steps, let `R` count records, `E` live arcs including storage
 constraints, `A` read and possible write indices plus exit requests and
 their indices, and `F` the cost of the classifier calls. The initial scan
-classifies once per step. [Admission](src/work/batch.c) reuses the pending
+classifies once per step. [Admission](tests/work/policies.c) reuses the pending
 counts for positions and scans each incoming arc and destination at most
 once. Each admitted piece of length `m > 1` uses two full prefix scans and
 `ceil(log2 m)` bottom-up merge passes. Each pass copies `m` ranks and
@@ -698,13 +713,19 @@ outside this result.
 
 The [graph algorithms](src/work/graph.h) are a private C11 specialization
 header. Include it once in the graph implementation after supplying the
-graph, arc and index types and the ready key. The owner constructs one-based
-adjacency and counts incoming constraints for the selected nodes. The
+graph, arc, dependency pair and index types and the ready key. The owner
+constructs one-based adjacency and counts incoming constraints for the selected nodes. The
 traversal consumes those counts and writes dense indices to caller scratch.
 The first pass covers every declaration. Only after success may the caller
 seed or use roots, close over data edges, bridge explicit paths and add
 storage constraints. A bridge can grow the arc array. No pointer into that
 array survives an insertion. Reuse the queue only between walks.
+
+The common pair reduction sorts by predecessor and successor and ORs
+reason bits for equal endpoints in place. The owner selects the array
+and when its order can change. Work reduces its dense arcs before
+linking them. Rendering reduces only the live public ID pairs after
+traversal. Sorting its adjacency would change cycle witnesses.
 
 The [standalone compiler](src/work/graph.c) ranks by sorted name and combines
 reasons before traversal. Its storage search rebuilds links from an active

@@ -1,5 +1,4 @@
 #include "check.h"
-#include "../../src/work/internal.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -49,7 +48,7 @@ static void two_regions(void)
 	work_profile     profile                 = {2, false, true, event_class, keys};
 	work_plan        plan;
 	work_class_stats stats;
-	CHECK(work_compile_policy(&program, (work_binding){0}, profile, WORK_BY_CLASS, &stats, &plan).status == WORK_OK);
+	CHECK(compile_comparison(&program, (work_binding){0}, profile, WORK_BY_CLASS, &stats, &plan).status == WORK_OK);
 	CHECK(stats.steps == 7 && stats.arcs == 1 && stats.regions == 2 && stats.committed == 6 && stats.saved == 2 && stats.allocations == 1);
 	const size_t ids[] = {1, 3, 2, 4, 6, 5, 7}, lengths[] = {2, 1, 1, 1, 2};
 	CHECK(plan.step_count == 7 && plan.batch_count == 5);
@@ -77,7 +76,7 @@ static void scaling(size_t n)
 	work_class_stats  stats;
 	for (size_t p = 0; p < 3; ++p) {
 		work_plan plan;
-		CHECK(work_compile_policy(&program, (work_binding){0}, profile, policies[p], &stats, &plan).status == WORK_OK);
+		CHECK(compile_comparison(&program, (work_binding){0}, profile, policies[p], &stats, &plan).status == WORK_OK);
 		CHECK(plan.step_count == n && !plan.dependency_count && !plan.source_count);
 		batches[p] = plan.batch_count;
 		size_t pos = 0;

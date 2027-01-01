@@ -128,7 +128,7 @@ static bool conflict(const work_plan *p, direction *pair)
 		const work_source *a = p->sources + i;
 		for (size_t j = i + 1; j < p->source_count; ++j) {
 			const work_source *b = p->sources + j;
-			if (a->location.allocation != b->location.allocation || a->location.offset != b->location.offset)
+			if (!work_same_location(a->location, b->location))
 				break;
 			if (a->last >= b->first && b->last >= a->first) {
 				pair->old  = i;

@@ -229,8 +229,7 @@ static bool inputs(work_build *g, const work_program *p)
 	return true;
 }
 
-static bool compile(work_build *g, const work_program *p, work_binding binding, work_profile profile,
-work_policy policy, work_class_stats *stats)
+bool work_prepare(work_build *g, const work_program *p, work_binding binding, work_profile profile)
 {
 	if ((p->version_count && !p->versions) || (p->operation_count && (!p->operations || !p->valid)) ||
 	    (p->order_count && !p->order) || (p->output_count && !p->outputs))
@@ -242,12 +241,27 @@ work_policy policy, work_class_stats *stats)
 		return exhausted(g);
 	bool ok = writes(g, p, written);
 	free(written);
-	if (!ok || !inputs(g, p) || !work_project(g) || !work_store(g, binding) || !work_group(g, profile, policy, stats))
+	if (!ok || !inputs(g, p) || !work_project(g) || !work_store(g, binding))
+		return false;
+
+	if (!profile.binding_supported)
+		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
+	if (g->live_count && !profile.classify)
+		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
+	return true;
+}
+
+static bool publish(work_build *g, work_profile profile)
+{
+	work_plan *plan = &g->plan;
+	plan->batches   = calloc(plan->batch_count, sizeof(*plan->batches));
+	if (plan->batch_count && !plan->batches)
+		return exhausted(g);
+	if (!work_partition(g, profile, EMIT, &plan->batch_count))
 		return false;
 
 	/* Transfer live operands only after every check has passed. */
-	work_plan *plan = &g->plan;
-	plan->steps     = calloc(g->live_count, sizeof(*plan->steps));
+	plan->steps = calloc(g->live_count, sizeof(*plan->steps));
 	if (g->live_count && !plan->steps)
 		return exhausted(g);
 	for (size_t i = 0; i < g->live_count; ++i) {
@@ -278,26 +292,24 @@ void work_free(work_plan *p)
 	*p = (work_plan){0};
 }
 
-work_diagnostic work_compile_policy(const work_program *program, work_binding binding, work_profile profile,
-work_policy policy, work_class_stats *stats, work_plan *plan)
+work_diagnostic work_finish(work_build *g, work_profile profile, bool ok, work_plan *plan)
 {
-	work_build g = {0};
-	if (policy == WORK_BY_CLASS)
-		*stats = (work_class_stats){0};
-	if (!compile(&g, program, binding, profile, policy, stats))
-		work_free(&g.plan);
-	for (size_t i = 0; i < g.count; ++i)
-		free_step(g.nodes[i].step);
-	free(g.nodes);
-	free(g.arcs);
-	free(g.order);
-	free(g.queue);
-	free(g.definitions);
-	*plan = g.plan;
-	return g.error;
+	if (!ok || !publish(g, profile))
+		work_free(&g->plan);
+	for (size_t i = 0; i < g->count; ++i)
+		free_step(g->nodes[i].step);
+	free(g->nodes);
+	free(g->arcs);
+	free(g->order);
+	free(g->queue);
+	free(g->definitions);
+	*plan = g->plan;
+	return g->error;
 }
 
 work_diagnostic work_compile(const work_program *program, work_binding binding, work_profile profile, work_plan *plan)
 {
-	return work_compile_policy(program, binding, profile, WORK_ADJACENT, NULL, plan);
+	work_build g  = {0};
+	bool       ok = work_prepare(&g, program, binding, profile) && work_exchange(&g, profile);
+	return work_finish(&g, profile, ok, plan);
 }

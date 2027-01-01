@@ -51,9 +51,10 @@ static const vrx_work_t *work(const vrx_analysis_t *g, uint32_t i)
 
 /* Keep declaration indices in all publications. Only the ready set
  * compares the stable IDs of the corresponding operations. */
-typedef vrx_analysis_t work_graph;
-typedef vrx_arc_t      work_arc;
-typedef uint32_t       work_index;
+typedef vrx_analysis_t   work_graph;
+typedef vrx_arc_t        work_arc;
+typedef uint32_t         work_index;
+typedef vrx_dependency_t work_edge;
 
 static inline vrx_work_id_t work_graph_key(const work_graph *g, work_index i)
 {
@@ -99,14 +100,6 @@ bool vrx_graph_cull(vrx_analysis_t *g)
 	return work_graph_bridge(g, n, VRX_DEP_ORDER, vrx_graph_link);
 }
 
-static int compare(const void *a, const void *b)
-{
-	const vrx_dependency_t *x = a, *y = b;
-	if (x->before != y->before)
-		return x->before < y->before ? -1 : 1;
-	return (x->after > y->after) - (x->after < y->after);
-}
-
 static vrx_graph_t *publish(vrx_analysis_t *g, uint32_t count)
 {
 	size_t n = 0;
@@ -133,15 +126,9 @@ static vrx_graph_t *publish(vrx_analysis_t *g, uint32_t count)
 		if (g->nodes[a.before].live && g->nodes[a.after].live)
 			deps[n++] = (vrx_dependency_t){work(g, a.before)->id, work(g, a.after)->id, a.reasons};
 	}
-	if (n)
-		qsort(deps, n, sizeof(*deps), compare);
-	size_t used = 0;
-	for (size_t i = 0; i < n; ++i) {
-		if (used && !compare(&deps[used - 1], &deps[i]))
-			deps[used - 1].reasons |= deps[i].reasons;
-		else
-			deps[used++] = deps[i];
-	}
+	/* Reduce the publication copy only. Cycle witnesses and rollback
+	 * depend on the original sequence of parallel arcs. */
+	size_t used = work_combine_edges(deps, n);
 	/* Do not retain duplicate arc capacity for the life of a plan. */
 	if (used < n) {
 		vrx_dependency_t *pairs = realloc(deps, used * sizeof(*pairs));

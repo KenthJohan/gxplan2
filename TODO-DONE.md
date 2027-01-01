@@ -4,6 +4,33 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 20 Architectural consolidation
+
+Verified 2027-01-01 on `work-model` starting at `0e14fe9` against `429fd35`.
+[Ownership and costs](docs/benchmarks/consolidation.md) ·
+[Linked code](docs/data/vrx-20/links.txt) ·
+[Matched checks](docs/benchmarks/consolidation.md#verification) ·
+[Work contract](vendor/vrx/WORK.md#how-a-plan-is-chosen)
+
+Required tracing production and test decisions, excluding research paths
+including inlined counters from the standalone link, and removing shared
+decisions and setup only where contracts agreed. Preserve the public API,
+one archive, isolated C11 builds, the scheduling comparison, independent
+oracle, command decoders, rejections and faults.
+
+Work calls adjacent exchange directly. Test policies share the compiler
+stages. Both graph layouts use one pair reduction at different points.
+One enumeration now serves all three policies per input. Packet probes
+share setup. Keep native batching, storage proofs and cycle diagnostics
+local. Production C shrank 5,319 B and tests grew 6,810 B. Optimized
+consumer text fell 2,367 B with GCC and 1,952 B with Clang.
+
+Direct and isolated GCC and Clang, Bake, archive and sanitizer checks
+passed. All 19,437 public results and allocation reports matched, with
+unchanged scheduling bounds. Portable projections and both headless
+command logs matched byte for byte including orders, cuts, draws and
+binds. No new policy, renderer transfer, GPU execution or frame timings.
+
 ## 19 Scalable work scheduling
 
 Verified 2027-01-01 on `work-model` starting at `7ab88cb`.

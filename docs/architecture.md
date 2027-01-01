@@ -60,7 +60,8 @@ the owner's adjacency order. On success, reverse producer traversal keeps
 the inputs of live consumers. A separate walk preserves explicit order to
 the nearest surviving predecessors across omitted groups.
 
-The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
+Both owners use the same in-place sort and union of dependency reasons
+on their own pair type. The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
 even for equal live orders. The renderer keeps parallel arcs until publication.
 Changing their order can change the [reported cycle](benchmarks/specialization.md#graph-projections).
 Rendering also keeps byte ranges and image regions, fixed storage, phase and copy
@@ -71,7 +72,7 @@ work program on the production path.
 flowchart TD
     subgraph Library[libvrx.a]
         subgraph Portable[Work · C11]
-            Work[Work compiler] --> Walk[Typed graph traversal]
+            Work[Work compiler] --> Walk[Graph traversal and pair reduction]
         end
         subgraph Rendering
             Renderer[Rendering compiler] --> Backends[SDL GPU and Vulkan]
@@ -79,7 +80,8 @@ flowchart TD
         Renderer --> Walk
     end
     Tests[Work tests] --> Reference[Exhaustive test reference]
-    Tests --> Work
+    Tests --> Policies[Scheduling comparisons]
+    Policies -->|Public API and private stages| Work
     Integration[Command tests] --> Renderer
     Integration --> Reference
     Reference --> Model[Work model and observations]
@@ -114,6 +116,11 @@ without rendering libraries. The linker selects the compiler objects.
 The [isolated tests](../vendor/vrx/tests/work/isolate.sh) take just this
 header, these sources and the Work tests. They need no Bake installation,
 renderer, SDL, Vulkan, GPU or ECS.
+
+The public compiler chooses one adjacent exchange directly. Only the
+[test driver](../vendor/vrx/tests/work/policies.c) chooses between that
+entry point, the original order and class grouping. It links the same
+compiler stages for preparation, partitioning and publication.
 
 The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
 directly on its graph. It retains its storage admission rules, packet
@@ -158,7 +165,11 @@ flowchart TD
     Consumer --> Work
     WorkTests[Work tests] --> Blocks[Contiguity tests]
     WorkTests --> Oracle[Exhaustive reference]
-    WorkTests --> Work
+    WorkTests --> Policies[tests/work/policies.c]
+    Policies --> Work
+    Policies --> Classes[tests/work/classes.h]
+    Classes --> Prefix
+    WorkTests --> Prefix
     Comparison --> Oracle
     Tests -->|Adjacency experiment| Blocks
     Benchmarks[benchmarks] --> Fixtures
@@ -184,7 +195,7 @@ include/vrx.h           portable umbrella header
 include/vrx/            public contracts and backend-specific headers
   vrx_work.h            self-contained Work API
 tests/                  rendering fixtures and integration checks
-  work/                 C11 reference, compiler replay and contiguity tests
+  work/                 C11 reference, policy comparisons, replay and contiguity tests
 src/
   work/                 portable compiler, graph traversal, exchange and prefix rules
   core/                 private, header-only storage and reference count utilities
@@ -292,7 +303,7 @@ flowchart LR
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
-    Graph --> Walk[Private traversal in src/work/graph.h]
+    Graph --> Walk[Traversal and pair reduction in src/work/graph.h]
     Work[Work compiler] --> Walk
     Work --> WorkAPI[vrx/vrx_work.h]
     Graph --> Resources

@@ -1,40 +1,21 @@
 /* Native phase controls outside the capacity-two command matrix. */
-#include "../../src/compiler/plan.h"
-#include <assert.h>
-#include <stdio.h>
-#include <stdlib.h>
+#include "../support/packet_phase.h"
 #include <string.h>
-
-static unsigned allocations;
-
-void *__real_realloc(void *, size_t);
-void *__wrap_realloc(void *ptr, size_t bytes)
-{
-	++allocations;
-	return __real_realloc(ptr, bytes);
-}
 
 /* A B A or A B A A B A, recorded backwards. Sequence numbers and
  * exclusive batch ends are single digits. All packets have one instance. */
 static void check(unsigned limit, unsigned boundary, const char *order, const char *ends)
 {
-	struct {
-		vrx_packet_t         header;
-		vrx_indexed_packet_t draw;
-	} packets[6] = {0};
+	Packet      packets[6];
 	vrx_entry_t entries[6], scratch[6];
 	unsigned    n = strlen(order);
 	for (unsigned i = 0; i < n; ++i) {
-		unsigned id       = i + 1;
-		unsigned mesh     = i % 3 == 1;
-		packets[i].header = (vrx_packet_t){.tag = VRX_INDEXED, .sequence = id, .flags = id == boundary ? VRX_BOUNDARY_BEFORE : 0};
-		packets[i].draw   = (vrx_indexed_packet_t){
-		  .geometry       = {.vertices = {{1}, mesh * 60, 60}, .indices = {{2}, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3},
-		  .instance_count = 1,
-		  .instance_bytes = 4,
-		  .instance_owner = id,
-		  .flags          = VRX_GCMD_INDEXED_BATCHABLE};
-		entries[n - id] = (vrx_entry_t){.packet = &packets[i].header, .key = id};
+		unsigned id                                   = i + 1;
+		packets[i]                                    = indexed(id, 0, 1);
+		packets[i].header.flags                       = id == boundary ? VRX_BOUNDARY_BEFORE : 0;
+		packets[i].draw.geometry.vertices.byte_offset = i % 3 == 1 ? 60 : 0;
+		packets[i].draw.instance_owner                = id;
+		entries[n - id]                               = (vrx_entry_t){.packet = &packets[i].header, .key = id};
 	}
 	vrx_phase_plan_t     phase    = {.entries = entries, .scratch = scratch, .count = n, .order = VRX_PHASE_UNORDERED};
 	vrx_upload_plan_t    uploads  = {.limits.storage_bytes = n * sizeof(vrx_instance_record_t)};

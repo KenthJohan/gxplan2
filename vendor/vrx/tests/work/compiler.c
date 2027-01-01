@@ -1,5 +1,4 @@
 #include "check.h"
-#include "../../src/work/internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,17 +29,26 @@ static RefAnswers        answers;
 static work_plan         plan;
 static work_diagnostic   diagnostic;
 static const char       *label;
-static unsigned          variant, faults, layouts;
+static unsigned          variant, faults[WORK_POLICIES], layouts;
 static work_policy       policy;
 static work_class_stats  stats;
 static const char *const policy_name[] = {"stable", "adjacent", "class"};
 
-/* Replay each family under all policies, including its plan mutations. Retain only
- * the stable verdict and order, never a borrowed plan or trace. */
+/* The answers and chosen orders belong to just one input. Each policy
+ * gets fresh mutable declarations and one plan for fault injection. */
 typedef struct {
-	work_status   status;
-	unsigned char ids[REF_OPS];
-} Control;
+	const RefOrder *order;
+	unsigned        cuts;
+	size_t          batches;
+} Choice;
+
+static Choice chosen[WORK_POLICIES];
+
+typedef struct {
+	const Case     *test;
+	unsigned        next;
+	work_diagnostic original;
+} Comparison;
 
 typedef struct {
 	unsigned gain, tie, loss, invalid, unsafe, unsupported;
@@ -62,9 +70,7 @@ typedef struct {
 	unsigned    cuts;
 } BindingResult;
 
-static Control controls[4096]; /* Largest family: three writers. */
-static size_t  index_in_family;
-static Counts  counts;
+static Counts counts;
 
 void failed(int line, const char *file, const char *test)
 {
@@ -184,35 +190,37 @@ static const RefOrder *matching_order(void)
 
 /* Query only exhaustive answers. Missing orders violate precedence,
  * negative minima have no safe, supported partition. */
-static void check_choice(const Control *control, const RefOrder *chosen)
+static void check_choice(const RefOrder *order)
 {
-	const RefOrder *stable = find_order(control->ids, plan.step_count);
-	CHECK(stable && stable->minimum >= 0);
+	const RefOrder *stable = chosen[WORK_STABLE].order;
 	if (policy == WORK_BY_CLASS) {
-		CHECK(chosen == stable || chosen->minimum < stable->minimum);
-		CHECK((chosen == stable) == !stats.committed);
-		CHECK(stats.saved == (size_t)(stable->minimum - chosen->minimum));
-		counts.grouped_gain += chosen != stable;
-		counts.grouped_tie += chosen == stable;
-		counts.grouped += chosen->minimum;
+		CHECK(order == stable || order->minimum < stable->minimum);
+		CHECK((order == stable) == !stats.committed);
+		CHECK(stats.saved == (size_t)(stable->minimum - order->minimum));
+		counts.grouped_gain += order != stable;
+		counts.grouped_tie += order == stable;
+		counts.grouped += order->minimum;
 		return;
 	}
-	const RefOrder *best = stable;
+	const RefOrder *best              = stable;
+	unsigned char   original[REF_OPS] = {0};
+	for (size_t i = 0; i < plan.step_count; ++i)
+		original[i] = stable->trace.run[i].step.name;
 	for (size_t i = 1; i < plan.step_count; ++i) {
 		unsigned char ids[REF_OPS];
-		memcpy(ids, control->ids, sizeof(ids));
-		ids[i - 1]            = control->ids[i];
-		ids[i]                = control->ids[i - 1];
+		memcpy(ids, original, sizeof(ids));
+		ids[i - 1]            = original[i];
+		ids[i]                = original[i - 1];
 		const RefOrder *other = find_order(ids, plan.step_count);
 		if (other && other->minimum >= 0 && other->minimum < best->minimum)
 			best = other;
 	}
-	CHECK(chosen == best);
-	counts.gain += chosen->minimum < stable->minimum;
-	counts.tie += chosen->minimum == stable->minimum;
-	counts.loss += chosen->minimum > stable->minimum;
+	CHECK(order == best);
+	counts.gain += order->minimum < stable->minimum;
+	counts.tie += order->minimum == stable->minimum;
+	counts.loss += order->minimum > stable->minimum;
 	counts.stable += stable->minimum;
-	counts.adjacent += chosen->minimum;
+	counts.adjacent += order->minimum;
 	counts.minimum += answers.minimum;
 }
 
@@ -284,27 +292,30 @@ static bool matches_classes(void)
 	return b == plan.batch_count;
 }
 
-static void compile_case(const char *title, const Case *test)
+static Comparison begin(const char *title, const Case *test)
 {
 	label = title;
-	work_free(&plan);
 	ref_enumerate(&test->program, &test->binding, &test->profile, &answers);
 	CHECK(answers.verdict != REF_LIMIT);
+	return (Comparison){.test = test};
+}
+
+static void compile_case(const Case *test)
+{
+	work_free(&plan);
 	translate(test);
 	work_binding      binding = {locate, &test->binding};
 	const RefProfile *p       = &test->profile;
 	work_profile      profile = {p->capacity, p->carry, p->binding_supported, classify, &input};
-	if (policy == WORK_ADJACENT)
-		diagnostic = work_compile(&input.program, binding, profile, &plan);
-	else
-		diagnostic = work_compile_policy(&input.program, binding, profile, policy, &stats, &plan);
+	diagnostic                = compile_comparison(&input.program, binding, profile, policy, &stats, &plan);
 }
 
 Fixed compile_fixed(const Case *test, unsigned number)
 {
 	policy  = WORK_ADJACENT;
 	variant = number;
-	compile_case("fixed order grouping", test);
+	begin("fixed order grouping", test);
+	compile_case(test);
 	CHECK(answers.logical == 1 && answers.safe == 1);
 	if (answers.verdict == REF_OK) {
 		CHECK(diagnostic.status == WORK_OK && matches_classes());
@@ -317,16 +328,20 @@ Fixed compile_fixed(const Case *test, unsigned number)
 	return (Fixed){&input.program, &plan, &answers, diagnostic};
 }
 
-/* An order and a cut mask identify a partition, independently of cost. */
-static unsigned long compare(const char *title, const Case *test)
+static bool next_plan(Comparison *c)
 {
-	compile_case(title, test);
-	CHECK(index_in_family < sizeof(controls) / sizeof(*controls));
-	Control *control = controls + index_in_family++;
+	if (c->next == WORK_POLICIES)
+		return false;
+	policy = c->next++;
+	compile_case(c->test);
 	if (policy == WORK_STABLE)
-		control->status = diagnostic.status;
-	else
-		CHECK(control->status == diagnostic.status);
+		c->original = diagnostic;
+	else {
+		CHECK(c->original.status == diagnostic.status && c->original.reasons == diagnostic.reasons);
+		CHECK(c->original.first == diagnostic.first && c->original.second == diagnostic.second);
+		if (diagnostic.status != WORK_OK)
+			CHECK(diagnostic.message && !strcmp(c->original.message, diagnostic.message));
+	}
 	if (answers.verdict != REF_OK) {
 		CHECK(diagnostic.message && !plan.steps && !plan.sources && !plan.dependencies && !plan.outputs && !plan.batches);
 		CHECK(!plan.step_count && !plan.source_count && !plan.dependency_count && !plan.output_count && !plan.batch_count);
@@ -346,7 +361,7 @@ static unsigned long compare(const char *title, const Case *test)
 		default:
 			CHECK(false);
 		}
-		return 0;
+		return true;
 	}
 	CHECK(diagnostic.status == WORK_OK);
 	CHECK(matches_classes());
@@ -354,27 +369,39 @@ static unsigned long compare(const char *title, const Case *test)
 	RefVerdict verdict = ref_check(&answers, &actual.trace, actual.cuts);
 	CHECK(!actual.stale);
 	const RefOrder *order = matching_order();
-	CHECK(order && matches_storage(&plan, &test->binding, order));
+	CHECK(order && matches_storage(&plan, &c->test->binding, order));
 	CHECK(matches_dependencies());
 	CHECK(order->minimum >= 0 && plan.batch_count == (size_t)order->minimum);
 	CHECK(actual.cuts == latest_cuts(order));
 	CHECK(verdict == (order->minimum == answers.minimum ? REF_OK : REF_NONMINIMAL));
-	if (policy == WORK_STABLE) {
-		for (size_t i = 0; i < plan.step_count; ++i)
-			control->ids[i] = plan.steps[i].operation->id;
-	} else
-		check_choice(control, order);
-	unsigned long signature = actual.cuts;
+	chosen[policy] = (Choice){order, actual.cuts, plan.batch_count};
+	if (policy != WORK_STABLE)
+		check_choice(order);
+	return true;
+}
+
+static void compare(const char *title, const Case *test)
+{
+	Comparison c = begin(title, test);
+	while (next_plan(&c)) {
+		/* All checks are common to the family. */
+	}
+}
+
+/* Fixed names and cut positions identify a partition across permutations. */
+static unsigned long signature(void)
+{
+	unsigned long value = chosen[policy].cuts;
 	for (size_t i = 0; i < plan.step_count; ++i)
-		signature = signature * 8 + plan.steps[i].operation->id;
-	return signature;
+		value = value * 8 + plan.steps[i].operation->id;
+	return value;
 }
 
 static void fault(RefVerdict expected)
 {
 	Replay actual = execute(&plan);
 	CHECK(ref_check(&answers, &actual.trace, actual.cuts) == expected);
-	++faults;
+	++faults[policy];
 }
 
 static Case start(int versions, int operations)
@@ -427,12 +454,13 @@ static void before(Case *t, int a, int b)
 
 /* Compare every declaration permutation at fixed names. Frames assembled
  * by different workers reduce to exactly these operation permutations. */
-static void permute(const char *title, Case *t, int at, unsigned long expected)
+static void permute(const char *title, Case *t, int at, const unsigned long expected[])
 {
 	RefProgram *p = &t->program;
 	if (at == p->nops) {
 		++variant;
-		CHECK(compare(title, t) == expected);
+		for (Comparison c = begin(title, t); next_plan(&c);)
+			CHECK(signature() == expected[policy]);
 		++layouts;
 		return;
 	}
@@ -446,15 +474,18 @@ static void permute(const char *title, Case *t, int at, unsigned long expected)
 	}
 }
 
-static const RefOrder *row(const char *title, const Case *test, int safe, int partitions, int minimum)
+static void row(const char *title, const Case *test, int safe, int partitions, int minimum)
 {
-	variant                = 0;
-	unsigned long expected = compare(title, test);
-	CHECK(answers.safe == safe && answers.partitions == partitions && answers.minimum == minimum);
-	printf("%-26s %-8s order=", title, policy_name[policy]);
-	for (size_t i = 0; i < plan.step_count; ++i)
-		printf("%zu", plan.steps[i].operation->id);
-	printf(" cuts=%u batches=%zu order_min=%d global_min=%d\n", execute(&plan).cuts, plan.batch_count, matching_order()->minimum, minimum);
+	variant = 0;
+	unsigned long expected[WORK_POLICIES];
+	for (Comparison c = begin(title, test); next_plan(&c);) {
+		CHECK(answers.safe == safe && answers.partitions == partitions && answers.minimum == minimum);
+		expected[policy] = signature();
+		printf("%-26s %-8s order=", title, policy_name[policy]);
+		for (size_t i = 0; i < plan.step_count; ++i)
+			printf("%zu", plan.steps[i].operation->id);
+		printf(" cuts=%u batches=%zu order_min=%d global_min=%d\n", chosen[policy].cuts, plan.batch_count, chosen[policy].order->minimum, minimum);
+	}
 	Case        t = *test;
 	RefProgram *p = &t.program;
 	for (int i = 0; i < p->nversions; ++i)
@@ -467,10 +498,8 @@ static const RefOrder *row(const char *title, const Case *test, int safe, int pa
 		for (int j = 0; j < p->op[i].step.nwrites; ++j)
 			p->op[i].step.write[j] = test->program.op[i].step.write[p->op[i].step.nwrites - j - 1];
 	permute(title, &t, 0, expected);
-	variant                = 0;
-	const RefOrder *chosen = matching_order();
+	variant = 0;
 	work_free(&plan);
-	return chosen; /* Borrowed from answers until the next comparison. */
 }
 
 static void replacement(void)
@@ -493,17 +522,18 @@ static void replacement(void)
 	/* Swapping the first two steps preserves the exit, both payloads
 	 * and the requested versions. The actual first read gets B's tag. */
 	p->version[0].entry[0] = 9;
-	compare("equal replacement", &t);
-	work_step saved             = plan.steps[0];
-	plan.steps[0]               = plan.steps[1];
-	plan.steps[1]               = saved;
-	plan.batches[0].batch_class = 'W';
-	plan.batches[1].batch_class = 'E';
-	CHECK(matches_classes());
-	Replay wrong = execute(&plan);
-	CHECK(wrong.stale && wrong.trace.run[1].read[0][0][0].writer == 2);
-	CHECK(wrong.trace.event[0].value == 9 && wrong.trace.output[0].cell[0].value == 9);
-	fault(REF_WRONG_TRACE);
+	for (Comparison c = begin("equal replacement", &t); next_plan(&c);) {
+		work_step saved             = plan.steps[0];
+		plan.steps[0]               = plan.steps[1];
+		plan.steps[1]               = saved;
+		plan.batches[0].batch_class = 'W';
+		plan.batches[1].batch_class = 'E';
+		CHECK(matches_classes());
+		Replay wrong = execute(&plan);
+		CHECK(wrong.stale && wrong.trace.run[1].read[0][0][0].writer == 2);
+		CHECK(wrong.trace.event[0].value == 9 && wrong.trace.output[0].cell[0].value == 9);
+		fault(REF_WRONG_TRACE);
+	}
 	before(&t, 2, 1);
 	t.profile.binding_supported = false;
 	compare("unsafe before unsupported", &t);
@@ -511,8 +541,8 @@ static void replacement(void)
 	t.profile.binding_supported = true;
 	p->noutputs = p->op[0].nevents = p->op[2].nevents = 0;
 	t.profile.capacity                                = 0;
-	compare("no roots", &t);
-	CHECK(!plan.step_count && !plan.source_count && !plan.batch_count);
+	for (Comparison c = begin("no roots", &t); next_plan(&c);)
+		CHECK(!plan.step_count && !plan.source_count && !plan.batch_count);
 }
 
 static void effects(void)
@@ -529,28 +559,30 @@ static void effects(void)
 	row("dead reader", &t, 1, 2, 1);
 	t.program.op[1].before = t.program.op[1].after = true;
 	t.profile.unsupported[2]                       = true;
-	compare("dead breaks and capabilities", &t);
-	CHECK(reasons(1, 3) == WORK_ORDER && plan.dependency_count == 1 && plan.batch_count == 1);
-	plan.dependency_count = 0;
-	CHECK(!matches_dependencies());
-	++faults;
-	plan.dependency_count = 1;
-	work_step saved       = plan.steps[0];
-	plan.steps[0]         = plan.steps[1];
-	plan.steps[1]         = saved;
-	fault(REF_WRONG_TRACE);
+	for (Comparison c = begin("dead breaks and capabilities", &t); next_plan(&c);) {
+		CHECK(reasons(1, 3) == WORK_ORDER && plan.dependency_count == 1 && plan.batch_count == 1);
+		plan.dependency_count = 0;
+		CHECK(!matches_dependencies());
+		++faults[policy];
+		plan.dependency_count = 1;
+		work_step saved       = plan.steps[0];
+		plan.steps[0]         = plan.steps[1];
+		plan.steps[1]         = saved;
+		fault(REF_WRONG_TRACE);
+	}
 	t.program.npairs = 1;
-	compare("data only through dead work", &t);
-	CHECK(!plan.dependency_count && answers.logical == 2);
-	saved         = plan.steps[0];
-	plan.steps[0] = plan.steps[1];
-	plan.steps[1] = saved;
-	/* Positive control. A distinct legal order has the same cuts.
-	 * The unread definition moves with its writer to instant four. */
-	plan.sources[0].first = plan.sources[0].last = 4;
-	Replay alternate                             = execute(&plan);
-	CHECK(ref_check(&answers, &alternate.trace, alternate.cuts) == REF_OK);
-	CHECK(matches_storage(&plan, &t.binding, matching_order()));
+	for (Comparison c = begin("data only through dead work", &t); next_plan(&c);) {
+		CHECK(!plan.dependency_count && answers.logical == 2);
+		work_step saved = plan.steps[0];
+		plan.steps[0]   = plan.steps[1];
+		plan.steps[1]   = saved;
+		/* Positive control. A distinct legal order has the same cuts.
+		 * The unread definition moves with its writer to instant four. */
+		plan.sources[0].first = plan.sources[0].last = 4;
+		Replay alternate                             = execute(&plan);
+		CHECK(ref_check(&answers, &alternate.trace, alternate.cuts) == REF_OK);
+		CHECK(matches_storage(&plan, &t.binding, matching_order()));
+	}
 	t.program.npairs         = 2;
 	t.profile.unsupported[2] = false;
 	t.program.op[1].before = t.program.op[1].after = false;
@@ -558,8 +590,8 @@ static void effects(void)
 	row("live reader", &t, 1, 1, 3);
 	t.binding.cell[2][0] = t.binding.cell[1][0];
 	before(&t, 1, 2);
-	compare("read then replace in one step", &t);
-	CHECK(reasons(1, 2) == (WORK_DATA | WORK_ORDER) && plan.dependency_count == 2);
+	for (Comparison c = begin("read then replace in one step", &t); next_plan(&c);)
+		CHECK(reasons(1, 2) == (WORK_DATA | WORK_ORDER) && plan.dependency_count == 2);
 	output(&t, 7, 1, 1);
 	compare("overlapping exports", &t);
 	CHECK(diagnostic.status == WORK_UNSAFE);
@@ -593,20 +625,21 @@ static void partial(void)
 	for (int c = 0; c < 3; ++c)
 		t.binding.cell[2][c] = t.binding.cell[1][c];
 	row("partial shared", &t, 3, 5, 3);
-	compare("inherited selection", &t);
-	CHECK(reasons(1, 5) == WORK_DATA && !reasons(3, 5));
-	const RefOrder *o = matching_order();
-	plan.sources[0].last--;
-	CHECK(!matches_storage(&plan, &t.binding, o));
-	++faults;
-	plan.sources[0].last++;
-	plan.sources[0].location.offset++;
-	CHECK(!matches_storage(&plan, &t.binding, o));
-	++faults;
-	plan.sources[0].location.offset--;
-	/* A different named request reaching exactly the same memory. */
-	input.reads[4][0][0].version = 1;
-	fault(REF_WRONG_TRACE);
+	for (Comparison c = begin("inherited selection", &t); next_plan(&c);) {
+		CHECK(reasons(1, 5) == WORK_DATA && !reasons(3, 5));
+		const RefOrder *o = chosen[policy].order;
+		plan.sources[0].last--;
+		CHECK(!matches_storage(&plan, &t.binding, o));
+		++faults[policy];
+		plan.sources[0].last++;
+		plan.sources[0].location.offset++;
+		CHECK(!matches_storage(&plan, &t.binding, o));
+		++faults[policy];
+		plan.sources[0].location.offset--;
+		/* A different named request reaching exactly the same memory. */
+		input.reads[4][0][0].version = 1;
+		fault(REF_WRONG_TRACE);
+	}
 }
 
 static void possible(void)
@@ -654,8 +687,8 @@ static void reuse(void)
 	for (int i = 1; i <= 2; ++i) {
 		t.program.npairs = 0;
 		before(&t, i, 3 - i);
-		compare("forced writer direction", &t);
-		CHECK(answers.safe == 1 && plan.steps[0].operation->id == (work_id)i);
+		for (Comparison c = begin("forced writer direction", &t); next_plan(&c);)
+			CHECK(answers.safe == 1 && plan.steps[0].operation->id == (work_id)i);
 	}
 
 	/* Name Q first so that the minimum-ready policy actively opposes
@@ -667,12 +700,13 @@ static void reuse(void)
 	read_one(&t, 5, 2, 1);
 	before(&t, 5, 1);
 	before(&t, 2, 5);
-	compare("P -> D -> Q", &t);
-	CHECK(answers.safe == 1 && plan.step_count == 4 && reasons(2, 1) == WORK_ORDER);
-	CHECK(plan.steps[0].operation->id == 2);
+	for (Comparison c = begin("P -> D -> Q", &t); next_plan(&c);) {
+		CHECK(answers.safe == 1 && plan.step_count == 4 && reasons(2, 1) == WORK_ORDER);
+		CHECK(plan.steps[0].operation->id == 2);
+	}
 	--p->npairs;
-	compare("only D -> Q, read retained", &t);
-	CHECK(answers.safe == 2 && answers.partitions == 2 && !reasons(2, 1));
+	for (Comparison c = begin("only D -> Q, read retained", &t); next_plan(&c);)
+		CHECK(answers.safe == 2 && answers.partitions == 2 && !reasons(2, 1));
 	/* Choosing Q first after culling is legal. Declaring Q -> P before
 	 * culling closes Q -> P -(data)-> D -> Q. Force each direction by
 	 * ordering the first writer before the other writer's live reader. */
@@ -682,24 +716,24 @@ static void reuse(void)
 	--p->npairs;
 	for (int i = 1; i <= 2; ++i) {
 		before(&t, i, 5 - i);
-		compare("D -> Q plus live reader constraint", &t);
-		CHECK(answers.safe == 1 && plan.steps[0].operation->id == (work_id)i);
+		for (Comparison c = begin("D -> Q plus live reader constraint", &t); next_plan(&c);)
+			CHECK(answers.safe == 1 && plan.steps[0].operation->id == (work_id)i);
 		--p->npairs;
 	}
 	/* With the original names again, the lower version's reader must
 	 * follow writer 2. Choosing version 1 first forces a retry. */
 	t = writers();
 	before(&t, 2, 3);
-	compare("backtrack on reader constraint", &t);
-	CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
+	for (Comparison c = begin("backtrack on reader constraint", &t); next_plan(&c);)
+		CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
 	before(&t, 1, 4);
 	compare("both directions cyclic", &t);
 	CHECK(answers.logical > 0 && diagnostic.status == WORK_UNSAFE);
 	t                           = writers();
 	t.program.version[1].parent = 1;
 	before(&t, 2, 1);
-	compare("ancestry alone supplies no ordering", &t);
-	CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
+	for (Comparison c = begin("ancestry alone supplies no ordering", &t); next_plan(&c);)
+		CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
 }
 
 /* Query the exhaustive trace for a named order. The policy's own trace
@@ -725,14 +759,16 @@ static BindingResult measure_binding(StorageExample example, Case *t, RefLocatio
 int expected_minimum, int expected_retained)
 {
 	const unsigned paired_cuts = 1u << 1; /* Cut after the second writer. */
-	BindingResult result = {.offsets = offsets, .retained = -1};
+	BindingResult  result      = {.offsets = offsets, .retained = -1};
 	for (int i = 0; offsets[i]; ++i) {
 		int offset = offsets[i] - '0';
 		CHECK(offset >= 0 && offset <= result.locations);
 		result.locations += offset == result.locations;
 		*cells[i] = (RefLocation){1, offset};
 	}
-	compare(example.names, t);
+	for (Comparison c = begin(example.names, t); next_plan(&c);)
+		if (answers.verdict == REF_OK)
+			CHECK(plan.source_count == strlen(offsets));
 	result.minimum = answers.minimum;
 	CHECK(result.minimum == expected_minimum);
 	RefVerdict paired = partition_verdict(example.names, example.paired, paired_cuts);
@@ -741,10 +777,9 @@ int expected_minimum, int expected_retained)
 		CHECK(answers.verdict == REF_UNSAFE && !answers.safe && !answers.partitions);
 		return result;
 	}
-	CHECK(answers.verdict == REF_OK && plan.source_count == strlen(offsets));
-	if (policy != WORK_ADJACENT)
-		return result;
-	result.retained = (int)plan.batch_count;
+	CHECK(answers.verdict == REF_OK);
+	Choice retained = chosen[WORK_ADJACENT];
+	result.retained = (int)retained.batches;
 	CHECK(result.retained == expected_retained && result.retained >= result.minimum);
 
 	/* The shared partition remains legal with separate storage, but
@@ -754,10 +789,10 @@ int expected_minimum, int expected_retained)
 	result.witness = paired == REF_OK ? example.paired : example.shared;
 	result.cuts    = paired == REF_OK ? paired_cuts : example.shared_cuts;
 	printf("%s offsets=%s retained=%d order=", example.names, offsets, result.retained);
-	for (size_t j = 0; j < plan.step_count; ++j)
-		putchar(example.names[plan.steps[j].operation->id - 1]);
+	for (int j = 0; j < retained.order->trace.nsteps; ++j)
+		putchar(example.names[retained.order->trace.run[j].step.name - 1]);
 	printf(" cuts=%u minimum=%d witness=%s cuts=%u\n",
-	execute(&plan).cuts, result.minimum, result.witness, result.cuts);
+	retained.cuts, result.minimum, result.witness, result.cuts);
 	return result;
 }
 
@@ -793,10 +828,9 @@ static void storage_choices(void)
 	RefLocation   *pq[] = {&t.binding.cell[1][0], &t.binding.cell[2][0]};
 	BindingResult  writers_result[2];
 	writers_result[0] = measure_binding(two, &t, pq, "00", 4, 4);
-	variant = 1;
+	variant           = 1;
 	writers_result[1] = measure_binding(two, &t, pq, "01", 2, 2);
-	if (policy == WORK_ADJACENT)
-		budgets(two.names, writers_result, 2, 2, (int[]){4, 2}, (int[]){4, 2});
+	budgets(two.names, writers_result, 2, 2, (int[]){4, 2}, (int[]){4, 2});
 
 	/* x[2] is dead and y[0] resolves to x[0]. Of the six ways to
 	 * share one pair, only x[1] with y[1] or y[2] can preserve exit. */
@@ -804,14 +838,25 @@ static void storage_choices(void)
 		const char *offsets;
 		int         minimum;
 	} bindings[] = {
-		{"0000", -1},
-		{"0001", -1}, {"0010", -1}, {"0011", -1}, {"0100", -1}, {"0101", -1}, {"0110", -1}, {"0111", -1},
-		{"0012", -1}, {"0102", -1}, {"0112", 3}, {"0120", -1}, {"0121", 3}, {"0122", -1},
-		{"0123", 2},
+	{"0000", -1},
+	{"0001", -1},
+	{"0010", -1},
+	{"0011", -1},
+	{"0100", -1},
+	{"0101", -1},
+	{"0110", -1},
+	{"0111", -1},
+	{"0012", -1},
+	{"0102", -1},
+	{"0112", 3},
+	{"0120", -1},
+	{"0121", 3},
+	{"0122", -1},
+	{"0123", 2},
 	};
 	enum { count = sizeof(bindings) / sizeof(*bindings) };
 	for (int late = 0; late <= 1; ++late) {
-		t = partial_replacement();
+		t                    = partial_replacement();
 		StorageExample patch = {late ? "PQRLU" : "PQURL", "PURL", "PRLU", 5};
 		if (late) {
 			/* Change stable IDs once, then hold them fixed for every binding. */
@@ -820,8 +865,10 @@ static void storage_choices(void)
 			t.program.op[4].step.name = 4;
 		}
 		RefLocation *cells[] = {
-			&t.binding.cell[1][0], &t.binding.cell[1][1],
-			&t.binding.cell[2][1], &t.binding.cell[2][2],
+		&t.binding.cell[1][0],
+		&t.binding.cell[1][1],
+		&t.binding.cell[2][1],
+		&t.binding.cell[2][2],
 		};
 		BindingResult results[count];
 		for (int i = 0; i < count; ++i) {
@@ -830,8 +877,7 @@ static void storage_choices(void)
 			int retained = late && minimum == 2 ? 3 : minimum;
 			results[i]   = measure_binding(patch, &t, cells, bindings[i].offsets, minimum, retained);
 		}
-		if (policy == WORK_ADJACENT)
-			budgets(patch.names, results, count, 4, (int[]){-1, -1, 3, 2}, (int[]){-1, -1, 3, late ? 3 : 2});
+		budgets(patch.names, results, count, 4, (int[]){-1, -1, 3, 2}, (int[]){-1, -1, 3, late ? 3 : 2});
 	}
 	variant = 0;
 }
@@ -850,38 +896,41 @@ static void repeated(void)
 		op->step.record[i] = (RefRecord){i, 41, i, 99, 1, {{1, i == 2 ? 2u : 1u}}};
 	op->splits = 3;
 	row("repeated", &t, 1, 3, 2);
-	compare("split record metadata", &t);
-	input.payload[0][2].local = 0;
-	fault(REF_WRONG_TRACE);
-	input.payload[0][2].local   = 2;
-	input.records[0][1].ordinal = 0;
-	fault(REF_WRONG_TRACE);
-	input.records[0][1].ordinal = 1;
-	/* Lose the repeated middle record but still read 4 and 8. */
-	work_record shortened[]   = {input.records[0][0], input.records[0][2]};
-	input.ops[0].records      = shortened;
-	input.ops[0].record_count = 2;
-	plan.steps[0].read_count  = 2;
-	plan.steps[0].reads[1]    = plan.steps[0].reads[2];
-	plan.batches[0].count     = 2;
-	plan.batch_count          = 1;
-	CHECK(execute(&plan).trace.output[0].cell[0].value == 8);
-	fault(REF_WRONG_TRACE);
-	compare("duplicate event at split", &t);
-	input.ops[0].event_count = 2;
-	input.events[0][1]       = input.events[0][0];
-	fault(REF_WRONG_TRACE);
-	input.ops[0].event_count = 1;
-	plan.batches[0].count    = 3;
-	plan.batch_count         = 1;
-	fault(REF_UNSUPPORTED);
+	for (Comparison c = begin("split record metadata", &t); next_plan(&c);) {
+		input.payload[0][2].local = 0;
+		fault(REF_WRONG_TRACE);
+		input.payload[0][2].local   = 2;
+		input.records[0][1].ordinal = 0;
+		fault(REF_WRONG_TRACE);
+		input.records[0][1].ordinal = 1;
+		/* Lose the repeated middle record but still read 4 and 8. */
+		work_record shortened[]   = {input.records[0][0], input.records[0][2]};
+		input.ops[0].records      = shortened;
+		input.ops[0].record_count = 2;
+		plan.steps[0].read_count  = 2;
+		plan.steps[0].reads[1]    = plan.steps[0].reads[2];
+		plan.batches[0].count     = 2;
+		plan.batch_count          = 1;
+		CHECK(execute(&plan).trace.output[0].cell[0].value == 8);
+		fault(REF_WRONG_TRACE);
+	}
+	for (Comparison c = begin("duplicate event at split", &t); next_plan(&c);) {
+		input.ops[0].event_count = 2;
+		input.events[0][1]       = input.events[0][0];
+		fault(REF_WRONG_TRACE);
+		input.ops[0].event_count = 1;
+		plan.batches[0].count    = 3;
+		plan.batch_count         = 1;
+		fault(REF_UNSUPPORTED);
+	}
 	op->splits = 1;
-	compare("only first gap allowed", &t);
-	CHECK(plan.batch_count == 2 && plan.batches[0].count == 1);
-	plan.batches[0].count = 2;
-	plan.batches[1].first = 2;
-	plan.batches[1].count = 1;
-	fault(REF_BAD_CUT);
+	for (Comparison c = begin("only first gap allowed", &t); next_plan(&c);) {
+		CHECK(plan.batch_count == 2 && plan.batches[0].count == 1);
+		plan.batches[0].count = 2;
+		plan.batches[1].first = 2;
+		plan.batches[1].count = 1;
+		fault(REF_BAD_CUT);
+	}
 	op->splits = 0;
 	compare("no permission", &t);
 	CHECK(diagnostic.status == WORK_UNSUPPORTED);
@@ -890,8 +939,8 @@ static void repeated(void)
 	compare("no snapshot", &t);
 	CHECK(diagnostic.status == WORK_UNSUPPORTED);
 	t.profile.capacity = 3;
-	compare("capacity compensates", &t);
-	CHECK(plan.batch_count == 1);
+	for (Comparison c = begin("capacity compensates", &t); next_plan(&c);)
+		CHECK(plan.batch_count == 1);
 	t.profile.unsupported[1] = true;
 	compare("unsupported function", &t);
 	CHECK(diagnostic.status == WORK_UNSUPPORTED);
@@ -969,27 +1018,30 @@ static void boundaries(void)
 	for (int i = 1; i <= 3; ++i)
 		event(&t, i, i);
 	t.program.op[1].batch_class = 'B';
-	compare("unordered A B A", &t);
-	CHECK(answers.minimum == 2);
-	plan.batches[0].batch_class++;
-	CHECK(!matches_classes());
-	++faults;
+	for (Comparison c = begin("unordered A B A", &t); next_plan(&c);) {
+		CHECK(answers.minimum == 2);
+		plan.batches[0].batch_class++;
+		CHECK(!matches_classes());
+		++faults[policy];
+	}
 	before(&t, 1, 2);
 	before(&t, 2, 3);
-	compare("ordered A B A", &t);
-	CHECK(answers.minimum == 3);
-	plan.batches[0].count = 2;
-	plan.batches[1]       = plan.batches[2];
-	plan.batch_count      = 2;
-	fault(REF_UNSUPPORTED);
+	for (Comparison c = begin("ordered A B A", &t); next_plan(&c);) {
+		CHECK(answers.minimum == 3);
+		plan.batches[0].count = 2;
+		plan.batches[1]       = plan.batches[2];
+		plan.batch_count      = 2;
+		fault(REF_UNSUPPORTED);
+	}
 	t.program.op[1].batch_class = 'E';
 	t.program.op[0].after       = true;
 	t.profile.capacity          = 3;
-	compare("required gap", &t);
-	CHECK(plan.batch_count == 2);
-	plan.batches[0].count = 3;
-	plan.batch_count      = 1;
-	fault(REF_BAD_CUT);
+	for (Comparison c = begin("required gap", &t); next_plan(&c);) {
+		CHECK(plan.batch_count == 2);
+		plan.batches[0].count = 3;
+		plan.batch_count      = 1;
+		fault(REF_BAD_CUT);
+	}
 }
 
 static void profiles(void)
@@ -1025,11 +1077,11 @@ static void profiles(void)
 	op->before = op->after = false;
 	op->splits             = 7;
 	t.profile.capacity     = 8;
-	compare("120 orders and all masks", &t);
-	CHECK(answers.partitions == 120 * 128 && plan.batch_count == 1);
+	for (Comparison c = begin("120 orders and all masks", &t); next_plan(&c);)
+		CHECK(answers.partitions == 120 * 128 && plan.batch_count == 1);
 	t.profile.capacity = 2;
-	compare("full eight records at capacity two", &t);
-	CHECK(answers.partitions == 120 * 34 && plan.batch_count == 4);
+	for (Comparison c = begin("full eight records at capacity two", &t); next_plan(&c);)
+		CHECK(answers.partitions == 120 * 34 && plan.batch_count == 4);
 }
 
 /* One class, four named outputs and six records. The two maxima read
@@ -1073,21 +1125,24 @@ static void alternating(void)
 	}
 	output(&t, 1, 1, 1);
 	const unsigned char expected[][3] = {{1, 2, 3}, {2, 1, 3}, {1, 3, 2}};
-	const RefOrder     *chosen = row("A B A unordered", &t, 6, 10, 2);
+	row("A B A unordered", &t, 6, 10, 2);
 	CHECK(partition_verdict("123", "123", 3) == REF_NONMINIMAL);
 	CHECK(partition_verdict("123", "213", 1) == REF_OK);
 	CHECK(partition_verdict("123", "132", 2) == REF_OK);
-	CHECK(chosen == find_order(expected[policy], 3));
+	for (int i = 0; i < WORK_POLICIES; ++i)
+		CHECK(chosen[i].order == find_order(expected[i], 3));
 
 	t.profile.capacity = 1;
-	chosen             = row("A B A capacity one", &t, 6, 6, 3);
-	CHECK(chosen == find_order(expected[WORK_STABLE], 3));
+	row("A B A capacity one", &t, 6, 6, 3);
+	for (int i = 0; i < WORK_POLICIES; ++i)
+		CHECK(chosen[i].order == find_order(expected[WORK_STABLE], 3));
 
 	t.profile.capacity = 2;
 	before(&t, 1, 2);
 	before(&t, 2, 3);
-	chosen = row("A B A strict", &t, 1, 1, 3);
-	CHECK(chosen == find_order(expected[WORK_STABLE], 3));
+	row("A B A strict", &t, 1, 1, 3);
+	for (int i = 0; i < WORK_POLICIES; ++i)
+		CHECK(chosen[i].order == find_order(expected[WORK_STABLE], 3));
 }
 
 /* All ordered equality patterns. Renumbering the used keys in increasing
@@ -1131,15 +1186,14 @@ static void class_words(void)
 				for (int key = 0; key < n; ++key)
 					bound += (sizes[key] + capacity - 1) / capacity;
 				CHECK(answers.minimum == bound && answers.safe == answers.logical);
-				if (policy != WORK_BY_CLASS)
-					continue;
-				CHECK(plan.batch_count == (size_t)bound);
+				Choice grouped = chosen[WORK_BY_CLASS];
+				CHECK(grouped.batches == (size_t)bound);
 				if (stats.committed) {
 					size_t pos = 0;
 					for (int key = 0; key < n; ++key)
 						for (int i = 0; i < n; ++i)
 							if (t.program.op[i].batch_class == key)
-								CHECK(plan.steps[pos++].operation->id == (size_t)i + 1);
+								CHECK(grouped.order->trace.run[pos++].step.name == i + 1);
 				}
 			}
 		}
@@ -1164,7 +1218,8 @@ static void interactions(void)
 		CHECK(o && o->safe && o->minimum == costs[i]);
 		CHECK(ref_check(&answers, &o->trace, cuts[i]) == (costs[i] == 2 ? REF_OK : REF_NONMINIMAL));
 	}
-	CHECK(matching_order() == find_order(orders[policy == WORK_STABLE ? 0 : 4], 4));
+	for (int i = 0; i < WORK_POLICIES; ++i)
+		CHECK(chosen[i].order == find_order(orders[i == WORK_STABLE ? 0 : 4], 4));
 
 	/* B | B A B | B. The two outside operations carry their own breaks.
 	 * Facing outwards they allow both joins. Facing inwards they force
@@ -1180,14 +1235,12 @@ static void interactions(void)
 	compare("open edges", &t);
 	const unsigned char start_order[] = {1, 2, 3, 4, 5}, middle[] = {1, 3, 2, 4, 5};
 	CHECK(find_order(start_order, 5)->minimum == 3 && find_order(middle, 5)->minimum == 4);
-	if (policy == WORK_BY_CLASS)
-		CHECK(!stats.regions && matching_order() == find_order(start_order, 5));
+	CHECK(!stats.regions && chosen[WORK_BY_CLASS].order == find_order(start_order, 5));
 	t.program.op[0].before = t.program.op[4].after = false;
 	t.program.op[0].after = t.program.op[4].before = true;
 	compare("forced edges", &t);
 	CHECK(find_order(start_order, 5)->minimum == 5 && find_order(middle, 5)->minimum == 4);
-	if (policy == WORK_BY_CLASS)
-		CHECK(stats.regions == 1 && stats.committed == 3 && matching_order() == find_order(middle, 5));
+	CHECK(stats.regions == 1 && stats.committed == 3 && chosen[WORK_BY_CLASS].order == find_order(middle, 5));
 
 	/* No internal edge, equal values. Moving the writer ahead of the
 	 * reader is legal only on separate storage. Even a possible clobber
@@ -1204,18 +1257,16 @@ static void interactions(void)
 	}
 	compare("distinct destination", &t);
 	CHECK(partition_verdict("123", "213", 1) == REF_OK);
-	if (policy == WORK_BY_CLASS)
-		CHECK(stats.committed == 3 && plan.steps[0].operation->id == 2);
+	CHECK(stats.committed == 3 && chosen[WORK_BY_CLASS].order->trace.run[0].step.name == 2);
 	t.binding.cell[2][0] = t.binding.cell[1][0];
 	for (variant = 0; variant < 2; ++variant) {
 		t.program.noutputs                       = 1 - variant;
 		t.program.op[1].step.write[0].guaranteed = 1 - variant;
-		compare("shared destination", &t);
-		CHECK(!plan.dependency_count && answers.logical == 6 && answers.safe == 3);
+		for (Comparison c = begin("shared destination", &t); next_plan(&c);)
+			CHECK(!plan.dependency_count && answers.logical == 6 && answers.safe == 3);
 		CHECK(partition_verdict("123", "213", 1) == REF_UNSAFE);
 		CHECK(partition_verdict("123", "132", 2) == REF_OK);
-		if (policy == WORK_BY_CLASS)
-			CHECK(!stats.regions && stats.destinations == 1 && plan.batch_count == 3);
+		CHECK(!stats.regions && stats.destinations == 1 && chosen[WORK_BY_CLASS].batches == 3);
 	}
 	variant = 0;
 }
@@ -1357,8 +1408,8 @@ static void storage(void)
 	t.program.version[0] = (RefVersion){.name = 1, .imported = true, .extent = 2, .entry = {7, 7}};
 	output(&t, 7, 1, 1);
 	t.binding.cell[1][1].allocation = 0;
-	compare("entry only", &t);
-	CHECK(!plan.step_count && plan.source_count == 1);
+	for (Comparison c = begin("entry only", &t); next_plan(&c);)
+		CHECK(!plan.step_count && plan.source_count == 1);
 	output(&t, 8, 1, 2);
 	compare("unbound entry", &t);
 	CHECK(diagnostic.status == WORK_UNSAFE);
@@ -1366,9 +1417,10 @@ static void storage(void)
 	compare("equal entry collision", &t);
 	CHECK(diagnostic.status == WORK_UNSAFE);
 	t.binding.cell[1][1].offset = 1;
-	compare("equal entry substitution", &t);
-	plan.outputs[0].reads[0] = plan.outputs[1].reads[0];
-	fault(REF_WRONG_TRACE);
+	for (Comparison c = begin("equal entry substitution", &t); next_plan(&c);) {
+		plan.outputs[0].reads[0] = plan.outputs[1].reads[0];
+		fault(REF_WRONG_TRACE);
+	}
 
 	t                           = start(1, 1);
 	t.program.version[0].extent = 2;
@@ -1385,8 +1437,8 @@ static void storage(void)
 	CHECK(diagnostic.status == WORK_UNSAFE);
 	t.binding.cell[1][1].allocation = 2;
 	output(&t, 1, 1, 1);
-	compare("partial guarantee", &t);
-	CHECK(plan.source_count == 2);
+	for (Comparison c = begin("partial guarantee", &t); next_plan(&c);)
+		CHECK(plan.source_count == 2);
 }
 
 static void combinations(void)
@@ -1432,22 +1484,8 @@ static void report(const char *title, Counts before)
 
 static void family(const char *title, void (*run)(void))
 {
-	Counts   before          = counts;
-	unsigned initial_layouts = layouts, initial_faults = faults;
-	policy          = WORK_STABLE;
-	index_in_family = 0;
+	Counts before = counts;
 	run();
-	size_t            cases            = index_in_family;
-	unsigned          expected_layouts = layouts, expected_faults = faults;
-	const work_policy comparisons[] = {WORK_ADJACENT, WORK_BY_CLASS};
-	for (size_t i = 0; i < sizeof(comparisons) / sizeof(*comparisons); ++i) {
-		policy          = comparisons[i];
-		index_in_family = 0;
-		layouts         = initial_layouts;
-		faults          = initial_faults;
-		run();
-		CHECK(index_in_family == cases && layouts == expected_layouts && faults == expected_faults);
-	}
 	report(title, before);
 }
 
@@ -1468,9 +1506,11 @@ int main(void)
 	family("storage", storage);
 	family("three writers", combinations);
 	report("original total", (Counts){0});
-	printf("Original declaration permutations %u, detected plan faults %u per policy\n", layouts, faults);
+	printf("Original declaration permutations %u, detected plan faults %u per policy\n", layouts, faults[WORK_STABLE]);
 	CHECK(counts.invalid == 2792 && counts.unsafe == 1662 && counts.unsupported == 412);
-	CHECK(counts.gain == 154 && counts.tie == 1991 && !counts.loss && layouts == 341 && faults == 16);
+	CHECK(counts.gain == 154 && counts.tie == 1991 && !counts.loss && layouts == 341);
+	for (int i = 0; i < WORK_POLICIES; ++i)
+		CHECK(faults[i] == 16);
 	CHECK(counts.stable == 6013 && counts.adjacent == counts.minimum && counts.minimum == 5859);
 	CHECK(counts.grouped == 6012 && counts.grouped_gain == 1 && counts.grouped_tie == 2144);
 	Counts original = counts;

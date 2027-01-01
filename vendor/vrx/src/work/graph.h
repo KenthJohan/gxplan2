@@ -1,13 +1,39 @@
 #ifndef WORK_GRAPH_H
 #define WORK_GRAPH_H
 
-/* Internal C11 specialization. Define work_graph, work_index, work_arc and
- * work_graph_key(g, index) before including. Dense indices address nodes,
+/* Internal C11 specialization. Define work_graph, work_index, work_arc,
+ * work_edge and work_graph_key(g, index) before including. Dense indices address nodes,
  * order and queue. Keys are unique. Arc links are one-based, zero ends a
  * list. The owner chooses adjacency order and prepares pending counts.
  * No dynamic dispatch on visits and no second representation of the graph. */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdlib.h>
+
+static int work_compare_edges(const void *x, const void *y)
+{
+	const work_edge *a = x, *b = y;
+	if (a->before != b->before)
+		return a->before < b->before ? -1 : 1;
+	return (a->after > b->after) - (a->after < b->after);
+}
+
+/* Equal endpoints carry the union of their reasons. Supply only an
+ * array whose order and adjacency links are no longer in use. */
+static size_t work_combine_edges(work_edge *edges, size_t count)
+{
+	if (count < 2)
+		return count;
+	qsort(edges, count, sizeof(*edges), work_compare_edges);
+	size_t used = 1;
+	for (size_t i = 1; i < count; ++i) {
+		if (!work_compare_edges(edges + used - 1, edges + i))
+			edges[used - 1].reasons |= edges[i].reasons;
+		else
+			edges[used++] = edges[i];
+	}
+	return used;
+}
 
 static void work_ready_push(work_graph *g, size_t i, work_index node)
 {

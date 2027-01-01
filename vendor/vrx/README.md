@@ -525,7 +525,9 @@ it. Combining reasons never replaces the ranges or stages of the accesses.
 
 The [graph implementation](src/graph/graph.c) instantiates the
 [Work traversal](src/work/graph.h) on dense 32-bit group
-indices. Each choice starts with the full graph's order and its own roots.
+indices. It uses the shared pair reduction only on public dependencies.
+Keep parallel arcs in insertion order for diagnostics and root rollback.
+Each choice starts with the full graph's order and its own roots.
 Only producer edges propagate liveness. Only explicit order, including
 pass sequencing, bridges omitted work. Derive storage edges on that live
 projection. The general compiler's search for a safe direction is outside

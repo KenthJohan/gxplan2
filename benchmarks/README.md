@@ -16,7 +16,15 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 
 ## Rendering specialization
 
-Run `bash benchmarks/vrx/cpu/specialization.sh "$out/cpu"` with a fresh
+For the [untimed consolidation comparison](../docs/benchmarks/consolidation.md#reproduction),
+run `bash benchmarks/vrx/cpu/consolidation.sh "$out/cost"` with a fresh
+destination. It checks the public Work plans, linked consumers and storage
+against `429fd35`.
+
+The historical 12.4 probe calls the original private fixed-order
+`work_group`. Use the integration tree at `cc82332` for its original
+package layout or `14a38d5` for the one-library runner. From that tree,
+run `bash benchmarks/vrx/cpu/specialization.sh "$out/cpu"` with a fresh
 destination, full Git history, GNU ld and taskset. Set `CPU` to an available
 logical CPU (default 4). The runner checks the same projections, bounded
 observations and allocations on `3584321` and the working tree before

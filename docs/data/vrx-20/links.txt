@@ -1,0 +1,133 @@
+before production and test C lines / bytes
+  13540  516538
+  23683  986284
+955
+before gcc
+before-gcc/consumer  :
+.text                16480    4352
+.bss                     8   32784
+before-gcc/tests  :
+.text                  79776     4736
+.bss                  904176   114720
+19437
+before clang-19
+before-clang-19/consumer  :
+.text                16507    4240
+.bss                     8   32824
+before-clang-19/tests  :
+.text                 111195     4432
+.bss                  904048   147616
+19437
+after production and test C lines / bytes
+  13378  511219
+  23880  993094
+955
+after gcc
+after-gcc/consumer  :
+.text                14113    4352
+.bss                     8   28688
+after-gcc/tests  :
+.text                  83344     4800
+.bss                  855088   118816
+19437
+after clang-19
+after-clang-19/consumer  :
+.text                14555    4224
+.bss                     8   28720
+after-clang-19/tests  :
+.text                 116503     4448
+.bss                  855000   151712
+19437
+Matched public plans, diagnostics, checked replays and allocation reports
+before Bake archive member count, consumer sections and symbols
+45
+.text                24689    4352
+   text	   data	    bss	    dec	    hex	filename
+  29751	    640	      8	  30399	   76bf	consumer
+0000000000005dbc 00000000000000f0 t work_class_batches
+000000000000327e 00000000000000a9 T work_compile
+0000000000002ff2 000000000000028c T work_compile_policy
+000000000000671c 0000000000000027 t work_exchange_at
+0000000000006743 0000000000000069 t work_exchange_pair
+00000000000068c6 00000000000000eb t work_exchange_score
+0000000000006f64 000000000000020d T work_group
+0000000000005eac 00000000000003d3 t work_group_classes
+                 w _ITM_deregisterTMCloneTable
+                 w _ITM_registerTMCloneTable
+                 w __cxa_finalize@GLIBC_2.2.5
+                 w __gmon_start__
+                 U __libc_start_main@GLIBC_2.34
+                 U __stack_chk_fail@GLIBC_2.4
+                 U calloc@GLIBC_2.2.5
+                 U free@GLIBC_2.2.5
+                 U malloc@GLIBC_2.2.5
+                 U qsort@GLIBC_2.2.5
+                 U realloc@GLIBC_2.2.5
+before gcc consumer
+   text	   data	    bss	    dec	    hex	filename
+  20173	    640	      8	  20821	   5155	consumer
+                 U malloc@GLIBC_2.2.5
+0000000000004770 0000000000000066 t work_class_batches
+0000000000002d70 0000000000000065 T work_compile
+0000000000001aa0 00000000000012ce T work_compile_policy
+00000000000047e0 0000000000000980 T work_group
+src/work/batch.c:26:13:partition.isra	144	static
+src/work/classes.h:14:15:work_class_batches	16	static
+src/work/batch.c:173:6:work_group	256	dynamic,bounded
+vendor/vrx/src/work/classes.h:30
+vendor/vrx/src/work/classes.h:30
+vendor/vrx/src/work/classes.h:30
+000000000001c0c0 000000000000c000 b controls
+before clang-19 consumer
+   text	   data	    bss	    dec	    hex	filename
+  19750	    648	      8	  20406	   4fb6	consumer
+                 U malloc@GLIBC_2.2.5
+00000000000022c0 0000000000000037 T work_compile
+0000000000001470 0000000000000e4d T work_compile_policy
+0000000000004450 00000000000009d6 T work_group
+src/work/batch.c:173:work_group	184	static
+src/work/batch.c:26:partition	120	static
+vendor/vrx/src/work/classes.h:52
+vendor/vrx/src/work/classes.h:35
+vendor/vrx/src/work/classes.h:36
+00000000000f4c10 000000000000c000 b controls
+after Bake archive member count, consumer sections and symbols
+45
+.text                21880    4320
+   text	   data	    bss	    dec	    hex	filename
+  26724	    632	      8	  27364	   6ae4	consumer
+0000000000003258 000000000000017a T work_compile
+000000000000513d 0000000000000086 T work_exchange
+0000000000004ea8 0000000000000027 t work_exchange_at
+0000000000004ecf 0000000000000069 t work_exchange_pair
+0000000000005052 00000000000000eb t work_exchange_score
+                 w _ITM_deregisterTMCloneTable
+                 w _ITM_registerTMCloneTable
+                 w __cxa_finalize@GLIBC_2.2.5
+                 w __gmon_start__
+                 U __libc_start_main@GLIBC_2.34
+                 U __stack_chk_fail@GLIBC_2.4
+                 U calloc@GLIBC_2.2.5
+                 U free@GLIBC_2.2.5
+                 U qsort@GLIBC_2.2.5
+                 U realloc@GLIBC_2.2.5
+after gcc consumer
+   text	   data	    bss	    dec	    hex	filename
+  17745	    632	      8	  18385	   47d1	consumer
+0000000000002bf0 00000000000000f7 T work_compile
+0000000000004600 0000000000000221 T work_exchange
+src/work/batch.c:19:6:work_partition	128	static
+src/work/batch.c:90:6:work_exchange	128	dynamic,bounded
+000000000001d0a0 0000000000000048 b chosen
+after clang-19 consumer
+   text	   data	    bss	    dec	    hex	filename
+  17813	    640	      8	  18461	   481d	consumer
+0000000000002470 00000000000000ef T work_compile
+0000000000004630 000000000000032b T work_exchange
+src/work/batch.c:19:work_partition	120	static
+src/work/batch.c:90:work_exchange	152	static
+00000000000f5c30 0000000000000048 b chosen
+before gcc calloc for 10000 unit events, 20004 zero 5 positive
+before clang-19 calloc for 10000 unit events, 20004 zero 5 positive
+after gcc calloc for 10000 unit events, 20004 zero 5 positive
+after clang-19 calloc for 10000 unit events, 20004 zero 5 positive

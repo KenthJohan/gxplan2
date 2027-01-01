@@ -63,8 +63,9 @@ binding before comparing the bindings.
 [rendering](../vendor/vrx/src/graph/graph.c) each define local types and
 `work_graph_key` as a `static inline` function before including the same private
 [traversal](../vendor/vrx/src/work/graph.h). Work uses a sorted rank and
-the renderer reads a work ID through a declaration index. The heap and
-graph walks have one source. Each translation unit compiles its own
+the renderer reads a work ID through a declaration index. The heap,
+graph walks and [dependency pair reduction](../vendor/vrx/WORK.md#rendering-specialization)
+have one source. Each translation unit compiles its own
 typed version. [PostgreSQL's sort template](https://raw.githubusercontent.com/postgres/postgres/master/src/include/lib/sort_template.h)
 also parameterizes function names and types when multiple versions are needed.
 

@@ -3,6 +3,7 @@
 /* Stable name rank is the index in the sorted operation table. */
 typedef work_build work_graph;
 typedef size_t     work_index;
+typedef work_arc   work_edge;
 
 static inline work_index work_graph_key(const work_graph *g, work_index i)
 {
@@ -39,30 +40,6 @@ bool work_link(work_build *g, size_t from, size_t to, unsigned reasons)
 	return true;
 }
 
-static int compare(const void *x, const void *y)
-{
-	const work_arc *a = x, *b = y;
-	if (a->before != b->before)
-		return a->before < b->before ? -1 : 1;
-	return (a->after > b->after) - (a->after < b->after);
-}
-
-/* Merge reasons independently of the records that induced each edge. */
-static void combine(work_build *g)
-{
-	if (!g->arc_count)
-		return;
-	qsort(g->arcs, g->arc_count, sizeof(*g->arcs), compare);
-	size_t n = 1;
-	for (size_t i = 1; i < g->arc_count; ++i) {
-		if (!compare(g->arcs + n - 1, g->arcs + i))
-			g->arcs[n - 1].reasons |= g->arcs[i].reasons;
-		else
-			g->arcs[n++] = g->arcs[i];
-	}
-	g->arc_count = n;
-}
-
 /* Rebuild adjacency from the active prefix. A storage decision can append
  * constraints and undo the entire decision by restoring the prefix length. */
 bool work_schedule(work_build *g, bool live_only)
@@ -85,7 +62,7 @@ bool work_schedule(work_build *g, bool live_only)
 
 bool work_project(work_build *g)
 {
-	combine(g);
+	g->arc_count = work_combine_edges(g->arcs, g->arc_count);
 	if (!work_schedule(g, false)) {
 		const work_arc *a = work_graph_cycle(g);
 		g->error          = (work_diagnostic){WORK_CYCLE, "dependency cycle", name(g, a->before), name(g, a->after), a->reasons};
@@ -100,8 +77,7 @@ bool work_project(work_build *g)
 		if (g->nodes[a.before].live && g->nodes[a.after].live)
 			g->arcs[live++] = a;
 	}
-	g->arc_count = live;
-	combine(g);
+	g->arc_count    = work_combine_edges(g->arcs, live);
 	work_plan *p    = &g->plan;
 	p->dependencies = calloc(g->arc_count, sizeof(*p->dependencies));
 	if (g->arc_count && !p->dependencies)

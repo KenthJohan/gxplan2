@@ -73,6 +73,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 14.2 | [Whole-frame recording choice](benchmarks/frame-recording.md) | Format choice and retries, per-group and per-plan dispatch against the pinned renderer, matched SDL and Vulkan stages and tails |
 | 14.3 | [Isolate code placement](benchmarks/frame-recording.md#isolate-code-placement) | Fresh Vulkan asteroid bins at matched function offsets, fixed compilers and identical release controls |
 | 15.1 | [Draw validation](benchmarks/draw-validation.md) | Historical controls, sealed and submitting walks, draw and owner costs, mixed producers and rejection of the private validator |
+| 20 | [Architectural consolidation](benchmarks/consolidation.md) | Algorithm ownership, isolated Work policies, matched executable size, plans, commands and scratch |
 
 ## Using saved samples
 
