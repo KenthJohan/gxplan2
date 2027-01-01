@@ -10,49 +10,21 @@
 
 ## Where to start
 
-**Next — [Work graph compilation consolidation](#work-graph-compilation-consolidation) (23).**
-Continue with [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)
-after [renderer adoption](TODO-DONE.md#233-replace-the-renderer-graph-compiler).
+<a name="work-graph-compilation-consolidation"></a>
 
-[First-index addressing](#first-index-addressing)
-remains first for [renderer performance](#renderer-performance-priorities) requests.
-A named request takes precedence.
+**Verified — [23 Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation).**
+Portable Work and rendering use [one graph driver](docs/architecture.md#work-compiler).
+The [closure report](docs/benchmarks/graph-closure.md) compares both paths with Milestone 22.
 
 <a name="compiler-architecture-consolidation"></a>
 
-**Verified — [22 Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation).**
-Both production callers use [one fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-order-grouping).
+[Milestone 22](TODO-DONE.md#22-compiler-architecture-consolidation)
+established the [shared fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-order-grouping).
 
-## Work graph compilation consolidation
-
-**Authoritative design — [One graph compiler in Work](docs/work-graph-compilation.md).**
-Make rendering a consumer of the same private graph compiler as portable
-Work. Use the design for implementation and review, including the required
-deletions and each step's exit conditions.
-
-Preserve the [shared scheduler from Milestone 22](TODO-DONE.md#move-production-batch-scheduling-into-work)
-and the independent [Work](vendor/vrx/WORK.md#compiler-verification) and
-[renderer checks](vendor/vrx/README.md#tests). Verify each step before moving on.
-
-**Checkpoint — [23.3 Replace the renderer graph compiler](TODO-DONE.md#233-replace-the-renderer-graph-compiler) verified.**
-Both production callers use the [Work driver](vendor/vrx/src/work/graph_compile.h).
-The [Step 3 results](docs/benchmarks/renderer-graph.md) compare against
-[Step 2](TODO-DONE.md#232-make-portable-work-use-the-complete-driver) at `6f877ae`.
-For Step 4 compare against the [original Milestone 23 baseline](TODO-DONE.md#231-move-graph-state-into-work)
-`ea437e334429be8ad7091dcfe276a11300f74ffb`. Set `VRX_GRAPH_CONTROL=ea437e3`
-for the [graph runner](benchmarks/README.md#rendering-specialization) and pass
-`ea437e3` explicitly to the [Work comparison](vendor/vrx/WORK.md#build-and-test).
-The final caller audit and [renderer closure checks](#shared-renderer-checks) remain open.
-
-- [ ] [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)
-
-**Done when** Work alone controls graph state, projection, ordering,
-rollback and retry for both production callers. Verify the removal of both
-independent drivers and preserve public behavior, renderer diagnostics,
-command streams and isolated C11 builds. Apply the design's
-[evidence and stopping rule](docs/work-graph-compilation.md#evidence-and-stopping-rule)
-and [verification by change](#verification-by-change). Keep the
-[per-frame performance study](#per-frame-graph-compilation) separate.
+Follow a named request first. For general continuation, review the
+[independent follow-ups](#independent-follow-ups) and their prerequisites.
+[First-index addressing](#first-index-addressing) remains first for
+[renderer performance](#renderer-performance-priorities) requests.
 
 ## Renderer performance priorities
 
@@ -426,6 +398,11 @@ in submission validation alone does not trigger this comparison.
 <a name="follow-up-from-8b"></a>
 
 #### Per-frame graph compilation
+
+The [Milestone 23 comparison](docs/benchmarks/graph-closure.md#limits-and-repeated-losses)
+also records lower fresh throughput on repeated resident inputs and
+higher asteroid latency tails in both orders. Separate these observations
+from the cost of the graph driver when comparing paths.
 
 - [ ] **Compare recording paths.** Isolate the
   [per-frame compilation gap](docs/benchmarks/integrated-9.md#permanent-external-comparisons) across
@@ -810,7 +787,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
-| 23 | [Work graph compilation consolidation](#work-graph-compilation-consolidation) |
+| 23 | [Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation) |
 | 22 | [Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation) |
 | 21 | [Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties) |
 | 20 | [Architectural consolidation](TODO-DONE.md#20-architectural-consolidation) |

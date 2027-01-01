@@ -33,8 +33,11 @@ against `429fd35`.
 For [renderer graph compilation](../docs/benchmarks/renderer-graph.md),
 run `bash benchmarks/vrx/cpu/specialization.sh "$out/cpu"` with a fresh
 destination, full Git history, GNU ld and taskset. Set `CPU` to an available
-logical CPU (default 4). The control is `6f877ae`. Set
-`VRX_GRAPH_CONTROL=ea437e3` for the original Milestone 23 comparison.
+logical CPU (default 4). The default control is Step 2 at `6f877ae`.
+For the [cumulative Milestone 23 comparison](../docs/benchmarks/graph-closure.md#reproduction),
+set `VRX_GRAPH_CONTROL=ea437e3` on both the regular and `--profile`
+runs. Pass `ea437e3` as the second argument to `consolidation.sh`,
+which forwards it to `selection.sh`.
 For the [Step 1 measurements](../docs/benchmarks/graph-state.md) use the
 runner at `5c82eaf`. Both sides use the same
 cell and range cases and the same prepared fixed-order workloads. The

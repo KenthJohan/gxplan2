@@ -1,9 +1,9 @@
 # One graph compiler in Work
 
-**Authoritative design for [Milestone 23](../TODO.md#work-graph-compilation-consolidation).**
-This document defines the target ownership, invariants, required removals
-and exit conditions for implementation and review. The roadmap owns order,
-status and checkpoints. The [current architecture](architecture.md#work-compiler)
+**Authoritative design for [Milestone 23](../TODO-DONE.md#23-work-graph-compilation-consolidation).**
+This document defines the ownership, invariants, required removals
+and exit conditions. The [closure report](benchmarks/graph-closure.md)
+traces the implemented paths and their cumulative costs. The [current architecture](architecture.md#work-compiler)
 describes implemented behavior. Preserve the [Work](../vendor/vrx/WORK.md#plan-and-rejection)
 and [renderer](../vendor/vrx/README.md#dependencies-and-liveness) contracts.
 
@@ -20,12 +20,10 @@ a deterministic legal schedule for each requested root set or reject the
 build. Every live read must still see its defining write. Outputs and effects
 must survive, and storage must remain valid through the last observation.
 
-In the starting implementation, [portable Work](../vendor/vrx/src/work/graph.c)
-and [rendering](../vendor/vrx/src/graph/graph.c) share traversal functions.
-Each owns adjacency, decides when to order the graph and manages its own
-rollback. The [portable storage search](../vendor/vrx/src/work/storage.c)
-starts new sorts itself. A change to graph state can therefore require
-two implementations.
+At the starting revision `ea437e3`, portable Work and rendering shared
+traversal functions. Each owned adjacency, initiated sorts and managed
+rollback. The portable storage search started new sorts itself. A change
+to graph state could therefore require two implementations.
 
 **Make Work the sole owner of graph compilation.** Both callers submit facts
 to one private C11 implementation in `vendor/vrx/src/work/`. Work controls
@@ -120,31 +118,40 @@ counts and traversal marks before reuse. Only indices survive edge growth.
 
 ```mermaid
 flowchart TD
-    F[Validate full graph once] --> C[Save structural checkpoint]
-    C --> R[Restore structure and seed one choice]
+    F[Validate full graph once] --> C[Save structure if multiple choices]
+    C --> R[Seed one choice]
     R --> P[Compute live set and explicit bridges]
     P --> H[Prepare domain storage constraints]
-    H --> O[Order active edges]
-    O --> D{Domain verdict}
-    D -->|Retry| T[Restore trial checkpoint and add constraints]
+    H --> O{Order active edges}
+    O -->|Ordered| D{Storage verdict}
+    O -->|Blocked trial with alternative| B[Pop and restore saved prefix]
+    B --> T[Add permitted constraint]
+    D -->|One direction| T
+    D -->|Two directions| K[Save prefix and other direction]
+    K --> T
     T --> O
     D -->|Reject| X[Discard all staged results]
+    O -->|Blocked without alternative| X
     D -->|Accept| S[Stage requested outputs]
     S --> M{More choices}
-    M -->|Yes| R
-    M -->|No| A[Transfer ownership and release scratch]
+    M -->|Yes| U[Restore structure and clear liveness]
+    U --> R
+    M -->|No| A[Return results and keep scratch through its last use]
     F -->|Invalid| X
     S -->|Failure| X
 ```
 
 ### Example private interface
 
-Illustrative C pseudocode. The domain supplies roots and constraints through
-checked Work operations. It can inspect an order but cannot invoke the sort,
-change adjacency directly or start another projection.
+The [typed driver](../vendor/vrx/src/work/graph_compile.h) implements both
+loops. The domain supplies roots and constraints through checked Work
+operations. It can inspect an order but cannot invoke the sort, change
+adjacency directly or start another projection. Allocation failure at
+any stage aborts the build. The current stage releases partial products
+and the driver discards completed choices in reverse order.
 
 ```c
-typedef enum { ACCEPT, RETRY, REJECT } verdict;
+/* Illustrative C pseudocode. */
 
 /* Work owns both loops. Results stay private until all choices succeed. */
 static bool compile_graph(graph *g, domain *d, results *out)
@@ -162,24 +169,29 @@ static bool compile_graph(graph *g, domain *d, results *out)
 
 static bool project_one(graph *g, domain *d, size_t choice, results *out)
 {
-    restore_structure(g);
+    if (choice)
+        restore_structure(g);
     if (!seed_roots(d, choice, g) || !project_live(g) ||
         !prepare_storage(d, g))
         return false;
 
     for (;;) {
-        order_result order = order_live(g);  /* ordered or blocked */
-        decision next = assess_storage(d, view(g), order);
-        switch (next.verdict) {
-        case ACCEPT:
-            return order.ok && stage(out, choice, view(g));
-        case RETRY:
-            if (!restore_and_constrain(g, next.trial))
+        if (!order_live(g)) {
+            if (!has_alternative(g))
+                return report_blocked(d, g);
+            if (!restore_and_constrain(g, pop_alternative(g)))
                 return false;
-            break;
-        case REJECT:
-            return report_error(d, next.error);
+            continue;
         }
+        decision next = assess_storage(d, view(g));
+        if (next.verdict == ACCEPT)
+            return stage(out, choice, view(g));
+        if (next.verdict == REJECT)
+            return report_error(d, next.error);
+        if (next.verdict == BRANCH && !save_alternative(g, next.other))
+            return false;
+        if (!constrain(g, next.first))
+            return false;
     }
 }
 ```
@@ -262,6 +274,8 @@ and verify cleanup, unchanged diagnostics and reuse of the
 previous plan. Preserve command order and rejection on both backends.
 
 ### 4. Close the migration
+
+[Verification and implementation record](../TODO-DONE.md#234-close-the-migration)
 
 Remove obsolete private types, duplicate helpers, temporary switches and
 stale build inputs. Reconcile the [architecture](architecture.md#work-compiler),

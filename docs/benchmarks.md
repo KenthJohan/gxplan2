@@ -88,6 +88,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 23.1 | [Graph state in Work](benchmarks/graph-state.md) | Typed adjacency and rollback, matched projections, diagnostics, command streams, CPU and scratch costs |
 | 23.2 | [Portable graph driver](benchmarks/graph-driver.md) | Storage trials, nested rollback, fault injection, public results, code size and planner costs |
 | 23.3 | [Renderer graph compilation in Work](benchmarks/renderer-graph.md) | Inspection, compact execution and plan choices, late failures, matched command reports, CPU and scratch costs |
+| 23 | [Work graph compilation consolidation](benchmarks/graph-closure.md) | Final caller audit, cumulative code and heap costs, planner and projection timings, paired completed frames and latency |
 
 ## Using saved samples
 

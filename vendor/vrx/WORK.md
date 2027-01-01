@@ -246,9 +246,19 @@ public pairs and region lifetimes for inspection, compact steps for
 frame execution and both together for each reusable plan choice.
 Work discards earlier stages if a later choice fails.
 
+The [driver](src/work/graph_compile.h) alone starts a sort. Only a
+blocked storage trial can consume a saved alternative. A blocked full
+order reports a cycle. With fixed renderer hazards a blocked live order
+also reports a cycle. A terminal storage conflict, failed allocation or
+failed stage ends the build even with untried directions. The stage
+releases its incomplete product before Work discards earlier choices.
+The [two rollback boundaries](../../docs/work-graph-compilation.md#state-and-control-flow)
+keep trial edges out of portable dependencies and choice-specific edges
+out of the next renderer schedule.
+
 | Decision | [Portable Work](src/work/graph.c) | [Rendering](src/graph/graph.c) |
 |---|---|---|
-| Ready key and rollback point | Rank by sorted name. Save the constraint prefix before a storage choice. | Rank declaration indices by work ID. Save the structural prefix before projecting root sets. |
+| Ready key and rollback point | Rank by sorted name. Save the live prefix when both storage directions are possible. | Rank declaration indices by work ID. Save the structural prefix and full order only for multiple choices. |
 | Edges and cycle witness | Sort and combine dense semantic pairs, then rebuild links in ascending predecessor order before validation. | Keep parallel edges in insertion order for [exact diagnostics](README.md#dependencies-and-liveness). Reduce only the live public ID pairs after traversal. |
 | Coverage and reuse | A possible clobber blocks inheritance. Search permitted storage directions and protect readers through inclusive cell lifetimes. | [Partial replacements](src/recording/logical.c) require complete writes. Check byte and image ranges, guarded prefixes and generations. Overlapping writers need a proven direction. Round [lifetimes](src/graph/lifetimes.c) to steps and physical passes and retain pins until retirement. |
 | Scheduling | Breaks move with their operations. Check each adjacent trial against semantic edges and storage. | Respect phases, fixed intervals, effect isolation and directional copy adjacency. [Private tests](README.md#headless-command-checks) can search optimized unordered intervals. |

@@ -1,0 +1,707 @@
+Milestone 23.4, work-model, 2027-01-01
+Implementation and immediate baseline fb37504313eadb4b9e0a217daab655cb114e6e00
+Cumulative baseline ea437e334429be8ad7091dcfe276a11300f74ffb
+See docs/benchmarks/graph-closure.md for procedures, controls and limits.
+Production, tests and measurement sources unchanged from the immediate baseline.
+GCC 15.3, Clang 19.1.7, SDL 3.5.0, Vulkan 1.4.357 headers, Linux 7.3.0-27 x86-64.
+Ryzen 7 7800X3D, CPU 4 for CPU stage timings. RTX 5080, 620.85.02 for frames.
+Radeon integrated graphics additional placement check only.
+
+Verification
+Direct and isolated C11 on both compilers and the installed archive matched
+docs/data/vrx-22/batching/work.log, including 54,253 graph and partition pairs.
+All 19,441 observations match, including the original driver. Costs checked separately.
+All 990 original projection lines reproduced. Two revisions each add the
+fourth A and a fourth-choice rejection. Expanded traces match on both sides.
+Graph 932 live, 23 rejected. Plans 19 live, 20 rejected. Six backend and
+policy comparisons matched their own controls. Each includes 384 legal
+streams, 88 expected rejections, 234 correctness faults and 99 count faults.
+The two device graph audits matched docs/data/vrx-12.4/after/audit.
+Flecs check passed 75 cases with 150 verified outputs.
+Clang -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
+ASAN_OPTIONS=detect_leaks=1 on Work, driver, faults, portable, graph,
+plans and directly linked reuse with its test wrappers.
+
+Attempts outside the passing checks
+flecs-check 1  No display inside the sandbox. Host flecs-device passed.
+radeon 134     With forced X11, vkCreateSwapchainKHR returned VK_ERROR_INITIALIZATION_FAILED.
+               The same RADV ICD passed all placements with SDL_VIDEO_DRIVER unset.
+std 1          Smoke log analysis included two image checks as timed frames.
+               Parsed the same samples after images=equal, 12 CPU and 12 GPU per side.
+types 1        Extra strict mypy check had incomplete local import paths.
+types-paths 1  With local paths the extra sweep found 12 existing untyped
+               definitions and calls in benchmarks/vrx/gpu/driven/run.py and
+               audit_updates.py. Both files are unchanged since ea437e3.
+               No strict repository-wide mypy configuration. Affected paths below.
+
+Static, dependency, installed header and sample checks
+clang-format version 18.1.8
+Format and shell syntax passed
+Ownership, controls and dependency checks passed
+Public headers passed
+Installed example includes passed
+Renderer syntax passed
+mypy 2.5.0 (compiled: yes)
+benchmarks/vrx/gpu/graph
+Success: no issues found in 12 source files
+benchmarks/vrx/gpu/temporal
+Success: no issues found in 1 source file
+benchmarks/tools
+Success: no issues found in 6 source files
+benchmarks/external
+Success: no issues found in 23 source files
+benchmarks/vrx/cpu
+Success: no issues found in 1 source file
+....................
+----------------------------------------------------------------------
+Ran 20 tests in 4.287s
+
+OK
+
+Benchmark hooks and temporal checks
+19357:	e8 f4 13 ff ff       	call   a750 <__wrap_vrx_graph_declare>
+   23764:	e8 07 62 fe ff       	call   9970 <__wrap_vrx_expand_plan>
+   236cf:	e8 ec 62 fe ff       	call   99c0 <__wrap_vrx_graph_project>
+   183a5:	e8 76 16 ff ff       	call   9a20 <__wrap_vrx_graph_lifetimes>
+allocations=49 peak_requested_B=4600 temporary_B=1216 plan_B=3440
+plan_boundary setup builds=1 schedules=2 expansion and publication clocks passed
+sdl-burst-full-0
+sdl 512 checked after warmup
+vulkan-burst-full-0
+vulkan 512 checked after warmup
+
+Work links and C source counts, consolidation.sh with explicit ea437e3
+before src/work lines / bytes    1161   37328
+before tests/work lines / bytes    4927  170189
+before gcc
+consumer  :
+.text                14726    4352
+.bss                     8   28688
+tests  :
+.text                 89600     4736
+.bss                     48   131104
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+before clang-19
+consumer  :
+.text                14730    4224
+.bss                     8   28720
+tests  :
+.text                118999     4448
+.bss                      8   159904
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after src/work lines / bytes    1465   47649
+after tests/work lines / bytes    5161  177957
+after gcc
+consumer  :
+.text                 17830    4352
+.bss                      8   32784
+tests  :
+.text                 92888     4736
+.bss                     48   131104
+19441
+work 10000 0 allocations=6 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after clang-19
+consumer  :
+.text                17226    4240
+.bss                     8   32824
+tests  :
+.text                121886     4448
+.bss                      8   159904
+19441
+work 10000 0 allocations=6 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+Matched public plans, diagnostics and replays. Compare before-gcc/costs.log and after-gcc/costs.log for allocation changes.
+before production and test C lines / bytes
+  13574  516767
+  24586 1021757
+955
+after production and test C lines / bytes
+  13804  524805
+  24954 1035094
+955
+Matched public renderer graph allocations
+
+All files, renderer links and individual stack frames
+before src   13574  516767
+before src/work    1161   37328
+before src/graph    1246   45927
+before tests   25765 1073060
+before tests/work    4958  171324
+before probes     960   42515
+before-g.su:src/graph/graph.c:182:6:vrx_graph_project	288	static
+before-d.su:src/graph/dependencies.c:403:6:vrx_graph_dependencies	256	dynamic,bounded
+before-d.su:src/graph/dependencies.c:438:6:vrx_graph_select	800	dynamic,bounded
+before production
+.text                133446     4672
+.text                163078     4928
+before graph process
+.text                152710     4928
+before plans process
+after src   13804  524805
+after src/work    1465   47649
+after src/graph    1167   43432
+after tests   26138 1086698
+after tests/work    5194  179150
+after probes     965   42554
+after-g.su:src/graph/../work/graph.h:114:20:work_graph_order	56	static
+after-g.su:src/graph/graph.c:80:6:vrx_graph_project	320	static
+after-d.su:src/graph/dependencies.c:430:6:vrx_graph_declare	256	dynamic,bounded
+after-d.su:src/graph/dependencies.c:466:6:vrx_graph_roots	256	dynamic,bounded
+after-d.su:src/graph/dependencies.c:484:6:vrx_graph_hazards	752	dynamic,bounded
+after production
+.text                135366     4672
+.text                164998     4928
+after graph process
+.text                154630     4928
+after plans process
+before src/work/compile.c:319:17:work_compile	320	dynamic,bounded
+after src/work/compile.c:285:17:work_compile	352	dynamic,bounded
+
+Original Work with current assertions (GCC, Clang), then allocation sweep (before and after, GCC then Clang)
+.text                 89856     4736
+.text                119223     4448
+.text                16326    4416
+.text                16394    4272
+.text                 19366    4416
+.text                18890    4272
+
+Full processes in order graph, expanded plans, Work for before then after
+allocations=33015 zero=782 peak_requested_B=1900672 final_B=0
+allocations=2487 zero=101 peak_requested_B=15364 final_B=0
+allocations=809943 zero=239069 peak_requested_B=2320000 final_B=0
+allocations=33015 zero=782 peak_requested_B=1900672 final_B=0
+allocations=2461 zero=101 peak_requested_B=15340 final_B=0
+allocations=848547 zero=238926 peak_requested_B=2320000 final_B=0
+
+Allocation sweep processes before and after
+allocations=1771 zero=1329 peak_requested_B=15360 final_B=0
+allocations=1770 zero=1289 peak_requested_B=15360 final_B=0
+
+Independent test with 32-bit keys
+gcc 32-bit index test
+.text                 7408    4416
+clang-19 32-bit index test
+.text                 7376    4256
+allocations=20 zero=0 peak_requested_B=644 final_B=0
+
+Commands, traces and matched reports
+before-equivalence.log:production linked .text 194526
+before-equivalence.log:exchange linked .text 196158
+before-equivalence.log:select linked .text 198206
+after-equivalence.log:production linked .text 196446
+after-equivalence.log:exchange linked .text 198078
+after-equivalence.log:select linked .text 200126
+before-vulkan-commands.log:production linked .text 220046
+before-vulkan-commands.log:exchange linked .text 221694
+before-vulkan-commands.log:select linked .text 223806
+after-vulkan-commands.log:production linked .text 221966
+after-vulkan-commands.log:exchange linked .text 223614
+after-vulkan-commands.log:select linked .text 225726
+Original and current fixtures, command controls and allocation archives match
+plan 3 live 1 2/13/501/1/0 pairs 0
+plan 3 reject ambiguous writes to shared storage [Overlay #1] version 7 [work #2] version 6
+plan 3 live 1 2/13/501/1/0 pairs 0
+plan 3 reject ambiguous writes to shared storage [Overlay #1] version 7 [work #2] version 6
+
+Requests, peak including products, temporary and retained bytes
+work 19441
+requests 308801 nonzero retained 11049 max [22, 1519976, 880000, 639976]
+requests 325367 nonzero retained 11049 max [23, 1519976, 880000, 639976]
+requests [(-1, 778), (0, 1319), (1, 17344)]
+peak [(-216, 16), (-192, 110), (-168, 304), (-144, 242), (-120, 92), (-96, 14), (0, 5433), (152, 2), (176, 192), (200, 272), (224, 169), (248, 29), (272, 25), (296, 178), (320, 12363)]
+temp [(-216, 16), (-192, 110), (-168, 304), (-144, 242), (-120, 92), (-96, 14), (0, 5417), (3, 16), (152, 2), (176, 192), (200, 272), (224, 169), (248, 29), (272, 25), (296, 178), (320, 12363)]
+retained [(0, 19441)]
+inspection 955
+requests 14085 nonzero retained 932 max [20, 589900, 589824, 1084]
+requests 14085 nonzero retained 932 max [20, 589900, 589824, 1084]
+requests [(0, 955)]
+peak [(0, 955)]
+temp [(0, 955)]
+retained [(0, 955)]
+compact 955
+requests 10149 nonzero retained 932 max [16, 589844, 589824, 60]
+requests 10149 nonzero retained 932 max [16, 589844, 589824, 60]
+requests [(0, 955)]
+peak [(0, 955)]
+temp [(0, 955)]
+retained [(0, 955)]
+plan 43
+requests 1546 nonzero retained 8 max [71, 9144, 7272, 7144]
+requests 1520 nonzero retained 8 max [70, 9136, 7264, 7136]
+requests [(-1, 26), (0, 17)]
+peak [(-8, 43)]
+temp [(-8, 35), (0, 8)]
+retained [(-8, 8), (0, 35)]
+on success [((69, 6172, 1900, 4828), (68, 6164, 1900, 4820)), ((69, 6172, 1900, 4828), (68, 6164, 1900, 4820)), ((56, 5936, 1516, 4456), (55, 5928, 1516, 4448)), ((56, 5816, 1412, 4440), (55, 5808, 1412, 4432)), ((71, 9144, 2620, 7144), (70, 9136, 2620, 7136))]
+
+Raw clock rows, original bytes and saved bytes (all round trips passed)
+projections 32320
+projections.csv.gz 1782978 298260
+profile 16160
+profile.csv.gz 1433161 373145
+planners 46056
+planners.csv.gz 1600963 194899
+
+Stage medians ns, then median paired change overall, control first and final first (%)
+public
+read1 wall_ns 330.5 -> 325.5 -0.15% +2.78 -2.87
+read1k wall_ns 111524.0 -> 108920.0 -2.53% +2.64 -2.53
+read10k wall_ns 1252134.0 -> 1216933.0 -2.81% +2.43 -3.48
+read100k wall_ns 13702631.5 -> 13476306.0 -1.65% +1.54 -1.65
+groups1 wall_ns 26790.0 -> 26119.0 -2.50% +2.37 -2.50
+groups16 wall_ns 34955.5 -> 34159.5 -2.30% +0.76 -2.30
+groups256 wall_ns 93450.5 -> 92749.5 -0.86% -1.86 -0.86
+match wall_ns 167745.5 -> 166708.5 -0.63% -0.22 -0.63
+fan_in wall_ns 170996.5 -> 172133.5 +0.67% +0.49 +3.84
+fan_out wall_ns 180183.5 -> 179738.0 -0.25% -0.44 -0.14
+separate wall_ns 42855.5 -> 42154.0 -1.76% +1.35 -2.04
+share8 wall_ns 91036.0 -> 90164.0 -1.08% +0.31 -1.08
+share64 wall_ns 1027937.5 -> 1021831.5 -0.72% -0.72 -0.65
+chain wall_ns 3692266.5 -> 3708491.5 +0.40% +0.31 +3.58
+bridge wall_ns 2726170.0 -> 2721426.0 -0.07% +0.43 -0.29
+dense wall_ns 2467855.0 -> 2427142.5 -1.65% +2.52 -2.21
+cold_dense wall_ns 2467223.5 -> 2421633.0 -1.85% +2.09 -2.26
+after_dense wall_ns 340.0 -> 326.0 -2.98% -0.04 -4.26
+cold100k wall_ns 13805504.5 -> 13557604.5 -1.08% +0.31 -1.08
+after100k wall_ns 330.5 -> 330.5 +1.56% +4.58 -1.47
+compact
+read1 wall_ns 281.0 -> 260.5 -2.66% +17.37 -16.19
+read1k wall_ns 48977.5 -> 49873.5 +0.31% +0.31 +0.26
+read10k wall_ns 500366.0 -> 510114.0 +0.45% +0.45 +0.30
+read100k wall_ns 5063665.5 -> 5146331.0 +0.04% +0.04 +0.46
+groups1 wall_ns 12924.5 -> 12924.5 -0.98% +0.02 -9.33
+groups16 wall_ns 15128.5 -> 15389.0 +0.50% +0.45 +1.88
+groups256 wall_ns 65067.0 -> 65468.0 +0.61% +1.07 +0.50
+match wall_ns 138686.0 -> 138425.5 +0.11% +0.38 -0.32
+fan_in wall_ns 142563.0 -> 142347.5 -0.03% +0.20 -0.29
+fan_out wall_ns 142768.0 -> 143204.5 +0.53% +0.66 +0.29
+separate wall_ns 23975.0 -> 23970.5 -0.42% -1.74 -0.27
+share8 wall_ns 60624.0 -> 60689.0 -0.31% -2.17 -0.31
+share64 wall_ns 878792.0 -> 878251.5 -0.20% -0.56 -0.02
+chain wall_ns 2700537.5 -> 2718721.5 +0.69% +0.43 +0.90
+bridge wall_ns 2674975.0 -> 2673782.0 -0.13% +0.08 -0.22
+dense wall_ns 975278.5 -> 979978.0 -0.02% -0.02 -0.35
+cold_dense wall_ns 976626.5 -> 980298.0 +0.27% +0.27 -0.53
+after_dense wall_ns 265.5 -> 261.0 +0.00% -19.65 +4.15
+cold100k wall_ns 5092569.5 -> 5219378.0 +0.49% +0.55 +0.29
+after100k wall_ns 255.5 -> 261.0 +2.20% +2.48 +2.20
+stages
+cells4 ns 827.0 -> 871.5 +5.41% +4.74 +6.04
+ranges4 ns 1057.0 -> 1047.0 -2.32% -1.82 -4.20
+cells16 ns 2424.5 -> 2444.5 +0.21% +0.21 +0.41
+ranges16 ns 1072.0 -> 1087.0 -3.28% -1.40 -5.46
+cells64 ns 14417.0 -> 14177.0 -1.95% -2.05 -1.95
+ranges64 ns 1112.0 -> 1077.0 -2.67% -0.87 -4.50
+cells256 ns 159701.0 -> 158392.5 -0.96% -1.23 -0.57
+ranges256 ns 1107.0 -> 1102.0 -0.45% +0.45 -0.90
+cells1024 ns 2448879.0 -> 2472729.0 +0.93% +0.93 +0.62
+ranges1024 ns 2054.0 -> 2219.5 +9.08% +5.02 +13.22
+records1 ns 30347.0 -> 29571.0 -2.95% -2.18 -2.95
+packets1 ns 1974.0 -> 1923.0 -3.03% -3.26 -2.33
+records17 ns 97162.5 -> 96672.0 -0.13% -0.28 -0.04
+packets17 ns 13435.0 -> 13400.0 -0.15% -0.26 +0.00
+isolated
+ranges4 ns 1022.0 -> 1032.0 +1.48% +1.48 +10.35
+ranges16 ns 1032.0 -> 1047.0 +1.48% +1.48 +10.34
+ranges64 ns 1027.0 -> 1037.0 +0.92% -0.00 +1.43
+ranges256 ns 1047.0 -> 1052.0 +0.96% +0.96 +9.09
+ranges1024 ns 1072.0 -> 1072.0 +0.47% +1.95 -1.40
+profile
+read1 wall_ns 426.0 -> 425.5 +4.82% -7.04 +11.75
+read1 both 80.0 -> 80.0 +5.56% +0.00 +7.14
+read1k wall_ns 112171.5 -> 110217.5 -2.00% -1.14 -2.18
+read1k both 32060.0 -> 32040.0 +0.24% +0.48 -0.06
+read10k wall_ns 1235332.5 -> 1212340.0 -1.91% -1.91 -2.33
+read10k both 380705.5 -> 374199.0 -2.83% -2.83 -0.72
+read100k wall_ns 13670088.0 -> 13375859.5 -2.23% -1.25 -2.23
+read100k cull_ns 531494.5 -> 530913.0 +0.03% -0.11 +0.17
+read100k schedule_ns 3882925.5 -> 3838437.5 -1.24% +0.31 -1.98
+read100k both 4412241.0 -> 4375412.0 -1.08% +0.38 -1.71
+groups1 wall_ns 26850.5 -> 26310.0 -2.01% -13.98 -2.01
+groups1 both 7193.0 -> 7088.5 -1.35% -14.82 -1.35
+groups16 wall_ns 34685.5 -> 34124.0 -1.62% -14.84 -1.62
+groups16 both 8992.0 -> 8947.0 -0.08% -14.55 -0.08
+groups256 wall_ns 93616.5 -> 92789.5 -0.78% -15.15 -0.78
+groups256 both 30492.0 -> 30272.0 -0.51% -15.02 -0.39
+match wall_ns 167409.5 -> 166888.5 -0.35% -14.94 -0.35
+match both 49658.5 -> 49398.0 -0.59% -15.46 -0.52
+fan_in wall_ns 170926.5 -> 170515.5 -0.40% -13.40 -0.40
+fan_in both 55224.0 -> 55214.0 -0.08% -12.94 -0.08
+fan_out wall_ns 179818.0 -> 179282.0 -0.48% -14.57 -0.48
+fan_out both 54322.0 -> 54131.5 -0.45% -14.71 -0.29
+separate wall_ns 42946.5 -> 42290.0 -1.21% -15.02 -1.21
+separate both 11166.0 -> 11141.0 -0.12% -15.06 -0.03
+share8 wall_ns 91166.5 -> 90389.5 -0.85% -14.77 -0.51
+share8 both 59221.0 -> 58765.5 -0.74% -14.58 +0.03
+share64 wall_ns 1026675.0 -> 1020208.0 -0.40% -12.30 -0.40
+share64 both 994815.0 -> 987311.0 -0.47% -12.21 -0.47
+chain wall_ns 3700342.0 -> 3698664.0 -0.08% +0.12 -0.08
+chain cull_ns 178591.0 -> 189080.5 +4.83% +7.22 +4.20
+chain schedule_ns 749123.5 -> 750115.0 -0.17% -0.20 -0.17
+chain both 931386.5 -> 941149.5 +0.71% +1.42 +0.71
+bridge wall_ns 2732217.0 -> 2725149.0 -0.19% -0.26 +2.24
+bridge cull_ns 241995.0 -> 242806.5 -0.55% +1.34 -1.98
+bridge schedule_ns 26605.0 -> 30993.0 +16.57% +17.68 +15.59
+bridge both 268640.0 -> 273905.0 +1.12% +2.85 -0.14
+dense wall_ns 2462029.5 -> 2424183.0 -1.18% -1.06 -1.18
+dense cull_ns 156344.5 -> 154625.5 -1.98% -4.16 -1.98
+dense schedule_ns 897438.0 -> 898203.5 -0.06% +0.09 -0.09
+dense both 1055760.0 -> 1051998.0 -0.36% -0.58 -0.36
+cold_dense wall_ns 2456498.5 -> 2421743.5 -1.11% -0.95 -1.12
+cold_dense both 1052304.0 -> 1052133.0 -0.23% -0.09 -0.23
+after_dense wall_ns 390.0 -> 396.0 +2.89% +0.13 +6.74
+after_dense both 70.0 -> 70.5 +0.71% -5.54 +0.71
+cold100k wall_ns 13618711.0 -> 13488146.0 -0.53% -0.07 -1.51
+cold100k both 4362397.0 -> 4385831.5 +1.18% +1.18 +1.88
+after100k wall_ns 381.0 -> 396.0 +2.62% -1.12 +7.87
+after100k both 70.5 -> 80.0 +12.68% +6.34 +13.48
+
+Standard runs, final divided by Milestone 1, ea437e3 and itself in sequence
+before GPU and CPU ns 8576.0 15819000.0
+after GPU and CPU ns 7968.0 16593569.5
+22 common cases median before-ratio 0.734770862611156 compile 0.8300197793658227
+empty cpu_ns 160 compile_ns 40 peak 12 transfer 0
+sorted cpu_ns 3228142 compile_ns 1083378 peak 15725164 transfer 24000000
+unique cpu_ns 7354486 compile_ns 5201396 peak 22925092 transfer 24000000
+tiny cpu_ns 350 compile_ns 180 peak 324 transfer 240
+32 common cases median before-ratio 1.0081653281714054 compile 1.0018235521120906
+empty cpu_ns 521 compile_ns 340 peak 108 transfer 0
+sorted cpu_ns 2348779 compile_ns 906301 peak 20800372 transfer 8000000
+unique cpu_ns 4464160 compile_ns 3081334 peak 31200268 transfer 8000000
+tiny cpu_ns 672 compile_ns 400 peak 580 transfer 80
+32 common cases median before-ratio 1.0 compile 1.0
+empty cpu_ns 521 compile_ns 341 peak 108 transfer 0
+sorted cpu_ns 2345333 compile_ns 886534 peak 20800372 transfer 8000000
+unique cpu_ns 4494567 compile_ns 3119887 peak 31200268 transfer 8000000
+tiny cpu_ns 671 compile_ns 401 peak 580 transfer 80
+
+Replayed paired graph samples, final divided by control
+226 rows, 0 variable bindings, 226 matched pairs
+path pairs compile_ns_p50 validation_ns_p50 process gpu_ns_p50 fps host latency_ns_p50 latency_ns_p95 latency_ns_p99
+bgfx 22 - - 0.993 1.000 1.006 1.005 0.999 0.971 0.920
+vrx-sdl-fresh 34 0.992 0.994 0.996 0.999 1.005 1.005 0.996 1.009 0.999
+vrx-sdl-plan 34 1.000 0.997 1.002 1.000 0.998 0.998 0.998 0.998 1.007
+vrx-sdl-slices 34 0.995 1.004 1.004 1.000 0.999 0.999 1.000 1.008 1.010
+vrx-vulkan-fresh 34 0.999 1.001 1.005 1.002 0.995 0.995 1.000 1.012 1.022
+vrx-vulkan-plan 34 0.999 0.999 0.995 1.000 1.007 1.005 0.998 0.999 1.014
+vrx-vulkan-slices 34 0.989 1.000 0.992 1.000 1.007 1.007 1.005 1.008 0.981
+
+Additional paired graph results
+Rows per side 226 placements {'matched': 226}
+vk_B matched 226 of 226 range B 0 0
+vk_peak_B matched 226 of 226 range B 0 0
+rss_B matched 4 of 226 range B -249856 4182016
+peak_B_p50 matched 226 of 226 range B 0 0
+t1_B_p50 matched 226 of 226 range B 0 0
+t2_B_p50 matched 226 of 226 range B 0 0
+
+ bgfx 22
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+cold_latency_ns 8201.35 8257.66 0.9918 1.012 3 3
+rss_B 256952320.00 257067008.00 1.0 1.0003 3 2
+vk_B 205520896.00 205520896.00 1.0 1.0 0 0
+vk_peak_B 205520896.00 205520896.00 1.0 1.0 0 0
+process 1750.20 1751.86 0.9968 0.9781 1 4
+gpu_ns_p50 146.69 145.73 1.0 0.9998 3 4
+fps 571.67 570.36 1.0036 1.0234 4 1
+host 571.27 569.98 1.0037 1.0234 4 1
+latency_ns_p50 1498.39 1504.48 1.0053 0.9938 3 3
+latency_ns_p95 1690.01 1656.56 0.984 0.9256 1 2
+latency_ns_p99 2018.02 1833.26 0.9253 0.9138 2 4
+Largest same-direction losses by the smaller loss of two orders
+fps unique/matched 0.9946 0.988
+host unique/matched 0.9946 0.988
+latency_ns_p99 unique/matched 1.1926 1.1801
+
+ vrx-sdl-fresh 34
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+cold_latency_ns 6258.12 6165.50 0.9951 0.9953 3 6
+rss_B 161261568.00 161255424.00 1.0001 1.0003 7 3
+vk_B 106964992.00 106964992.00 1.0 1.0 0 0
+vk_peak_B 106964992.00 106964992.00 1.0 1.0 0 0
+peak_B_p50 4646352.00 4646352.00 1.0 1.0 0 0
+compile_ns_p50 915.69 909.45 0.9922 0.9924 0 8
+validation_ns_p50 140.33 139.85 0.9954 0.9934 1 8
+process 2585.35 2584.70 0.9987 0.9913 1 6
+gpu_ns_p50 170.26 177.01 0.9988 0.9987 1 5
+fps 387.23 387.30 1.0019 1.0091 6 1
+host 386.71 386.85 1.0019 1.0092 6 1
+latency_ns_p50 2445.16 2420.47 0.9979 0.995 1 8
+latency_ns_p95 2624.94 2595.57 1.0133 1.0049 5 4
+latency_ns_p99 2770.60 2794.10 0.9988 0.9999 3 4
+Largest same-direction losses by the smaller loss of two orders
+compile_ns_p50 materials/binned 1.0291 0.9981
+fps repeated/resident 0.9694 0.8971
+host repeated/resident 0.9704 0.8987
+latency_ns_p99 materials/automatic 1.1897 1.4108
+Unique resident medians before and after, us and FPS
+compile_ns_p50 946.85 947.64
+process 2585.35 2584.70
+gpu_ns_p50 213.76 213.63
+fps 387.23 387.30
+host 386.71 386.85
+latency_ns_p50 2691.57 2718.96
+latency_ns_p95 2904.77 2907.77
+latency_ns_p99 3200.62 3072.29
+
+ vrx-sdl-plan 34
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+plan_ns 17.78 19.91 0.9805 1.0323 2 3
+cold_latency_ns 4917.54 4982.49 0.9967 1.0067 6 4
+rss_B 157251584.00 157288448.00 1.0001 0.9999 3 4
+vk_B 106964992.00 106964992.00 1.0 1.0 0 0
+vk_peak_B 106964992.00 106964992.00 1.0 1.0 0 0
+peak_B_p50 4646472.00 4646472.00 1.0 1.0 0 0
+compile_ns_p50 832.72 835.10 1.0002 0.9978 6 6
+validation_ns_p50 140.17 139.03 0.997 0.9972 1 6
+process 2496.77 2482.41 1.0049 0.9958 5 4
+gpu_ns_p50 180.37 180.77 1.0015 0.999 4 4
+fps 400.69 403.17 0.994 1.0042 4 5
+host 400.28 402.76 0.994 1.0042 4 4
+latency_ns_p50 2363.51 2355.91 0.9982 0.9883 2 5
+latency_ns_p95 2548.36 2546.06 0.9819 1.0242 5 5
+latency_ns_p99 2777.45 2762.36 1.0082 1.0 6 4
+Largest same-direction losses by the smaller loss of two orders
+compile_ns_p50 ui/automatic 1.0088 1.0071
+fps materials/binned 0.9714 0.9786
+host materials/binned 0.9715 0.9791
+latency_ns_p99 asteroids/resident 1.2655 1.3105
+Unique resident medians before and after, us and FPS
+compile_ns_p50 876.36 878.53
+process 2502.42 2504.72
+gpu_ns_p50 213.66 213.79
+fps 399.97 399.71
+host 399.46 399.26
+latency_ns_p50 2668.26 2634.73
+latency_ns_p95 2962.27 2938.56
+latency_ns_p99 3097.43 3039.01
+
+ vrx-sdl-slices 34
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+cold_latency_ns 3433.36 3377.89 0.9964 1.0177 7 4
+rss_B 155387904.00 155340800.00 1.0002 1.0003 6 2
+vk_B 106964992.00 106964992.00 1.0 1.0 0 0
+vk_peak_B 106964992.00 106964992.00 1.0 1.0 0 0
+peak_B_p50 3120284.00 3120284.00 1.0 1.0 0 0
+compile_ns_p50 249.78 249.37 0.9935 0.9983 2 8
+validation_ns_p50 128.51 125.97 1.0024 1.0052 7 0
+process 1835.22 1841.02 1.0077 1.0002 6 5
+gpu_ns_p50 180.35 180.48 1.0014 0.9994 5 3
+fps 545.04 542.87 0.9925 0.9987 5 6
+host 544.14 542.16 0.9926 0.9991 5 6
+latency_ns_p50 1686.67 1693.65 0.9897 1.0039 4 4
+latency_ns_p95 1805.77 1797.05 0.9866 1.0811 5 4
+latency_ns_p99 1955.70 1939.27 0.9712 1.0239 6 5
+Largest same-direction losses by the smaller loss of two orders
+compile_ns_p50 asteroids/resident 1.0833 1.0192
+fps materials/automatic 0.9643 0.9444
+host materials/automatic 0.9645 0.9445
+latency_ns_p99 repeated/resident 3.1116 3.2973
+Unique resident medians before and after, us and FPS
+compile_ns_p50 293.18 290.71
+process 1811.82 1831.09
+gpu_ns_p50 213.55 213.63
+fps 552.58 546.41
+host 551.60 545.55
+latency_ns_p50 1980.25 1953.68
+latency_ns_p95 2277.43 2252.71
+latency_ns_p99 2388.44 2390.02
+
+ vrx-vulkan-fresh 34
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+cold_latency_ns 5362.05 5261.30 0.9919 1.0053 3 4
+rss_B 136609792.00 136695808.00 1.0002 1.0 7 3
+vk_B 12909568.00 12909568.00 1.0 1.0 0 0
+vk_peak_B 12909568.00 12909568.00 1.0 1.0 0 0
+peak_B_p50 4646352.00 4646352.00 1.0 1.0 0 0
+compile_ns_p50 917.07 914.54 1.0007 0.9966 4 5
+validation_ns_p50 139.75 138.90 1.0012 1.0004 5 2
+process 2147.59 2147.57 1.0059 0.9992 6 3
+gpu_ns_p50 167.41 168.40 1.0037 0.9999 8 2
+fps 466.10 466.03 0.9941 1.0009 3 6
+host 465.62 465.56 0.9941 1.0011 3 6
+latency_ns_p50 2087.44 2067.83 0.9995 1.0043 3 3
+latency_ns_p95 2287.75 2278.32 1.007 1.0137 4 2
+latency_ns_p99 2444.01 2510.17 1.0058 1.0264 7 5
+Largest same-direction losses by the smaller loss of two orders
+compile_ns_p50 asteroids/resident 1.021 1.0549
+fps repeated/resident 0.9362 0.961
+host repeated/resident 0.9363 0.9616
+latency_ns_p99 asteroids/resident 1.1485 1.1848
+Unique resident medians before and after, us and FPS
+compile_ns_p50 951.47 949.49
+process 2156.50 2183.86
+gpu_ns_p50 200.99 200.93
+fps 464.20 458.39
+host 463.70 457.89
+latency_ns_p50 2237.05 2241.22
+latency_ns_p95 2576.29 2738.38
+latency_ns_p99 2623.31 2831.20
+
+ vrx-vulkan-plan 34
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+plan_ns 25.41 27.82 1.1403 1.0295 9 0
+cold_latency_ns 4262.45 4215.97 1.0014 1.0014 4 2
+rss_B 132130816.00 132227072.00 0.9998 1.0001 3 5
+vk_B 12909568.00 12909568.00 1.0 1.0 0 0
+vk_peak_B 12909568.00 12909568.00 1.0 1.0 0 0
+peak_B_p50 4646472.00 4646472.00 1.0 1.0 0 0
+compile_ns_p50 836.32 838.14 1.0 0.998 3 5
+validation_ns_p50 139.90 140.02 0.9992 0.9988 5 6
+process 2045.05 2053.34 0.9968 0.9896 2 6
+gpu_ns_p50 170.54 167.47 1.0006 1.0002 5 4
+fps 489.40 487.52 1.0026 1.0123 7 2
+host 488.90 487.02 1.0029 1.0117 6 2
+latency_ns_p50 2037.22 2029.67 1.0054 0.9958 3 5
+latency_ns_p95 2191.58 2185.62 1.0071 0.9973 5 5
+latency_ns_p99 2351.68 2376.11 1.0557 0.9742 4 0
+Largest same-direction losses by the smaller loss of two orders
+compile_ns_p50 asteroids/resident 1.1289 1.0153
+fps asteroids/matched 0.9842 0.9919
+host asteroids/matched 0.9842 0.9919
+latency_ns_p99 asteroids/resident 1.1506 1.183
+Unique resident medians before and after, us and FPS
+compile_ns_p50 873.77 872.57
+process 2111.90 2089.82
+gpu_ns_p50 200.91 201.07
+fps 473.94 478.96
+host 473.41 478.42
+latency_ns_p50 2195.37 2206.03
+latency_ns_p95 2309.04 2553.20
+latency_ns_p99 2621.24 2692.58
+
+ vrx-vulkan-slices 34
+Medians before and after (times in us, sizes in B), paired ratios by order, both orders higher, both lower
+cold_latency_ns 2714.49 2690.09 0.9858 0.9895 2 3
+rss_B 130217984.00 130283520.00 0.9997 1.0003 4 6
+vk_B 12909568.00 12909568.00 1.0 1.0 0 0
+vk_peak_B 12909568.00 12909568.00 1.0 1.0 0 0
+peak_B_p50 3120284.00 3120284.00 1.0 1.0 0 0
+compile_ns_p50 251.33 253.14 0.9912 0.9873 2 8
+validation_ns_p50 123.38 122.78 1.0045 0.9968 5 5
+process 1506.18 1490.18 1.0101 0.9906 3 5
+gpu_ns_p50 173.66 173.58 1.0007 0.9996 3 3
+fps 664.36 671.57 0.9911 1.012 5 3
+host 663.24 670.58 0.9897 1.011 5 3
+latency_ns_p50 1357.72 1362.65 1.016 1.0014 7 1
+latency_ns_p95 1490.45 1476.64 1.0378 0.9966 6 5
+latency_ns_p99 1680.00 1622.82 0.9941 0.9754 2 6
+Largest same-direction losses by the smaller loss of two orders
+compile_ns_p50 asteroids/matched 1.0089 1.0027
+fps asteroids/automatic 0.8847 0.9587
+host asteroids/automatic 0.8845 0.9587
+latency_ns_p99 ui/resident 1.0396 1.1434
+Unique resident medians before and after, us and FPS
+compile_ns_p50 291.40 290.75
+process 1416.87 1423.30
+gpu_ns_p50 200.94 200.93
+fps 706.41 703.83
+host 705.24 702.10
+latency_ns_p50 1520.77 1535.87
+latency_ns_p95 1787.70 1700.64
+latency_ns_p99 2010.68 1897.66
+Median paired plan definition ratio vrx-sdl 0.996
+Median paired plan definition ratio vrx-vulkan 1.1133
+Resident diagnostics before/after. FPS, process CPU, preparation, recording, compile, validation, replay, wait, GPU, P99 in us (except FPS)
+repeated vrx-sdl slices 1 7521.24/7339.59 127.54/134.06 70.30/75.64 7.04/7.12 5.55/5.33 17.22/17.24 3.61/3.50 0.48/0.46 41.73/43.04 199.72/621.43
+repeated vrx-sdl fresh 1 7628.73/7395.39 128.96/131.62 70.07/73.84 7.12/7.07 6.51/6.41 17.36/17.28 3.69/3.63 0.47/0.46 41.70/41.98 569.71/222.22
+repeated vrx-sdl plan 1 7063.06/7416.24 140.16/131.82 72.09/72.73 7.10/7.07 6.49/6.02 17.48/17.29 3.58/3.58 0.46/0.47 41.76/41.95 600.68/647.36
+repeated vrx-vulkan slices 1 7403.69/7612.81 133.10/128.21 73.57/71.89 7.07/7.02 5.62/5.34 17.21/17.36 3.18/3.21 0.31/0.32 41.70/42.24 195.42/191.64
+repeated vrx-vulkan fresh 1 7415.95/6942.95 132.41/141.49 74.45/72.61 7.03/7.14 6.43/6.44 17.21/17.23 3.16/3.20 0.27/0.29 41.98/42.05 185.56/189.81
+repeated vrx-vulkan plan 1 7067.65/7307.86 136.22/132.94 73.14/73.77 7.04/7.05 5.62/5.89 17.21/17.28 3.23/3.19 0.27/0.27 41.92/41.86 200.81/190.56
+repeated bgfx slices 1 7323.02/7580.67 132.02/128.19 64.02/62.08 0.31/0.29 0.00/0.00 0.00/0.00 0.00/0.00 0.00/0.00 26.14/26.18 337.99/277.81
+asteroids vrx-sdl slices 1 556.07/531.84 1796.38/1871.93 1332.62/1348.76 54.82/59.72 76.86/83.27 106.79/116.35 92.57/110.16 0.85/1.03 180.80/181.34 1030.62/1074.83
+asteroids vrx-sdl fresh 1 489.25/517.15 2041.52/1932.54 1341.35/1333.56 80.89/75.25 218.55/205.50 114.75/108.56 110.35/93.64 1.00/0.91 182.05/180.70 1372.06/1557.86
+asteroids vrx-sdl plan 1 484.17/481.25 2062.45/2070.04 1417.31/1439.06 81.12/81.93 227.63/226.24 135.59/135.09 117.07/117.24 1.02/0.99 180.45/180.86 1062.57/1344.69
+asteroids vrx-vulkan slices 1 544.10/567.54 1833.35/1758.67 1353.71/1333.50 57.28/55.95 83.39/76.98 121.35/108.17 72.78/64.52 0.45/0.56 180.00/178.75 1111.47/1230.20
+asteroids vrx-vulkan fresh 1 523.28/516.18 1909.34/1933.77 1330.84/1336.18 78.19/78.79 203.87/208.15 109.27/109.66 61.60/63.24 0.46/0.52 179.23/179.39 864.88/993.28
+asteroids vrx-vulkan plan 1 538.67/497.20 1857.11/2008.93 1329.82/1398.35 75.79/81.58 187.09/211.21 108.94/135.10 61.33/72.56 0.46/0.51 178.94/180.03 1161.36/1336.25
+asteroids bgfx slices 1 565.73/526.11 1768.61/1895.03 1205.19/1283.39 78.97/86.35 0.00/0.00 0.00/0.00 0.00/0.00 0.00/0.00 57.79/57.76 1154.97/1068.74
+asteroids bgfx ordered-slices 1 577.61/573.03 1731.80/1743.40 1209.89/1211.14 24.85/25.43 0.00/0.00 0.00/0.00 0.00/0.00 0.00/0.00 57.47/57.47 1156.88/869.50
+asteroids bgfx ordered-slices 2 549.30/567.70 1817.42/1760.32 1268.26/1218.48 28.86/25.28 0.00/0.00 0.00/0.00 0.00/0.00 0.00/0.00 57.79/57.54 876.33/816.49
+asteroids bgfx slices 2 533.43/551.47 1874.57/1811.23 1262.32/1208.83 86.20/80.49 0.00/0.00 0.00/0.00 0.00/0.00 0.00/0.00 57.79/57.79 1068.63/912.31
+asteroids vrx-vulkan plan 2 496.31/502.29 2012.49/1989.14 1417.83/1358.85 80.53/81.42 197.67/200.70 125.65/114.88 73.82/71.30 0.66/0.58 179.74/180.67 1044.39/1235.54
+asteroids vrx-vulkan fresh 2 532.85/496.72 1877.35/2011.50 1330.23/1393.79 75.04/80.37 203.18/214.34 108.83/120.70 59.92/69.92 0.54/0.53 179.49/185.54 1109.18/1314.17
+asteroids vrx-vulkan slices 2 549.87/579.32 1818.18/1724.72 1352.23/1331.25 56.81/53.15 80.10/75.11 110.90/106.61 68.75/61.22 0.66/0.53 179.14/179.20 1113.43/953.71
+asteroids vrx-sdl plan 2 494.61/528.98 2020.39/1886.02 1350.62/1328.00 79.69/75.39 193.86/187.45 110.70/108.34 106.35/101.91 0.88/0.79 180.67/180.80 1030.13/1349.99
+asteroids vrx-sdl fresh 2 505.58/524.05 1977.05/1908.14 1338.51/1330.83 76.14/75.48 207.69/203.37 110.06/108.72 105.06/91.21 0.88/0.87 180.67/180.86 1394.69/1394.60
+asteroids vrx-sdl slices 2 569.64/551.91 1754.49/1809.21 1326.66/1332.05 53.57/55.28 75.43/76.88 106.93/109.16 93.25/103.36 0.84/0.87 180.32/180.58 1011.04/1176.72
+repeated bgfx slices 2 7098.68/7646.36 137.45/127.50 65.09/64.51 0.29/0.29 0.00/0.00 0.00/0.00 0.00/0.00 0.00/0.00 26.18/26.18 332.89/302.50
+repeated vrx-vulkan plan 2 7385.22/7625.62 133.06/133.57 71.26/74.20 7.14/7.02 5.99/5.60 17.36/17.19 3.31/3.15 0.27/0.25 41.82/41.98 212.41/616.91
+repeated vrx-vulkan fresh 2 7478.41/7186.72 130.59/136.69 70.50/75.57 7.09/7.01 6.26/6.61 17.25/17.28 3.24/3.19 0.30/0.27 41.98/41.70 701.53/195.17
+repeated vrx-vulkan slices 2 7142.08/7524.02 136.91/129.80 72.84/71.69 7.12/7.05 6.08/5.59 17.98/17.22 3.38/3.23 0.31/0.32 41.92/41.98 191.16/186.46
+repeated vrx-sdl plan 2 7590.94/7560.22 128.39/129.61 69.79/70.05 7.11/7.07 5.89/5.89 17.27/17.28 3.55/3.67 0.47/0.47 42.18/41.95 190.85/607.60
+repeated vrx-sdl fresh 2 7581.16/6801.15 128.90/144.67 69.62/73.77 7.10/7.11 6.72/6.46 17.26/17.26 3.63/3.66 0.44/0.48 41.98/41.76 192.50/217.45
+repeated vrx-sdl slices 2 7591.81/7581.65 129.11/132.20 71.21/71.53 7.02/7.10 5.35/5.70 17.30/17.34 3.68/3.63 0.48/0.47 41.98/41.82 177.83/586.37
+
+Completed commands and comparisons with exit status 0
+affected-types 0
+after-equivalence 0
+after-portable 0
+after-smoke 0
+after-vulkan-commands 0
+archive 0
+audit-after 0
+audit-before 0
+baseline-bake 0
+before-equivalence 0
+before-portable 0
+before-smoke 0
+before-vulkan-commands 0
+bgfx-libs 0
+bgfx-project 0
+check-driver 0
+check-faults 0
+check-graph 0
+check-plans 0
+check-portable 0
+check-reuse-direct 0
+check-work 0
+clang-19-isolate 0
+clang-19-run 0
+costs 0
+deps-fetch 0
+diagrams 0
+doxygen 0
+driver-size 0
+examples 0
+external-after 0
+external-before 0
+extra 0
+flecs-device 0
+flecs 0
+frames 0
+gcc-isolate 0
+gcc-run 0
+gpu 0
+grouping 0
+hooks 0
+links 0
+loss 0
+matched 0
+measure 0
+models 0
+observations 0
+original 0
+paired 0
+placement 0
+profile 0
+radeon-default 0
+rebuild 0
+replay 0
+retain-paired 0
+retain 0
+retained-replay 0
+san-build 0
+shaderc 0
+standard 0
+static 0
+stats 0
+temporal-audit 0
+types-install 0
+
+Documentation verification
+143 links, 55 anchors in 10 changed files, commands parse
+15 rendered diagrams match final source
+Data compression and whitespace checked

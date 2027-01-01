@@ -4,12 +4,53 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 23 Work graph compilation consolidation
+
+Verified 2027-01-01 on `work-model`. Original control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
+Implementation through `fb37504313eadb4b9e0a217daab655cb114e6e00`.
+[Authoritative design](docs/work-graph-compilation.md) ·
+[State](#231-move-graph-state-into-work) ·
+[Portable driver](#232-make-portable-work-use-the-complete-driver) ·
+[Renderer adoption](#233-replace-the-renderer-graph-compiler) ·
+[Closure](#234-close-the-migration)
+
+Required sole Work ownership of graph state, projection, ordering,
+rollback and retry. Both independent drivers were removed. The shared
+[Milestone 22 scheduler](#move-production-batch-scheduling-into-work)
+remains in production. Public plans and effects, exact renderer
+diagnostics and command streams matched. The independent C11 compiler,
+reference and GPU-free reasoning remain available. No public API change.
+
+## 23.4 Close the migration
+
+Verified 2027-01-01 above `fb37504`. Documentation and evidence only.
+[Parent](#23-work-graph-compilation-consolidation) ·
+[Exit criteria and stopping rule](docs/work-graph-compilation.md#4-close-the-migration) ·
+[Caller audit and cumulative comparison](docs/benchmarks/graph-closure.md) ·
+[Checks](docs/data/vrx-23/closure/checks.txt)
+
+Traced portable compilation, inspection, frame compilation and every
+plan choice to one [typed driver](vendor/vrx/src/work/graph_compile.h).
+Checked deleted owners, specialized rules, tests, timers and build inputs.
+Only historical controls retain old layouts and hook names. Preserved
+the independent oracles, original cases and late-failure coverage.
+Reconciled the architecture, diagrams and both contracts.
+
+GCC and Clang isolation, archive, models, sanitizers, Bake, examples,
+affected static checks, full GPU suite and both placement checks passed.
+Matched 19,441 calls, 994 projections and six headless reports. Cumulative
+renderer text grew 1,920 B. Work needed up to 320 B more temporary storage
+on small inputs. Successful plans retained 8 B less. The sparse bridge
+live stage rose 16.57%. [Paired frames](docs/benchmarks/graph-closure.md#paired-completed-frames)
+cover two orders on RTX. No speed threshold. The
+[per-frame study](TODO.md#per-frame-graph-compilation) remains separate.
+
 ## 23.3 Replace the renderer graph compiler
 
-Verified 2027-01-01 on `work-model` in the working tree above `b586c30`.
+Verified 2027-01-01 on `work-model` at `fb37504`, based on `b586c30`.
 Immediate control `6f877ae5f44adfc50000f4ff2bcf77b41ea602e8`. Original
 Milestone 23 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
-[Parent](TODO.md#work-graph-compilation-consolidation) ·
+[Parent](#23-work-graph-compilation-consolidation) ·
 [Step 3 criteria](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler) ·
 [Caller audit and costs](docs/benchmarks/renderer-graph.md) ·
 [Checks](docs/data/vrx-23/renderer/checks.txt)
@@ -26,14 +67,14 @@ command reports. GCC and Clang C11, archive, Bake, non-device suite,
 models and sanitizers passed. Renderer core text grew 512 B. Successful
 plans saved one allocation and 8 B retained, with unchanged peak scratch.
 Compact preparation for 64 separate writers rose 2.76%. No device or
-frame performance comparison. Parent closure remains open.
+frame performance comparison. Parent closure remained open at this step.
 
 ## 23.2 Make portable Work use the complete driver
 
 Verified 2027-01-01 on `work-model` at `6f877ae`, against Step 1 at
 `5c82eaf457b49b527e311de99a0d972edfd8fc6d`. Original Milestone 23
 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
-[Parent](TODO.md#work-graph-compilation-consolidation) ·
+[Parent](#23-work-graph-compilation-consolidation) ·
 [Step 2 criteria](docs/work-graph-compilation.md#2-make-portable-work-use-the-complete-driver) ·
 [Ownership and costs](docs/benchmarks/graph-driver.md) ·
 [Checks](docs/data/vrx-23/driver/checks.txt)
@@ -50,13 +91,13 @@ passed. Matched 19,441 public calls, 990 projections and all six headless
 command reports. Consumer text grew 384 / 208 B. Late staging saved one
 allocation on 1,645 unsafe calls. Largest scratch stayed 880,000 B.
 Small timings varied by run order. No device or FPS measurement.
-Renderer adoption and parent closure remain open.
+Renderer adoption and parent closure remained open at this step.
 
 ## 23.1 Move graph state into Work
 
 Verified 2027-01-01 on `work-model` at `5c82eaf`, based on the unchanged
 Milestone 23 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
-[Parent](TODO.md#work-graph-compilation-consolidation) ·
+[Parent](#23-work-graph-compilation-consolidation) ·
 [Step 1 criteria](docs/work-graph-compilation.md#1-move-graph-state-into-work) ·
 [Ownership and costs](docs/benchmarks/graph-state.md) ·
 [Checks](docs/data/vrx-23/state/checks.txt)
@@ -76,7 +117,7 @@ and all six headless command reports. Separating steps adds one request.
 A 16-arc initial block costs up to 320 B more temporary storage on the
 matched portable inputs. Renderer heap stayed fixed. Live sorting and
 publication on the bridge case rose 3.7 µs. No device or FPS measurement.
-Both drivers still choose when to sort and project. The parent stays open.
+At this step both drivers still chose when to sort and project.
 
 ## 22 Compiler architecture consolidation
 

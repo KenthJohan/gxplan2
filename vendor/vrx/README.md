@@ -509,8 +509,11 @@ Keep parallel arcs in insertion order for diagnostics and root rollback.
 Each choice starts with the full graph's order and its own roots.
 Only producer edges propagate liveness. Only explicit order, including
 pass sequencing, bridges omitted work. Derive storage edges on that live
-projection. The general compiler's search for a safe direction is outside
-VRX admission. A dead read of P ordered before Q cannot order P before Q
+projection. The renderer [resolves conflicts](src/graph/dependencies.c)
+until every direction is proven or a pass makes no progress. Reader
+protections can supply new paths for a pending pair. This scan only adds
+constraints. It never schedules a trial or chooses between unproven
+directions. A dead read of P ordered before Q cannot order P before Q
 unless the path from P to the reader also carries order.
 The [matched projections and costs](../../docs/benchmarks/specialization.md#graph-projections)
 explain why the compiler retains range analysis and typed packet storage.
@@ -538,9 +541,12 @@ Order-only edges carry zero masks. Native synchronization remains on the
 shared execution path for both recording modes.
 
 Work stages inspection and compact steps together for each plan choice.
-Failure discards the partial choice and all earlier staged choices.
+The [renderer stage](src/graph/graph.c) releases the current inspection
+graph if compact allocation fails. Work discards all earlier pairs.
 The [plan compiler](src/compiler/execution.c) takes ownership only after
 all choices succeed, then derives synchronization and physical passes.
+If that processing fails, the plan releases every pair. A prior published
+revision remains usable throughout.
 Frames borrow retained steps. A fresh frame builds only compact steps,
 skipping public pairs and region lifetimes.
 

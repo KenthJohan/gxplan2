@@ -44,7 +44,7 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 **Implemented graph compilation.** Portable Work and rendering use the
 same private C11 driver. [One graph compiler in Work](work-graph-compilation.md)
-defines its ownership and invariants for [Milestone 23](../TODO.md#work-graph-compilation-consolidation).
+defines its ownership and invariants for [Milestone 23](../TODO-DONE.md#23-work-graph-compilation-consolidation).
 
 **Work module.** The [portable compiler](../vendor/vrx/src/work/graph.c)
 submits one root set to the [Work graph driver](../vendor/vrx/src/work/graph_compile.h).
@@ -79,6 +79,9 @@ each submit one choice. Plan setup submits all choices in one call.
 Work stages each accepted order before restoring scratch. The plan takes
 ownership of every result together, then builds physical passes and
 synchronization scopes. A frame using that plan bypasses graph compilation.
+The [driver state transitions](work-graph-compilation.md#state-and-control-flow)
+distinguish retrying one storage conflict from starting another choice.
+Neither declaration callbacks nor result construction can restart a sort.
 
 Both callers use the same in-place sort and union of dependency reasons
 on their own pair type. The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
@@ -455,25 +458,29 @@ flowchart TD
     Views[Geometry, portable material views and attachments] --> Uses
     Prefix[Capacity, count and overflow contract] --> Uses
     Uses --> Result[Logical groups, edges and roots]
-    Result --> Gaps[Project preserved buffer ranges onto previous versions]
+    Result --> SequenceFacts[Supply explicit and phase edges]
+    SequenceFacts --> Gaps[Project preserved buffer ranges onto previous versions]
     Gaps --> Coverage[Check disjoint producers and exact read coverage]
-    Coverage --> Data[Supply explicit and phase edges before producer edges]
+    Coverage --> Data[Supply producer edges and resolve root writers]
     Data --> Validate
     subgraph Driver[Work graph compiler]
         Validate[Order the entire graph or report a cycle] -->|Per root choice| Roots[Start with structural edges and full order]
         Roots --> Live[Follow producer edges backwards from outputs and effects]
         Live --> Sequence[Preserve order across culled groups]
         Schedule[Schedule the smallest ready work ID or report a cycle]
+        Schedule --> Stage[Stage one result per choice]
+        Stage -->|Every choice succeeded| Publish[Transfer all results]
+        Stage -->|Failure| Discard[Discard staged choices]
     end
     Sequence --> Storage[Prove renderer storage hazards or reject]
     Storage --> Schedule
-    Schedule -->|Inspection and plans| Pairs[Live groups and sorted pairs with combined reasons]
+    Stage -.->|Inspection and plans| Pairs[Live groups and sorted pairs with combined reasons]
     Pairs --> UsesBySource[Split source regions by first and last live step]
-    Schedule -->|Compilation| Steps[Live group indices and copy merge boundaries]
-    Steps -->|Frame-local| Execute[Lower live renders, copies and dispatches in order]
-    Steps -->|Plan| Retain[Retain schedule, physical passes and synchronization scopes]
+    Stage -.->|Frames and plans| Steps[Live group indices and copy merge boundaries]
+    Publish -->|Inspection| Inspect[Return public graph and region lifetimes]
+    Publish -->|Frame-local| Execute[Lower compact steps in order]
+    Publish -->|Plan| Retain[Use paired views for physical passes and synchronization scopes]
     Retain --> Bounds[Round transient slot lifetimes to physical boundaries]
-    UsesBySource -->|Plan| Retain
 ```
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
@@ -486,7 +493,7 @@ flowchart TD
 | [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Instantiate the Work driver, label errors and stage inspection and compact results from its accepted order |
 | [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
 | [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
-| [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Publish compact group indices and copy boundaries independently of inspection data |
+| [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Define inspection, compact and paired plan results for a root choice |
 | [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, binding indices, pass decisions, slot lifetimes and stage masks for each choice |
 | [resources/transient.c](../vendor/vrx/src/resources/transient.c) | Assign compatible whole allocations, keep frame slots independent and retire aliases |
 | [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
@@ -550,7 +557,7 @@ flowchart TD
     Spans -->|Plan groups| Bounds[Check slot sharing, active lengths and all declared read bounds]
     Bounds --> Check
     Expand --> Check[Validate sequences and pin device operations before culling]
-    Check -->|Frame-local| Build[Build graph and group adjacent compatible renders]
+    Check -->|Frame-local| Build[Request compact steps from Work and group compatible renders]
     Check -->|Plan| Select[Use retained steps and physical pass spans]
     Build --> Schedule[Lower live groups using current draw counts]
     Select --> Schedule
