@@ -59,12 +59,14 @@ binding before comparing the bindings.
 
 ### Sharing an algorithm across layouts
 
-**Implemented precedent.** [Work](../vendor/vrx/src/work/graph.c) and
-[rendering](../vendor/vrx/src/graph/graph.c) each define local types and
-`work_graph_key` as a `static inline` function before including the same private
-[traversal](../vendor/vrx/src/work/graph.h). Work uses a sorted rank and
-the renderer reads a work ID through a declaration index. The heap,
-graph walks and [dependency pair reduction](../vendor/vrx/WORK.md#rendering-specialization)
+**Implemented precedent.** [Portable Work](../vendor/vrx/src/work/internal.h) and
+[rendering](../vendor/vrx/src/graph/internal.h) choose the dense index type
+before including [graph state](../vendor/vrx/src/work/graph_state.h).
+Each defines a pair type and a `static inline` function named `work_graph_key`
+before including the [traversal](../vendor/vrx/src/work/graph.h).
+Work uses a sorted rank and the renderer reads a work ID through a declaration
+index. Adjacency, rollback, the heap, graph walks and
+[dependency pair reduction](../vendor/vrx/WORK.md#rendering-specialization)
 have one source. Each translation unit compiles its own
 typed version. [PostgreSQL's sort template](https://raw.githubusercontent.com/postgres/postgres/master/src/include/lib/sort_template.h)
 also parameterizes function names and types when multiple versions are needed.
@@ -109,9 +111,9 @@ fixed input orders and warm CPU stages.
 
 The [Linux linked list](https://docs.kernel.org/core-api/list.html) is
 intrusive because each item embeds a `struct list_head`. Embedded links
-can also be indices. Both [Work](../vendor/vrx/src/work/internal.h) and
-[rendering](../vendor/vrx/src/graph/internal.h) use one-based adjacency
-indices in private graph records. Compile-time specialization can work
+can also be indices. [Work graph records](../vendor/vrx/src/work/graph_state.h)
+embed one-based links. Both callers keep their operation payloads in
+separate arrays. Compile-time specialization can work
 with either embedded or external state.
 
 In [16.3](benchmarks/work-scheduling.md#grouping-comparison) the scan needed

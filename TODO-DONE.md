@@ -4,6 +4,32 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 23.1 Move graph state into Work
+
+Verified 2027-01-01 on `work-model`, working tree based on the unchanged
+Milestone 23 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
+[Parent](TODO.md#work-graph-compilation-consolidation) ·
+[Step 1 criteria](docs/work-graph-compilation.md#1-move-graph-state-into-work) ·
+[Ownership and costs](docs/benchmarks/graph-state.md) ·
+[Checks](docs/data/vrx-23/state/checks.txt)
+
+Required one graph state and common operations across both index widths,
+including growth and failure, parallel edges, exact cycle witnesses,
+rollback and safe queue reuse. Work now owns adjacency, checked insertion,
+pending counts, live reachability and prefix restoration. Removed both
+edge managers, the mixed portable step and node, renderer node and arc
+types, `work_schedule`, renderer reachability and the manual rewind.
+Portable classes and renderer lifetime positions use the queue after
+the last sort of their phase.
+
+Direct and isolated GCC and Clang C11, archive, Bake, allocation faults,
+reuse and sanitizers passed. Matched 19,441 public calls, 990 projections
+and all six headless command reports. Separating steps adds one request.
+A 16-arc initial block costs up to 320 B more temporary storage on the
+matched portable inputs. Renderer heap stayed fixed. Live sorting and
+publication on the bridge case rose 3.7 µs. No device or FPS measurement.
+Both drivers still choose when to sort and project. The parent stays open.
+
 ## 22 Compiler architecture consolidation
 
 Verified 2027-01-01 on `work-model` against [Milestone 21](#21-choose-algorithms-from-work-properties)

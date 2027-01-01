@@ -56,16 +56,26 @@ pairs separately. The [plan executor](../vendor/vrx/tests/work/replay.c) tests
 the chosen order, sources, observations and cuts against the independent
 reference.
 
-**Rendering specialization.** Both graph builders compile the same
-[traversal](../vendor/vrx/src/work/graph.h) against their own node,
-arc and index types. Each prepares the incoming counts for a full or live
-sort. The shared heap compares stable IDs, using sorted rank in Work and
-the group's ID in the renderer. A failed sort follows unresolved predecessors in
-the owner's adjacency order. On success, reverse producer traversal keeps
-the inputs of live consumers. A separate walk preserves explicit order to
-the nearest surviving predecessors across omitted groups.
+**Shared graph state.** Both callers instantiate the same private
+[C11 state](../vendor/vrx/src/work/graph_state.h) and
+[traversal](../vendor/vrx/src/work/graph.h). Work stores topology
+separately from portable steps and renderer groups. Nodes, order and
+queue use `size_t` ranks or 32-bit declaration indices. One-based links
+and pending counts always use `size_t`. Appending a constraint preserves
+both previous heads. Undoing a suffix restores them in reverse order.
+Each sort counts incoming arcs between participating nodes, including
+parallel arcs. The ready heap compares sorted ranks or renderer work IDs.
 
-Both owners use the same in-place sort and union of dependency reasons
+**Current drivers.** [Portable projection](../vendor/vrx/src/work/graph.c)
+validates combined semantic pairs. [Storage search](../vendor/vrx/src/work/storage.c)
+chooses trial prefixes and requests new live orders. [Rendering](../vendor/vrx/src/graph/graph.c)
+chooses when to save and restore the full order for multiple root sets.
+Work propagates liveness through producers, bridges explicit paths to
+the nearest survivors and tests live reachability for hazards. A storage
+retry preserves the projection. Restoring structure clears the live set.
+The [state checks](benchmarks/graph-state.md) cover both operations.
+
+Both callers use the same in-place sort and union of dependency reasons
 on their own pair type. The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
 even for equal live orders. The renderer keeps parallel arcs until publication.
 Changing their order can change the [reported cycle](benchmarks/specialization.md#graph-projections).
@@ -77,7 +87,7 @@ work program on the production path.
 flowchart TD
     subgraph Library[libvrx.a]
         subgraph Portable[Work · C11]
-            Work[Work compiler] --> Walk[Graph traversal and pair reduction]
+            Work[Work compiler] --> Walk[Graph state, traversal and pair reduction]
             Work -->|Score legal pairs| Exchange[Choose one adjacent exchange]
             Work -->|Operation gaps and breaks| Prefix[Schedule fixed-order batches]
         end
@@ -141,8 +151,9 @@ borrows typed entries and returns an improvement in scratch. The
 scores. Both candidates read the original order. Work installs the
 winner and restores source lifetimes before emitting batch slices.
 
-The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
-directly on its graph. It retains storage admission and command formats.
+The renderer supplies group IDs, [storage admission](../vendor/vrx/README.md#dependencies-and-liveness)
+and command formats. Lifetime analysis borrows the queue for inverse
+positions after the live sort and before the next projection.
 Both compilers instantiate [one fixed-order scheduler](../vendor/vrx/src/work/prefix.h).
 Work owns the cursor, joins, partial runs, capacity and batch ends.
 The [portable reader](../vendor/vrx/src/work/batch.c) translates snapshot
@@ -186,6 +197,8 @@ flowchart TD
     Comparison --> Private
     subgraph Library[VRX archive]
         Private -->|Graph analysis| Walk[src/work/graph.h]
+        Private --> State[src/work/graph_state.h]
+        Work --> State
         Private -->|Order intervals| Binding[src/compiler/class.h]
         Private -->|Emit batches| Batcher[src/compiler/batch.c]
         Batcher --> Native[src/compiler/batch.h]
@@ -243,7 +256,7 @@ include/vrx/            public contracts and backend-specific headers
 tests/                  rendering fixtures and integration checks
   work/                 C11 reference, policy comparisons, replay and contiguity tests
 src/
-  work/                 portable compiler, graph traversal, exchange and prefix rules
+  work/                 portable compiler, graph state and traversal, exchange and prefix rules
   core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
@@ -349,7 +362,7 @@ flowchart LR
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
-    Graph --> Walk[Traversal and pair reduction in src/work/graph.h]
+    Graph --> Walk[Graph state, traversal and pair reduction in src/work]
     Work[Work compiler] --> Walk
     Work --> WorkAPI[vrx/vrx_work.h]
     Graph --> Resources
@@ -434,7 +447,8 @@ flowchart TD
     Gaps --> Coverage[Check disjoint producers and exact read coverage]
     Coverage --> Data[Add producer edges and required order]
     Data --> Validate[Check the entire logical graph for cycles]
-    Validate -->|Per root choice| Live[Follow producer edges backwards from outputs and effects]
+    Validate -->|Per root choice| Roots[Start with structural edges and full order]
+    Roots --> Live[Follow producer edges backwards from outputs and effects]
     Live --> Sequence[Preserve order across culled groups]
     Sequence --> Storage[Constrain live writers and readers of shared storage]
     Storage --> Schedule[Schedule the smallest ready work ID or report a cycle]
@@ -452,7 +466,8 @@ flowchart TD
 | [recording/elements.c](../vendor/vrx/src/recording/elements.c) | Publish immutable descriptions, generation-checked occupants and changed destination runs |
 | [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
 | [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Trace inherited byte ranges, prove coverage per version, identify roots and order overlapping uses of a backing allocation |
-| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Validate cycles, retain required producers, preserve group order and compute one deterministic live schedule |
+| [work/graph_state.h](../vendor/vrx/src/work/graph_state.h) and [work/graph.h](../vendor/vrx/src/work/graph.h) | Maintain topology and checkpoints, count pending edges, order, diagnose cycles, project live paths and test reachability |
+| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Supply phase edges, drive validation and root choices, label errors and publish inspection and execution results |
 | [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
 | [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
 | [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Publish compact group indices and copy boundaries independently of inspection data |
@@ -1030,7 +1045,7 @@ were projected through that child.
 
 ## Dependency and header rules
 
-- Keep `src/work/` independent of rendering. Its only public include is `vrx/vrx_work.h`. Only graph analysis includes its private traversal header in production rendering.
+- Keep `src/work/` independent of rendering. Its only public include is `vrx/vrx_work.h`. Only graph analysis includes its private graph headers in production rendering.
 - Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
 - Recording produces packets without calling the scheduler or backend. Graph analysis accepts expanded declarations without depending on compiler internals. The compiler consumes the live order alongside sealed packets.
 - Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL and Vulkan types out of portable modules.

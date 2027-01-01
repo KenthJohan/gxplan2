@@ -6,21 +6,20 @@
 #include <stdlib.h>
 #include "order.h"
 
-typedef struct {
-	work_step step;
-	size_t    incoming, outgoing;
-	union {
-		size_t pending; /* Graph ordering and cycle diagnosis. */
-		size_t region;  /* After storage, only for the private movement proof. */
-	};
-	bool live, seen;
-} work_node;
+typedef size_t work_index;
+#include "graph_state.h"
 
-typedef struct {
-	size_t   before, after;
-	unsigned reasons;
-	size_t   incoming, outgoing;
-} work_arc;
+/* Stable name rank is the index in the sorted operation table. */
+typedef work_arc         work_edge;
+typedef const work_step *work_keys;
+
+static inline work_index work_graph_key(work_keys keys, work_index i)
+{
+	(void)keys;
+	return i;
+}
+
+#include "graph.h"
 
 typedef struct {
 	const work_version *version;
@@ -29,17 +28,11 @@ typedef struct {
 } work_definition;
 
 typedef struct {
-	work_plan       plan;
-	work_diagnostic error;
-	work_node      *nodes; /* Sorted by operation name. One-based adjacency links. */
-	size_t          count, live_count;
-	work_arc       *arcs;
-	size_t          arc_count, arc_capacity;
-	size_t         *order;
-	union {
-		size_t *queue;   /* Ready heap until the last storage retry. */
-		size_t *classes; /* Executor classes by rank through emission. */
-	};
+	work_plan        plan;
+	work_diagnostic  error;
+	work_graph       graph;
+	work_step       *steps;   /* Sorted by operation name. */
+	size_t          *classes; /* Borrows the queue after the final storage retry. */
 	size_t           initial_batches;
 	work_definition *definitions;
 	size_t           definition_count, definition_capacity;
@@ -63,15 +56,12 @@ static inline bool work_same_location(work_location a, work_location b)
 
 static inline work_id name(const work_build *g, size_t i)
 {
-	return g->nodes[i].step.operation->id;
+	return g->steps[i].operation->id;
 }
 
-void  *work_grow(void *array, size_t *capacity, size_t width);
 size_t work_lookup(const work_build *g, const work_version *version, size_t cell);
 size_t work_find(const work_build *g, work_id id);
-bool   work_link(work_build *g, size_t from, size_t to, unsigned reasons);
 bool   work_project(work_build *g);
-bool   work_schedule(work_build *g, bool live_only);
 bool   work_store(work_build *g, work_binding binding);
 void   work_lifetimes(work_build *g, size_t right);
 bool   work_safe_order(work_build *g, size_t right);

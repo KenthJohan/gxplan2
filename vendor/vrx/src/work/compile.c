@@ -1,20 +1,9 @@
 #include "internal.h"
 
-void *work_grow(void *array, size_t *capacity, size_t width)
+static int compare_steps(const void *x, const void *y)
 {
-	if (*capacity > SIZE_MAX / width / 2)
-		return NULL;
-	size_t next   = *capacity ? *capacity * 2 : 8;
-	void  *result = realloc(array, next * width);
-	if (result)
-		*capacity = next;
-	return result;
-}
-
-static int compare_nodes(const void *x, const void *y)
-{
-	const work_node *a = x, *b = y;
-	work_id          i = a->step.operation->id, j = b->step.operation->id;
+	const work_step *a = x, *b = y;
+	work_id          i = a->operation->id, j = b->operation->id;
 	return (i > j) - (i < j);
 }
 
@@ -23,26 +12,26 @@ static bool index_operations(work_build *g, const work_program *p)
 	size_t n = p->operation_count;
 	if (n > (SIZE_MAX - 1) / 2)
 		return exhausted(g);
-	g->nodes = calloc(n, sizeof(*g->nodes));
-	g->queue = calloc(n, sizeof(*g->queue));
-	g->order = calloc(n, sizeof(*g->order));
-	if (n && (!g->nodes || !g->queue || !g->order))
+	g->steps = calloc(n, sizeof(*g->steps));
+	if ((n && !g->steps) || !work_graph_init(&g->graph, n, false))
 		return exhausted(g);
 	for (size_t i = 0; i < n; ++i)
-		g->nodes[i] = (work_node){.step.operation = p->operations + i, .live = p->operations[i].event_count != 0};
-	g->count = n;
+		g->steps[i].operation = p->operations + i;
 	if (n)
-		qsort(g->nodes, n, sizeof(*g->nodes), compare_nodes);
-	for (size_t i = 0; i < n; ++i)
+		qsort(g->steps, n, sizeof(*g->steps), compare_steps);
+	for (size_t i = 0; i < n; ++i) {
+		if (g->steps[i].operation->event_count)
+			work_graph_seed(&g->graph, i);
 		if (!name(g, i) || (i && name(g, i) == name(g, i - 1)))
 			return fail(g, WORK_INVALID, "operation name", name(g, i), 0);
+	}
 	for (size_t i = 0; i < p->order_count; ++i) {
 		work_pair pair = p->order[i];
 		size_t    a = work_find(g, pair.before), b = work_find(g, pair.after);
 		if (a == SIZE_MAX || b == SIZE_MAX)
 			return fail(g, WORK_INVALID, "order endpoint", pair.before, pair.after);
-		if (!work_link(g, a, b, WORK_ORDER))
-			return false;
+		if (!work_graph_link(&g->graph, a, b, WORK_ORDER))
+			return exhausted(g);
 	}
 	return true;
 }
@@ -96,7 +85,7 @@ size_t work_lookup(const work_build *g, const work_version *v, size_t cell)
 static bool define(work_build *g, const work_version *v, size_t cell, size_t writer, bool guaranteed)
 {
 	if (g->definition_count == g->definition_capacity) {
-		work_definition *next = work_grow(g->definitions, &g->definition_capacity, sizeof(*next));
+		work_definition *next = work_grow(g->definitions, &g->definition_capacity, sizeof(*next), 8);
 		if (!next)
 			return exhausted(g);
 		g->definitions = next;
@@ -107,8 +96,8 @@ static bool define(work_build *g, const work_version *v, size_t cell, size_t wri
 
 static bool writes(work_build *g, const work_program *p, bool *written)
 {
-	for (size_t i = 0; i < g->count; ++i) {
-		work_step            *step = &g->nodes[i].step;
+	for (size_t i = 0; i < g->graph.count; ++i) {
+		work_step            *step = &g->steps[i];
 		const work_operation *op   = step->operation;
 		if ((op->write_count && !op->writes) || !op->record_count || !op->records ||
 		    (op->event_count && !op->events))
@@ -171,17 +160,17 @@ static bool resolve(work_build *g, const work_program *p, work_read read, size_t
 		if (writer == SIZE_MAX)
 			continue;
 		if (reader == SIZE_MAX)
-			g->nodes[writer].live = true;
-		else if (!work_link(g, writer, reader, WORK_DATA))
-			return false;
+			work_graph_seed(&g->graph, writer);
+		else if (!work_graph_link(&g->graph, writer, reader, WORK_DATA))
+			return exhausted(g);
 	}
 	return true;
 }
 
 static bool inputs(work_build *g, const work_program *p)
 {
-	for (size_t i = 0; i < g->count; ++i) {
-		work_step            *step = &g->nodes[i].step;
+	for (size_t i = 0; i < g->graph.count; ++i) {
+		work_step            *step = &g->steps[i];
 		const work_operation *op   = step->operation;
 		for (size_t j = 0; j < op->record_count; ++j) {
 			const work_record *r = op->records + j;
@@ -246,16 +235,16 @@ bool work_prepare(work_build *g, const work_program *p, work_binding binding, wo
 
 	if (!profile.binding_supported)
 		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
-	if (g->live_count && !profile.classify)
+	if (g->graph.live_count && !profile.classify)
 		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
-	g->classes = g->queue;
+	g->classes = g->graph.queue;
 	return work_partition(g, profile, INITIAL, 0, &g->initial_batches);
 }
 
 static bool publish(work_build *g, work_profile profile, work_choice choice)
 {
 	if (choice.right) {
-		size_t *pair = g->order + choice.right - 1;
+		size_t *pair = g->graph.order + choice.right - 1;
 		size_t  left = pair[0];
 		pair[0]      = pair[1];
 		pair[1]      = left;
@@ -270,11 +259,11 @@ static bool publish(work_build *g, work_profile profile, work_choice choice)
 		return false;
 
 	/* Transfer live operands only after every check has passed. */
-	plan->steps = calloc(g->live_count, sizeof(*plan->steps));
-	if (g->live_count && !plan->steps)
+	plan->steps = calloc(g->graph.live_count, sizeof(*plan->steps));
+	if (g->graph.live_count && !plan->steps)
 		return exhausted(g);
-	for (size_t i = 0; i < g->live_count; ++i) {
-		work_step *step                 = &g->nodes[g->order[i]].step;
+	for (size_t i = 0; i < g->graph.live_count; ++i) {
+		work_step *step                 = &g->steps[g->graph.order[i]];
 		plan->steps[plan->step_count++] = *step;
 		*step                           = (work_step){0};
 	}
@@ -305,12 +294,10 @@ work_diagnostic work_finish(work_build *g, work_profile profile, const work_choi
 {
 	if (!choice || !publish(g, profile, *choice))
 		work_free(&g->plan);
-	for (size_t i = 0; i < g->count; ++i)
-		free_step(g->nodes[i].step);
-	free(g->nodes);
-	free(g->arcs);
-	free(g->order);
-	free(g->queue);
+	for (size_t i = 0; i < g->graph.count; ++i)
+		free_step(g->steps[i]);
+	free(g->steps);
+	work_graph_release(&g->graph);
 	free(g->definitions);
 	*plan = g->plan;
 	return g->error;

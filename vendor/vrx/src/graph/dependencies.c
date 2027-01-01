@@ -177,8 +177,8 @@ static bool cover(vrx_analysis_t *g, const vrx_result_t *v, const vrx_use_t *use
 		area_t supplied = area(overlap);
 		missing.main -= supplied.main;
 		missing.stencil -= supplied.stencil;
-		if (reader && !vrx_graph_link(g, w->node, reader->node, VRX_DEP_RAW))
-			return false;
+		if (reader && !work_graph_link(&g->graph, w->node, reader->node, VRX_DEP_RAW))
+			return vrx_graph_exhausted();
 	}
 	if (old) {
 		uint32_t end = range.buffer.byte_offset + range.buffer.byte_size;
@@ -246,10 +246,10 @@ static bool protect(vrx_analysis_t *g, const vrx_result_t *old, const vrx_use_t 
 	 * still need the general overlap test. */
 	bool excludes = old->only_child == writer->access->version && writer->access->intent == VRX_WRITE;
 	for (const vrx_use_t *r = excludes ? old->direct : old->readers; r; r = r->next) {
-		if (g->nodes[r->node].live && r->node != writer->node &&
+		if (g->graph.nodes[r->node].live && r->node != writer->node &&
 		    vrx_region_intersection(r->access->range, overlap).kind &&
-		    !vrx_graph_link(g, r->node, writer->node, VRX_DEP_WAR))
-			return false;
+		    !work_graph_link(&g->graph, r->node, writer->node, VRX_DEP_WAR))
+			return vrx_graph_exhausted();
 	}
 	return true;
 }
@@ -293,7 +293,7 @@ static bool shared(vrx_analysis_t *g, conflicts_t *c, const vrx_result_t *a, con
 		b                        = swap;
 	}
 	for (const vrx_use_t *x = a->writers; x; x = x->next) {
-		if (!g->nodes[x->node].live)
+		if (!g->graph.nodes[x->node].live)
 			continue;
 		if (b->version->origin != VRX_PRODUCED) {
 			vrx_region_t overlap = vrx_region_intersection(x->access->range, b->version->extent);
@@ -306,7 +306,7 @@ static bool shared(vrx_analysis_t *g, conflicts_t *c, const vrx_result_t *a, con
 			continue;
 		}
 		for (const vrx_use_t *y = b->writers; y; y = y->next) {
-			if (!g->nodes[y->node].live)
+			if (!g->graph.nodes[y->node].live)
 				continue;
 			vrx_region_t overlap = vrx_region_intersection(x->access->range, y->access->range);
 			if (overlap.kind && !conflict(g, c, (output_t){a, x}, (output_t){b, y}, overlap))
@@ -340,15 +340,16 @@ static bool resolve(vrx_analysis_t *g, conflicts_t *c)
 			bool     last_a = terminal(g, p.a.result, p.overlap), last_b = terminal(g, p.b.result, p.overlap);
 			if ((ab && last_a) || (ba && last_b))
 				return vrx_logical_fail("overwrite of preserved root", owner(g, p.a.writer), p.a.result->version->id, owner(g, p.b.writer), p.b.result->version->id);
-			if (ba || last_a || (!ab && !last_b && vrx_graph_reaches(g, p.b.writer->node, p.a.writer->node))) {
+			if (ba || last_a || (!ab && !last_b && work_graph_reaches(&g->graph, p.b.writer->node, p.a.writer->node))) {
 				old  = p.b;
 				next = p.a;
-			} else if (!ab && !last_b && !vrx_graph_reaches(g, p.a.writer->node, p.b.writer->node)) {
+			} else if (!ab && !last_b && !work_graph_reaches(&g->graph, p.a.writer->node, p.b.writer->node)) {
 				c->pairs[pending++] = p;
 				continue;
 			}
-			if (!vrx_graph_link(g, old.writer->node, next.writer->node, VRX_DEP_WAW) ||
-			    !protect(g, old.result, next.writer, p.overlap))
+			if (!work_graph_link(&g->graph, old.writer->node, next.writer->node, VRX_DEP_WAW))
+				return vrx_graph_exhausted();
+			if (!protect(g, old.result, next.writer, p.overlap))
 				return false;
 		}
 		if (pending == c->count) {
@@ -439,13 +440,14 @@ bool vrx_graph_select(vrx_analysis_t *g)
 {
 	const vrx_logical_desc_t *d = g->logical->desc;
 	for (uint32_t i = 0; i < d->work_count; ++i)
-		g->nodes[i].live = g->logical->groups[i].observable;
+		if (g->logical->groups[i].observable)
+			work_graph_seed(&g->graph, i);
 	for (uint32_t i = 0; i < d->version_count; ++i) {
 		vrx_result_t *v = g->results + i;
 		if (v->roots)
 			for (vrx_use_t *w = v->writers; w; w = w->next)
 				if (terminal(g, v, w->access->range))
-					g->nodes[w->node].live = true;
+					work_graph_seed(&g->graph, w->node);
 	}
 	conflicts_t conflicts = {0};
 	if (!vrx_graph_cull(g))

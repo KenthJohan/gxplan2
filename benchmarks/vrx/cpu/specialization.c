@@ -147,6 +147,11 @@ static void regions(unsigned n, bool reverse)
 	}
 }
 
+static bool valid_batch_event(const work_operation *op)
+{
+	return op->event_count == 1 && op->events == op->function;
+}
+
 /* Already ordered inputs, all cuts permitted. Change class every RUN
  * packets. LIMIT forces both whole-packet and within-packet boundaries. */
 static void batches(unsigned count, bool reverse)
@@ -156,14 +161,11 @@ static void batches(unsigned count, bool reverse)
 		vrx_indexed_packet_t draw;
 	} packets[PACKETS];
 	static vrx_entry_t    entries[PACKETS];
-	static work_node      nodes[PACKETS];
 	static work_operation ops[PACKETS];
-	static size_t         order[PACKETS];
 	static unsigned       classes[PACKETS];
 	static work_record    records[PACKETS * 17];
 	for (unsigned i = 0; i < PACKETS; ++i) {
 		classes[i]        = i / RUN;
-		order[i]          = i;
 		packets[i].header = (vrx_packet_t){.tag = VRX_INDEXED, .material = classes[i], .sequence = i};
 		packets[i].draw   = (vrx_indexed_packet_t){.geometry = {.vertices = {{1}, 0, 60}, .indices = {{2}, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3},
 		  .instance_owner                                    = 1,
@@ -174,26 +176,31 @@ static void batches(unsigned count, bool reverse)
 		entries[i]        = (vrx_entry_t){.packet = &packets[i].header, .key = ((uint64_t)classes[i] << 32) | i};
 		for (unsigned j = 0; j < count; ++j)
 			records[i * count + j] = (work_record){.ordinal = j, .split_after = j + 1 < count};
-		ops[i]                  = (work_operation){.id = i + 1, .function = classes + i, .records = records + i * count, .record_count = count};
-		nodes[i].step.operation = ops + i;
+		ops[i] = (work_operation){.id = i + 1, .function = classes + i, .events = classes + i, .event_count = 1, .records = records + i * count, .record_count = count};
 	}
-	const work_profile      profile  = {.capacity = LIMIT, .binding_supported = true, .carry_snapshot = true, .classify = classify};
-	const vrx_upload_plan_t uploads  = {.limits.storage_bytes = UINT32_MAX};
-	const vrx_snapshot_t    snapshot = {.uploads = &uploads, .device.max_instances = LIMIT};
-	const vrx_inputs_t      inputs   = {.snapshot = &snapshot, .mode = VRX_COMPILE_OPTIMIZED};
-	vrx_entry_t             scratch  = {.interval = {PACKETS, count == 1}};
+	const work_profile       profile = {.capacity = LIMIT, .binding_supported = true, .carry_snapshot = true, .classify = classify};
+	const vrx_batch_limits_t limits  = {LIMIT, UINT32_MAX, true};
+	const work_program       program = {.operations = ops, .operation_count = PACKETS, .valid = valid_batch_event};
+	work_build               work    = {0};
+	/* Prepare the fixed order once. Each sample scores, allocates and
+	 * emits from that order, with no adjacent exchange. */
+	assert(work_prepare(&work, &program, (work_binding){0}, profile));
+	vrx_entry_t scratch = {.interval = {PACKETS, count == 1}};
 	for (int trial = FIRST_TRIAL; trial < SAMPLES; ++trial) {
-		work_build       work  = {.count = PACKETS, .live_count = PACKETS, .order = order, .nodes = nodes};
 		vrx_phase_plan_t phase = {.entries = entries, .scratch = &scratch, .count = PACKETS};
 		for (unsigned i = 0; i < 2; ++i) {
 			if (i == (unsigned)reverse) {
-				uint64_t t  = begin();
-				bool     ok = work_group(&work, profile);
+				uint64_t t = begin();
+				size_t   n;
+				assert(work_partition(&work, profile, INITIAL, 0, &n));
+				work.plan.batches = calloc(n, sizeof(*work.plan.batches));
+				assert(work.plan.batches);
+				bool ok = work_partition(&work, profile, EMIT, 0, &work.plan.batch_count);
 				finish(t, "records", count, trial);
-				assert(ok);
+				assert(ok && work.plan.batch_count == n);
 			} else {
 				uint64_t t  = begin();
-				bool     ok = vrx_batch_phase(&phase, &inputs);
+				bool     ok = vrx_batch_phase(&phase, limits);
 				finish(t, "packets", count, trial);
 				assert(ok);
 			}
@@ -211,8 +218,11 @@ static void batches(unsigned count, bool reverse)
 		}
 		assert(pos == PACKETS * count);
 		free(phase.batches);
-		work_free(&work.plan);
+		free(work.plan.batches);
+		work.plan.batches = NULL;
 	}
+	work_plan discarded;
+	work_finish(&work, profile, NULL, &discarded);
 }
 
 int main(int argc, char **argv)

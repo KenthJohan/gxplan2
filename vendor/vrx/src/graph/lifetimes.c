@@ -122,9 +122,9 @@ vrx_region_t range, uint32_t first, uint32_t exit_step)
 		const vrx_use_t *lists[] = {v->readers, v->roots};
 		for (unsigned k = 0; k < 2; ++k) {
 			for (const vrx_use_t *r = lists[k]; r; r = r->next) {
-				if (k ? r->choice != g->choice : !g->nodes[r->node].live)
+				if (k ? r->choice != g->choice : !g->graph.nodes[r->node].live)
 					continue;
-				uint32_t     last = k ? exit_step : g->queue[r->node];
+				uint32_t     last = k ? exit_step : g->graph.queue[r->node];
 				vrx_region_t x    = vrx_region_intersection(range, r->access->range);
 				if (x.kind == VRX_TEXTURE_RANGE) {
 					vrx_texture_view_t t    = x.texture;
@@ -173,7 +173,7 @@ bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 {
 	/* The ready queue is idle until the next root choice. */
 	for (uint32_t i = 0; i < graph->live_count; ++i)
-		g->queue[g->order[i]] = i + 1;
+		g->graph.queue[g->graph.order[i]] = i + 1;
 	sweep_t s  = {0};
 	bool    ok = true;
 	for (uint32_t i = 0; ok && i < g->logical->desc->version_count; ++i) {
@@ -181,8 +181,8 @@ bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 		if (v->version->origin != VRX_PRODUCED)
 			ok = intervals(&s, g, v, v->version->extent, 0, graph->live_count + 1);
 		for (const vrx_use_t *w = v->writers; ok && w; w = w->next)
-			if (g->nodes[w->node].live)
-				ok = intervals(&s, g, v, w->access->range, g->queue[w->node], graph->live_count + 1);
+			if (g->graph.nodes[w->node].live)
+				ok = intervals(&s, g, v, w->access->range, g->graph.queue[w->node], graph->live_count + 1);
 	}
 	free(s.spans);
 	graph->lifetimes      = s.items;

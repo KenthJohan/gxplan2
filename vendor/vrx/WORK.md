@@ -50,8 +50,9 @@ bash benchmarks/vrx/cpu/selection.sh "$out/links" "$control"
 
 The probe uses current fixtures on both sides. If the fixtures changed,
 also compare the [original driver](../../docs/benchmarks/work-comparisons.md#reproduction).
-The report includes allocation costs. Inspect those separately from plans
-and diagnostics if the byte comparison fails.
+Compare `before-gcc/costs.log` and `after-gcc/costs.log` separately.
+The script matches plans, diagnostics and retained bytes across revisions
+and all costs across compilers within a revision.
 
 ## Input and ownership
 
@@ -221,22 +222,26 @@ consume offsets directly. No step moves during this scan. See the
 
 ## Rendering specialization
 
-[Current ownership](../../docs/architecture.md#work-compiler) differs from
-the [target graph compiler](../../docs/work-graph-compilation.md). Today
-each caller owns adjacency, projection state and rollback.
+Both callers instantiate one private C11 [graph state](src/work/graph_state.h)
+and [traversal](src/work/graph.h). Work owns dense nodes, one-based
+adjacency, edge capacity, live flags, counts, order and queue. Steps and
+renderer groups live in separate arrays indexed by rank or declaration.
+Only indices survive growth. A failed insertion changes neither the
+retained prefix nor its heads. Abort the build on allocation failure.
 
-Both callers instantiate [one C11 traversal](src/work/graph.h) with
-their graph, arc, dependency pair, index types and ready key. Supply
-one-based adjacency and pending counts for the selected nodes. The
-traversal consumes those counts and writes dense indices to caller
-scratch. Validate the full graph before projecting live work. A bridge
-can grow the arc array. Keep indices across insertion and reuse the
-queue only between walks.
+Work restores both heads when undoing an appended suffix. Each sort
+starts with fresh counts for the selected endpoints, including parallel
+edges. Only after the last sort of a choice may lifetime positions or
+executor classes borrow the queue. A new renderer choice restores the
+full order and starts with fresh roots. A portable storage retry keeps
+the live set and explicit bridges. The [current drivers](../../docs/architecture.md#work-compiler)
+still decide when to project and retry. The [target design](../../docs/work-graph-compilation.md)
+moves those decisions into Work.
 
 | Decision | [Portable Work](src/work/graph.c) | [Rendering](src/graph/graph.c) |
 |---|---|---|
-| Ready key and rollback | Rank by sorted name. Rebuild adjacency from the active prefix for storage retries. | Rank declaration indices by work ID. Restore the full graph between root choices. |
-| Edges and cycle witness | Sort and combine dense semantic pairs before linking. | Keep parallel edges in insertion order for [exact diagnostics](README.md#dependencies-and-liveness). Reduce only the live public ID pairs after traversal. |
+| Ready key and rollback point | Rank by sorted name. Save the constraint prefix before a storage choice. | Rank declaration indices by work ID. Save the structural prefix before projecting root sets. |
+| Edges and cycle witness | Sort and combine dense semantic pairs, then rebuild links in ascending predecessor order before validation. | Keep parallel edges in insertion order for [exact diagnostics](README.md#dependencies-and-liveness). Reduce only the live public ID pairs after traversal. |
 | Coverage and reuse | A possible clobber blocks inheritance. Search permitted storage directions and protect readers through inclusive cell lifetimes. | [Partial replacements](src/recording/logical.c) require complete writes. Check byte and image ranges, guarded prefixes and generations. Overlapping writers need a proven direction. Round [lifetimes](src/graph/lifetimes.c) to steps and physical passes and retain pins until retirement. |
 | Scheduling | Breaks move with their operations. Check each adjacent trial against semantic edges and storage. | Respect phases, fixed intervals, effect isolation and directional copy adjacency. [Private tests](README.md#headless-command-checks) can search optimized unordered intervals. |
 

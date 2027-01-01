@@ -3,7 +3,7 @@
 One [Bake project](project.json) builds `libvrx.a` with two modules.
 [Work](WORK.md) compiles finite programs against caller-supplied storage and
 capabilities. Rendering compiles typed packets for SDL GPU and Vulkan.
-It specializes Work's private [graph traversal](src/work/graph.h).
+It specializes Work's private [graph state](src/work/graph_state.h) and [traversal](src/work/graph.h).
 Include `<vrx/vrx_work.h>` for Work alone or `<vrx.h>` for both interfaces.
 
 [Graph rules](#dependencies-and-liveness) · [Reusable plans](#reusable-execution-plans) ·
@@ -498,8 +498,12 @@ If the reader is culled, the order still connects surviving groups across
 it. Combining reasons never replaces the ranges or stages of the accesses.
 
 The [graph implementation](src/graph/graph.c) instantiates the
-[Work traversal](src/work/graph.h) on dense 32-bit group
-indices. It uses the shared pair reduction only on public dependencies.
+[Work graph state](src/work/graph_state.h) and [traversal](src/work/graph.h)
+on dense 32-bit group indices. Work maintains adjacency and pending
+counts, tests live reachability and restores the structural prefix.
+The renderer supplies group IDs, roots and hazard rules. It borrows
+the queue for lifetime positions after the live sort and releases it
+before the next choice. Reduce pairs only on public dependencies.
 Keep parallel arcs in insertion order for diagnostics and root rollback.
 Each choice starts with the full graph's order and its own roots.
 Only producer edges propagate liveness. Only explicit order, including
@@ -1676,7 +1680,7 @@ include a cycle whose witness changes if parallel edges are merged early.
 | Tests | Checks to preserve |
 |---|---|
 | [Logical](tests/logical.c), [graph](tests/graph.c) and [plans](tests/plans.c) | Public headers, coverage through inherited gaps, liveness, storage hazards, shuffled schedules and [consumer-first recording](tests/support/variable_work.h). Match public and compact schedules, including failures. Compare plan choices with fresh builds, lifetimes, dead branches and retained earlier revisions. |
-| [Arrays and joins](tests/arrays.c) | Inject allocation failure during graph growth, transient binding and draw-list construction. Check overflow, preserved data and capacity, rollback, relocation on sealed retry, wrong operation kinds, the 65,536-group limit and reuse for empty frames. |
+| [Arrays and joins](tests/arrays.c) | Inject allocation failure during graph growth, bridging, transient binding and draw-list construction. Undo a blocked trial and restore the structural order after parallel edges. Check overflow, preserved data and capacity, rollback, relocation on sealed retry, wrong operation kinds, the 65,536-group limit and reuse for empty frames. |
 | [Reference counts](tests/refcount.c) and [temporal selection](tests/temporal.c) | Saturation, rollback, cancelled edits and concurrent destruction. Shuffle requests, exceed independent budgets, enforce deadlines and deliver completions out of order. |
 
 The second command adds the SDL test device and requires SDL3 development

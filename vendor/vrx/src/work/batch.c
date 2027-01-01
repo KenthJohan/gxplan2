@@ -25,7 +25,7 @@ static work_run record_run(const work_operation *op, size_t start, bool carry)
 
 typedef size_t work_key;
 typedef struct {
-	work_build  *graph;
+	work_build  *build;
 	work_profile profile;
 	size_t       right, records;
 	bool         classify;
@@ -38,16 +38,16 @@ typedef struct {
 
 static inline size_t rank_at(const work_input *input, size_t i)
 {
-	return input->graph->order[work_position(i, input->right)];
+	return input->build->graph.order[work_position(i, input->right)];
 }
 
 /* The ready heap is dead after storage search. Cache one class per
  * rank on the first scan, including when a step has several gaps. */
 WORK_SCAN_INLINE bool work_next(work_input *input, size_t i, size_t start, work_key *key, work_run *run)
 {
-	work_build           *g  = input->graph;
+	work_build           *g  = input->build;
 	size_t                id = rank_at(input, i);
-	const work_operation *op = g->nodes[id].step.operation;
+	const work_operation *op = g->steps[id].operation;
 	if (!start && input->classify) {
 		work_support support = input->profile.classify(input->profile.context, op);
 		if (!support.supported)
@@ -83,7 +83,7 @@ bool work_partition(work_build *g, work_profile profile, partition_pass pass, si
 {
 	work_input       input  = {g, profile, right, 0, pass == INITIAL};
 	work_sink        out    = {.batches = pass == EMIT ? g->plan.batches : NULL};
-	work_scan_result result = work_scan(&input, 0, g->live_count, profile.capacity, &out);
+	work_scan_result result = work_scan(&input, 0, g->graph.live_count, profile.capacity, &out);
 	if (result.width)
 		return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity",
 		name(g, rank_at(&input, result.position)), result.width);
@@ -98,8 +98,8 @@ bool work_partition(work_build *g, work_profile profile, partition_pass pass, si
  * reason bits and cannot replace checking the new lifetimes. */
 static bool required(const work_build *g, size_t a, size_t b)
 {
-	for (size_t k = g->nodes[a].outgoing; k; k = g->arcs[k - 1].outgoing) {
-		const work_arc *arc = g->arcs + k - 1;
+	for (size_t k = g->graph.nodes[a].outgoing; k; k = g->graph.arcs[k - 1].outgoing) {
+		const work_arc *arc = g->graph.arcs + k - 1;
 		if (arc->after == b && arc->reasons)
 			return true;
 	}
@@ -107,7 +107,7 @@ static bool required(const work_build *g, size_t a, size_t b)
 }
 
 typedef struct {
-	work_build         *graph;
+	work_build         *build;
 	const work_profile *profile;
 } work_exchange_input;
 
@@ -115,8 +115,8 @@ typedef struct {
 
 static inline work_score work_exchange_score(const work_exchange_input *input, size_t right, size_t *count)
 {
-	work_build *g = input->graph;
-	if (required(g, g->order[right - 1], g->order[right]) || !work_safe_order(g, right))
+	work_build *g = input->build;
+	if (required(g, g->graph.order[right - 1], g->graph.order[right]) || !work_safe_order(g, right))
 		return WORK_FORBIDDEN;
 	return work_partition(g, *input->profile, TRIAL, right, count) ? WORK_SCORED : WORK_SCORE_ERROR;
 }
@@ -124,5 +124,5 @@ static inline work_score work_exchange_score(const work_exchange_input *input, s
 bool work_exchange(work_build *g, work_profile profile, work_choice *choice)
 {
 	work_exchange_input input = {g, &profile};
-	return work_choose_exchange(&input, g->live_count, g->initial_batches, choice);
+	return work_choose_exchange(&input, g->graph.live_count, g->initial_batches, choice);
 }

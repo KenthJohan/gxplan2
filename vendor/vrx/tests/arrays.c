@@ -9,11 +9,13 @@
 #include <assert.h>
 #include <string.h>
 
-/* Fail the named live allocation once, independently of other resizes. */
-static void            *reject;
-static size_t           rejected_bytes;
-static vrx_recording_t *relocate;
-static unsigned         calls;
+/* Fail the named live allocation once. The linker replaces realloc
+ * after optimization, including calls inlined into this translation
+ * unit. Reload the observations written by the replacement. */
+static void *volatile reject;
+static size_t            rejected_bytes;
+static vrx_recording_t  *relocate;
+static volatile unsigned calls;
 
 /* The first empty column can require padding after the last pointer.
  * Use the ABI's offset independently of the join layout helper. */
@@ -270,6 +272,11 @@ static void limits(void)
 	assert(vrx_array_grow(p, &full, full, 8, 1).error == VRX_ARRAY_OVERFLOW && full == SIZE_MAX);
 	full = 0;
 	assert(vrx_array_grow(NULL, &full, 0, 8, SIZE_MAX / 8 + 1).error == VRX_ARRAY_OVERFLOW && !full);
+	/* Work arrays must preserve their capacity on either size overflow. */
+	full = 0;
+	assert(!work_grow(NULL, &full, SIZE_MAX / 16 + 1, 16) && !full);
+	full = SIZE_MAX / sizeof(work_arc) / 2 + 1;
+	assert(!work_grow(p, &full, sizeof(work_arc), 16) && full == SIZE_MAX / sizeof(work_arc) / 2 + 1);
 	assert(calls == before && capacity == 3 && p[2] == 123);
 	free(p);
 
@@ -333,25 +340,70 @@ static void packet_strides(void)
 
 static void links(void)
 {
-	vrx_node_t     nodes[2] = {0};
-	vrx_analysis_t g        = {.nodes = nodes};
-	unsigned       before   = calls;
+	work_graph g = {0};
+	assert(work_graph_init(&g, 2, false));
+	unsigned before = calls;
 	for (unsigned i = 0; i < 33; ++i) {
 		if (i == 16) {
-			vrx_arc_t *old = g.arcs;
-			reject         = old;
-			assert(!vrx_graph_link(&g, 0, 1, VRX_DEP_ORDER) && !reject);
-			assert(strstr(vrx_logical_error(), "graph allocation failed"));
-			assert(g.arcs == old && g.capacity == 16 && g.count == 16);
-			assert(nodes[0].outgoing == 16 && nodes[1].incoming == 16);
+			work_arc *old = g.arcs;
+			reject        = old;
+			assert(!work_graph_link(&g, 0, 1, VRX_DEP_ORDER) && !reject);
+			assert(g.arcs == old && g.arc_capacity == 16 && g.arc_count == 16);
+			assert(g.nodes[0].outgoing == 16 && g.nodes[1].incoming == 16);
 		}
-		assert(vrx_graph_link(&g, 0, 1, VRX_DEP_ORDER));
-		assert(g.capacity == (16u << (i / 16)));
+		assert(work_graph_link(&g, 0, 1, VRX_DEP_ORDER));
+		assert(g.arc_capacity == (16u << (i / 16)));
 	}
-	assert(calls == before + 4 && g.count == 33);
-	for (size_t i = 0; i < g.count; ++i)
+	assert(calls == before + 4 && g.arc_count == 33);
+	for (size_t i = 0; i < g.arc_count; ++i)
 		assert(g.arcs[i].incoming == i && g.arcs[i].outgoing == i && g.arcs[i].reasons == VRX_DEP_ORDER);
-	free(g.arcs);
+	work_graph_undo(&g, 16);
+	assert(g.nodes[0].outgoing == 16 && g.nodes[1].incoming == 16);
+	work_graph_undo(&g, 0);
+	assert(!g.nodes[0].outgoing && !g.nodes[1].incoming);
+	work_graph_release(&g);
+}
+
+/* Fifteen parallel predecessors of a dead intermediate. The first
+ * bridge must grow the array while walking incoming links. */
+static void bridges(bool fail)
+{
+	vrx_analysis_t analysis = {0};
+	work_graph    *g        = &analysis.graph;
+	assert(work_graph_init(g, 3, true));
+	vrx_work_t       ops[]    = {{.id = 3}, {.id = 2}, {.id = 1}};
+	vrx_work_group_t groups[] = {{.work = ops}, {.work = ops + 1}, {.work = ops + 2}};
+	for (unsigned i = 0; i < 15; ++i)
+		assert(work_graph_link(g, 0, 1, VRX_DEP_ORDER));
+	assert(work_graph_link(g, 1, 2, VRX_DEP_ORDER));
+	assert(work_graph_order(g, groups, false));
+	work_graph_save(g);
+	work_graph_seed(g, 0);
+	work_graph_seed(g, 2);
+	if (fail) {
+		reject = g->arcs;
+		assert(!vrx_graph_cull(&analysis) && !reject);
+		assert(!strcmp(vrx_logical_error(), "graph allocation failed"));
+		assert(g->arc_count == 16 && g->arc_capacity == 16);
+	} else {
+		assert(vrx_graph_cull(&analysis));
+		assert(g->arc_count == 31 && g->live_count == 2);
+		assert(work_graph_reaches(g, 0, 2) && !work_graph_reaches(g, 2, 0));
+		size_t trial = g->arc_count;
+		assert(work_graph_link(g, 2, 0, VRX_DEP_WAW));
+		assert(!work_graph_order(g, groups, true));
+		const work_arc *a = work_graph_cycle(g);
+		assert(a->before == 0 && a->after == 2 && a->reasons == VRX_DEP_ORDER);
+		work_graph_undo(g, trial);
+		assert(work_graph_order(g, groups, true));
+		assert(g->order[0] == 0 && g->order[1] == 2);
+		work_graph_restore(g);
+		assert(g->arc_count == 16 && !g->live_count);
+		for (unsigned i = 0; i < 3; ++i)
+			assert(g->order[i] == i && !g->nodes[i].live && !g->nodes[i].seen);
+		assert(g->nodes[0].outgoing == 15 && g->nodes[2].incoming == 16);
+	}
+	work_graph_release(g);
 }
 
 static void bindings(vrx_backend_t *b)
@@ -436,6 +488,8 @@ void test_arrays(vrx_backend_t *b)
 	limits();
 	packet_strides();
 	links();
+	bridges(true);
+	bridges(false);
 	bindings(b);
 	snapshots(b, VRX_COMPILE_OPTIMIZED);
 	snapshots(b, VRX_COMPILE_REFERENCE);

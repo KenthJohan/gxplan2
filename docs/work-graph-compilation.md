@@ -208,6 +208,8 @@ and relevant [checks](#evidence-and-stopping-rule) during each step.
 
 ### 1. Move graph state into Work
 
+[Verification and implementation record](../TODO-DONE.md#231-move-graph-state-into-work)
+
 Define the private state contract first. Replace topology fields in
 [work/internal.h](../vendor/vrx/src/work/internal.h) and
 [graph/internal.h](../vendor/vrx/src/graph/internal.h) with that state.

@@ -4,16 +4,23 @@
 set -euo pipefail
 out=$(realpath -m "${1:?Supply a fresh output directory}")
 mkdir "$out"
-git archive "${2:-38b6afb}" vendor/vrx/{src/work,tests/work,include/vrx/vrx_work.h} | tar -xf - -C "$out"
+control=$(git rev-parse --verify "${2:-38b6afb}^{commit}")
+git archive "$control" vendor/vrx/{src/work,tests/work,include/vrx/vrx_work.h} | tar -xf - -C "$out"
 current=$PWD/vendor/vrx
 cmp "$out/vendor/vrx/include/vrx/vrx_work.h" "$current/include/vrx/vrx_work.h"
 flags=(-std=c11 -pedantic-errors -O2 -g -Wall -Wextra -Werror -Iinclude)
-cases=(tests/work/{compiler,reference,replay,large,grouping,blocks,policies}.c)
+cases=(tests/work/{compiler,reference,replay,large,grouping,blocks}.c)
 probe=$PWD/benchmarks/vrx/cpu/consolidation.c
 read -ra sdl <<<"$(pkg-config --cflags sdl3)"
 for side in before after; do
     root=$current
     if [[ $side == before ]]; then root=$out/vendor/vrx; fi
+    # The consolidation control still shipped the comparison policies.
+    if [[ $side == before && $control == 429fd35* ]]; then
+        policies=()
+    else
+        policies=(tests/work/policies.c)
+    fi
     for area in src/work tests/work; do
         printf '%s %s lines / bytes ' "$side" "$area"
         cat "$root/$area/"*.[ch] | wc -lc
@@ -24,17 +31,22 @@ for side in before after; do
         (
             cd "$root"
             for file in src/work/*.c; do
-                "$compiler" "${flags[@]}" -c "$file" -o "$dir/${file##*/}.o"
+                "$compiler" "${flags[@]}" -fstack-usage -c "$file" -o "$dir/${file##*/}.o"
             done
             ar rcs "$dir/work.a" "$dir"/*.c.o
             "$compiler" "${flags[@]}" tests/work/consumer.c "$dir/work.a" -o "$dir/consumer"
             "$dir/consumer"
-            "$compiler" "${flags[@]}" "${cases[@]}" "$dir/work.a" -o "$dir/tests"
+            "$compiler" "${flags[@]}" "${cases[@]}" "${policies[@]}" "$dir/work.a" -o "$dir/tests"
             cd "$dir"
             echo "$side $compiler"
             size -A consumer tests | grep -E '(:$|^\.(text|bss) )'
             objdump -dl consumer > code
-            if grep -E '(classes|regions)\.h:|policies\.c:|compile_comparison|work_group_classes|schedule_classes' code; then exit 1; fi
+            nm -S consumer > symbols
+            if ((${#policies[@]})); then
+                if grep -E '(classes|regions)\.h:|policies\.c:|work_compile_policy|compile_comparison|work_group_classes|schedule_classes' code; then exit 1; fi
+            else
+                grep -q 'classes\.h:' code
+            fi
             # Only the public entry of this revision is visible to the probe.
             ld -r ./*.c.o -o module.o
             objcopy -G work_compile module.o
@@ -44,13 +56,18 @@ for side in before after; do
             cd "$current"
             # Same current fixtures on both sides. Only this allocation probe
             # uses the SDL headers. No rendering source or library is linked.
-            "$compiler" "${flags[@]}" "${sdl[@]}" "${cases[@]}" src/work/*.c "$probe" "$dir/module.o" \
+            "$compiler" "${flags[@]}" "${sdl[@]}" "${cases[@]}" tests/work/policies.c src/work/*.c "$probe" "$dir/module.o" \
                 -Wl,--wrap={malloc,calloc,realloc,free,work_compile} -o "$dir/check"
             "$dir/check" > "$dir/plans.log"
             grep -c '^work ' "$dir/plans.log"
             grep '^work 10000 0 ' "$dir/plans.log"
-            cmp "$out/before-gcc/plans.log" "$dir/plans.log"
         )
+        # Match diagnostics, retained bytes and every observation across
+        # revisions. Require identical costs across compilers per revision.
+        grep '^work ' "$dir/plans.log" > "$dir/costs.log"
+        sed -E '/^work /s/ allocations=.* plan_B=/ plan_B=/' "$dir/plans.log" > "$dir/observations.log"
+        cmp "$out/before-gcc/observations.log" "$dir/observations.log"
+        cmp "$out/$side-gcc/costs.log" "$dir/costs.log"
     done
 done
-echo "Matched public plans, diagnostics, replays and allocation reports"
+echo "Matched public plans, diagnostics and replays. Compare before-gcc/costs.log and after-gcc/costs.log for allocation changes."

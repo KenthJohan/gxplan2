@@ -30,7 +30,7 @@ bool whole, const size_t *improved)
 static bool schedule_classes(work_build *g, work_profile profile, bool select, work_policy_stats *stats,
 selection *best)
 {
-	size_t count = g->live_count;
+	size_t count = g->graph.live_count;
 	if (select && work_at_bound(count, profile.capacity, g->initial_batches))
 		return true;
 
@@ -60,14 +60,14 @@ selection *best)
 				++stats->allocations;
 			}
 			size_t before = select && whole_free ? g->initial_batches : 0;
-			result        = work_group_classes(g->order + first, g->classes, n, profile.capacity, before, best->scratch + first);
+			result        = work_group_classes(g->graph.order + first, g->classes, n, profile.capacity, before, best->scratch + first);
 			best->choice.batches -= result.saved;
 			++stats->regions;
 			stats->scored += result.scored;
 			stats->comparisons += result.comparisons;
 			stats->copies += result.copies;
 		}
-		keep_piece(best, g->order, first, n, n == count, result.order);
+		keep_piece(best, g->graph.order, first, n, n == count, result.order);
 		first = region.end;
 	}
 	stats->saved = g->initial_batches - best->choice.batches;
@@ -100,8 +100,8 @@ work_profile profile, work_policy policy, work_policy_stats *stats, work_plan *p
 	if (ok && policy != WORK_STABLE)
 		ok = schedule_classes(&g, profile, policy == WORK_SELECT, stats, &best);
 	if (ok && best.grouped) {
-		memcpy(g.order, best.grouped, g.live_count * sizeof(*g.order));
-		stats->committed = g.live_count;
+		memcpy(g.graph.order, best.grouped, g.graph.live_count * sizeof(*g.graph.order));
+		stats->committed = g.graph.live_count;
 	}
 	free(best.scratch);
 	work_diagnostic result = work_finish(&g, profile, ok ? &best.choice : NULL, plan);

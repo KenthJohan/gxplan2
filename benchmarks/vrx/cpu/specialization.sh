@@ -11,7 +11,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 bench=$PWD/benchmarks/vrx/cpu
 graph=$tmp/benchmarks/vrx/cpu/graph
 git archive 74f110c benchmarks/vrx/cpu/graph/{run.c,workspace.c,probe.h} | tar -xf - -C "$tmp"
-git archive 3584321 vendor | tar -xf - -C "$tmp"
+git archive ea437e3 vendor/vrx | tar -xf - -C "$tmp"
 cp -R vendor/vrx/tests/{graph.c,plans.c,equivalence} "$tmp/vendor/vrx/tests/"
 cp vendor/vrx/tests/support/projection.h "$tmp/vendor/vrx/tests/support/"
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
@@ -20,10 +20,9 @@ build() (
     name=$2
     prefix=$tmp/$name
     lib=vendor/vrx
-    work_src=$3
-    work_tests=$4
+    work_src=$lib/src/work
+    work_tests=$lib/tests/work
     flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support")
-    work_flags=(-I"$work_src" -I"$5")
     src=("$lib"/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c})
     if [[ $profile ]]; then
         cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c "$bench/projection-times.c" "${src[@]}" \
@@ -48,22 +47,24 @@ build() (
     done
     cc "${flags[@]}" "$graph"/{run,workspace}.c "$prefix.o" -o "$prefix-public"
     cc "${flags[@]}" -DLIVE_ONLY "$graph"/{run,workspace}.c "$prefix.o" -o "$prefix-compact"
-    flags+=("${work_flags[@]}")
+    flags+=(-I"$work_src")
     cc "${flags[@]}" -r "$work_src"/*.c -o "$prefix-work.o"
     cc "${flags[@]}" "$bench/specialization.c" "$prefix.o" "$prefix-work.o" -o "$prefix-stages"
     cc "${flags[@]}" -DVRX_ISOLATED_RANGES "$bench/specialization.c" "$prefix.o" "$prefix-work.o" -o "$prefix-isolated"
     cc "${flags[@]}" -DVRX_SPACE "$bench/specialization.c" "$prefix.o" "$prefix-work.o" \
         -Wl,--wrap={malloc,calloc,realloc,free} "${sdl[@]}" -o "$prefix-space"
     "$prefix-space" > "$out/$name-space.txt"
+    # Temporary allocations can change. Match the retained products.
+    awk '{print $1, $2, $NF}' "$out/$name-space.txt" > "$out/$name-retained.txt"
 )
 # Each side uses its own Work sources, including the private types inspected by the probe.
-build "$tmp" before vendor/work/src vendor/work/tests vendor/work/include
-build "$PWD" after vendor/vrx/src/work vendor/vrx/tests/work vendor/vrx/include
+build "$tmp" before
+build "$PWD" after
 if [[ $profile ]]; then
     suites=(profile)
 else
     suites=(public compact stages isolated)
-    for file in graph.txt plans.txt equivalence.txt arrays.csv joins.csv space.txt; do
+    for file in graph.txt plans.txt equivalence.txt arrays.csv joins.csv retained.txt; do
         cmp "$out/before-$file" "$out/after-$file"
     done
 fi

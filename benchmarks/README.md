@@ -30,18 +30,20 @@ run `bash benchmarks/vrx/cpu/consolidation.sh "$out/cost"` with a fresh
 destination. It checks the public Work plans, linked consumers and storage
 against `429fd35`.
 
-The historical 12.4 probe calls the original private fixed-order
-`work_group`. Use the integration tree at `cc82332` for its original
-package layout or `14a38d5` for the one-library runner. From that tree,
+For the [graph state comparison](../docs/benchmarks/graph-state.md),
 run `bash benchmarks/vrx/cpu/specialization.sh "$out/cpu"` with a fresh
 destination, full Git history, GNU ld and taskset. Set `CPU` to an available
-logical CPU (default 4). The runner checks the same projections, bounded
-observations and allocations on `3584321` and the working tree before
-timing graph construction and the two representations. Use a second
-fresh destination and append `--profile` to measure public graph stages
-with GNU linker probes. See the
-[renderer comparison](../docs/benchmarks/specialization.md#reproduction)
-for the external workloads, both build orders and replay.
+logical CPU (default 4). The control is `ea437e3`. Both sides use the same
+cell and range cases and the same prepared fixed-order workloads. The
+runner compares projections, command reports, frame allocations and
+retained bytes. Compare temporary memory separately in the two
+`*-space.txt` files. Use a second fresh destination and append `--profile`
+to measure public graph stages through GNU linker probes.
+
+For [12.4](../docs/benchmarks/specialization.md#reproduction), run both
+commands from `cc82332` for the original package layout or `14a38d5`
+for the one-library runner. Those revisions compare against `3584321`
+and include the original private `work_group` measurement.
 
 ## GPU-driven rendering
 

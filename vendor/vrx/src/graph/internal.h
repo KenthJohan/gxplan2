@@ -2,16 +2,23 @@
 #include "execution.h"
 #include "../logical.h"
 
-/* Dense indices address validated groups. Adjacency links are one-based. */
-typedef struct {
-	size_t incoming, outgoing, pending;
-	bool   live, seen;
-} vrx_node_t;
+typedef uint32_t work_index;
+#include "../work/graph_state.h"
 
-typedef struct {
-	uint32_t before, after, reasons;
-	size_t   incoming, outgoing;
-} vrx_arc_t;
+typedef vrx_dependency_t        work_edge;
+typedef const vrx_work_group_t *work_keys;
+
+static inline vrx_work_id_t work_graph_key(work_keys keys, work_index i)
+{
+	return keys[i].work->id;
+}
+
+#include "../work/graph.h"
+
+static inline bool vrx_graph_exhausted(void)
+{
+	return vrx_logical_fail("graph allocation failed", NULL, 0, NULL, 0);
+}
 
 typedef struct use {
 	const vrx_access_t *access;
@@ -29,18 +36,13 @@ typedef struct {
 
 typedef struct {
 	const vrx_logical_t *logical;
-	vrx_node_t          *nodes;
-	vrx_arc_t           *arcs;
-	size_t               count, capacity;
-	uint32_t            *order, *queue;
+	work_graph           graph;
 	vrx_result_t        *results;
 	vrx_use_t           *items;
 	struct fragment     *fragments;
 	uint32_t             choice;
 } vrx_analysis_t;
 
-bool vrx_graph_link(vrx_analysis_t *g, uint32_t before, uint32_t after, unsigned reason);
-bool vrx_graph_reaches(vrx_analysis_t *g, uint32_t before, uint32_t after);
 bool vrx_graph_cull(vrx_analysis_t *g);
 bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t count);
 void vrx_graph_free_uses(vrx_analysis_t *g);

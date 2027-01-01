@@ -10,7 +10,7 @@ declared order and submits them through SDL GPU or native Vulkan.
 
 The [Work compiler](vendor/vrx/WORK.md) lets us test which operations
 can move or combine without graphics hardware. The renderer specializes
-Work's graph traversal on its own data. Both modules ship in `libvrx.a`.
+Work's graph state and traversal for its own data. Both modules ship in `libvrx.a`.
 Work also [builds independently in C11](docs/architecture.md#work-within-vrx).
 
 ## Run an example

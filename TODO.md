@@ -11,8 +11,8 @@
 ## Where to start
 
 **Next — [Work graph compilation consolidation](#work-graph-compilation-consolidation) (23).**
-Start with [Move graph state into Work](docs/work-graph-compilation.md#1-move-graph-state-into-work).
-Record the unchanged revision when starting that step.
+Continue with [Make portable Work use the complete driver](docs/work-graph-compilation.md#2-make-portable-work-use-the-complete-driver).
+Use the [verified graph state](TODO-DONE.md#231-move-graph-state-into-work).
 
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
@@ -22,7 +22,6 @@ A named request takes precedence.
 
 **Verified — [22 Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation).**
 Both production callers use [one fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-order-grouping).
-Graph traversal is shared, but [each caller still owns graph state and rollback](vendor/vrx/WORK.md#rendering-specialization).
 
 ## Work graph compilation consolidation
 
@@ -35,7 +34,13 @@ Preserve the [shared scheduler from Milestone 22](TODO-DONE.md#move-production-b
 and the independent [Work](vendor/vrx/WORK.md#compiler-verification) and
 [renderer checks](vendor/vrx/README.md#tests). Verify each step before moving on.
 
-- [ ] [Move graph state into Work](docs/work-graph-compilation.md#1-move-graph-state-into-work)
+**Checkpoint — [23.1 Move graph state into Work](TODO-DONE.md#231-move-graph-state-into-work) verified.**
+Keep `ea437e334429be8ad7091dcfe276a11300f74ffb` as the unchanged
+control through closure. [Both callers](docs/benchmarks/graph-state.md)
+use Work state and undo. Step 1 removed `work_schedule`.
+`work_project` and `work_store` still call `work_graph_order` directly.
+Rendering still drives the root choices.
+
 - [ ] [Make portable Work use the complete driver](docs/work-graph-compilation.md#2-make-portable-work-use-the-complete-driver)
 - [ ] [Replace the renderer graph compiler](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler)
 - [ ] [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)

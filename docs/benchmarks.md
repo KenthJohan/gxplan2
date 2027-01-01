@@ -85,6 +85,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 22 | [Production batch scheduling in Work](benchmarks/work-batches.md) | Shared fixed-order decisions, independent traces, matched commands, linked sizes, scratch and portable and renderer CPU costs |
 | 22 | [Native packet classes and batch traversal](benchmarks/native-batches.md) | Matched commands by variant, field controls, linked sizes, allocations and CPU batch planning |
 | 22 | [Scheduling state and candidate ownership](benchmarks/scheduling-state.md) | Trial isolation, mixed winners, fixed cuts, matched plans, commands, linked sizes and scratch |
+| 23.1 | [Graph state in Work](benchmarks/graph-state.md) | Typed adjacency and rollback, matched projections, diagnostics, command streams, CPU and scratch costs |
 
 ## Using saved samples
 

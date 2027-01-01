@@ -1,0 +1,14 @@
+cells 4 allocations=17 peak_requested_B=2136 temporary_B=1312 plan_B=824
+ranges 4 allocations=26 peak_requested_B=2796 temporary_B=1976 plan_B=1204
+cells 16 allocations=20 peak_requested_B=5176 temporary_B=2912 plan_B=2264
+ranges 16 allocations=26 peak_requested_B=2796 temporary_B=1976 plan_B=1204
+cells 64 allocations=24 peak_requested_B=18616 temporary_B=10592 plan_B=8024
+ranges 64 allocations=26 peak_requested_B=2796 temporary_B=1976 plan_B=1204
+cells 256 allocations=28 peak_requested_B=72376 temporary_B=41312 plan_B=31064
+ranges 256 allocations=26 peak_requested_B=2796 temporary_B=1976 plan_B=1204
+cells 1024 allocations=32 peak_requested_B=287416 temporary_B=164192 plan_B=123224
+ranges 1024 allocations=26 peak_requested_B=2796 temporary_B=1976 plan_B=1204
+records 1 allocations=1 peak_requested_B=1536 temporary_B=0 plan_B=1536
+packets 1 allocations=4 peak_requested_B=1280 temporary_B=640 plan_B=1280
+records 17 allocations=1 peak_requested_B=13824 temporary_B=0 plan_B=13824
+packets 17 allocations=8 peak_requested_B=20480 temporary_B=10240 plan_B=20480

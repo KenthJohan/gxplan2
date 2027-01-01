@@ -1,0 +1,318 @@
+Milestone 23.1 verified 2027-01-01 on work-model
+Clean control ea437e334429be8ad7091dcfe276a11300f74ffb and uncommitted Step 1.
+For methods, commands and scope see docs/benchmarks/graph-state.md.
+Linux 7.3.0-27 x86-64, Ryzen 7 7800X3D, GCC 15.3, Clang 19.1.7,
+SDL 3.5.0 and Vulkan 1.4.357 headers. No GPU execution.
+
+Resolved attempts
+The first inlined realloc test failed because GCC assumed the linker
+replacement could not update a file-local observation. The volatile
+observations passed at -O2 and with Clang sanitizers.
+Bake installed outside the read-only sandbox. LeakSanitizer ran outside
+ptrace. Clang needed -fno-sanitize-link-runtime at the partial link.
+The initial specialization build failed on a probe identifier collision
+before sampling. The corrected probe supplied all retained runs.
+The editor Mermaid module produced no SVG in Chrome. The standalone
+11.17.2 bundle rendered four changed diagrams with nonempty view boxes.
+
+Final exit statuses
+base-portable 0
+base-equivalence 0
+base-vulkan-commands 0
+gcc-run 0
+gcc-isolate 0
+clang-19-run 0
+clang-19-isolate 0
+bake-install 0
+archive 0
+portable 0
+renderer 0
+equivalence 0
+vulkan-commands 0
+final 0
+historical 0
+final-measure 0
+probes 0
+sanitizer 0
+leaks-direct 0
+matched 0
+profile 0
+batches 0
+chrome-standalone 0
+
+Final means the consolidation runner at ea437e3 with the shared selection audit.
+Historical means the same runner at 429fd35 including the original class code check.
+Probes means link-only checks for temporal replay and graph setup with and without VRX_SPACE.
+Sanitizers covered Work, portable including array faults, graph and plan tests.
+Verified unchanged public headers, comparison fixtures, reference, replay and decoding.
+All changed C sources and headers passed clang-format. Modified shell runners passed bash -n.
+
+Direct renderer tests
+portable backend, checked array growth, graph join layouts and sealed retry passed
+logical declarations passed
+graph dependencies and liveness passed
+reusable plans, lifetime intervals and revision ownership passed
+reference limits, partial construction, cancellation and concurrent destruction passed
+Temporal selection, request order, deadlines and retirement passed
+Plan build counts, draw list reuse and dependency replacement passed
+elements passed
+stream passed
+compiler passed
+planning passed
+dynamic passed
+backend_dispatch passed
+renderer passed
+resources passed
+uploads passed
+coalesce passed
+replay passed
+integration passed
+copies passed
+compute passed
+transients passed
+
+Matched SHA-256 digests for uncompressed reports
+99c23646599b455f17f8ef339dd24a3ed32dfdf728263b36227f33b4238c1dba  direct and isolated Work
+db7a38118aa0f9c53498bfdb662e01632fe803646b623c31c7c41a88a65f7bd6  Work policy output
+b9c87954fc6535af802424a97fa74fbbe40ba7e92ddd04187eb720a33142eb4f  Work observations
+d73202e999e0a90425ff738ca19e9ef8483d4f0d1e5647e70f0164dab0bb47da  portable including projections
+ac7ebd3fcd6318662874b3941c41b7eab8fde4a66c052799a73e392cdaed21f6  graph projections
+feb5c4b92ea1bb68c7099a09311e7410802139a9a9c0479a5571a4df4ce914fc  plans projections
+61d1ffd38fb93ed5e64c0ff613e096ac73bde318aebb9daa02ada2dc9c525ae1  renderer graph allocation reports
+be85554811b7d1bdcee112daf9ede2d1cd254f517b91f668e0de6dda8e06b612  equivalence production
+0bfed8bc8b89f7b9872087861b7d6c1817afe9c36b9b4137269e9f43fc7cf5e2  equivalence exchange
+0f4740a6052456b312a6acaf722b11e5976d2706c5b2aa8c7f5cab8c7eeaa15c  equivalence select
+1e7632ac2d015a25f7e2367a422114695bbd24804b347c93d66b66350905e42e  equivalence complete runner except linked sizes
+01e750b56471a244008d032b3b6634982d2370bde9aae231184590556e6d8ac0  vulkan-commands production
+98992e93cbd0ed982e32be10647a0a10818cae07c171e2d153da887a711b8f35  vulkan-commands exchange
+f9b99958dc0c6fd86d758bee8416c51d1172e2810bb5ccbf619706f3820327b7  vulkan-commands select
+e9b765cd36954ecead426cf32ad52d54bb5ef9f492d60291a3ddaf000ff19f27  vulkan-commands complete runner except linked sizes
+
+Matched source sizes, renderer core text and whole Work comparison heap
+before src   13574  516767
+before src/work    1161   37328
+before src/graph    1246   45927
+before tests   25765 1073060
+before tests/work    4958  171324
+before probes     558   24415
+.text                133446     4672
+allocations=809943 zero=239069 peak_requested_B=2320000 final_B=0
+after src   13609  517749
+after src/work    1262   40519
+after src/graph    1180   43718
+after tests   25821 1075492
+after tests/work    4960  171496
+after probes     551   23810
+.text                134854     4672
+allocations=855127 zero=239090 peak_requested_B=2320000 final_B=0
+
+Public Work, consumer and test links
+before src/work lines / bytes    1161   37328
+before tests/work lines / bytes    4927  170189
+before gcc
+consumer  :
+.text                14726    4352
+.bss                     8   28688
+tests  :
+.text                 89600     4736
+.bss                     48   131104
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+before clang-19
+consumer  :
+.text                14730    4224
+.bss                     8   28720
+tests  :
+.text                118999     4448
+.bss                      8   159904
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after src/work lines / bytes    1262   40519
+after tests/work lines / bytes    4929  170361
+after gcc
+consumer  :
+.text                 17446    4352
+.bss                      8   32784
+tests  :
+.text                 92282     4736
+.bss                     48   131104
+19441
+work 10000 0 allocations=6 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after clang-19
+consumer  :
+.text                17018    4240
+.bss                     8   32824
+tests  :
+.text                121447     4448
+.bss                      8   159904
+19441
+work 10000 0 allocations=6 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+Matched public plans, diagnostics and replays. Compare before-gcc/costs.log and after-gcc/costs.log for allocation changes.
+before production and test C lines / bytes
+  13574  516767
+  24586 1021757
+955
+after production and test C lines / bytes
+  13609  517749
+  24642 1024189
+955
+Matched public renderer graph allocations
+
+Headless links and outcomes
+base-equivalence
+production linked .text 194526
+384 legal streams (36 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+exchange linked .text 196158
+select linked .text 198206
+474 legal streams (0 known unordered repeats, 99 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+528 legal streams (36 known unordered repeats, 153 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+equivalence
+production linked .text 195934
+384 legal streams (36 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+exchange linked .text 197566
+select linked .text 199614
+474 legal streams (0 known unordered repeats, 99 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+528 legal streams (36 known unordered repeats, 153 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+base-vulkan-commands
+production linked .text 220046
+384 legal streams (36 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+Vulkan faults detected: 805 arguments or bindings, 528 dependencies, 18 redundant binds (efficiency only)
+exchange linked .text 221694
+select linked .text 223806
+474 legal streams (0 known unordered repeats, 99 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+Vulkan faults detected: 985 arguments or bindings, 618 dependencies, 18 redundant binds (efficiency only)
+528 legal streams (36 known unordered repeats, 153 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+Vulkan faults detected: 1093 arguments or bindings, 672 dependencies, 18 redundant binds (efficiency only)
+vulkan-commands
+production linked .text 221518
+384 legal streams (36 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+Vulkan faults detected: 805 arguments or bindings, 528 dependencies, 18 redundant binds (efficiency only)
+exchange linked .text 223166
+select linked .text 225214
+474 legal streams (0 known unordered repeats, 99 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+Vulkan faults detected: 985 arguments or bindings, 618 dependencies, 18 redundant binds (efficiency only)
+528 legal streams (36 known unordered repeats, 153 reference above minimum), 88 expected rejections, 270 correctness faults and 99 count faults detected
+Vulkan faults detected: 1093 arguments or bindings, 672 dependencies, 18 redundant binds (efficiency only)
+
+32,320 uninstrumented graph samples, 16,160 profiled and 46,056 planner samples.
+Recovered all source tables byte for byte from the combined gzip files.
+
+Timing medians in ns, paired changes in percent overall, control first, candidate first.
+The profile both rows add cull and schedule on each build before taking medians.
+public
+read1 wall_ns 401.0 -> 386.0 -4.99% +20.87 -18.23
+read1k wall_ns 110823.5 -> 110292.0 -0.84% +0.01 -0.96
+read10k wall_ns 1231352.0 -> 1216624.5 -0.53% -0.53 -1.18
+read100k wall_ns 13457367.0 -> 13440390.0 -0.14% -0.59 -0.01
+groups1 wall_ns 26089.0 -> 26225.0 +0.29% -0.96 +1.00
+groups16 wall_ns 34450.0 -> 34440.0 -0.68% -0.68 -0.27
+groups256 wall_ns 93470.5 -> 92980.0 -0.44% -0.36 -0.61
+match wall_ns 167380.0 -> 166423.5 -0.71% -0.51 -0.96
+fan_in wall_ns 170846.5 -> 170466.0 -0.13% -0.13 -0.30
+fan_out wall_ns 180099.0 -> 178836.5 -0.64% -0.58 -0.99
+separate wall_ns 42890.5 -> 42219.5 -1.55% -1.48 -2.15
+share8 wall_ns 91006.0 -> 89568.5 -1.64% -1.54 -1.67
+share64 wall_ns 1022749.5 -> 1016027.0 -1.17% -1.20 -0.61
+chain wall_ns 3686937.5 -> 3675746.0 -0.17% -5.33 -0.08
+bridge wall_ns 2723079.0 -> 2714463.0 -0.41% -0.41 -0.50
+dense wall_ns 2451673.5 -> 2419467.5 -1.31% -0.78 -2.46
+cold_dense wall_ns 2443993.5 -> 2422007.5 -1.01% -0.47 -2.16
+after_dense wall_ns 331.0 -> 341.0 +3.18% +4.69 +1.51
+cold100k wall_ns 13552025.0 -> 13470787.5 +0.04% +0.21 -1.29
+after100k wall_ns 321.0 -> 341.0 +6.23% +7.63 +3.12
+compact
+read1 wall_ns 321.0 -> 235.5 -25.72% -18.87 -26.61
+read1k wall_ns 49848.5 -> 49859.0 +0.11% -1.29 +0.23
+read10k wall_ns 510837.0 -> 509984.5 +0.04% -1.71 +0.75
+read100k wall_ns 5148247.0 -> 5136089.0 -0.14% -1.78 +0.32
+groups1 wall_ns 12864.0 -> 12864.0 +0.18% -1.40 +0.18
+groups16 wall_ns 15274.0 -> 15304.0 +0.50% -0.69 +0.50
+groups256 wall_ns 64962.5 -> 65212.0 +0.18% +0.35 +0.18
+match wall_ns 138590.5 -> 137714.5 -0.59% -0.59 -0.78
+fan_in wall_ns 142523.5 -> 142413.0 -0.01% -0.15 +0.13
+fan_out wall_ns 142928.5 -> 142288.0 -0.32% -0.04 -0.69
+separate wall_ns 24000.0 -> 24075.5 -0.20% -0.23 +0.24
+share8 wall_ns 60944.5 -> 60428.5 -0.90% -1.41 +0.63
+share64 wall_ns 874600.5 -> 867472.0 -0.76% -0.76 -0.82
+chain wall_ns 2695947.5 -> 2696589.0 +0.02% -0.19 +0.14
+bridge wall_ns 2670069.0 -> 2664694.0 -0.15% -0.37 +0.02
+dense wall_ns 984172.0 -> 984137.0 -0.54% -0.65 -0.40
+cold_dense wall_ns 983079.5 -> 982744.5 -0.66% -0.77 -0.37
+after_dense wall_ns 255.5 -> 240.0 -6.02% -6.02 -4.05
+cold100k wall_ns 5197911.0 -> 5159708.5 -1.19% -1.81 +0.65
+after100k wall_ns 260.0 -> 240.5 -7.37% -7.17 -7.56
+stages
+cells4 ns 852.0 -> 881.5 +3.49% +3.49 +2.97
+ranges4 ns 1062.0 -> 1057.0 -1.05% -0.99 -3.73
+cells16 ns 2419.5 -> 2435.0 +0.84% +0.67 +0.84
+ranges16 ns 1087.5 -> 1077.0 -1.83% -1.84 -0.45
+cells64 ns 14452.0 -> 14101.0 -2.25% -2.25 -2.40
+ranges64 ns 1082.0 -> 1087.5 +0.98% +1.45 +0.05
+cells256 ns 159425.0 -> 155227.0 -1.12% -1.12 -1.30
+ranges256 ns 1112.0 -> 1112.5 +1.35% +1.80 +0.04
+cells1024 ns 2458205.0 -> 2472392.5 +0.60% -0.50 +1.20
+ranges1024 ns 1868.0 -> 2028.5 +4.21% +8.00 +0.42
+records1 ns 30442.0 -> 29781.0 -2.12% -1.44 -2.90
+packets1 ns 1974.0 -> 1933.5 -2.05% -2.82 -1.06
+records17 ns 97323.0 -> 97513.5 +0.17% +0.50 -0.78
+packets17 ns 13425.5 -> 13450.5 +0.19% +0.49 +0.15
+isolated
+ranges4 ns 992.0 -> 972.0 -2.08% -2.02 -2.54
+ranges16 ns 1007.0 -> 972.0 -3.42% -5.82 -2.01
+ranges64 ns 1016.5 -> 976.5 -2.54% -3.91 -2.06
+ranges256 ns 1022.0 -> 991.5 -3.03% +1.04 -11.67
+ranges1024 ns 1052.0 -> 1031.5 -1.96% -2.35 -1.95
+profile
+read1 wall_ns 401.0 -> 395.5 -1.37% -3.68 +11.92
+read1 both 70.5 -> 70.0 -0.70% -6.25 +7.15
+read1k wall_ns 110297.5 -> 110252.0 -0.03% +0.48 -1.05
+read1k both 31850.0 -> 32110.5 +0.87% +0.87 -0.14
+read10k wall_ns 1210562.5 -> 1221137.5 +0.87% +0.87 -0.61
+read10k both 369520.5 -> 380356.0 +1.97% +2.11 +1.86
+read100k wall_ns 13500907.5 -> 13428071.0 -0.78% -0.78 -0.30
+read100k cull_ns 529897.0 -> 530778.5 +0.21% +0.21 -0.07
+read100k schedule_ns 3829961.0 -> 3849302.5 +0.84% -1.93 +2.50
+read100k both 4361802.5 -> 4380392.0 +0.83% -1.62 +2.16
+groups1 wall_ns 26675.0 -> 26454.5 +0.21% -1.31 +0.42
+groups1 both 7219.0 -> 7213.5 +0.27% -3.07 +3.53
+groups16 wall_ns 34750.5 -> 34354.5 -0.82% -1.31 -0.29
+groups16 both 8997.5 -> 9052.0 +0.75% -2.46 +3.34
+groups256 wall_ns 93410.5 -> 93381.0 -0.15% +0.25 -0.36
+groups256 both 30542.5 -> 30553.0 -0.03% +0.61 -0.33
+match wall_ns 168016.5 -> 166709.0 -0.74% -1.12 -0.35
+match both 49693.5 -> 48992.5 -1.18% -1.40 +0.03
+fan_in wall_ns 171227.0 -> 170440.5 -0.44% -0.98 -0.44
+fan_in both 55389.5 -> 55158.5 -0.21% -0.21 -0.27
+fan_out wall_ns 179873.5 -> 179252.5 -0.42% -0.87 -0.29
+fan_out both 54302.0 -> 53906.5 -0.73% -0.79 -0.73
+separate wall_ns 43131.0 -> 42610.0 -1.16% -0.82 -1.42
+separate both 11296.5 -> 11131.0 -1.07% -0.04 -1.59
+share8 wall_ns 91306.5 -> 90109.5 -1.17% -0.92 -1.38
+share8 both 59276.0 -> 58525.0 -1.16% -0.49 -1.42
+share64 wall_ns 1022479.0 -> 1012315.0 -0.90% -1.38 -0.90
+share64 both 990879.5 -> 980214.5 -1.05% -1.48 -1.05
+chain wall_ns 3683751.0 -> 3660106.5 -0.57% -0.90 -0.25
+chain cull_ns 178801.5 -> 182964.5 +2.33% +2.33 +2.46
+chain schedule_ns 750502.0 -> 745272.5 -0.75% -0.75 -0.69
+chain both 931372.0 -> 929203.5 -0.07% +0.03 -0.07
+bridge wall_ns 2713721.5 -> 2707153.5 -0.26% -0.17 -0.33
+bridge cull_ns 240041.5 -> 243749.0 +1.66% +1.66 +0.48
+bridge schedule_ns 26645.0 -> 30357.0 +13.99% +13.68 +13.99
+bridge both 267243.0 -> 274406.0 +2.96% +2.96 +1.89
+dense wall_ns 2446282.5 -> 2426701.5 -0.85% -0.93 -0.85
+dense cull_ns 155417.5 -> 154014.5 +0.66% +2.80 -0.21
+dense schedule_ns 894353.0 -> 898340.0 +0.41% -1.46 +0.69
+dense both 1049780.5 -> 1052701.0 +0.37% -0.86 +0.37
+cold_dense wall_ns 2450396.0 -> 2430378.0 -1.08% -0.60 -1.10
+cold_dense both 1052370.0 -> 1051303.0 -0.10% -0.58 -0.10
+after_dense wall_ns 391.0 -> 395.5 +1.15% -0.07 +1.31
+after_dense both 70.0 -> 70.0 +0.00% +0.71 +0.00
+cold100k wall_ns 13477899.5 -> 13474548.5 -0.28% +0.20 -0.76
+cold100k both 4356757.5 -> 4417862.5 +1.35% +1.60 +1.35
+after100k wall_ns 395.5 -> 391.0 -1.25% -2.50 +0.00
+after100k both 70.0 -> 70.0 +0.00% +0.00 -0.70
+
+Final documentation and retained samples
+81 links, 25 anchors in 12 changed files, commands parse
+Rendered diagrams match final source
+Data compression and whitespace checked

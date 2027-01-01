@@ -29,10 +29,10 @@ static int compare(const void *x, const void *y)
 static bool bind_sources(work_build *g, work_binding binding)
 {
 	work_plan *p = &g->plan;
-	for (size_t i = 0; i < g->count; ++i) {
-		if (!g->nodes[i].live)
+	for (size_t i = 0; i < g->graph.count; ++i) {
+		if (!g->graph.nodes[i].live)
 			continue;
-		work_step s = g->nodes[i].step;
+		work_step s = g->steps[i];
 		mark(g, s.reads, s.read_count);
 		mark(g, s.writes, s.write_count);
 	}
@@ -63,10 +63,10 @@ static bool bind_sources(work_build *g, work_binding binding)
 		size_t             id    = work_lookup(g, s->version, s->cell);
 		g->definitions[id].index = i;
 	}
-	for (size_t i = 0; i < g->count; ++i) {
-		if (!g->nodes[i].live)
+	for (size_t i = 0; i < g->graph.count; ++i) {
+		if (!g->graph.nodes[i].live)
 			continue;
-		work_step s = g->nodes[i].step;
+		work_step s = g->steps[i];
 		remap(g, s.reads, s.read_count);
 		remap(g, s.writes, s.write_count);
 	}
@@ -78,8 +78,8 @@ static bool bind_sources(work_build *g, work_binding binding)
 void work_lifetimes(work_build *g, size_t right)
 {
 	work_plan *p = &g->plan;
-	for (size_t i = 0; i < g->live_count; ++i) {
-		work_step step  = g->nodes[g->order[work_position(i, right)]].step;
+	for (size_t i = 0; i < g->graph.live_count; ++i) {
+		work_step step  = g->steps[g->graph.order[work_position(i, right)]];
 		size_t    write = 2 * (i + 1);
 		for (size_t r = 0; r < step.read_count; ++r)
 			p->sources[step.reads[r]].last = write - 1;
@@ -91,7 +91,7 @@ void work_lifetimes(work_build *g, size_t right)
 	for (size_t i = 0; i < p->output_count; ++i) {
 		work_exit out = p->outputs[i];
 		for (size_t j = 0; j < out.output->read.region.count; ++j)
-			p->sources[out.reads[j]].last = 2 * g->live_count + 1;
+			p->sources[out.reads[j]].last = 2 * g->graph.live_count + 1;
 	}
 }
 
@@ -103,19 +103,19 @@ typedef struct {
  * write. A read inside B already precedes that write. */
 static bool constrain(work_build *g, direction d)
 {
-	g->arc_count  = d.prefix;
+	work_graph_undo(&g->graph, d.prefix);
 	work_source a = g->plan.sources[d.old], b = g->plan.sources[d.next];
 	size_t      dst = work_find(g, b.writer);
-	if (a.writer && !work_link(g, work_find(g, a.writer), dst, 0))
-		return false;
-	for (size_t i = 0; i < g->count; ++i) {
-		if (!g->nodes[i].live || i == dst)
+	if (a.writer && !work_graph_link(&g->graph, work_find(g, a.writer), dst, 0))
+		return exhausted(g);
+	for (size_t i = 0; i < g->graph.count; ++i) {
+		if (!g->graph.nodes[i].live || i == dst)
 			continue;
-		work_step step = g->nodes[i].step;
+		work_step step = g->steps[i];
 		for (size_t r = 0; r < step.read_count; ++r)
 			if (step.reads[r] == d.old) {
-				if (!work_link(g, i, dst, 0))
-					return false;
+				if (!work_graph_link(&g->graph, i, dst, 0))
+					return exhausted(g);
 				break;
 			}
 	}
@@ -156,12 +156,12 @@ bool work_store(work_build *g, work_binding binding)
 	if (!bind_sources(g, binding))
 		return false;
 	direction   *alternatives = NULL;
-	size_t       used = 0, capacity = 0, exit_at = 2 * g->live_count + 1;
+	size_t       used = 0, capacity = 0, exit_at = 2 * g->graph.live_count + 1;
 	work_source *sources = g->plan.sources;
 	bool         ok      = false;
 	direction    d       = {0};
 	for (;;) {
-		if (!work_schedule(g, true)) {
+		if (!work_graph_order(&g->graph, g->steps, true)) {
 			if (!used) {
 				fail(g, WORK_UNSAFE, "cyclic storage constraints", sources[d.old].version->id, sources[d.next].version->id);
 				break;
@@ -182,13 +182,13 @@ bool work_store(work_build *g, work_binding binding)
 				fail(g, WORK_UNSAFE, "incompatible storage claims", a.version->id, b.version->id);
 				break;
 			}
-			d.prefix          = g->arc_count;
+			d.prefix          = g->graph.arc_count;
 			direction reverse = {d.next, d.old, d.prefix};
 			if (!ab)
 				d = reverse;
 			else if (ba) {
 				if (used == capacity) {
-					direction *next = work_grow(alternatives, &capacity, sizeof(*next));
+					direction *next = work_grow(alternatives, &capacity, sizeof(*next), 8);
 					if (!next) {
 						exhausted(g);
 						break;

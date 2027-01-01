@@ -21,7 +21,7 @@ static uint64_t now(void)
 
 static void measure(size_t width, partition_pass pass)
 {
-	static work_node      nodes[N];
+	static work_step      steps[N];
 	static work_operation ops[N];
 	static work_batch     batches[N];
 	static size_t         order[N], classes[N];
@@ -29,13 +29,13 @@ static void measure(size_t width, partition_pass pass)
 	for (size_t r = 0; r < width; ++r)
 		records[r] = (work_record){.ordinal = r, .split_after = r + 1 < width};
 	for (size_t i = 0; i < N; ++i) {
-		ops[i]                  = (work_operation){.id = i + 1, .records = records, .record_count = width};
-		nodes[i].step.operation = ops + i;
-		order[i]                = i;
-		classes[i]              = i / CLASS;
+		ops[i]             = (work_operation){.id = i + 1, .records = records, .record_count = width};
+		steps[i].operation = ops + i;
+		order[i]           = i;
+		classes[i]         = i / CLASS;
 	}
 	work_profile profile = {.capacity = LIMIT, .carry_snapshot = true, .binding_supported = true};
-	work_build   g       = {.live_count = N, .nodes = nodes, .order = order, .classes = classes, .plan.batches = batches};
+	work_build   g       = {.graph = {.count = N, .live_count = N, .order = order}, .steps = steps, .classes = classes, .plan.batches = batches};
 	size_t       length = CLASS * width, per_class = (length + LIMIT - 1) / LIMIT;
 	size_t       count = 0, expected = N / CLASS * per_class;
 	int          repeats = width == 1 ? 512 : 64;
