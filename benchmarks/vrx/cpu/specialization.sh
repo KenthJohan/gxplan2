@@ -8,14 +8,14 @@ if [[ -n $profile && $profile != --profile ]]; then echo "Expected --profile" >&
 mkdir "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-bench=$PWD/benchmarks/vrx/cpu
-graph=$tmp/benchmarks/vrx/cpu/graph
-git archive 74f110c benchmarks/vrx/cpu/graph/{run.c,workspace.c,probe.h} | tar -xf - -C "$tmp"
+bench=benchmarks/vrx/cpu
+graph=$tmp/$bench/graph
+git archive 74f110c "$bench"/graph/{run.c,workspace.c,probe.h} | tar -xf - -C "$tmp"
 control=${VRX_GRAPH_CONTROL:-6f877ae}
 git archive "$control" vendor/vrx benchmarks/vrx/cpu/projection-times.c | tar -xf - -C "$tmp"
-# Use the expanded Milestone 23 cases with their original private includes.
+# Use the expanded Milestone 23 cases with their original private calls and includes.
 git archive 7d3d8c2 vendor/vrx/tests/{graph.c,plans.c,equivalence,support/projection.h} \
-    benchmarks/vrx/cpu/{arrays,joins}.c | tar -xf - -C "$tmp"
+    "$bench"/{arrays,joins,specialization}.c benchmarks/vrx/gpu/graph/space.h | tar -xf - -C "$tmp"
 # Both Milestone 23 controls kept compact results in a separate array.
 sed -Ei 's/->projections\[([[:alnum:]]+)\]\.execution/->executions[\1]/g' "$tmp/vendor/vrx/tests/plans.c"
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
@@ -27,21 +27,21 @@ build() (
     work_src=$lib/src/work/compiler
     render=$lib/src/rendering
     constraints=constraints
+    join=vrx_recording_join_inputs
+    hooks=(-Wl,--wrap={vrx_declare_render_dependencies,vrx_resolve_storage_hazards,vrx_build_region_lifetimes})
     if [[ $name == before ]]; then
         work_src=$lib/src/work
         render=$lib/src
         constraints=graph
+        join=vrx_graph_join
+        hooks=(-Wl,--wrap={vrx_graph_dependencies,vrx_graph_select,vrx_graph_lifetimes})
     fi
     work_tests=$lib/tests/work
     flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$render" -I"$lib/tests/support")
     src=("$render"/{*.c,recording/*.c,"$constraints"/*.c,resources/*.c,compiler/*.c,backend/*.c})
     if [[ $profile ]]; then
         # Each revision clocks declaration return through storage preparation.
-        hooks=(-Wl,--wrap={vrx_graph_declare,vrx_graph_hazards,vrx_graph_lifetimes})
-        if [[ $name == before ]]; then
-            hooks=(-Wl,--wrap={vrx_graph_dependencies,vrx_graph_select,vrx_graph_lifetimes})
-        fi
-        cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c benchmarks/vrx/cpu/projection-times.c "${src[@]}" \
+        cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c "$bench/projection-times.c" "${src[@]}" \
             "${hooks[@]}" -o "$prefix-profile"
         return
     fi
@@ -56,8 +56,8 @@ build() (
     "$prefix-equivalence" > "$out/$name-equivalence.txt"
     for suite in arrays joins; do
         extra=()
-        if [[ $suite == joins ]]; then extra=(-Wl,--wrap={vrx_graph_join,vrx_instantiate}); fi
-        cc "${flags[@]}" "benchmarks/vrx/cpu/$suite.c" "$lib/tests/support/test_gpu.c" "${src[@]}" "$render"/backend/sdlgpu/*.c \
+        if [[ $suite == joins ]]; then extra=(-Wl,--wrap={"$join",vrx_instantiate}); fi
+        cc "${flags[@]}" "$bench/$suite.c" "$lib/tests/support/test_gpu.c" "${src[@]}" "$render"/backend/sdlgpu/*.c \
             -Wl,--wrap={malloc,calloc,realloc} "${extra[@]}" "${sdl[@]}" -o "$prefix-$suite"
         "$prefix-$suite" > "$out/$name-$suite.csv"
     done
@@ -75,9 +75,10 @@ build() (
 )
 # Each side uses its own Work sources, including the private types inspected by the probe.
 build "$tmp" before
-# The archived workload uses the private graph contracts of each build.
+# Only the working-tree build needs the new private paths and compact call.
 sed -i 's@"graph/internal.h"@"constraints/internal.h"@' "$graph/workspace.c"
-sed -i 's@"graph/execution.h"@"constraints/projection.h"@' "$graph/run.c"
+sed -i -e 's@"graph/execution.h"@"constraints/projection.h"@' \
+    -e 's/vrx_execution_build(/vrx_build_compact_schedule(/' "$graph/run.c"
 build "$PWD" after
 if [[ $profile ]]; then
     suites=(profile)

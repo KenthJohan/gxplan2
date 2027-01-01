@@ -133,7 +133,7 @@ vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_defi
 	return compiled;
 }
 
-vrx_execution_t *__wrap_vrx_execution_build(const vrx_logical_t *logical)
+vrx_execution_t *__wrap_vrx_build_compact_schedule(const vrx_logical_t *logical)
 {
 	(void)logical;
 	abort(); // No frame-local analysis, including with G enabled.

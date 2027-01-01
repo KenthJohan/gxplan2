@@ -9,9 +9,9 @@ and [renderer](../vendor/vrx/README.md#dependencies-and-liveness) contracts.
 
 Start with the shared rules, the assigned [migration step](#migration-order)
 and its [verification](#evidence-and-stopping-rule). Implement directly.
-The C names and pseudocode are illustrative. If evidence contradicts an
-ownership rule, record the smallest counterexample and resolve the conflict
-here before changing direction. Keep the affected step open in the meantime.
+If evidence contradicts an ownership rule, record the smallest
+counterexample and resolve the conflict here before changing direction.
+Keep the affected step open in the meantime.
 
 ## What unification means
 
@@ -141,60 +141,30 @@ flowchart TD
     S -->|Failure| X
 ```
 
-### Example private interface
+### Implemented private interface
 
-The [typed driver](../vendor/vrx/src/work/graph/compile.h) implements both
+[`work_graph_compile`](../vendor/vrx/src/work/graph/compile.h) owns both
 loops. The domain supplies roots and constraints through checked Work
 operations. It can inspect an order but cannot invoke the sort, change
 adjacency directly or start another projection. Allocation failure at
 any stage aborts the build. The current stage releases partial products
 and the driver discards completed choices in reverse order.
 
-```c
-/* Illustrative C pseudocode. */
+The driver calls `declare_dependencies` once per build. For each root set,
+`work_graph_project` asks the domain to seed roots, computes the live set
+and explicit bridges, then asks the domain to prepare storage.
+`work_graph_solve` orders the survivors and manages any retries. Only an
+accepted order reaches `stage_projection`.
 
-/* Work owns both loops. Results stay private until all choices succeed. */
-static bool compile_graph(graph *g, domain *d, results *out)
-{
-    if (!validate_and_checkpoint(g, d))
-        return false;
-    for (size_t i = 0; i < d->choice_count; ++i) {
-        if (!project_one(g, d, i, out)) {
-            discard_staged(out);
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool project_one(graph *g, domain *d, size_t choice, results *out)
-{
-    if (choice)
-        restore_structure(g);
-    if (!seed_roots(d, choice, g) || !project_live(g) ||
-        !prepare_storage(d, g))
-        return false;
-
-    for (;;) {
-        if (!order_live(g)) {
-            if (!has_alternative(g))
-                return report_blocked(d, g);
-            if (!restore_and_constrain(g, pop_alternative(g)))
-                return false;
-            continue;
-        }
-        decision next = assess_storage(d, view(g));
-        if (next.verdict == ACCEPT)
-            return stage(out, choice, view(g));
-        if (next.verdict == REJECT)
-            return report_error(d, next.error);
-        if (next.verdict == BRANCH && !save_alternative(g, next.other))
-            return false;
-        if (!constrain(g, next.first))
-            return false;
-    }
-}
-```
+| Driver hook | [Portable Work](../vendor/vrx/src/work/compiler/prepare.c) | [Rendering](../vendor/vrx/src/rendering/constraints/projection.c) |
+|---|---|---|
+| `declare_dependencies` | [`work_declare_dependencies`](../vendor/vrx/src/work/compiler/compile.c) | [`vrx_declare_render_dependencies`](../vendor/vrx/src/rendering/constraints/dependencies.c) |
+| `combine_edges` | `work_combine_edges` | Preserve parallel edges until inspection |
+| `seed_roots` | `seed_roots` | `vrx_seed_render_roots` |
+| `prepare_storage` | [`work_bind_live_cells`](../vendor/vrx/src/work/compiler/storage.c) | `vrx_resolve_storage_hazards` |
+| Optional storage search | `work_assess_storage_order`, `work_add_storage_constraint`, `work_report_storage_cycle` | Fixed storage with proven directions only |
+| `stage_projection` | `stage_dependencies` | `stage_projection` |
+| `discard_projection` | Single choice with no earlier result | `discard_projection` |
 
 Portable Work binds live sources and checks inclusive cell lifetimes.
 On overlap it supplies legal alternatives, including protection of readers.
@@ -258,8 +228,9 @@ public results against the independent reference.
 
 Route fresh inspection, compact frame compilation and every plan choice
 through the same driver. Split [dependency analysis](../vendor/vrx/src/rendering/constraints/dependencies.c)
-into input facts, root selection and hazard rules. Remove the choice loop
-from `vrx_graph_project` and the call to culling from `vrx_graph_select`.
+into input facts, root selection and hazard rules. Remove the renderer's
+choice loop and the call to culling from root selection.
+`vrx_build_render_projections` submits all choices to Work together.
 Delete renderer-owned sort, cull and reachability in
 [rendering/constraints/projection.c](../vendor/vrx/src/rendering/constraints/projection.c).
 Retain only renderer input handling and result construction. Update

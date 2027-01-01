@@ -213,7 +213,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	vrx_snapshot_t       snapshot;
 	vrx_registry_resolve(r->resources, &snapshot);
 	const vrx_execution_plan_t *execution = r->plan.plan;
-	if (r->graph && !vrx_graph_join(r, execution ? execution->logical : NULL, execution ? execution->rules : NULL, execution ? execution->max_operands : 0, &snapshot, stats))
+	if (r->graph && !vrx_recording_join_inputs(r, execution ? execution->logical : NULL, execution ? execution->rules : NULL, execution ? execution->max_operands : 0, &snapshot, stats))
 		goto fail;
 	stats->resolve_ns = elapsed(clock_ns, &stage);
 	if (!w || !vrx_schedule_gather(&w->schedule, r, stats))
@@ -239,7 +239,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	}
 	stats->validate_ns = elapsed(clock_ns, &stage);
 	vrx_schedule_partition(&w->schedule);
-	if (r->graph && !vrx_schedule_graph(&w->schedule, r, &snapshot, stats))
+	if (r->graph && !vrx_lower_graph_schedule(&w->schedule, r, &snapshot, stats))
 		goto fail;
 	if (!prepare_phases(w))
 		goto fail;

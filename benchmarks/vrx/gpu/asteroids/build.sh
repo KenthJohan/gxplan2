@@ -17,7 +17,7 @@ for layout in matrix compact; do
     lib=vendor/vrx/src/rendering
     constraints=constraints
     stride=16
-    schedule=vrx_execution_build
+    schedule=vrx_build_compact_schedule
     end=vrx_renderer_end
     if [[ $layout == matrix ]]; then
         cd "$out"

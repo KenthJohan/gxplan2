@@ -6,7 +6,7 @@
  * lifetime clock accumulates all root sets. No public graph inspection. */
 static struct {
 	uint64_t total, expand, project, lifetime;
-	unsigned builds, schedules;
+	unsigned builds, lifetime_passes;
 } setup;
 
 extern __typeof__(vrx_expand_plan) __real_vrx_expand_plan;
@@ -18,23 +18,23 @@ vrx_logical_t                     *__wrap_vrx_expand_plan(const vrx_logical_desc
 	return l;
 }
 
-extern __typeof__(vrx_graph_project) __real_vrx_graph_project;
-bool                                 __wrap_vrx_graph_project(const vrx_logical_t *l, vrx_choices_t choices,
-                                vrx_graph_output_t output, vrx_projection_t *projections)
+extern __typeof__(vrx_build_render_projections) __real_vrx_build_render_projections;
+bool                                            __wrap_vrx_build_render_projections(const vrx_logical_t *l, vrx_choices_t choices,
+                                           vrx_graph_output_t output, vrx_projection_t *projections)
 {
 	uint64_t start = SDL_GetTicksNS();
-	bool     ok    = __real_vrx_graph_project(l, choices, output, projections);
+	bool     ok    = __real_vrx_build_render_projections(l, choices, output, projections);
 	setup.project  = SDL_GetTicksNS() - start;
 	return ok;
 }
 
-extern __typeof__(vrx_graph_lifetimes) __real_vrx_graph_lifetimes;
-bool                                   __wrap_vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
+extern __typeof__(vrx_build_region_lifetimes) __real_vrx_build_region_lifetimes;
+bool                                          __wrap_vrx_build_region_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 {
 	uint64_t start = SDL_GetTicksNS();
-	bool     ok    = __real_vrx_graph_lifetimes(g, graph);
+	bool     ok    = __real_vrx_build_region_lifetimes(g, graph);
 	setup.lifetime += SDL_GetTicksNS() - start;
-	++setup.schedules;
+	++setup.lifetime_passes;
 	return ok;
 }
 
@@ -49,7 +49,7 @@ vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_defi
 	uint64_t              start = SDL_GetTicksNS();
 	vrx_execution_plan_t *p     = __real_vrx_plan_compile(d);
 	setup.total                 = SDL_GetTicksNS() - start;
-	assert(p && setup.schedules == d->choice_count);
+	assert(p && setup.lifetime_passes == d->choice_count);
 #ifdef VRX_SPACE
 	tracing = false;
 	space_report(true);

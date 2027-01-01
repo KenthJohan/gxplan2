@@ -35,10 +35,10 @@
 -	vrx_logical_t              *fresh   = p ? NULL : vrx_expand_recording(r->joined);
 +	vrx_logical_t              *fresh   = p ? NULL : vrx_expand_recording(r);
 @@ -177 +179,3 @@
--	if ((p ? vrx_instantiate(r, snapshot) : check_groups(logical, r, snapshot)) && sequences(s, logical)) {
+-	if ((p ? vrx_instantiate(r, snapshot) : check_groups(logical, r, snapshot)) && order_phase_draws(s, logical)) {
 +	bool valid = p ? (s->runs ? run_instantiate(r, snapshot) : vrx_instantiate(r, snapshot)) :
 +	                 check_groups(logical, r, snapshot);
-+	if (valid && sequences(s, logical)) {
++	if (valid && order_phase_draws(s, logical)) {
 --- a/rendering/compiler/instances.c
 +++ b/rendering/compiler/instances.c
 @@ -0,0 +1 @@

@@ -850,7 +850,7 @@ static bool transient_inputs(join_t *j, const vrx_plan_buffer_t *rules, vrx_inpu
 
 /* Index only the changing values. The plan already owns the work and
  * version indices, group membership, predecessors and color actions. */
-static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_device_t *device, vrx_compile_stats_t *stats)
+static bool join_plan_inputs(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_device_t *device, vrx_compile_stats_t *stats)
 {
 	const vrx_logical_desc_t *d     = definition->desc;
 	size_t                    count = d->work_count, values = d->version_count;
@@ -935,7 +935,7 @@ static bool join_plan(vrx_recording_t *r, const vrx_logical_t *definition, const
 	return true;
 }
 
-bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
+bool vrx_recording_join_inputs(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules, uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
 	uint32_t n[DECLARATION_KINDS] = {0};
 	for (size_t i = 0; i < r->limits.workers; i++) {
@@ -950,7 +950,7 @@ bool vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const v
 		}
 	}
 	if (definition)
-		return join_plan(r, definition, rules, max_operands, &snapshot->device, stats);
+		return join_plan_inputs(r, definition, rules, max_operands, &snapshot->device, stats);
 	uint64_t count = (uint64_t)n[RENDER] + n[COPY] + n[DISPATCH], values = (uint64_t)n[INPUT] + n[RENDER];
 	if (count > 65536 || n[PASS] > n[RENDER] || values > UINT32_MAX)
 		return vrx_logical_fail("graph declaration limit exceeded", NULL, 0, NULL, 0);

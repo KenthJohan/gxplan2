@@ -46,6 +46,10 @@ retained bytes. Compare temporary memory separately in the two
 `*-space.txt` files. Use a second fresh destination and append `--profile`
 to measure public graph stages through GNU linker probes. Each side
 uses its own hooks from declaration return through storage preparation.
+The [runner](vrx/cpu/specialization.sh) pairs the exported controls with
+the Milestone 23 fixtures from `7d3d8c2`. Only the working-tree build of
+the `74f110c` graph probe uses the current private headers and
+`vrx_build_compact_schedule`.
 
 For [12.4](../docs/benchmarks/specialization.md#reproduction), run both
 commands from `cc82332` for the original package layout or `14a38d5`

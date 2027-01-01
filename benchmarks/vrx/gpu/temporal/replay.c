@@ -17,12 +17,12 @@ static test_images_t images;
 #include "id_pipeline.h"
 #include "temporal_scene.h"
 
-static unsigned                      builds;
-extern __typeof__(vrx_graph_declare) __real_vrx_graph_declare;
-bool                                 __wrap_vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
+static unsigned                                    declaration_passes;
+extern __typeof__(vrx_declare_render_dependencies) __real_vrx_declare_render_dependencies;
+bool                                               __wrap_vrx_declare_render_dependencies(vrx_analysis_t *g, vrx_choices_t choices)
 {
-	builds++;
-	return __real_vrx_graph_declare(g, choices);
+	declaration_passes++;
+	return __real_vrx_declare_render_dependencies(g, choices);
 }
 
 static SDL_GPUDevice         *device;
@@ -116,7 +116,7 @@ int main(int argc, char **argv)
 	temporal_scene_t scene = setup(native, audit);
 	timeline_t       t     = {0};
 	vrx_renderer_t  *r     = scene.renderer;
-	assert(builds == 2);
+	assert(declaration_passes == 2);
 	printf("storage=%zu maps=%u markers=%u elements=%zu\n", sizeof t, MAP_VERSIONS * MAP_BYTES, VRX_FRAMES_IN_FLIGHT * 24, vrx_elements_bytes(scene.revision));
 	for (unsigned f = 1; f <= frames; f++) {
 		unsigned phase = (f - 1) % 16;
@@ -161,7 +161,7 @@ int main(int argc, char **argv)
 		vrx_renderer_stats_t stats      = vrx_renderer_stats(r);
 		vrx_compile_stats_t  a          = stats.compile;
 		assert(stats.outcome == VRX_FRAME_SUBMITTED && a.emitted_draws == 2 * (draws + 1) + s.effect * EFFECT_DRAWS);
-		assert(a.live_groups == 3u + s.refresh + s.effect && builds == 2);
+		assert(a.live_groups == 3u + s.refresh + s.effect && declaration_passes == 2);
 		unsigned error = audit ? error_pixels(&scene, out, s, draws) : 0;
 		printf("frame=%u level=%u source=%" PRIu64 " refresh=%u effect=%u forced=%u superseded=%u pending=%u deadline=%" PRIu64 " over=%u predicted_cpu=%" PRIu64 " predicted_gpu=%" PRIu64
 		       " wall=%" PRIu64 " cpu=%" PRIu64 " scheduler=%" PRIu64 " record=%" PRIu64 " compile=%" PRIu64 " wait=%" PRIu64 " error=%u"

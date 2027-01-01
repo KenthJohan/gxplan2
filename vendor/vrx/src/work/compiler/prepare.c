@@ -1,13 +1,13 @@
 #include "internal.h"
 
-size_t work_find(const work_build *g, work_id id)
+size_t work_find_operation_rank(const work_build *g, work_id id)
 {
 	size_t lo = 0, hi = g->graph.count;
 	while (lo < hi) {
 		size_t mid = lo + (hi - lo) / 2;
-		if (name(g, mid) == id)
+		if (operation_id_at_rank(g, mid) == id)
 			return mid;
-		if (name(g, mid) < id)
+		if (operation_id_at_rank(g, mid) < id)
 			lo = mid + 1;
 		else
 			hi = mid;
@@ -30,14 +30,14 @@ static inline work_index work_graph_key(work_keys keys, work_index i)
 
 #include "../graph/compile.h"
 
-static bool cycle(work_build *g, const work_arc *a)
+static bool report_cycle(work_build *g, const work_arc *a)
 {
-	g->error = (work_diagnostic){WORK_CYCLE, "dependency cycle", name(g, a->before), name(g, a->after), a->reasons};
+	g->error = (work_diagnostic){WORK_CYCLE, "dependency cycle", operation_id_at_rank(g, a->before), operation_id_at_rank(g, a->after), a->reasons};
 	return false;
 }
 
 /* Exit operands still name definitions here. Imports need no producer. */
-static bool roots(work_build *g, size_t choice)
+static bool seed_roots(work_build *g, size_t choice)
 {
 	(void)choice;
 	for (size_t i = 0; i < g->graph.count; ++i)
@@ -54,45 +54,49 @@ static bool roots(work_build *g, size_t choice)
 	return true;
 }
 
-static bool dependencies(work_build *g, size_t choice, size_t prefix)
+static bool stage_dependencies(work_build *g, size_t choice, size_t prefix)
 {
 	(void)choice;
 	work_plan *p    = &g->plan;
 	p->dependencies = calloc(prefix, sizeof(*p->dependencies));
 	if (prefix && !p->dependencies)
-		return exhausted(g);
+		return report_exhaustion(g);
 	p->dependency_count = prefix;
 	for (size_t i = 0; i < prefix; ++i) {
 		work_arc a         = g->graph.arcs[i];
-		p->dependencies[i] = (work_dependency){{name(g, a.before), name(g, a.after)}, a.reasons};
+		p->dependencies[i] = (work_dependency){{operation_id_at_rank(g, a.before), operation_id_at_rank(g, a.after)}, a.reasons};
 	}
 	return true;
 }
 
-bool work_prepare(work_build *g, const work_program *p, work_binding binding, work_profile profile)
+bool work_prepare_schedule(work_build *g, const work_program *p, work_binding binding, work_profile profile)
 {
-	static const work_graph_search search = {work_assess, work_constrain, work_blocked};
-	static const work_graph_rules  rules  = {
-	  .data      = WORK_DATA,
-	  .order     = WORK_ORDER,
-	  .combine   = work_combine_edges,
-	  .declare   = work_declare,
-	  .cycle     = cycle,
-	  .exhausted = exhausted,
-	  .roots     = roots,
-	  .prepare   = work_bind,
-	  .search    = &search,
-	  .stage     = dependencies,
-    };
+	static const work_graph_search search = {
+	.assess_order         = work_assess_storage_order,
+	.add_constraint       = work_add_storage_constraint,
+	.report_storage_cycle = work_report_storage_cycle,
+	};
+	static const work_graph_rules rules = {
+	.data                 = WORK_DATA,
+	.order                = WORK_ORDER,
+	.combine_edges        = work_combine_edges,
+	.declare_dependencies = work_declare_dependencies,
+	.report_cycle         = report_cycle,
+	.report_exhaustion    = report_exhaustion,
+	.seed_roots           = seed_roots,
+	.prepare_storage      = work_bind_live_cells,
+	.search               = &search,
+	.stage_projection     = stage_dependencies,
+	};
 	if ((p->version_count && !p->versions) || (p->operation_count && (!p->operations || !p->valid)) ||
 	    (p->order_count && !p->order) || (p->output_count && !p->outputs))
 		return fail(g, WORK_INVALID, "program arrays or domain validator", 0, 0);
 	size_t n = p->operation_count;
 	if (n > (SIZE_MAX - 1) / 2)
-		return exhausted(g);
+		return report_exhaustion(g);
 	g->steps = calloc(n, sizeof(*g->steps));
 	if (n && !g->steps)
-		return exhausted(g);
+		return report_exhaustion(g);
 	work_graph_input input = {.count = n, .choices = 1, .keys = g->steps, .declarations = p, .storage = binding};
 	return work_graph_compile(g, &input, &rules) && work_score_initial(g, profile);
 }

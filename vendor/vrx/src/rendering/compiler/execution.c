@@ -228,7 +228,7 @@ static void lifetimes(const vrx_execution_plan_t *p, const vrx_plan_schedule_t *
 	}
 }
 
-static bool physical(vrx_execution_plan_t *p, uint32_t choice, const vrx_transient_use_t *contracts)
+static bool build_physical_schedule(vrx_execution_plan_t *p, uint32_t choice, const vrx_transient_use_t *contracts)
 {
 	const vrx_execution_t *execution = p->projections[choice].execution;
 	vrx_plan_schedule_t   *s         = p->schedules + choice;
@@ -275,7 +275,7 @@ static bool physical(vrx_execution_plan_t *p, uint32_t choice, const vrx_transie
 	return true;
 }
 
-static int by_key(const void *a, const void *b)
+static int compare_binding_keys(const void *a, const void *b)
 {
 	const vrx_name_t *x = a, *y = b;
 	return (x->id > y->id) - (x->id < y->id);
@@ -297,7 +297,7 @@ static bool binding_classes(vrx_execution_plan_t *p)
 	for (unsigned field = 0; field < 2; ++field) {
 		for (uint32_t i = 0; i < n; ++i)
 			keys[i] = (vrx_name_t){field ? p->rules[i].length_parameter : p->desc.versions[i].slot, i};
-		qsort(keys, n, sizeof(*keys), by_key);
+		qsort(keys, n, sizeof(*keys), compare_binding_keys);
 		uint32_t first = 0;
 		for (uint32_t i = 0; i < n; ++i) {
 			if (!keys[i].id || keys[i].id != keys[first].id)
@@ -343,7 +343,7 @@ static bool index_reads(vrx_execution_plan_t *p)
 	return true;
 }
 
-static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vrx_transient_use_t *contracts)
+static bool build_execution_plan(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vrx_transient_use_t *contracts)
 {
 	if (!capture(p, d))
 		return false;
@@ -363,7 +363,7 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vr
 		return exhausted();
 	}
 	vrx_choices_t choices = {p->definition.choices, n};
-	if (!vrx_graph_project(p->logical, choices, VRX_PLAN, projections)) {
+	if (!vrx_build_render_projections(p->logical, choices, VRX_PLAN, projections)) {
 		free(projections);
 		return false;
 	}
@@ -371,7 +371,7 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vr
 	 * physical pass or synchronization scope cannot be constructed. */
 	p->projections = projections;
 	for (uint32_t i = 0; i < n; ++i)
-		if (!physical(p, i, contracts))
+		if (!build_physical_schedule(p, i, contracts))
 			return false;
 	p->revision = vrx_next_generation();
 	return p->revision || vrx_logical_fail("plan revision exhausted", NULL, 0, NULL, 0);
@@ -391,7 +391,7 @@ vrx_execution_plan_t *vrx_plan_compile(const vrx_graph_definition_t *definition)
 	}
 	atomic_init(&p->references, 1);
 	vrx_transient_use_t *contracts = calloc(definition->transient_count, sizeof(*contracts));
-	bool                 valid     = (!definition->transient_count || contracts || exhausted()) && compile(p, definition, contracts);
+	bool                 valid     = (!definition->transient_count || contracts || exhausted()) && build_execution_plan(p, definition, contracts);
 	free(contracts);
 	if (!valid) {
 		vrx_plan_release(p);

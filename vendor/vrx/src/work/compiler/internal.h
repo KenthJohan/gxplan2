@@ -32,7 +32,7 @@ static inline bool fail(work_build *g, work_status status, const char *message, 
 	return false;
 }
 
-static inline bool exhausted(work_build *g)
+static inline bool report_exhaustion(work_build *g)
 {
 	return fail(g, WORK_EXHAUSTED, "storage or count exhausted", 0, 0);
 }
@@ -42,18 +42,18 @@ static inline bool work_same_location(work_location a, work_location b)
 	return a.allocation == b.allocation && a.offset == b.offset;
 }
 
-static inline work_id name(const work_build *g, size_t i)
+static inline work_id operation_id_at_rank(const work_build *g, size_t i)
 {
 	return g->steps[i].operation->id;
 }
 
-size_t       work_lookup(const work_build *g, const work_version *version, size_t cell);
-size_t       work_find(const work_build *g, work_id id);
-bool         work_declare(work_build *g, const work_program *program);
-bool         work_bind(work_build *g, work_binding binding);
-work_verdict work_assess(work_build *g, work_constraint *first, work_constraint *other);
-bool         work_constrain(work_build *g, work_constraint direction);
-bool         work_blocked(work_build *g, work_constraint direction);
+size_t       work_find_cell_definition(const work_build *g, const work_version *version, size_t cell);
+size_t       work_find_operation_rank(const work_build *g, work_id id);
+bool         work_declare_dependencies(work_build *g, const work_program *program);
+bool         work_bind_live_cells(work_build *g, work_binding binding);
+work_verdict work_assess_storage_order(work_build *g, work_constraint *first, work_constraint *other);
+bool         work_add_storage_constraint(work_build *g, work_constraint direction);
+bool         work_report_storage_cycle(work_build *g, work_constraint direction);
 void         work_lifetimes(work_build *g, size_t right);
 bool         work_safe_order(work_build *g, size_t right);
 
@@ -66,7 +66,7 @@ typedef enum {
 	EMIT
 } partition_pass;
 
-bool            work_prepare(work_build *g, const work_program *program, work_binding binding, work_profile profile);
+bool            work_prepare_schedule(work_build *g, const work_program *program, work_binding binding, work_profile profile);
 bool            work_score_initial(work_build *g, work_profile profile);
 bool            work_partition(work_build *g, work_profile profile, partition_pass pass, size_t right, size_t *batches);
 bool            work_exchange(work_build *g, work_profile profile, work_choice *choice);

@@ -46,8 +46,8 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 same private C11 driver. [One graph compiler in Work](work-graph-compilation.md)
 defines its ownership and invariants for [Milestone 23](../TODO-DONE.md#23-work-graph-compilation-consolidation).
 
-**Work module.** The [portable compiler](../vendor/vrx/src/work/compiler/prepare.c)
-submits one root set to the [Work graph driver](../vendor/vrx/src/work/graph/compile.h).
+**Work module.** [`work_prepare_schedule`](../vendor/vrx/src/work/compiler/prepare.c)
+submits one root set to [`work_graph_compile`](../vendor/vrx/src/work/graph/compile.h).
 The driver builds and validates the full graph before seeding outputs and
 effects. Only data retains producers. Only explicit order crosses omitted
 steps. [Cell storage](../vendor/vrx/src/work/compiler/storage.c) binds the survivors
@@ -73,8 +73,9 @@ new root set restores the structural order, removes the entire suffix
 and starts with fresh live flags. Only a single choice can compact
 the structural arcs in place. The [driver checks](benchmarks/graph-driver.md)
 exercise both modes, including cleanup after a later choice fails.
-[Rendering](../vendor/vrx/src/rendering/constraints/projection.c) supplies declaration, root,
-hazard and publication rules. Inspection and fresh frame compilation
+[`vrx_build_render_projections`](../vendor/vrx/src/rendering/constraints/projection.c)
+supplies the renderer's [driver hooks](work-graph-compilation.md#implemented-private-interface).
+Inspection and fresh frame compilation
 each submit one choice. Plan setup submits all choices in one call.
 Work stages each accepted order before restoring scratch. The plan takes
 ownership of every result together, then builds physical passes and
@@ -626,10 +627,10 @@ flowchart TD
 | [core/array.h](../vendor/vrx/src/core/array.h) | Check element counts and allocation sizes for independent arrays. Owners retain typed fields, lifetimes and rollback. |
 | [core/layout.h](../vendor/vrx/src/core/layout.h) | Calculate aligned column offsets and the active size of a [join block](../vendor/vrx/README.md#performance-boundaries). Recording owns the allocation and binds views after growth. |
 | `rendering/recording/encoder.c`, `rendering/recording/packet.h` | Own worker arenas, explicit passes and typed packets |
-| [rendering/recording/declarations.c](../vendor/vrx/src/rendering/recording/declarations.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references into [one payload per declared group](../vendor/vrx/README.md#performance-boundaries) after the join |
+| [rendering/recording/declarations.c](../vendor/vrx/src/rendering/recording/declarations.c) | Copy graph operations and selected names into each worker arena and pin resident inputs. `vrx_recording_join_inputs` resolves references into [one payload per declared group](../vendor/vrx/README.md#performance-boundaries). |
 | `rendering/compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
 | [rendering/compiler/instantiate.c](../vendor/vrx/src/rendering/compiler/instantiate.c) | Check bindings, common slot translations and lengths, physical aliases, device operands and exact per-group read permissions before lowering |
-| [rendering/compiler/lower.c](../vendor/vrx/src/rendering/compiler/lower.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |
+| [rendering/compiler/lower.c](../vendor/vrx/src/rendering/compiler/lower.c) | `vrx_lower_graph_schedule` checks group sequences and device operands, then lowers retained steps or the result of `vrx_build_compact_schedule` into live operations, passes and phases. |
 | `rendering/compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `rendering/compiler/compile.c`, `rendering/compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `rendering/compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |

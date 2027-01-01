@@ -4,6 +4,30 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 24.2 Name functions for the work they perform
+
+Verified 2027-01-01 on `work-model` against `6897fb1351f0e0e75cbf2badd0411f1499067bb0`.
+[Parent](TODO.md#vrx-source-layout-and-apis) · [Caller audit](docs/benchmarks/graph-closure.md#ownership-and-deletions) ·
+[Driver hooks](docs/work-graph-compilation.md#implemented-private-interface) ·
+[Checks and controls](docs/data/vrx-24/names/checks.txt)
+
+[Work](vendor/vrx/src/work/compiler/prepare.c) uses `work_prepare_schedule`
+and `work_find_operation_rank`. Rendering separates
+[`vrx_recording_join_inputs`](vendor/vrx/src/rendering/recording/declarations.c),
+[`vrx_build_render_projections` and `vrx_build_compact_schedule`](vendor/vrx/src/rendering/constraints/projection.c)
+from [`vrx_lower_graph_schedule`](vendor/vrx/src/rendering/compiler/lower.c).
+Named callbacks by action and updated callers, tests, linker probes and
+benchmark builders. Pinned controls retain their original hooks. No aliases
+or public API changes.
+
+Portable Work, inspection, fresh frames and all plan choices use one
+`work_graph_compile`. [Reuse counters](vendor/vrx/tests/reuse.c) verified one
+declaration pass per plan, one projection per choice and no graph rebuild
+on reused frames. GCC and Clang C11 isolation, the single archive, non-device
+suite and models passed. Matched 19,441 Work calls, 994 projections and all
+six headless reports. No device or timing study. [24.3](TODO.md#243-simplify-the-public-api)
+remains open.
+
 ## 24.1 Organize sources by responsibility
 
 Verified 2027-01-01 on `work-model` against `7d3d8c255c6072f8ac1ff3dba352bd5cc7c5e308`.
@@ -21,8 +45,8 @@ Clean GCC and Clang C11 builds, the single Bake archive and Work-only link,
 the non-device renderer suite, models and both headless targets passed.
 Matched the [Milestone 23 controls](docs/benchmarks/graph-closure.md#caller-verification)
 for 19,441 calls, 994 projections and six command reports. No device or timing
-study. [Private renaming](TODO.md#242-name-functions-for-the-work-they-perform)
-and the public API remain open.
+study. At this step [private renaming](#242-name-functions-for-the-work-they-perform)
+and the public API were still open.
 
 ## 23 Work graph compilation consolidation
 

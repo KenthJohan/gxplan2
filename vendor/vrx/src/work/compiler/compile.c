@@ -1,6 +1,6 @@
 #include "internal.h"
 
-static int compare_steps(const void *x, const void *y)
+static int compare_operation_ids(const void *x, const void *y)
 {
 	const work_step *a = x, *b = y;
 	work_id          i = a->operation->id, j = b->operation->id;
@@ -13,17 +13,17 @@ static bool index_operations(work_build *g, const work_program *p)
 	for (size_t i = 0; i < n; ++i)
 		g->steps[i].operation = p->operations + i;
 	if (n)
-		qsort(g->steps, n, sizeof(*g->steps), compare_steps);
+		qsort(g->steps, n, sizeof(*g->steps), compare_operation_ids);
 	for (size_t i = 0; i < n; ++i)
-		if (!name(g, i) || (i && name(g, i) == name(g, i - 1)))
-			return fail(g, WORK_INVALID, "operation name", name(g, i), 0);
+		if (!operation_id_at_rank(g, i) || (i && operation_id_at_rank(g, i) == operation_id_at_rank(g, i - 1)))
+			return fail(g, WORK_INVALID, "operation name", operation_id_at_rank(g, i), 0);
 	for (size_t i = 0; i < p->order_count; ++i) {
 		work_pair pair = p->order[i];
-		size_t    a = work_find(g, pair.before), b = work_find(g, pair.after);
+		size_t    a = work_find_operation_rank(g, pair.before), b = work_find_operation_rank(g, pair.after);
 		if (a == SIZE_MAX || b == SIZE_MAX)
 			return fail(g, WORK_INVALID, "order endpoint", pair.before, pair.after);
 		if (!work_graph_link(&g->graph, a, b, WORK_ORDER))
-			return exhausted(g);
+			return report_exhaustion(g);
 	}
 	return true;
 }
@@ -66,7 +66,7 @@ static bool region(work_region r, size_t extent)
 
 /* Index only declared writes and requested imports. Even a very sparse
  * selection in a large extent has no storage cost for the gaps. */
-size_t work_lookup(const work_build *g, const work_version *v, size_t cell)
+size_t work_find_cell_definition(const work_build *g, const work_version *v, size_t cell)
 {
 	for (size_t i = 0; i < g->definition_count; ++i)
 		if (g->definitions[i].version == v && g->definitions[i].cell == cell)
@@ -79,7 +79,7 @@ static bool define(work_build *g, const work_version *v, size_t cell, size_t wri
 	if (g->definition_count == g->definition_capacity) {
 		work_definition *next = work_grow(g->definitions, &g->definition_capacity, sizeof(*next), 8);
 		if (!next)
-			return exhausted(g);
+			return report_exhaustion(g);
 		g->definitions = next;
 	}
 	g->definitions[g->definition_count++] = (work_definition){.version = v, .cell = cell, .writer = writer, .guaranteed = guaranteed};
@@ -103,7 +103,7 @@ static bool writes(work_build *g, const work_program *p, bool *written)
 			size_t k                 = 0;
 			for (size_t j = 0; j < write.possible.count; ++j) {
 				size_t cell = write.possible.cells[j];
-				if (work_lookup(g, v, cell) != SIZE_MAX)
+				if (work_find_cell_definition(g, v, cell) != SIZE_MAX)
 					return fail(g, WORK_INVALID, "overlapping possible writes", op->id, v->id);
 				bool guaranteed = k < write.guaranteed.count && write.guaranteed.cells[k] == cell;
 				k += guaranteed;
@@ -117,7 +117,7 @@ static bool writes(work_build *g, const work_program *p, bool *written)
 		/* Direct definitions were appended in this operation's operand order. */
 		step->writes = calloc(step->write_count, sizeof(*step->writes));
 		if (step->write_count && !step->writes)
-			return exhausted(g);
+			return report_exhaustion(g);
 		for (size_t j = 0; j < step->write_count; ++j)
 			step->writes[j] = g->definition_count - step->write_count + j;
 	}
@@ -132,13 +132,13 @@ static bool writes(work_build *g, const work_program *p, bool *written)
 static bool resolve(work_build *g, const work_program *p, work_read read, size_t reader, size_t *ids, size_t *used)
 {
 	const work_version *requested = version(p, read.version);
-	work_id             owner     = reader == SIZE_MAX ? 0 : name(g, reader);
+	work_id             owner     = reader == SIZE_MAX ? 0 : operation_id_at_rank(g, reader);
 	if (!requested || !region(read.region, requested->extent))
 		return fail(g, WORK_INVALID, "read version or region", owner, read.version);
 	for (size_t j = 0; j < read.region.count; ++j) {
 		size_t              cell = read.region.cells[j], id;
 		const work_version *v    = requested;
-		while ((id = work_lookup(g, v, cell)) == SIZE_MAX && v->parent)
+		while ((id = work_find_cell_definition(g, v, cell)) == SIZE_MAX && v->parent)
 			v = version(p, v->parent);
 		if (id == SIZE_MAX && v->imported) {
 			id = g->definition_count;
@@ -150,7 +150,7 @@ static bool resolve(work_build *g, const work_program *p, work_read read, size_t
 		ids[(*used)++] = id;
 		size_t writer  = g->definitions[id].writer;
 		if (writer != SIZE_MAX && reader != SIZE_MAX && !work_graph_link(&g->graph, writer, reader, WORK_DATA))
-			return exhausted(g);
+			return report_exhaustion(g);
 	}
 	return true;
 }
@@ -167,13 +167,13 @@ static bool inputs(work_build *g, const work_program *p)
 			for (size_t k = 0; k < r->read_count; ++k) {
 				size_t n = r->reads[k].region.count;
 				if (n > SIZE_MAX - step->read_count)
-					return exhausted(g);
+					return report_exhaustion(g);
 				step->read_count += n;
 			}
 		}
 		step->reads = calloc(step->read_count, sizeof(*step->reads));
 		if (step->read_count && !step->reads)
-			return exhausted(g);
+			return report_exhaustion(g);
 		size_t used = 0;
 		for (size_t j = 0; j < op->record_count; ++j) {
 			const work_record *r = op->records + j;
@@ -187,7 +187,7 @@ static bool inputs(work_build *g, const work_program *p)
 	work_plan *plan = &g->plan;
 	plan->outputs   = calloc(p->output_count, sizeof(*plan->outputs));
 	if (p->output_count && !plan->outputs)
-		return exhausted(g);
+		return report_exhaustion(g);
 	for (size_t i = 0; i < p->output_count; ++i) {
 		const work_output *out = p->outputs + i;
 		if (!out->id)
@@ -198,7 +198,7 @@ static bool inputs(work_build *g, const work_program *p)
 		size_t  n = out->read.region.count, used = 0;
 		size_t *ids = calloc(n, sizeof(*ids));
 		if (n && !ids)
-			return exhausted(g);
+			return report_exhaustion(g);
 		plan->outputs[plan->output_count++] = (work_exit){out, ids};
 		if (!resolve(g, p, out->read, SIZE_MAX, ids, &used))
 			return false;
@@ -206,13 +206,13 @@ static bool inputs(work_build *g, const work_program *p)
 	return true;
 }
 
-bool work_declare(work_build *g, const work_program *p)
+bool work_declare_dependencies(work_build *g, const work_program *p)
 {
 	if (!index_operations(g, p) || !parents(g, p))
 		return false;
 	bool *written = calloc(p->version_count, sizeof(*written));
 	if (p->version_count && !written)
-		return exhausted(g);
+		return report_exhaustion(g);
 	bool ok = writes(g, p, written);
 	free(written);
 	return ok && inputs(g, p);
@@ -231,14 +231,14 @@ static bool publish(work_build *g, work_profile profile, work_choice choice)
 	work_plan *plan = &g->plan;
 	plan->batches   = calloc(choice.batches, sizeof(*plan->batches));
 	if (choice.batches && !plan->batches)
-		return exhausted(g);
+		return report_exhaustion(g);
 	if (!work_partition(g, profile, EMIT, 0, &plan->batch_count))
 		return false;
 
 	/* Transfer live operands only after every check has passed. */
 	plan->steps = calloc(g->graph.live_count, sizeof(*plan->steps));
 	if (g->graph.live_count && !plan->steps)
-		return exhausted(g);
+		return report_exhaustion(g);
 	for (size_t i = 0; i < g->graph.live_count; ++i) {
 		work_step *step                 = &g->steps[g->graph.order[i]];
 		plan->steps[plan->step_count++] = *step;
@@ -286,6 +286,6 @@ work_diagnostic work_compile(const work_program *program, work_binding binding, 
 {
 	work_build  g = {0};
 	work_choice choice;
-	bool        ok = work_prepare(&g, program, binding, profile) && work_exchange(&g, profile, &choice);
+	bool        ok = work_prepare_schedule(&g, program, binding, profile) && work_exchange(&g, profile, &choice);
 	return work_finish(&g, profile, ok ? &choice : NULL, plan);
 }

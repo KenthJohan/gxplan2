@@ -6,12 +6,12 @@
 #include <vrx.h>
 #include <assert.h>
 
-extern __typeof__(vrx_schedule_graph) __real_vrx_schedule_graph;
+extern __typeof__(vrx_lower_graph_schedule) __real_vrx_lower_graph_schedule;
 
-bool __wrap_vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r,
+bool __wrap_vrx_lower_graph_schedule(vrx_schedule_t *s, const vrx_recording_t *r,
 const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
-	if (!__real_vrx_schedule_graph(s, r, snapshot, stats))
+	if (!__real_vrx_lower_graph_schedule(s, r, snapshot, stats))
 		return false;
 	vrx_logical_t     *logical = r->plan.plan ? NULL : vrx_expand_recording(r->joined);
 	vrx_graph_t       *fresh   = logical ? vrx_graph_build(logical) : NULL;

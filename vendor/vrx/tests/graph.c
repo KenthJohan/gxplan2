@@ -17,7 +17,7 @@ static vrx_graph_t *checked_graph(const vrx_logical_t *logical)
 	vrx_graph_t *g = vrx_graph_build(logical);
 	char         expected[512];
 	snprintf(expected, sizeof(expected), "%s", vrx_logical_error());
-	vrx_execution_t *live = vrx_execution_build(logical);
+	vrx_execution_t *live = vrx_build_compact_schedule(logical);
 	assert(!!g == !!live && !strcmp(vrx_logical_error(), expected));
 	if (!g) {
 		projection("graph", 0, NULL, NULL);

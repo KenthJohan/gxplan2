@@ -40,14 +40,14 @@ typedef struct {
 	vrx_projection_t    *projections;
 } vrx_analysis_t;
 
-static inline bool vrx_graph_exhausted(vrx_analysis_t *g)
+static inline bool vrx_report_graph_exhaustion(vrx_analysis_t *g)
 {
 	(void)g;
 	return vrx_logical_fail("graph allocation failed", NULL, 0, NULL, 0);
 }
 
-bool vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices);
-bool vrx_graph_roots(vrx_analysis_t *g, size_t choice);
-bool vrx_graph_hazards(vrx_analysis_t *g, uint32_t version_count);
+bool vrx_declare_render_dependencies(vrx_analysis_t *g, vrx_choices_t choices);
+bool vrx_seed_render_roots(vrx_analysis_t *g, size_t choice);
+bool vrx_resolve_storage_hazards(vrx_analysis_t *g, uint32_t version_count);
 void vrx_graph_free_uses(vrx_analysis_t *g);
-bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph);
+bool vrx_build_region_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph);

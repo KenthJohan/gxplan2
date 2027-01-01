@@ -12,7 +12,7 @@ static void remap(const work_build *g, size_t *ids, size_t count)
 		ids[i] = g->definitions[ids[i]].index;
 }
 
-static int compare(const void *x, const void *y)
+static int compare_source_locations(const void *x, const void *y)
 {
 	const work_source *a = x, *b = y;
 	if (a->location.allocation != b->location.allocation)
@@ -26,7 +26,7 @@ static int compare(const void *x, const void *y)
 
 /* Compact the resolved operands once, after culling. Sort the source table
  * by location and stable name so declaration order cannot break a tie. */
-bool work_bind(work_build *g, work_binding binding)
+bool work_bind_live_cells(work_build *g, work_binding binding)
 {
 	work_plan *p = &g->plan;
 	for (size_t i = 0; i < g->graph.count; ++i) {
@@ -45,7 +45,7 @@ bool work_bind(work_build *g, work_binding binding)
 		return fail(g, WORK_INVALID, "missing binding function", 0, 0);
 	p->sources = calloc(n, sizeof(*p->sources));
 	if (n && !p->sources)
-		return exhausted(g);
+		return report_exhaustion(g);
 	for (size_t i = 0; i < g->definition_count; ++i) {
 		work_definition d = g->definitions[i];
 		if (!d.needed)
@@ -54,13 +54,13 @@ bool work_bind(work_build *g, work_binding binding)
 		if (!at.allocation)
 			return fail(g, WORK_UNSAFE, "unassigned cell", d.version->id, d.cell);
 		work_source *source = p->sources + p->source_count++;
-		*source             = (work_source){.version = d.version, .cell = d.cell, .writer = d.writer == SIZE_MAX ? 0 : name(g, d.writer), .location = at};
+		*source             = (work_source){.version = d.version, .cell = d.cell, .writer = d.writer == SIZE_MAX ? 0 : operation_id_at_rank(g, d.writer), .location = at};
 	}
 	if (n)
-		qsort(p->sources, n, sizeof(*p->sources), compare);
+		qsort(p->sources, n, sizeof(*p->sources), compare_source_locations);
 	for (size_t i = 0; i < n; ++i) {
 		const work_source *s     = p->sources + i;
-		size_t             id    = work_lookup(g, s->version, s->cell);
+		size_t             id    = work_find_cell_definition(g, s->version, s->cell);
 		g->definitions[id].index = i;
 	}
 	for (size_t i = 0; i < g->graph.count; ++i) {
@@ -97,12 +97,12 @@ void work_lifetimes(work_build *g, size_t right)
 
 /* A before B iff A's installation and every read of A finish before B's
  * write. A read inside B already precedes that write. */
-bool work_constrain(work_build *g, work_constraint d)
+bool work_add_storage_constraint(work_build *g, work_constraint d)
 {
 	work_source a = g->plan.sources[d.before], b = g->plan.sources[d.after];
-	size_t      dst = work_find(g, b.writer);
-	if (a.writer && !work_graph_link(&g->graph, work_find(g, a.writer), dst, 0))
-		return exhausted(g);
+	size_t      dst = work_find_operation_rank(g, b.writer);
+	if (a.writer && !work_graph_link(&g->graph, work_find_operation_rank(g, a.writer), dst, 0))
+		return report_exhaustion(g);
 	for (size_t i = 0; i < g->graph.count; ++i) {
 		if (!g->graph.nodes[i].live || i == dst)
 			continue;
@@ -110,7 +110,7 @@ bool work_constrain(work_build *g, work_constraint d)
 		for (size_t r = 0; r < step.read_count; ++r)
 			if (step.reads[r] == d.before) {
 				if (!work_graph_link(&g->graph, i, dst, 0))
-					return exhausted(g);
+					return report_exhaustion(g);
 				break;
 			}
 	}
@@ -145,7 +145,7 @@ bool work_safe_order(work_build *g, size_t right)
 
 /* Only a witnessed overlap warrants a constraint. A simultaneous
  * installation or two terminal claims fail under every earlier choice. */
-work_verdict work_assess(work_build *g, work_constraint *first, work_constraint *other)
+work_verdict work_assess_storage_order(work_build *g, work_constraint *first, work_constraint *other)
 {
 	work_lifetimes(g, 0);
 	if (!conflict(&g->plan, first))
@@ -164,7 +164,7 @@ work_verdict work_assess(work_build *g, work_constraint *first, work_constraint 
 	return ab && ba ? WORK_BRANCH : WORK_RETRY;
 }
 
-bool work_blocked(work_build *g, work_constraint d)
+bool work_report_storage_cycle(work_build *g, work_constraint d)
 {
 	const work_source *sources = g->plan.sources;
 	return fail(g, WORK_UNSAFE, "cyclic storage constraints", sources[d.before].version->id, sources[d.after].version->id);

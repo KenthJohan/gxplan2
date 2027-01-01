@@ -24,6 +24,8 @@ build_version() (
     lib=vendor/vrx/src/rendering
     constraints=constraints
     expand=vrx_expand_recording
+    schedule=vrx_build_compact_schedule
+    plan_hooks=(-Wl,--wrap={vrx_expand_plan,vrx_build_render_projections,vrx_build_region_lifetimes})
     case $version in
         before|7h) revision=92c15e2; flags+=(-DVRX_CONTROL); expand=vrx_logical_build ;;
         after|7i) revision=11be242; flags+=(-DVRX_7I) ;;
@@ -38,6 +40,8 @@ build_version() (
         # The paired probes include the private headers of the selected renderer.
         lib=vendor/vrx/src
         constraints=graph
+        schedule=vrx_execution_build
+        plan_hooks=(-Wl,--wrap={vrx_logical_build,vrx_graph_project,vrx_graph_lifetimes})
         mkdir "$out/$version/probes"
         git archive 7d3d8c2 "$graph"/{timing.c,intervals.h,space.h,setup.h} benchmarks/vrx/gpu/asteroids/timing.c |
             tar -xf - -C "$out/$version/probes"
@@ -47,12 +51,10 @@ build_version() (
     fi
     # Link probes require separate caller and callee objects.
     flags+=(-I"$lib")
-    common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,vrx_execution_build,"$expand"})
+    common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,"$schedule","$expand"})
     if [[ ${2:-} == passes ]]; then flags+=(-DVRX_REUSE -DVRX_BENCH_PASSES); fi
     if [[ $version != 7i && ${2:-} == binding || $version == current || $version == control || ${2:-} == passes ]]; then
-        plan_expand=vrx_expand_plan
-        if [[ -n $revision ]]; then plan_expand=vrx_logical_build; fi
-        common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,"$plan_expand",vrx_instantiate})
+        common+=(-Wl,--wrap={vrx_plan_compile,vrx_instantiate} "${plan_hooks[@]}")
     fi
     sources=("$lib"/{*.c,recording/*.c,"$constraints"/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c})
     if [[ ${2:-} == binding && $version != 7i ]]; then

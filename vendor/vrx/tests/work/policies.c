@@ -51,11 +51,11 @@ selection *best)
 		if (select ? method == WORK_GROUP_INTERVAL : region.free_order && n > 1) {
 			if (!best->scratch) {
 				if (count > SIZE_MAX / sizeof(size_t) / 2)
-					return exhausted(g);
+					return report_exhaustion(g);
 				size_t bytes  = 2 * count * sizeof(size_t);
 				best->scratch = malloc(bytes);
 				if (!best->scratch)
-					return exhausted(g);
+					return report_exhaustion(g);
 				stats->scratch_bytes = bytes;
 				++stats->allocations;
 			}
@@ -95,7 +95,7 @@ work_profile profile, work_policy policy, work_policy_stats *stats, work_plan *p
 		return work_compile(program, binding, profile, plan);
 
 	work_build g    = {0};
-	bool       ok   = work_prepare(&g, program, binding, profile);
+	bool       ok   = work_prepare_schedule(&g, program, binding, profile);
 	selection  best = {.choice.batches = g.initial_batches};
 	if (ok && policy != WORK_STABLE)
 		ok = schedule_classes(&g, profile, policy == WORK_SELECT, stats, &best);

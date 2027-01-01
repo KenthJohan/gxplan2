@@ -30,7 +30,7 @@ static inline unsigned work_graph_key(work_keys keys, work_index i)
 
 #include "../../src/work/graph/compile.h"
 
-static bool declare(work_domain *d, bool cyclic)
+static bool declare_dependencies(work_domain *d, bool cyclic)
 {
 	work_graph *g = &d->graph;
 	assert(!g->arc_count);
@@ -38,13 +38,13 @@ static bool declare(work_domain *d, bool cyclic)
 	       work_graph_link(g, 1, 2, ORDER) && (!cyclic || work_graph_link(g, 2, 0, HAZARD));
 }
 
-static bool exhausted(work_domain *d)
+static bool report_exhaustion(work_domain *d)
 {
 	(void)d;
 	abort();
 }
 
-static bool cycle(work_domain *d, const work_arc *a)
+static bool report_cycle(work_domain *d, const work_arc *a)
 {
 	assert(a->before == 0 && a->after == (d->choices ? 2u : 1u));
 	assert(a->reasons == (d->choices ? ORDER : DATA));
@@ -52,7 +52,7 @@ static bool cycle(work_domain *d, const work_arc *a)
 	return false;
 }
 
-static bool roots(work_domain *d, size_t i)
+static bool seed_roots(work_domain *d, size_t i)
 {
 	work_graph *g = &d->graph;
 	assert(i == d->choices && g->arc_count == 3 && !g->live_count);
@@ -68,12 +68,12 @@ static bool roots(work_domain *d, size_t i)
 	return true;
 }
 
-static bool prepare(work_domain *d, work_storage storage)
+static bool prepare_storage(work_domain *d, work_storage storage)
 {
 	return storage != BLOCKED || d->choices != 4 || work_graph_link(&d->graph, 2, 0, HAZARD);
 }
 
-static bool stage(work_domain *d, size_t i, size_t prefix)
+static bool stage_projection(work_domain *d, size_t i, size_t prefix)
 {
 	work_graph *g = &d->graph;
 	assert(d->staged == i && prefix == (i == 0 || i == 3 ? 4u : 3u));
@@ -86,7 +86,7 @@ static bool stage(work_domain *d, size_t i, size_t prefix)
 	return true;
 }
 
-static void discard(work_domain *d, size_t i)
+static void discard_projection(work_domain *d, size_t i)
 {
 	assert(d->staged == i + 1);
 	--d->staged;
@@ -97,15 +97,15 @@ int main(void)
 	const unsigned         keys[] = {7, 5, 1};
 	work_graph_input       input  = {.count = 3, .choices = 4, .keys = keys};
 	const work_graph_rules rules  = {
-	 .data      = DATA,
-	 .order     = ORDER,
-	 .declare   = declare,
-	 .exhausted = exhausted,
-	 .cycle     = cycle,
-	 .roots     = roots,
-	 .prepare   = prepare,
-	 .stage     = stage,
-	 .discard   = discard,
+	 .data                 = DATA,
+	 .order                = ORDER,
+	 .declare_dependencies = declare_dependencies,
+	 .report_exhaustion    = report_exhaustion,
+	 .report_cycle         = report_cycle,
+	 .seed_roots           = seed_roots,
+	 .prepare_storage      = prepare_storage,
+	 .stage_projection     = stage_projection,
+	 .discard_projection   = discard_projection,
     };
 	for (work_storage mode = SAFE; mode <= STAGE_FAILURE; ++mode) {
 		work_domain d = {.fail_stage = mode == STAGE_FAILURE};

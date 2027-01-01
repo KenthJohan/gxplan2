@@ -11,7 +11,8 @@ Keep `ea437e334429be8ad7091dcfe276a11300f74ffb` as the original Milestone
 
 ## Ownership and caller audit
 
-All three calls enter [vrx_graph_project](../../vendor/vrx/src/rendering/constraints/projection.c).
+Using the [current names](graph-closure.md#ownership-and-deletions), all three
+paths enter [`vrx_build_render_projections`](../../vendor/vrx/src/rendering/constraints/projection.c).
 It instantiates [work_graph_compile](../../vendor/vrx/src/work/graph/compile.h)
 with 32-bit declaration indices and a constant rule table. Work validates
 the whole structure once. For each choice it restores the structure as
@@ -22,8 +23,8 @@ index and Work scratch on both exits.
 
 | Entry | Input and ownership |
 |---|---|
-| Inspection | `vrx_graph_build` passes the logical roots through `fresh`. It returns an owned schedule, sorted ID pairs and source lifetimes. The logical groups stay borrowed. |
-| Frame | [Lowering](../../vendor/vrx/src/rendering/compiler/lower.c) calls `vrx_execution_build` after the [recording join](../../vendor/vrx/src/rendering/recording/declarations.c). The same `fresh` call asks only for group indices and outgoing copy cuts. Lowering frees them. |
+| Inspection | `vrx_graph_build` passes the logical roots through `build_single_projection`. It returns an owned schedule, sorted ID pairs and source lifetimes. The logical groups stay borrowed. |
+| Frame | [`vrx_lower_graph_schedule`](../../vendor/vrx/src/rendering/compiler/lower.c) calls `vrx_build_compact_schedule` after [`vrx_recording_join_inputs`](../../vendor/vrx/src/rendering/recording/declarations.c). The same `build_single_projection` call asks only for group indices and outgoing copy cuts. Lowering frees them. |
 | Plan | [Setup](../../vendor/vrx/src/rendering/compiler/execution.c) passes every captured choice in one call. Each accepted order yields both views before the next projection. The plan takes the complete array, then derives physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
 
 Removed the renderer's `order`, `vrx_graph_cull`, `vrx_graph_select`,
@@ -166,7 +167,7 @@ They cannot isolate an individual hook or predict frame performance.
 
 ## Reproduction
 
-Run in Bash from the root with full history, GNU binutils, GCC 15.3,
+Run at `fb37504` in Bash from the root with full history, GNU binutils, GCC 15.3,
 Clang 19.1.7, SDL 3.5.0 and Vulkan 1.4.357 headers. Follow the
 [Step 1 package and headless commands](graph-state.md#reproduction)
 through the consolidation runner with `6f877ae` as control. Keep the

@@ -54,7 +54,7 @@ WORK_SCAN_INLINE bool work_next(work_input *input, size_t i, size_t start, work_
 			return fail(g, WORK_UNSUPPORTED, "operation unsupported", op->id, 0);
 		g->classes[id] = support.batch_class;
 		if (op->record_count > SIZE_MAX - input->records)
-			return exhausted(g);
+			return report_exhaustion(g);
 		input->records += op->record_count;
 	}
 	*key = g->classes[id];
@@ -86,7 +86,7 @@ bool work_partition(work_build *g, work_profile profile, partition_pass pass, si
 	work_scan_result result = work_scan(&input, 0, g->graph.live_count, profile.capacity, &out);
 	if (result.width)
 		return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity",
-		name(g, rank_at(&input, result.position)), result.width);
+		operation_id_at_rank(g, rank_at(&input, result.position)), result.width);
 	if (!result.ok)
 		return false;
 	*batches = out.count;

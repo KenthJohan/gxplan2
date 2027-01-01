@@ -30,7 +30,7 @@ static bool sequence(vrx_analysis_t *g)
 	for (uint32_t i = 0; i < d->edge_count; ++i) {
 		vrx_edge_t e = d->edges[i];
 		if (!work_graph_link(&g->graph, vrx_work_index(g->logical, e.before), vrx_work_index(g->logical, e.after), VRX_DEP_ORDER))
-			return vrx_graph_exhausted(g);
+			return vrx_report_graph_exhaustion(g);
 	}
 	for (uint32_t i = 0; i < d->pass_count; ++i) {
 		const vrx_logical_pass_t *p        = d->passes + i;
@@ -40,7 +40,7 @@ static bool sequence(vrx_analysis_t *g)
 			for (uint32_t k = 0; k < phase->group_count; ++k) {
 				uint32_t id = vrx_work_index(g->logical, phase->groups[k]);
 				if (previous != UINT32_MAX && !work_graph_link(&g->graph, previous, id, VRX_DEP_ORDER))
-					return vrx_graph_exhausted(g);
+					return vrx_report_graph_exhaustion(g);
 				previous = id;
 			}
 		}
@@ -202,7 +202,7 @@ static bool cover(vrx_analysis_t *g, const vrx_result_t *v, const vrx_use_t *use
 		missing.main -= supplied.main;
 		missing.stencil -= supplied.stencil;
 		if (reader && !work_graph_link(&g->graph, w->node, reader->node, VRX_DEP_RAW))
-			return vrx_graph_exhausted(g);
+			return vrx_report_graph_exhaustion(g);
 	}
 	if (old) {
 		uint32_t end = range.buffer.byte_offset + range.buffer.byte_size;
@@ -273,7 +273,7 @@ static bool protect(vrx_analysis_t *g, const vrx_result_t *old, const vrx_use_t 
 		if (g->graph.nodes[r->node].live && r->node != writer->node &&
 		    vrx_region_intersection(r->access->range, overlap).kind &&
 		    !work_graph_link(&g->graph, r->node, writer->node, VRX_DEP_WAR))
-			return vrx_graph_exhausted(g);
+			return vrx_report_graph_exhaustion(g);
 	}
 	return true;
 }
@@ -372,7 +372,7 @@ static bool resolve(vrx_analysis_t *g, conflicts_t *c)
 				continue;
 			}
 			if (!work_graph_link(&g->graph, old.writer->node, next.writer->node, VRX_DEP_WAW))
-				return vrx_graph_exhausted(g);
+				return vrx_report_graph_exhaustion(g);
 			if (!protect(g, old.result, next.writer, p.overlap))
 				return false;
 		}
@@ -391,7 +391,7 @@ static uint32_t start(vrx_region_t r)
 	return r.kind == VRX_BUFFER_RANGE ? r.buffer.byte_offset : r.texture.first_mip;
 }
 
-static int compare(const void *x, const void *y)
+static int compare_storage_ranges(const void *x, const void *y)
 {
 	const vrx_version_t *vx = ((const vrx_result_t *)x)->version, *vy = ((const vrx_result_t *)y)->version;
 	if (vx->slot != vy->slot)
@@ -427,7 +427,7 @@ static bool storage(vrx_analysis_t *g, uint32_t n, conflicts_t *c)
 
 /* Insert phase and explicit edges first. The cycle walk must see
  * later producer arcs first, even on a pair with both reasons. */
-bool vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
+bool vrx_declare_render_dependencies(vrx_analysis_t *g, vrx_choices_t choices)
 {
 	if (!sequence(g))
 		return false;
@@ -451,7 +451,7 @@ bool vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
 		return false;
 	SAMPLE_TIMER(1);
 	if (d->version_count)
-		qsort(g->results, d->version_count, sizeof(*g->results), compare);
+		qsort(g->results, d->version_count, sizeof(*g->results), compare_storage_ranges);
 	/* A symbolic slot identifies one allocation even on dead branches.
 	 * Physical handles already have separate namespaces by type. */
 	for (uint32_t i = 1; i < d->version_count; ++i) {
@@ -463,7 +463,7 @@ bool vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
 }
 
 /* Terminal fragments were resolved with the reads for all choices. */
-bool vrx_graph_roots(vrx_analysis_t *g, size_t choice)
+bool vrx_seed_render_roots(vrx_analysis_t *g, size_t choice)
 {
 	g->choice                   = (uint32_t)choice;
 	const vrx_logical_desc_t *d = g->logical->desc;
@@ -481,7 +481,7 @@ bool vrx_graph_roots(vrx_analysis_t *g, size_t choice)
 }
 
 /* Fixed bindings admit only proven directions on the live projection. */
-bool vrx_graph_hazards(vrx_analysis_t *g, uint32_t version_count)
+bool vrx_resolve_storage_hazards(vrx_analysis_t *g, uint32_t version_count)
 {
 	conflicts_t conflicts = {0};
 	START_TIMER;

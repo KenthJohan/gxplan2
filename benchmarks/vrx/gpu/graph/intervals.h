@@ -58,14 +58,14 @@ vrx_logical_t                          *__wrap_vrx_expand_recording(const vrx_jo
 	return l;
 }
 
-extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
-vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *l)
+extern __typeof__(vrx_build_compact_schedule) __real_vrx_build_compact_schedule;
+vrx_execution_t                              *__wrap_vrx_build_compact_schedule(const vrx_logical_t *l)
 {
 #ifdef VRX_SPACE
 	tracing = true;
 #endif
 	uint64_t         start = SDL_GetTicksNS();
-	vrx_execution_t *g     = __real_vrx_execution_build(l);
+	vrx_execution_t *g     = __real_vrx_build_compact_schedule(l);
 	intervals.schedule     = SDL_GetTicksNS() - start;
 #ifdef VRX_SPACE
 	tracing = false;
@@ -111,7 +111,7 @@ static void window_stats(vrx_renderer_t *renderer, uint64_t elapsed, uint64_t cp
 #endif
 #ifdef VRX_REUSE
 	printf("build_ns=%" PRIu64 " build_expand_ns=%" PRIu64 " project_ns=%" PRIu64 " lifetime_ns=%" PRIu64 " builds=%u schedules=%u ",
-	setup.total, setup.expand, setup.project, setup.lifetime, setup.builds, setup.schedules);
+	setup.total, setup.expand, setup.project, setup.lifetime, setup.builds, setup.lifetime_passes);
 #endif
 	printf("elapsed_ns=%" PRIu64 " process_ns=%" PRIu64 " retained_B=%zu\n", elapsed, cpu, retained(renderer));
 }

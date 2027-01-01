@@ -14,11 +14,13 @@ tests=$lib/tests
 render=$lib/src/rendering
 analysis=$render/constraints
 fixture=$bench/run.c
+schedule=vrx_build_compact_schedule
 git show 56a0bcb:vendor/vrx/tests/integration.c > "$tmp/integration.c"
 if [[ $# == 2 && ! -d $render ]]; then
     # Keep exported Milestone 23 controls with their matching fixture.
     render=$lib/src
     analysis=$render/graph
+    schedule=vrx_execution_build
     git archive 7d3d8c2 benchmarks/vrx/gpu/graph/{run.c,audit.h} | tar -xf - -C "$tmp"
     fixture=$tmp/benchmarks/vrx/gpu/graph/run.c
 else
@@ -48,7 +50,7 @@ build_audit() {
     local binary=$1 policy=$2
     shift 2
     cc "${flags[@]}" "$@" "$fixture" "$tmp/$policy.o" "$tmp/allocator.o" "$tmp/analysis.o" \
-        -Wl,--wrap={vrx_execution_build,vrx_next_generation,vkCmdCopyBuffer,SDL_UploadToGPUBuffer} "${libs[@]}" -o "$tmp/$binary"
+        -Wl,--wrap={"$schedule",vrx_next_generation,vkCmdCopyBuffer,SDL_UploadToGPUBuffer} "${libs[@]}" -o "$tmp/$binary"
 }
 build_audit audit merged
 build_audit merged merged -DVRX_AUDIT_PASSES

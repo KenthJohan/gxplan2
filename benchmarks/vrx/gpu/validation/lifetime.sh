@@ -9,7 +9,7 @@ for tree in vendor/vrx "$out/vrx"; do
         sources=(src/rendering/*.c src/rendering/{recording,resources,constraints,compiler,backend,backend/sdlgpu}/*.c tests/support/{test_gpu,schedule}.c)
         for suite in planning integration; do
             cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support \
-                "tests/$suite.c" "${sources[@]}" -Wl,--wrap=vrx_schedule_graph "${sdl[@]}" -o "$out/$suite"
+                "tests/$suite.c" "${sources[@]}" -Wl,--wrap=vrx_lower_graph_schedule "${sdl[@]}" -o "$out/$suite"
             "$out/$suite"
             echo "$tree $suite passed"
         done

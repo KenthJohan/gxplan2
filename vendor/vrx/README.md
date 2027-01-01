@@ -503,8 +503,10 @@ order and a producer read retains the producer when its reader is live.
 If the reader is culled, the order still connects surviving groups across
 it. Combining reasons never replaces the ranges or stages of the accesses.
 
-Inspection, frame compilation and plan setup instantiate the same
-[Work driver](src/work/graph/compile.h) on dense 32-bit group indices.
+Inspection, fresh frames and plan setup enter
+[`vrx_build_render_projections`](src/rendering/constraints/projection.c).
+It calls [`work_graph_compile`](src/work/graph/compile.h) once with dense
+32-bit group indices and all requested root sets.
 Work validates the structure once, restores it between choices and orders
 each live projection once. [Renderer rules](src/rendering/constraints/dependencies.c)
 supply phase and producer edges, seed effects and output writers and
@@ -546,15 +548,21 @@ Each hazard includes all reads or writes on its corresponding side.
 Order-only edges carry zero masks. Native synchronization remains on the
 shared execution path for both recording modes.
 
-Work stages inspection and compact steps together for each plan choice.
-The [renderer stage](src/rendering/constraints/projection.c) releases the current inspection
-graph if compact allocation fails. Work discards all earlier pairs.
+Work calls the renderer's [`stage_projection`](src/rendering/constraints/projection.c)
+once per accepted choice. For a plan the renderer builds the inspection
+graph and compact steps from the same order. If compact allocation fails,
+the renderer frees the current graph and Work discards all earlier pairs.
 The [plan compiler](src/rendering/compiler/execution.c) takes ownership only after
 all choices succeed, then derives synchronization and physical passes.
 If that processing fails, the plan releases every pair. A prior published
 revision remains usable throughout.
-Frames borrow retained steps. A fresh frame builds only compact steps,
-skipping public pairs and region lifetimes.
+
+During frame compilation, [`vrx_recording_join_inputs`](src/rendering/recording/declarations.c)
+resolves worker inputs before packet validation. After partitioning,
+[`vrx_lower_graph_schedule`](src/rendering/compiler/lower.c) borrows a plan's
+retained steps or calls `vrx_build_compact_schedule` for a fresh frame.
+The fresh path skips public pairs and region lifetimes and frees its steps
+after lowering.
 
 Use the logical work, phase, pass and edge contracts. Each version names
 a nonzero abstract storage slot. Clear all handles and frame-write fields.
@@ -1706,12 +1714,13 @@ include a cycle whose witness changes if parallel edges are merged early.
 
 The second command adds the SDL test device and requires SDL3 development
 files and pkg-config. It runs without a display, GPU or Flecs. The
-[reuse test](tests/reuse.c) counts plan builds, structural analysis,
-projections and instantiations through 10k draws, including changed instance
-counts and a read across an overwrite. Check one structural build, one
-projection per choice and no graph rebuild on frame reuse. Fail the
-second compact allocation after its inspection graph has staged and
-exercise the previous plan in both compilation modes.
+[reuse test](tests/reuse.c) checks one call to `vrx_build_render_projections`
+and one declaration pass per plan build. It checks root seeding, hazard
+resolution and region lifetimes once per choice, in order. Frame reuse
+calls `vrx_instantiate` without rebuilding the graph. The test covers up
+to 10k draws, changing instance counts and a read across an overwrite.
+It fails the second compact allocation after its inspection graph has
+staged and exercises the previous plan in both compilation modes.
 
 | Additional suites | Checks to preserve |
 |---|---|

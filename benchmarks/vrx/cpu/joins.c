@@ -31,14 +31,14 @@ void *__wrap_realloc(void *old, size_t bytes)
 	return __real_realloc(old, bytes);
 }
 
-extern __typeof__(vrx_graph_join) __real_vrx_graph_join;
-bool                              __wrap_vrx_graph_join(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules,
-                             uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
+extern __typeof__(vrx_recording_join_inputs) __real_vrx_recording_join_inputs;
+bool                                         __wrap_vrx_recording_join_inputs(vrx_recording_t *r, const vrx_logical_t *definition, const vrx_plan_buffer_t *rules,
+                                        uint32_t max_operands, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
 	unsigned before   = allocations;
 	size_t   capacity = r->graph_capacity;
 	++joins;
-	bool ok = __real_vrx_graph_join(r, definition, rules, max_operands, snapshot, stats);
+	bool ok = __real_vrx_recording_join_inputs(r, definition, rules, max_operands, snapshot, stats);
 	growth  = allocations - before;
 	assert(growth == (r->graph_capacity > capacity));
 	return ok;

@@ -170,7 +170,7 @@ vrx_region_t range, uint32_t first, uint32_t exit_step)
 	return true;
 }
 
-bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
+bool vrx_build_region_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 {
 	sweep_t s  = {.positions = work_graph_positions(&g->graph)};
 	bool    ok = true;

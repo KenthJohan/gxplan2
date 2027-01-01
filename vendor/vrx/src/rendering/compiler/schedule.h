@@ -39,7 +39,7 @@ typedef struct vrx_schedule {
 
 bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *recording, vrx_compile_stats_t *stats);
 void vrx_schedule_partition(vrx_schedule_t *s);
-bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *recording, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
+bool vrx_lower_graph_schedule(vrx_schedule_t *s, const vrx_recording_t *recording, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats);
 void vrx_schedule_free(vrx_schedule_t *schedule);
 
 /* Only a state-only proof licenses this cached class after sorting. */

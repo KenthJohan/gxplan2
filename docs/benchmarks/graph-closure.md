@@ -32,12 +32,15 @@ The [fixed-order batch scheduler](../../vendor/vrx/src/work/scheduling/prefix.h)
 and [exchange search](../../vendor/vrx/src/work/scheduling/exchange.h) are unchanged.
 See the [rollback and failure paths](../work-graph-compilation.md#state-and-control-flow).
 
+The paths below use the [current private names](../../TODO-DONE.md#242-name-functions-for-the-work-they-perform).
+Measurements and reproduction commands retain the symbols at the measured revisions.
+
 | Entry to `work_graph_compile` | Domain facts and use of the accepted order |
 |---|---|
-| [work_compile](../../vendor/vrx/src/work/compiler/compile.c) → [work_prepare](../../vendor/vrx/src/work/compiler/prepare.c) | Sorted `size_t` ranks make name order dense. Resolve every cell, including omitted reads. Seed events and exit writers. Imports can supply all outputs of an empty plan. Combine semantic pairs before cycle diagnosis and after projection. Stage just that prefix. [Exchange and batches](../../vendor/vrx/src/work/compiler/batch.c) retain the graph through lifetime repair and emission. |
-| [vrx_graph_build](../../vendor/vrx/src/rendering/constraints/projection.c) → fresh → vrx_graph_project | Use 32-bit declaration indices and stable work IDs. Keep parallel arcs through cycle diagnosis. Publish a reduced copy of live ID pairs, borrowed groups in schedule order and [lifetimes](../../vendor/vrx/src/rendering/constraints/lifetimes.c) by byte, mip, layer and aspect. |
-| [vrx_schedule_graph](../../vendor/vrx/src/rendering/compiler/lower.c) → vrx_execution_build → fresh → vrx_graph_project | After the [join](../../vendor/vrx/src/rendering/recording/declarations.c), request only indices and outgoing explicit order cuts for copies. Lower and free these steps. Grouping, device limits, packet emission, validation and retirement stay in rendering. |
-| [vrx_plan_compile](../../vendor/vrx/src/rendering/compiler/execution.c) → compile → vrx_graph_project | Submit every captured root set together. Each [projection](../../vendor/vrx/src/rendering/constraints/projection.h) owns both views. After all succeed, derive physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
+| [`work_compile`](../../vendor/vrx/src/work/compiler/compile.c) → [`work_prepare_schedule`](../../vendor/vrx/src/work/compiler/prepare.c) | Sorted `size_t` ranks make name order dense. Resolve every cell, including omitted reads. Seed events and exit writers. Imports can supply all outputs of an empty plan. Combine semantic pairs before cycle diagnosis and after projection. Stage just that prefix. [Exchange and batches](../../vendor/vrx/src/work/compiler/batch.c) retain the graph through lifetime repair and emission. |
+| [`vrx_graph_build`](../../vendor/vrx/src/rendering/constraints/projection.c) → `build_single_projection` → `vrx_build_render_projections` | Use 32-bit declaration indices and stable work IDs. Keep parallel arcs through cycle diagnosis. Publish a reduced copy of live ID pairs, borrowed groups in schedule order and [lifetimes](../../vendor/vrx/src/rendering/constraints/lifetimes.c) by byte, mip, layer and aspect. |
+| [`vrx_lower_graph_schedule`](../../vendor/vrx/src/rendering/compiler/lower.c) → `vrx_build_compact_schedule` → `build_single_projection` → `vrx_build_render_projections` | After [`vrx_recording_join_inputs`](../../vendor/vrx/src/rendering/recording/declarations.c), request only indices and outgoing explicit order cuts for copies. Lower and free these steps. Grouping, device limits, packet emission, validation and retirement stay in rendering. |
+| [`vrx_plan_compile`](../../vendor/vrx/src/rendering/compiler/execution.c) → `build_execution_plan` → `vrx_build_render_projections` | Submit every captured root set together. Each [projection](../../vendor/vrx/src/rendering/constraints/projection.h) owns both views. After all succeed, derive physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
 
 **Deleted owners.** The combined portable step and node, `vrx_node_t`,
 `vrx_arc_t`, both sets of topology fields, `work_link`, `vrx_graph_link`
@@ -46,7 +49,7 @@ and the bridge callback are gone. So are `work_schedule`, `work_project`,
 Rendering lost its order routine, `vrx_graph_cull`, `vrx_graph_select`,
 `vrx_graph_reaches`, manual checkpoints and rewind, choice loop, live
 pair and copy-edge walks, two parallel result arrays and publication
-counter. `vrx_graph_project` supplies rules and releases scratch. No
+counter. `vrx_build_render_projections` supplies rules and releases scratch. No
 migration switch, old source unit or alternate production path remains.
 The [Bake project](../../vendor/vrx/project.json) and standalone test
 builds still pick up the same C translation units. The new private
@@ -379,7 +382,7 @@ They are outside this migration.
 
 Use a fresh destination, full history, GNU binutils, SDL 3.5.0 and
 Vulkan 1.4.357 headers. Run from the repository root with the sources
-at `fb37504` or this documentation revision.
+at `fb37504` or the original closure revision `cff96da`.
 Use the [package and headless procedure](graph-state.md#reproduction)
 through the headless comparisons. For the original portable log compare
 after excluding only the four new `plan 3` lines. Keep them all in the

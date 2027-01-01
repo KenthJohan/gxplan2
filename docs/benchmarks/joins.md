@@ -44,7 +44,7 @@ fully culled work.
 
 The [untimed probe](../../benchmarks/vrx/cpu/joins.c) counts linked
 `malloc`, `calloc` and `realloc` calls from backend begin through compile
-with SDL doubles. It measures worker recording, `vrx_graph_join` and
+with SDL doubles. It measures worker recording, `vrx_recording_join_inputs` and
 `vrx_instantiate` separately. Plan setup, frame initialization, submission
 validation, cancellation, driver allocations and allocator overhead are
 outside the interval. No transient resources participate in this probe.
@@ -233,8 +233,8 @@ Use the [pinned dependencies](../../benchmarks/external/README.md#reproduction)
 with absolute paths and the [8C settings](temporal.md#reproduction).
 External comparisons use `-O3 -DNDEBUG -DFLECS_NDEBUG`. Standard CPU
 and allocation checks use `-O2` with assertions. Start at the repository
-root. The baseline uses the renderer from `88127d0` and the candidate
-uses the working tree after that revision.
+root at `ed0a0e5` for the candidate and its private linker hooks. The
+baseline uses the renderer from `88127d0`.
 
 ```bash
 set -euo pipefail

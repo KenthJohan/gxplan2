@@ -39,7 +39,7 @@ static void compare(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 		vrx_logical_t     *l = expand(d, c, &desc);
 		assert(l);
 		vrx_graph_t       *fresh  = vrx_graph_build(l);
-		vrx_execution_t   *steps  = vrx_execution_build(l);
+		vrx_execution_t   *steps  = vrx_build_compact_schedule(l);
 		const vrx_graph_t *actual = frame.schedule->graph;
 		assert(fresh && steps && actual->live_count == fresh->live_count && steps->count == p->projections[c].execution->count);
 		assert(actual->dependency_count == fresh->dependency_count && actual->lifetime_count == fresh->lifetime_count);
@@ -81,7 +81,7 @@ static void rejected(const vrx_graph_definition_t *d, uint32_t choice, const cha
 		assert(!vrx_graph_build(l));
 		char diagnostic[512];
 		snprintf(diagnostic, sizeof(diagnostic), "%s", vrx_logical_error());
-		assert(!vrx_execution_build(l) && !strcmp(diagnostic, vrx_logical_error()));
+		assert(!vrx_build_compact_schedule(l) && !strcmp(diagnostic, vrx_logical_error()));
 		vrx_logical_free(l);
 	}
 	char expected[512];

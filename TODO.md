@@ -10,9 +10,10 @@
 
 ## Where to start
 
-**Next — [24.2 Name functions for the work they perform](#242-name-functions-for-the-work-they-perform).**
-The [source moves](TODO-DONE.md#241-organize-sources-by-responsibility) are complete.
-Private function names and the public API are unchanged.
+**Next — [24.3 Simplify the public API](#243-simplify-the-public-api).**
+The [source layout](TODO-DONE.md#241-organize-sources-by-responsibility)
+and [private names](TODO-DONE.md#242-name-functions-for-the-work-they-perform)
+are complete. The public API is unchanged.
 Follow a named request first. [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 
@@ -38,23 +39,9 @@ into commands. Keep [one VRX library and independent C11 Work](docs/architecture
 The [package layout](docs/architecture.md#package-layout) separates shared
 Work headers from the portable compiler and rendering.
 
-### 24.2 Name functions for the work they perform
-
-| Current file under `vendor/vrx/src/` | Private function changes |
-|---|---|
-| [work/compiler/prepare.c](vendor/vrx/src/work/compiler/prepare.c) | `work_prepare` → `work_prepare_schedule`, `work_find` → `work_find_operation_rank` |
-| [rendering/recording/declarations.c](vendor/vrx/src/rendering/recording/declarations.c) | `vrx_graph_join` → `vrx_recording_join_inputs` |
-| [rendering/constraints/projection.c](vendor/vrx/src/rendering/constraints/projection.c) | `vrx_graph_project` → `vrx_build_render_projections`, `vrx_execution_build` → `vrx_build_compact_schedule` |
-| [rendering/compiler/lower.c](vendor/vrx/src/rendering/compiler/lower.c) | `vrx_schedule_graph` → `vrx_lower_graph_schedule` |
-
-- [ ] Apply the renames through declarations, definitions, callers and tests.
-  Name local callbacks for their actions, such as `seed_roots` and `stage_projection`.
-  Keep `work_graph_compile` as the single driver for portable Work, inspection,
-  fresh frames and all reusable plan choices.
-- [ ] Update linker wrappers, counters and benchmark scripts with each symbol.
-  Confirm [reuse checks](vendor/vrx/tests/reuse.c) still observe one declaration
-  pass per plan, one projection per choice and no graph rebuild per reused frame.
-  Keep historical controls reproducible at their pinned revisions.
+**Verified — [24.2 Name functions for the work they perform](TODO-DONE.md#242-name-functions-for-the-work-they-perform).**
+The [four call paths](docs/benchmarks/graph-closure.md#ownership-and-deletions)
+use one Work driver. Reused frames borrow the selected schedule.
 
 ### 24.3 Simplify the public API
 
@@ -852,7 +839,7 @@ and reports. They do not set the order of work.
 |---|---|
 | 24 | [VRX source layout and APIs](#vrx-source-layout-and-apis) |
 | 24.1 | [Organize sources by responsibility](TODO-DONE.md#241-organize-sources-by-responsibility) |
-| 24.2 | [Name functions for the work they perform](#242-name-functions-for-the-work-they-perform) |
+| 24.2 | [Name functions for the work they perform](TODO-DONE.md#242-name-functions-for-the-work-they-perform) |
 | 24.3 | [Simplify the public API](#243-simplify-the-public-api) |
 | 23 | [Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation) |
 | 22 | [Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation) |

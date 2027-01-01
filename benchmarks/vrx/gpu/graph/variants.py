@@ -26,14 +26,14 @@ def generate(out: Path, variant: str) -> None:
         frame = replace(frame, section(frame, "static bool sharing", "/* Resolve a declaration"),
                         section(old, "static bool sharing", "/* Resolve a declaration"))
         frame = replace(frame, section(frame, "if (!aliases", "/* Only one group"), "")
-        plan = replace(plan, section(plan, "static int by_key", "static bool index_reads"), "")
+        plan = replace(plan, section(plan, "static int compare_binding_keys", "static bool index_reads"), "")
     else:
         setup.append("!binding_classes(p)")
     if variant in ("old", "slots", "pairs"):
         frame = replace(frame, section(frame, "static bool permitted", "bool vrx_instantiate"),
                         section(old, "static bool permitted", "bool vrx_instantiate"))
         frame = replace(frame, "render(p->reads + i, group.work->accesses, ", "render(")
-        plan = replace(plan, section(plan, "static bool index_reads", "static bool compile("), "")
+        plan = replace(plan, section(plan, "static bool index_reads", "static bool build_execution_plan("), "")
     else:
         setup.append("!index_reads(p)")
     plan = replace(plan, "!binding_classes(p) || !index_reads(p)", " || ".join(setup) or "false")

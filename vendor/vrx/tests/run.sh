@@ -95,7 +95,7 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
     cmp "$build/packets.log" "$build/runs.log"
     exit 0
 fi
-sources+=(tests/support/schedule.c -Wl,--wrap=vrx_schedule_graph)
+sources+=(tests/support/schedule.c -Wl,--wrap=vrx_lower_graph_schedule)
 run_validated() {
     VK_LAYER_VALIDATE_SYNC=1 "$@" 2>&1 | tee "$build/validation.log"
     if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD|ERROR / SPEC' "$build/validation.log"; then
@@ -137,7 +137,8 @@ read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources+=(src/rendering/backend/sdlgpu/*.c)
 if [[ ${1:-} != --placement && ${1:-} != --offscreen ]]; then
     cc "${flags[@]}" tests/reuse.c tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" \
-        -Wl,--wrap={vrx_plan_compile,vrx_graph_declare,vrx_graph_roots,vrx_graph_hazards,vrx_graph_lifetimes,vrx_instantiate,malloc} -o "$build/reuse"
+        -Wl,--wrap={vrx_plan_compile,vrx_build_render_projections,vrx_declare_render_dependencies} \
+        -Wl,--wrap={vrx_seed_render_roots,vrx_resolve_storage_hazards,vrx_build_region_lifetimes,vrx_instantiate,malloc} -o "$build/reuse"
     "$build/reuse"
     echo "Plan build counts, draw list reuse and dependency replacement passed"
     for suite in elements stream compiler planning dynamic backend_dispatch renderer resources uploads coalesce replay integration copies compute transients; do

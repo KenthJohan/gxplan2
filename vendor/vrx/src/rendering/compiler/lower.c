@@ -31,7 +31,7 @@ static bool check_groups(const vrx_logical_t *logical, const vrx_recording_t *r,
 }
 
 /* Validate all ordered groups before selecting live spans. */
-static bool sequences(vrx_schedule_t *s, const vrx_logical_t *logical)
+static bool order_phase_draws(vrx_schedule_t *s, const vrx_logical_t *logical)
 {
 	const vrx_logical_desc_t *d = logical->desc;
 	for (uint32_t i = 0; i < d->pass_count; i++) {
@@ -61,7 +61,7 @@ static bool sequences(vrx_schedule_t *s, const vrx_logical_t *logical)
 	return true;
 }
 
-static bool reserve(vrx_schedule_t *s, uint32_t count)
+static bool reserve_passes_and_phases(vrx_schedule_t *s, uint32_t count)
 {
 	if (count <= s->graph_capacity)
 		return true;
@@ -78,7 +78,7 @@ static bool reserve(vrx_schedule_t *s, uint32_t count)
 }
 
 /* Preserve every live group at its exact index in the graph schedule. */
-static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r)
+static bool lower_live_groups(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_execution_t *graph, const vrx_recording_t *r)
 {
 	vrx_upload_plan_t         *plan     = r->ring->uploads;
 	const vrx_plan_schedule_t *compiled = r->plan.schedule;
@@ -90,7 +90,7 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 		return vrx_logical_fail("operation schedule allocation failed", NULL, 0, NULL, 0);
 	plan->operations      = operations.data;
 	plan->operation_count = graph->count;
-	if (!reserve(s, renders))
+	if (!reserve_passes_and_phases(s, renders))
 		return vrx_logical_fail("graph schedule allocation failed", NULL, 0, NULL, 0);
 
 	vrx_version_id_t stored = 0;
@@ -165,7 +165,7 @@ static bool lower(vrx_schedule_t *s, const vrx_logical_t *logical, const vrx_exe
 	return true;
 }
 
-bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
+bool vrx_lower_graph_schedule(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_snapshot_t *snapshot, vrx_compile_stats_t *stats)
 {
 	const vrx_execution_plan_t *p       = r->plan.plan;
 	vrx_logical_t              *fresh   = p ? NULL : vrx_expand_recording(r->joined);
@@ -174,13 +174,13 @@ bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_s
 		return false;
 	vrx_execution_t       *built = NULL;
 	const vrx_execution_t *graph = NULL;
-	if ((p ? vrx_instantiate(r, snapshot) : check_groups(logical, r, snapshot)) && sequences(s, logical)) {
+	if ((p ? vrx_instantiate(r, snapshot) : check_groups(logical, r, snapshot)) && order_phase_draws(s, logical)) {
 		if (p)
 			graph = p->projections[r->plan.choice].execution;
 		else
-			graph = built = vrx_execution_build(logical);
+			graph = built = vrx_build_compact_schedule(logical);
 	}
-	bool ok = graph && lower(s, logical, graph, r);
+	bool ok = graph && lower_live_groups(s, logical, graph, r);
 	if (ok) {
 		stats->declared_groups = r->group_count;
 		stats->live_groups     = graph->count;

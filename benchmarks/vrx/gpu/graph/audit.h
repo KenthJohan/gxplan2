@@ -48,15 +48,15 @@ static void schedule(const vrx_logical_t *l, const vrx_graph_t *g)
 	assert(fwrite(g->dependencies, sizeof(*g->dependencies), pairs, binary) == pairs);
 }
 
-extern __typeof__(vrx_execution_build) __real_vrx_execution_build;
-vrx_execution_t                       *__wrap_vrx_execution_build(const vrx_logical_t *l)
+extern __typeof__(vrx_build_compact_schedule) __real_vrx_build_compact_schedule;
+vrx_execution_t                              *__wrap_vrx_build_compact_schedule(const vrx_logical_t *l)
 {
 	assert(!selected);
 	vrx_graph_t *g = vrx_graph_build(l);
 	assert(g);
 	schedule(l, g);
 	vrx_graph_free(g);
-	vrx_execution_t *execution = __real_vrx_execution_build(l);
+	vrx_execution_t *execution = __real_vrx_build_compact_schedule(l);
 	assert(execution && execution->count == live);
 	for (unsigned i = 0; i < live; i++)
 		assert(l->groups[execution->steps[i].group].work->id == order[i]);

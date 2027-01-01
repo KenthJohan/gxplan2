@@ -91,7 +91,7 @@ static void group_limit(vrx_backend_t *b)
 		vrx_registry_resolve(b->resources, &snapshot);
 		vrx_compile_stats_t stats  = {0};
 		unsigned            before = calls;
-		bool                ok     = vrx_graph_join(r, NULL, NULL, 0, &snapshot, &stats);
+		bool                ok     = vrx_recording_join_inputs(r, NULL, NULL, 0, &snapshot, &stats);
 		if (n == LIMIT) {
 			assert(ok && calls == before + 1 && r->group_count == LIMIT);
 			assert(r->joined->desc.pass_count == LIMIT && r->joined->names[2 * LIMIT - 1].id == LIMIT);
@@ -143,7 +143,7 @@ static void plan_limits(vrx_backend_t *b)
 	vrx_registry_resolve(b->resources, &snapshot);
 	vrx_uploads_prepare(b->ring.uploads, true);
 	reject = s;
-	assert(!vrx_graph_join(r, &definition, NULL, UINT32_MAX, &snapshot, &list.stats));
+	assert(!vrx_recording_join_inputs(r, &definition, NULL, UINT32_MAX, &snapshot, &list.stats));
 #if SIZE_MAX > UINT32_MAX
 	assert(!reject && rejected_bytes > (size_t)UINT32_MAX * (sizeof(vrx_version_t) + sizeof(vrx_access_t)));
 	assert(strstr(vrx_logical_error(), "graph join allocation failed"));

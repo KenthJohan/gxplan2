@@ -16,26 +16,26 @@ typedef struct {
 } work_graph_input;
 
 typedef struct {
-	work_verdict (*assess)(work_domain *, work_constraint *first, work_constraint *other);
-	bool (*constrain)(work_domain *, work_constraint);
-	bool (*blocked)(work_domain *, work_constraint);
+	work_verdict (*assess_order)(work_domain *, work_constraint *first, work_constraint *other);
+	bool (*add_constraint)(work_domain *, work_constraint);
+	bool (*report_storage_cycle)(work_domain *, work_constraint);
 } work_graph_search;
 
 typedef struct {
 	unsigned data, order;
 	/* Combining dense pairs in place consumes the structural graph.
 	 * Reusable projections preserve parallel arcs and reduce only copies. */
-	size_t (*combine)(work_arc *, size_t);
-	bool (*declare)(work_domain *, work_declarations);
-	bool (*cycle)(work_domain *, const work_arc *);
-	bool (*exhausted)(work_domain *);
-	bool (*roots)(work_domain *, size_t choice);
-	bool (*prepare)(work_domain *, work_storage);
+	size_t (*combine_edges)(work_arc *, size_t);
+	bool (*declare_dependencies)(work_domain *, work_declarations);
+	bool (*report_cycle)(work_domain *, const work_arc *);
+	bool (*report_exhaustion)(work_domain *);
+	bool (*seed_roots)(work_domain *, size_t choice);
+	bool (*prepare_storage)(work_domain *, work_storage);
 	const work_graph_search *search;
 	/* Stage one complete result or none. Discard earlier results on
 	 * failure. Only the final choice may borrow the graph after return. */
-	bool (*stage)(work_domain *, size_t choice, size_t prefix);
-	void (*discard)(work_domain *, size_t choice);
+	bool (*stage_projection)(work_domain *, size_t choice, size_t prefix);
+	void (*discard_projection)(work_domain *, size_t choice);
 } work_graph_rules;
 
 typedef struct {
@@ -57,9 +57,9 @@ static inline bool work_graph_solve(work_domain *d, work_keys keys, const work_g
 	for (;;) {
 		if (!work_graph_order(g, keys, true)) {
 			if (!trial)
-				return rules->cycle(d, work_graph_cycle(g));
+				return rules->report_cycle(d, work_graph_cycle(g));
 			if (!used) {
-				search->blocked(d, current);
+				search->report_storage_cycle(d, current);
 				break;
 			}
 			work_trial next = stack[--used];
@@ -67,7 +67,7 @@ static inline bool work_graph_solve(work_domain *d, work_keys keys, const work_g
 			current = next.constraint;
 		} else {
 			work_constraint other;
-			work_verdict    verdict = search ? search->assess(d, &current, &other) : WORK_ACCEPT;
+			work_verdict    verdict = search ? search->assess_order(d, &current, &other) : WORK_ACCEPT;
 			if (verdict == WORK_ACCEPT || verdict == WORK_REJECT) {
 				accepted = verdict == WORK_ACCEPT;
 				break;
@@ -76,7 +76,7 @@ static inline bool work_graph_solve(work_domain *d, work_keys keys, const work_g
 				if (used == capacity) {
 					work_trial *next = work_grow(stack, &capacity, sizeof(*next), 8);
 					if (!next) {
-						rules->exhausted(d);
+						rules->report_exhaustion(d);
 						break;
 					}
 					stack = next;
@@ -85,7 +85,7 @@ static inline bool work_graph_solve(work_domain *d, work_keys keys, const work_g
 			}
 		}
 		trial = true;
-		if (!search->constrain(d, current))
+		if (!search->add_constraint(d, current))
 			break;
 	}
 	free(stack);
@@ -97,24 +97,24 @@ static inline bool work_graph_project(work_domain *d, const work_graph_input *in
 	work_graph *g = &d->graph;
 	if (choice)
 		work_graph_restore(g);
-	if (!rules->roots(d, choice))
+	if (!rules->seed_roots(d, choice))
 		return false;
 	work_graph_live(g, rules->data);
 	if (!work_graph_bridge(g, rules->order))
-		return rules->exhausted(d);
-	if (rules->combine) {
+		return rules->report_exhaustion(d);
+	if (rules->combine_edges) {
 		size_t live = 0;
 		for (size_t i = 0; i < g->arc_count; ++i) {
 			work_arc a = g->arcs[i];
 			if (work_graph_active(g, a))
 				g->arcs[live++] = a;
 		}
-		work_graph_reindex(g, rules->combine(g->arcs, live));
+		work_graph_reindex(g, rules->combine_edges(g->arcs, live));
 	}
-	if (!rules->prepare(d, input->storage))
+	if (!rules->prepare_storage(d, input->storage))
 		return false;
 	size_t prefix = g->arc_count;
-	return work_graph_solve(d, input->keys, rules) && rules->stage(d, choice, prefix);
+	return work_graph_solve(d, input->keys, rules) && rules->stage_projection(d, choice, prefix);
 }
 
 /* Build one unseeded structure, validate once and accept every choice
@@ -124,21 +124,21 @@ static inline bool work_graph_compile(work_domain *d, const work_graph_input *in
 {
 	work_graph *g       = &d->graph;
 	size_t      choices = input->choices;
-	assert(choices && (choices == 1 || (!rules->combine && rules->discard)));
+	assert(choices && (choices == 1 || (!rules->combine_edges && rules->discard_projection)));
 	if (!work_graph_init(g, input->count, choices > 1))
-		return rules->exhausted(d);
-	if (!rules->declare(d, input->declarations))
+		return rules->report_exhaustion(d);
+	if (!rules->declare_dependencies(d, input->declarations))
 		return false;
-	if (rules->combine)
-		work_graph_reindex(g, rules->combine(g->arcs, g->arc_count));
+	if (rules->combine_edges)
+		work_graph_reindex(g, rules->combine_edges(g->arcs, g->arc_count));
 	if (!work_graph_order(g, input->keys, false))
-		return rules->cycle(d, work_graph_cycle(g));
+		return rules->report_cycle(d, work_graph_cycle(g));
 	if (choices > 1)
 		work_graph_save(g);
 	for (size_t i = 0; i < choices; ++i) {
 		if (!work_graph_project(d, input, rules, i)) {
 			while (i)
-				rules->discard(d, --i);
+				rules->discard_projection(d, --i);
 			return false;
 		}
 	}

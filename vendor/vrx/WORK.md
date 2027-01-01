@@ -122,6 +122,13 @@ checking storage and rebuilding batches and lifetimes.
 
 ## How a plan is chosen
 
+[`work_prepare_schedule`](src/work/compiler/prepare.c) submits the program and
+binding to [`work_graph_compile`](src/work/graph/compile.h) and scores the
+accepted order. `work_find_operation_rank` maps an operation ID to its
+position in the sorted step table. That rank stays fixed when the order
+changes. The driver calls `seed_roots` after validation and
+`stage_dependencies` after storage succeeds.
+
 1. [Resolve declarations](src/work/compiler/compile.c) by name and cell before culling.
    Index every possible write, even if it supplies no value. Follow parents
    only across untouched cells. A read may select multiple producers.
@@ -243,10 +250,10 @@ starts with fresh counts for the selected endpoints, including parallel
 edges. Only after the last sort of a choice may lifetime positions or
 executor classes borrow the queue. A new renderer choice restores the
 full order and starts with fresh roots. A portable storage retry keeps
-the live set and explicit bridges. The [Work driver](src/work/graph/compile.h)
+the live set and explicit bridges. [`work_graph_compile`](src/work/graph/compile.h)
 owns full validation, root iteration, projection, storage trials and staging.
 Portable Work supplies one root set and retains the accepted graph through
-batch emission. [Rendering](src/rendering/constraints/projection.c) submits one or more
+batch emission. [`vrx_build_render_projections`](src/rendering/constraints/projection.c) submits one or more
 root sets with fixed storage constraints and no search. It stages
 public pairs and region lifetimes for inspection, compact steps for
 frame execution and both together for each reusable plan choice.

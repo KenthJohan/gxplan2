@@ -184,7 +184,7 @@ static void batches(unsigned count, bool reverse)
 	work_build               work    = {0};
 	/* Prepare the fixed order once. Each sample scores, allocates and
 	 * emits from that order, with no adjacent exchange. */
-	assert(work_prepare(&work, &program, (work_binding){0}, profile));
+	assert(work_prepare_schedule(&work, &program, (work_binding){0}, profile));
 	vrx_entry_t scratch = {.interval = {PACKETS, count == 1}};
 	for (int trial = FIRST_TRIAL; trial < SAMPLES; ++trial) {
 		vrx_phase_plan_t phase = {.entries = entries, .scratch = &scratch, .count = PACKETS};
