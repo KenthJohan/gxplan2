@@ -87,6 +87,30 @@ Core text grew 832 B without new heap. A [bounded follow-up](docs/benchmarks/wor
 covers remaining state cost. No new ordering policy, GPU execution or
 frame-time claim.
 
+### Simplify comparisons
+
+Verified 2027-01-01 on `work-model`, working tree based on `34f0667`
+against `2c50978`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+[Removed checks and costs](docs/benchmarks/work-comparisons.md) ·
+[Evidence](docs/data/vrx-22/comparisons/checks.txt) ·
+[Matched report](docs/data/vrx-22/batching/work.log)
+
+Required each case to own declarations, one enumeration and policy
+results, with separate totals and explicit plan release. Replaced 26
+mutable globals, the implicit plan borrow and duplicate fixed and policy
+paths with shared fixtures and common success and rejection checks.
+Kept public compilation, policy witnesses, independent enumeration,
+replay, decoding and corruption controls. Production Work is unchanged.
+
+GCC and Clang direct and isolated C11, archive, consumer and sanitizer
+checks passed. All 19,441 public calls matched. All four policies detected
+16 faults each and recovered after faults and rejections. A separate
+four-layout check matched 5,720 feasible and 3,496 rejected profiles.
+Translations fell 61% and predecessor order visits fell 74%. Work tests
+lost 79 lines and 255 B. Compiler test text shrank, but standalone
+fixture setup and inlining grew combined text by 632 B with GCC and
+6,470 B with Clang. Each driver now allocates one workspace.
+
 ## 21 Choose algorithms from work properties
 
 Verified 2027-01-01 on `work-model` using the checklist at `38b6afb`,

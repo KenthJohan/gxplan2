@@ -31,9 +31,17 @@ The [comparison driver](tests/work/policies.c), [selector](#selection-without-hi
 exhaustive reference and partition checks belong to tests. The [Work-only link](../../docs/benchmarks/consolidation.md#source-and-linked-size)
 contains only the adjacent exchange scheduler. The direct and archive
 builds exercise the same compiled stages without a production policy switch.
-For each bounded scheduling input the [tests](tests/work/compiler.c)
-enumerate answers once and check each policy against that set. Corruptions
-run on fresh declarations and plans for every policy.
+For each bounded input the [comparison](tests/work/compiler.c) owns one
+enumeration and checks each requested policy against it. Scheduling cases
+run all four policies. [Layout cases](tests/work/grouping.c) run the public
+policy and compare three additional traversals against the same answers.
+Both require empty plans with diagnostics on rejection and independently
+replay every success. Each caller frees the plan before reusing its
+declarations. Only observations and policy statistics survive for
+comparison. Suite totals contain no case references. The
+[shared fixtures](tests/work/fixtures.h) supply declarations and
+permutations. The interpreter, plan executor and compact stream decoder
+derive their observations independently.
 
 ```sh
 bake rebuild vendor/vrx
@@ -395,6 +403,11 @@ inherited request or equal-valued exit source, changed lifetime or offset,
 lost or mislabelled records, a repeated event, a wrong batch class,
 mixed classes, excess capacity, a forbidden split and a missing break.
 A different legal effect order with adjusted lifetimes passed.
+The [comparison checks](../../docs/benchmarks/work-comparisons.md#ownership-and-checks)
+run faults on fresh declarations and plans for each policy. After a
+lost record, all four policies must recover the original records and
+cuts on the next input. After a capacity rejection, increasing capacity
+alone must produce a valid single batch with no stale diagnostic.
 
 Before integration, GCC 15.3, Clang 19.1 and the standalone Bake archive gave identical results
 on x86-64 Linux. The archive contained only the four compiler objects.

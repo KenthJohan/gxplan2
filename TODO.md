@@ -11,9 +11,9 @@
 ## Where to start
 
 **Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Continue with **Simplify comparisons** in the Work tests. Remove duplicated
-case setup and checks. Keep the [production scheduler in Work](TODO-DONE.md#move-production-batch-scheduling-into-work)
-unchanged.
+Continue with **Separate contracts from research history**. Keep the
+[verified Work checks](TODO-DONE.md#simplify-comparisons) reproducible
+as the package documentation and comparison reports are separated.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -82,6 +82,11 @@ packet facts and emits ranges. The native cut loops and prefix patch
 are gone. Keep the [bounded state-only follow-up](docs/benchmarks/work-batches.md#optimization-decisions)
 for the next change to the shared scan.
 
+**Verified — [Simplify comparisons](TODO-DONE.md#simplify-comparisons).**
+[Work comparisons](docs/benchmarks/work-comparisons.md) share one check
+for scheduling and fixed layouts. Cases own the answers and policy
+observations. Every plan is freed before its declarations are reused.
+
 **Work must own reusable scheduling algorithms inside VRX.**
 When a decision follows from dependencies, legal cuts, classes, widths and
 capacity, implement it once in [Work](vendor/vrx/src/work/). Rendering
@@ -95,32 +100,8 @@ and callers together. Preserve [one VRX library](docs/architecture.md#work-withi
 independent C11 Work builds and public behavior. The first migration
 preserves the current order. Experimental reordering stays private.
 
-- [ ] **Simplify comparisons.** Reduce the code needed to run and check a
-  Work case. Use `2c50978` as the baseline.
-  - Give each [comparison](vendor/vrx/tests/work/compiler.c) explicit
-    ownership of its input, reference answers and policy results. Enumerate
-    once per case. Keep suite totals separate. Release each plan before
-    reusing its declarations or ending the case. Eliminate mutable current-case
-    globals and the [implicit borrow until the next compile](vendor/vrx/tests/work/check.h).
-  - Share setup and common success and rejection checks between
-    `compile_fixed` and `next_plan`. Delete the duplicate paths and any
-    obsolete experiment machinery in their callers. Account for each
-    removed check. Retain the public compile path, policy-specific checks
-    and [four layout comparisons](vendor/vrx/tests/work/grouping.c).
-    Keep enumeration, replay, command decoding and fault injection
-    independent of the production scheduler.
-  - Run the [isolated C11 tests](vendor/vrx/WORK.md#build-and-test).
-    Verify that a rejection or injected fault cannot affect the next
-    valid case. Match the [recorded outcomes](docs/data/vrx-22/batching/work.log)
-    for all four policies, including 16 detected plan faults per policy.
-    Separately verify [agreement across layouts](docs/benchmarks/work-batches.md#matched-outcomes)
-    on 5,720 feasible and 3,496 rejected fixed-order profiles.
-  - Show which state and code paths disappeared. Compare
-    [source and linked sizes](docs/benchmarks/work-batches.md#source-and-linked-size)
-    for the Work tests and explain any growth. Moving code between files
-    or dropping coverage does not count as simplification.
-- [ ] **Separate contracts from research history.** After simplifying
-  comparisons, document the retained checks. Keep current guarantees
+- [ ] **Separate contracts from research history.** Document the
+  [retained checks](TODO-DONE.md#simplify-comparisons). Keep current guarantees
   and reproduction entry points in [Work](vendor/vrx/WORK.md) and
   [renderer](vendor/vrx/README.md) documentation. Link detailed comparisons
   from the [benchmark index](docs/benchmarks.md). Remove superseded
