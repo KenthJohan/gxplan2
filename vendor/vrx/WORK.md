@@ -306,6 +306,84 @@ Address and undefined behavior checks passed the paired compiler tests.
 These are deterministic batch counts on bounded programs. No rendering
 or timing measurements enter the decision.
 
+### Storage comparison
+
+**Storage decision (16.2).** Keep the binding caller-supplied. With
+two writers, one additional location saves two batches. For partial
+replacement it enables a saving of one batch, which the retained
+policy can miss.
+
+The [test comparison](tests/work/compiler.c) uses the [two writers](../../docs/work-model.md#two-writers-sharing-one-location)
+and [partial replacement](../../docs/work-model.md#partial-replacement-and-disjoint-reads)
+with one record per operation, one class per batch, capacity two,
+snapshot carry and full executor support. Each invocation still takes
+one fixed binding. First compare the replayed policy plan with the
+independent minimum over all orders and cuts **at that binding**.
+Only then compare feasible results across the supplied bindings for
+the same input.
+
+The [budget](../../docs/work-model.md#three-separate-decisions) counts
+distinct `(allocation, offset)` pairs for live defining cells. Inherited
+reads use the source's location. Dead writes cost nothing. This measures
+cell locations, independent of allocation sizes, padding and timing.
+An unsafe binding has no batch count and supplies no witness.
+
+**Within each binding.** The letters give operation names in increasing
+ID order. Each digit gives an offset in one allocation, in the order
+`p, q` or `x[0], x[1], y[1], y[2]`. Number offsets by first occurrence.
+This covers all ways of sharing these locations up to renaming.
+`PQRLU` is a separate control with U named last. IDs stay fixed across
+all bindings of each input.
+
+| Input | Offsets | Locations | Retained batches | Reference minimum | Witness for the minimum |
+|---|---|---:|---:|---:|---|
+| Two writers PQAB | `00` | 1 | 4 | 4 | `[P] [A] [Q] [B]` |
+| Two writers PQAB | `01` | 2 | 2 | 2 | `[P Q] [A B]` |
+| Partial PQURL | `0112` | 3 | 3 | 3 | `[P] [R L] [U]` |
+| Partial PQURL | `0121` | 3 | 3 | 3 | `[P] [R L] [U]` |
+| Partial PQURL | `0123` | 4 | 2 | 2 | `[P U] [R L]` |
+| Partial PQRLU | `0112` | 3 | 3 | 3 | `[P] [R L] [U]` |
+| Partial PQRLU | `0121` | 3 | 3 | 3 | `[P] [R L] [U]` |
+| Partial PQRLU | `0123` | 4 | 3 | 2 | `[P U] [R L]` |
+
+For each partial input, 12 of 15 bindings were unsafe. Exit needs
+`x[0], y[1], y[2]` simultaneously for `(4,8,9)`. P also writes
+`x[0]` and `x[1]` simultaneously. This rules out the one assignment
+using one location, all seven using two and four of six using three.
+Q's write to `x[2]` is dead and L reads `y[0]` from `x[0]`.
+
+**Minimum at each budget.** Take the lowest reference count among
+bindings using at most the budget, separately for each input.
+
+- **Two writers.** One location forces four batches. The first writer's
+  reader must finish before the next write. Otherwise in `P Q A B`,
+  A would read 2 instead of 1. Two locations let one batch contain
+  both writes and the next contain both reads. Both witnesses emit
+  1 then 2.
+- **Partial replacement.** One or two locations admit no plan. At
+  three, sharing `x[1]` with either U destination forces P → R → U.
+  The class sequence W, A, W requires at least three batches. In the
+  original shared case the retained exchange moves L before U, reducing
+  `[P] [R] [U] [L]` from four batches to three without changing storage.
+  At four locations, separating `x[1]` allows U before R and attains
+  the two-class lower bound. Both witnesses emit `old(5)` then `left(4)`.
+
+**Why policy counts alone can mislead.** With U named last the policy
+keeps `[P] [R L] [U]` even at four locations. Exchanging P and R
+violates a read, exchanging R and L ties and exchanging L and U costs
+four. Moving U ahead of both readers saves a batch at the same binding.
+The [reference](#independent-reference) rejects that two-batch order
+on both three-location bindings. R would read 8 on `0112` or 9 on
+`0121` instead of 5, despite a correct exit. In both programs, the
+shared witness remains legal but becomes nonminimal on separate storage.
+
+Verified 2027-01-01 on `work-model` starting at `125b8c6`. The
+[C11 checks](#build-and-test) and isolated runs with `CC=gcc` and
+`CC=clang-19` agreed under GCC 15.3 and Clang 19.1. The compiler
+comparison passed address and undefined behavior checks. These bounds
+apply to the stated bindings and executor. They imply no general
+scheduling optimum or speedup.
+
 ### Rendering specialization
 
 The [graph algorithms](src/work/graph.h) are a private C11 specialization

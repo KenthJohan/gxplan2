@@ -260,6 +260,16 @@ Report which constraint failed. A correct plan above the minimum is a missed
 opportunity under this metric. The minimum need not give the lowest cost
 under another policy.
 
+When the caller supplies several bindings, keep the same program, entry
+values and capabilities. Charge each binding once per distinct
+[location](#storage-and-lifetimes) used by a required source or clobber.
+For a budget of at most `k` locations, compare the minima of all
+supplied bindings that fit and admit a plan. Keep the lowest count
+and a binding, order and cuts attaining it. If no binding qualifies,
+the budget has no minimum. A plan above its binding's minimum can
+improve without moving any cell. Beating that minimum requires a
+different binding.
+
 ## Worked cases
 
 These answers use a simple **execution profile**. Each operation has one

@@ -4,6 +4,31 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 16.2 Compare storage choices
+
+Verified 2027-01-01 on `work-model` starting at `125b8c6`.
+[Work compiler research](TODO.md#work-compiler-research) ·
+[Budget and witnesses](vendor/vrx/WORK.md#storage-comparison) ·
+[C11 comparison](vendor/vrx/tests/work/compiler.c)
+
+Required comparing the retained policy with the independent minimum
+within each permitted binding of the two writers and partial replacement
+at fixed capabilities. For each budget, exclude unsafe bindings, give
+a minimum and witness where feasible and distinguish reordering from
+a change of binding.
+
+Giving the two writers a second location cut the minimum from four
+batches to two. Shared partial replacement improved from four to three
+by reordering alone. Two batches required four locations. With U named
+last the policy still used three batches there, while `[P U] [R L]` took two. The
+comparison excluded 12 unsafe assignments per partial input, including
+every assignment below three locations.
+
+Direct and isolated GCC and Clang C11 checks agreed. Address and
+undefined behavior checks passed. The compiler, executor and independent
+reference are unchanged. Counts apply to these cell bindings and profile.
+No allocator or timing decision.
+
 ## 16.1 Schedule with batch classes and capacity
 
 Verified 2027-01-01 on `work-model` starting at `dc12914`.

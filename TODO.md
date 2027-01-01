@@ -10,9 +10,8 @@
 
 ## Where to start
 
-**Next — [Compare storage choices](#compare-storage-choices) (16.2).**
-Use the [retained scheduling policy](vendor/vrx/WORK.md#scheduling-comparison)
-in portable Work. Compare within each fixed binding first.
+**Next — [Share grouping across data layouts](#share-grouping-across-data-layouts) (16.3).**
+Hold the legal order fixed in portable Work.
 [Renderer performance](#renderer-performance-priorities) follows a separate
 track. A named request takes precedence.
 
@@ -33,16 +32,12 @@ reference independent of the algorithms being tested.
 (16.1) retained a single adjacent exchange. The [two-break case](vendor/vrx/WORK.md#scheduling-comparison)
 shows why the chosen order can still miss a binding's minimum.
 
-### Compare storage choices
+<a name="compare-storage-choices"></a>
 
-- [ ] Compare the [retained policy's](vendor/vrx/WORK.md#how-a-plan-is-chosen)
-  batch count to the reference minimum **within each** permitted binding before comparing
-  across bindings. Use the [two-writer](docs/work-model.md#two-writers-sharing-one-location)
-  and [partial replacement](docs/work-model.md#partial-replacement-and-disjoint-reads)
-  cases at fixed executor capabilities. For each storage budget represented
-  by the supplied bindings, identify the fewest batches possible and a
-  witnessing order. Explain when changing the binding helps and when
-  reordering alone suffices. Keep unsafe bindings out of the minima.
+[Compare storage choices](TODO-DONE.md#162-compare-storage-choices)
+(16.2) verified the [batch minima by storage budget](vendor/vrx/WORK.md#storage-comparison).
+One extra location enabled two batches in both worked cases. With the
+update named last, the policy missed that saving in partial replacement.
 
 <a name="generalize-grouping-and-cost"></a>
 
@@ -815,7 +810,7 @@ and reports. They do not set the order of work.
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
 | 16 | [Work compiler research](#work-compiler-research) |
 | 16.1 | [Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity) |
-| 16.2 | [Compare storage choices](#compare-storage-choices) |
+| 16.2 | [Compare storage choices](TODO-DONE.md#162-compare-storage-choices) |
 | 16.3 | [Share grouping across data layouts](#share-grouping-across-data-layouts) |
 | 16.4 | [Verify the rendering specialization](#verify-the-rendering-specialization) |
 | 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |

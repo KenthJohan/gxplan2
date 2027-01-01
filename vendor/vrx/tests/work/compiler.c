@@ -45,6 +45,20 @@ typedef struct {
 	size_t   stable, adjacent, minimum;
 } Counts;
 
+/* Hand witnesses from the worked examples. In the paired order both
+ * writes precede both reads. Each step has exactly one record. */
+typedef struct {
+	const char *names, *paired, *shared;
+	unsigned    shared_cuts;
+} StorageExample;
+
+typedef struct {
+	const char *offsets;
+	int         locations, retained, minimum;
+	const char *witness;
+	unsigned    cuts;
+} BindingResult;
+
 static Control controls[4096]; /* Largest family: three writers. */
 static size_t  index_in_family;
 static Counts  counts;
@@ -514,7 +528,7 @@ static void effects(void)
 	CHECK(diagnostic.status == WORK_UNSAFE);
 }
 
-static void partial(void)
+static Case partial_replacement(void)
 {
 	Case        t        = start(2, 5);
 	RefProgram *p        = &t.program;
@@ -532,6 +546,12 @@ static void partial(void)
 	read_one(&t, 5, 2, 1);
 	event(&t, 5, 'l');
 	output(&t, 1, 2, 7);
+	return t;
+}
+
+static void partial(void)
+{
+	Case t = partial_replacement();
 	row("partial separate", &t, 8, 22, 2);
 	for (int c = 0; c < 3; ++c)
 		t.binding.cell[2][c] = t.binding.cell[1][c];
@@ -643,6 +663,140 @@ static void reuse(void)
 	before(&t, 2, 1);
 	compare("ancestry alone supplies no ordering", &t);
 	CHECK(answers.safe == 1 && plan.steps[0].operation->id == 2);
+}
+
+/* Query the exhaustive trace for a named order. The policy's own trace
+ * and actual cuts were decoded and checked separately by compare(). */
+static RefVerdict partition_verdict(const char *names, const char *order, unsigned cuts)
+{
+	unsigned char ids[REF_OPS];
+	size_t        n = strlen(order);
+	CHECK(n <= REF_OPS);
+	for (size_t i = 0; i < n; ++i) {
+		const char *op = strchr(names, order[i]);
+		CHECK(op);
+		ids[i] = op - names + 1;
+	}
+	const RefOrder *o = find_order(ids, n);
+	CHECK(o);
+	return ref_check(&answers, &o->trace, cuts);
+}
+
+/* Number distinct offsets in one allocation by first occurrence in
+ * the live cell list. Renaming locations never adds a binding. */
+static BindingResult measure_binding(StorageExample example, Case *t, RefLocation *cells[], const char *offsets,
+int expected_minimum, int expected_retained)
+{
+	const unsigned paired_cuts = 1u << 1; /* Cut after the second writer. */
+	BindingResult result = {.offsets = offsets, .retained = -1};
+	for (int i = 0; offsets[i]; ++i) {
+		int offset = offsets[i] - '0';
+		CHECK(offset >= 0 && offset <= result.locations);
+		result.locations += offset == result.locations;
+		*cells[i] = (RefLocation){1, offset};
+	}
+	compare(example.names, t);
+	result.minimum = answers.minimum;
+	CHECK(result.minimum == expected_minimum);
+	RefVerdict paired = partition_verdict(example.names, example.paired, paired_cuts);
+	CHECK(paired == (result.minimum == 2 ? REF_OK : REF_UNSAFE));
+	if (expected_minimum < 0) {
+		CHECK(answers.verdict == REF_UNSAFE && !answers.safe && !answers.partitions);
+		return result;
+	}
+	CHECK(answers.verdict == REF_OK && plan.source_count == strlen(offsets));
+	if (policy == WORK_STABLE)
+		return result;
+	result.retained = (int)plan.batch_count;
+	CHECK(result.retained == expected_retained && result.retained >= result.minimum);
+
+	/* The shared partition remains legal with separate storage, but
+	 * becomes nonminimal. Record a witness for the actual minimum. */
+	RefVerdict shared = partition_verdict(example.names, example.shared, example.shared_cuts);
+	CHECK(shared == (paired == REF_OK ? REF_NONMINIMAL : REF_OK));
+	result.witness = paired == REF_OK ? example.paired : example.shared;
+	result.cuts    = paired == REF_OK ? paired_cuts : example.shared_cuts;
+	printf("%s offsets=%s retained=%d order=", example.names, offsets, result.retained);
+	for (size_t j = 0; j < plan.step_count; ++j)
+		putchar(example.names[plan.steps[j].operation->id - 1]);
+	printf(" cuts=%u minimum=%d witness=%s cuts=%u\n",
+	execute(&plan).cuts, result.minimum, result.witness, result.cuts);
+	return result;
+}
+
+static void budgets(const char *names, const BindingResult results[], int count, int limit,
+const int expected[], const int retained[])
+{
+	for (int k = 1; k <= limit; ++k) {
+		const BindingResult *best   = NULL;
+		int                  fewest = -1;
+		for (int i = 0; i < count; ++i) {
+			const BindingResult *r = results + i;
+			if (r->locations > k || r->minimum < 0)
+				continue;
+			if (!best || r->minimum < best->minimum)
+				best = r;
+			if (fewest < 0 || r->retained < fewest)
+				fewest = r->retained;
+		}
+		CHECK((best ? best->minimum : -1) == expected[k - 1] && fewest == retained[k - 1]);
+		printf("%s budget=%d ", names, k);
+		if (best)
+			printf("retained=%d minimum=%d offsets=%s order=%s cuts=%u\n",
+			fewest, best->minimum, best->offsets, best->witness, best->cuts);
+		else
+			puts("infeasible");
+	}
+}
+
+static void storage_choices(void)
+{
+	StorageExample two  = {"PQAB", "PQAB", "PAQB", 7};
+	Case           t    = writers();
+	RefLocation   *pq[] = {&t.binding.cell[1][0], &t.binding.cell[2][0]};
+	BindingResult  writers_result[2];
+	writers_result[0] = measure_binding(two, &t, pq, "00", 4, 4);
+	variant = 1;
+	writers_result[1] = measure_binding(two, &t, pq, "01", 2, 2);
+	if (policy == WORK_ADJACENT)
+		budgets(two.names, writers_result, 2, 2, (int[]){4, 2}, (int[]){4, 2});
+
+	/* x[2] is dead and y[0] resolves to x[0]. Of the six ways to
+	 * share one pair, only x[1] with y[1] or y[2] can preserve exit. */
+	static const struct {
+		const char *offsets;
+		int         minimum;
+	} bindings[] = {
+		{"0000", -1},
+		{"0001", -1}, {"0010", -1}, {"0011", -1}, {"0100", -1}, {"0101", -1}, {"0110", -1}, {"0111", -1},
+		{"0012", -1}, {"0102", -1}, {"0112", 3}, {"0120", -1}, {"0121", 3}, {"0122", -1},
+		{"0123", 2},
+	};
+	enum { count = sizeof(bindings) / sizeof(*bindings) };
+	for (int late = 0; late <= 1; ++late) {
+		t = partial_replacement();
+		StorageExample patch = {late ? "PQRLU" : "PQURL", "PURL", "PRLU", 5};
+		if (late) {
+			/* Change stable IDs once, then hold them fixed for every binding. */
+			t.program.op[2].step.name = 5;
+			t.program.op[3].step.name = 3;
+			t.program.op[4].step.name = 4;
+		}
+		RefLocation *cells[] = {
+			&t.binding.cell[1][0], &t.binding.cell[1][1],
+			&t.binding.cell[2][1], &t.binding.cell[2][2],
+		};
+		BindingResult results[count];
+		for (int i = 0; i < count; ++i) {
+			variant      = i;
+			int minimum  = bindings[i].minimum;
+			int retained = late && minimum == 2 ? 3 : minimum;
+			results[i]   = measure_binding(patch, &t, cells, bindings[i].offsets, minimum, retained);
+		}
+		if (policy == WORK_ADJACENT)
+			budgets(patch.names, results, count, 4, (int[]){-1, -1, 3, 2}, (int[]){-1, -1, 3, late ? 3 : 2});
+	}
+	variant = 0;
 }
 
 static void repeated(void)
@@ -1124,6 +1278,10 @@ int main(void)
 	report("new total", original);
 	CHECK(counts.gain - original.gain == 35 && counts.tie - original.tie == 50 && !counts.loss);
 	CHECK(counts.adjacent == counts.minimum + 7 && layouts == 341 + 80);
+	Counts prior = counts;
+	family("storage choices", storage_choices);
+	CHECK(counts.unsafe - prior.unsafe == 24 && counts.gain - prior.gain == 2 && counts.tie - prior.tie == 6);
+	CHECK(counts.adjacent - prior.adjacent == 23 && counts.minimum - prior.minimum == 22);
 	work_free(&plan);
 	label = "outside oracle bounds";
 	check_large();
