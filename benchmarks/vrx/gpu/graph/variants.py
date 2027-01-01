@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-PATH = Path("vendor/vrx/src/compiler")
+PATH = Path("vendor/vrx/src/rendering/compiler")
 OLD = "5a119db"
 
 
@@ -20,7 +20,7 @@ def replace(src: str, key: str, value: str) -> str:
 def generate(out: Path, variant: str) -> None:
     plan = (PATH / "execution.c").read_text()
     frame = (PATH / "instantiate.c").read_text()
-    old = subprocess.check_output(["git", "show", f"{OLD}:{PATH}/instantiate.c"], text=True)
+    old = subprocess.check_output(["git", "show", f"{OLD}:vendor/vrx/src/compiler/instantiate.c"], text=True)
     setup = []
     if variant in ("old", "reads"):
         frame = replace(frame, section(frame, "static bool sharing", "/* Resolve a declaration"),

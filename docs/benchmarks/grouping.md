@@ -431,7 +431,7 @@ The asteroid validation increase did not repeat in the diagnostic build
 cases all spent longer joining and checking reads and freezing inputs.
 Gather saved about 2 µs on these same cases. Inspect the
 [variant](../../vendor/vrx/tests/grouping/compiler.patch) alongside
-[the stage boundaries](../../vendor/vrx/src/compiler/compile.c).
+[the stage boundaries](../../vendor/vrx/src/rendering/compiler/compile.c).
 The changed loops test for a member list even on the ordinary path.
 This localizes a repeatable cost to the modified stages. Code generation
 also changed, so the numbers cannot isolate the cost of one branch.

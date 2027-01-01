@@ -103,8 +103,8 @@ The true minimum is three calls across two orders, one partition each.
 The converse error forbids joining 3 and 2 after depth sorting inside
 their own interval.
 
-[Sorting](../../vendor/vrx/src/compiler/sort.c) already preserves the
-interval end for [batching](../../vendor/vrx/src/compiler/batch.c).
+[Sorting](../../vendor/vrx/src/rendering/compiler/sort.c) already preserves the
+interval end for [batching](../../vendor/vrx/src/rendering/compiler/batch.c).
 The comparison now derives required cuts independently from the original
 sequence and record counts, intersects the legal masks and ranks the
 survivors. This works because every draw in these phases is live and no

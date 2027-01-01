@@ -1,6 +1,6 @@
 #pragma once
 #ifdef VRX_DIRECT_VULKAN
-#include "../../vendor/vrx/src/backend/vulkan/internal.h"
+#include "../../vendor/vrx/src/rendering/backend/vulkan/internal.h"
 #endif
 #include "../flecs/src/Vrx.h"
 #include "../support/gpu/grid.h"

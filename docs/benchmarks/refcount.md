@@ -9,7 +9,7 @@ compare-exchange loop and the acquire-release decrement. A caller must
 already hold a reference. Publication makes the contents visible to a
 reader. Incrementing the count only extends their lifetime. The owner
 that observes the decrement from one to zero destroys the object.
-Only the [element writer](../../vendor/vrx/src/recording/elements.c)
+Only the [element writer](../../vendor/vrx/src/rendering/recording/elements.c)
 tests whether a page can be updated in place, using an acquire load.
 
 The [portable test](../../vendor/vrx/tests/refcount.c) reaches the last

@@ -1,6 +1,6 @@
 #include "execution.h"
 #include <string.h>
-#include "../recording/graph.h"
+#include "../recording/declarations.h"
 #include "../resources/geometry.h"
 #include "../resources/versions.h"
 

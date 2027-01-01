@@ -1,5 +1,5 @@
-#include "graph.h"
-#include "../core/layout.h"
+#include "declarations.h"
+#include "../../core/layout.h"
 #include "../resources/transient.h"
 #include "../resources/geometry.h"
 #include "../resources/versions.h"

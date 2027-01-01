@@ -1,4 +1,4 @@
-#include "../core/array.h"
+#include "../../core/array.h"
 #include "coalesce.h"
 #include "../resources/upload.h"
 

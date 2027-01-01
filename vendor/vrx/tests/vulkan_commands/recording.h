@@ -1,6 +1,6 @@
 #pragma once
 #include "../equivalence/observations.h"
-#include "../../src/backend/vulkan/internal.h"
+#include "../../src/rendering/backend/vulkan/internal.h"
 
 /* Stable names for allocations, independent of registry and descriptor IDs.
  * All byte offsets are relative to the named buffer in frame slot zero. */

@@ -18,6 +18,12 @@ The [VRX project](project.json) builds one static library. Include
 only the C runtime. The linker selects the compiler objects without
 pulling in rendering. The umbrella header `<vrx.h>` also exposes Work.
 
+The [portable compiler](src/work/compiler/) owns program preparation,
+cell storage, batching and plan emission. It instantiates the same private
+[graph](src/work/graph/) and [scheduling](src/work/scheduling/) headers
+as rendering. Only these headers are shared across the two modules.
+Work has no dependency on `src/rendering/` or `src/core/`.
+
 From the repository root, run the [C11 tests](tests/work/run.sh) directly
 or [export just the module](tests/work/isolate.sh) into a clean directory.
 Neither command needs Bake, rendering sources, graphics SDKs or a GPU.
@@ -116,16 +122,16 @@ checking storage and rebuilding batches and lifetimes.
 
 ## How a plan is chosen
 
-1. [Resolve declarations](src/work/compile.c) by name and cell before culling.
+1. [Resolve declarations](src/work/compiler/compile.c) by name and cell before culling.
    Index every possible write, even if it supplies no value. Follow parents
    only across untouched cells. A read may select multiple producers.
-2. [Order the full graph](src/work/graph_compile.h) with a ready heap keyed by operation
+2. [Order the full graph](src/work/graph/compile.h) with a ready heap keyed by operation
    name. On failure follow unresolved predecessors to a repeat to identify
    a cycle edge. Seed outputs and events only after validation. Walk the full order backwards,
    following data reasons. For each survivor follow explicit predecessors
    through omitted nodes to the nearest survivors. Keep both reason bits
    when a pair serves both purposes.
-3. [Bind live cells](src/work/storage.c) once. On each live order compute first and
+3. [Bind live cells](src/work/compiler/storage.c) once. On each live order compute first and
    last use of every defining cell. For the first inclusive overlap at a
    location, try ordering one installation and all its readers before the
    other installation. A reader in the replacing step already reads first.
@@ -136,7 +142,7 @@ checking storage and rebuilding batches and lifetimes.
    collision or allocation failure aborts all trials. Recompute the order
    and lifetimes after each new constraint. Stage only the semantic prefix
    as public dependencies once the order is safe.
-4. [Check executor support](src/work/batch.c) while scoring the first safe order.
+4. [Check executor support](src/work/compiler/batch.c) while scoring the first safe order.
    Classify each live operation once. Divide each step into indivisible
    spans at its permitted gaps if the executor can carry a snapshot.
    A span larger than capacity cannot fit in any order. Otherwise each
@@ -176,13 +182,13 @@ a count limit and allowed gaps. It gives no global ordering optimum.
 
 ### Choosing one exchange
 
-The private [C11 search](src/work/exchange.h) takes a count, the original
+The private [C11 search](src/work/scheduling/exchange.h) takes a count, the original
 score and a typed domain scorer. It returns a score and the right position
 of one pair. Zero keeps the original, including empty work. Strict
 improvement preserves the leftmost tie. A forbidden move is skipped.
 A scoring error aborts the search.
 
-The [position mapping](src/work/order.h) reads each trial from the
+The [position mapping](src/work/scheduling/order.h) reads each trial from the
 unchanged order. Work checks semantic arcs and recomputes storage
 lifetimes before counting batches. The [private renderer test](README.md#tests)
 scores native entries within a fixed interval with the same
@@ -192,7 +198,7 @@ applies its own winner. Neither lends permission to reorder work in the other.
 ### Fixed-order grouping
 
 Both production compilers and the private scorers instantiate
-[one C11 scan](src/work/prefix.h). Its typed input reads a [run](src/work/runs.h)
+[one C11 scan](src/work/scheduling/prefix.h). Its typed input reads a [run](src/work/scheduling/runs.h)
 at a position and record offset and supplies a borrowed class key.
 The record count is a positive multiple of the indivisible unit width.
 All unit boundaries admit cuts. Breaks apply at the two outer edges.
@@ -215,7 +221,7 @@ on a reader or sink error, or reports the position and width of the
 first infeasible unit. Discard partial results on failure. Empty work
 succeeds at zero capacity. A nonempty input then fails on its first unit.
 
-[Portable operations](src/work/batch.c) supply a whole step without
+[Portable operations](src/work/compiler/batch.c) supply a whole step without
 snapshot carry. With carry, combine consecutive legal gaps into a run
 of width-one units and retain each wider span intact. Only the initial
 pass classifies operations. The winner emits [flat batches](#plan-and-rejection).
@@ -225,8 +231,8 @@ consume offsets directly. No step moves during this scan. See the
 
 ## Rendering specialization
 
-Both callers instantiate one private C11 [graph state](src/work/graph_state.h)
-and [traversal](src/work/graph.h). Work owns dense nodes, one-based
+Both callers instantiate one private C11 [graph state](src/work/graph/state.h)
+and [traversal](src/work/graph/traversal.h). Work owns dense nodes, one-based
 adjacency, edge capacity, live flags, counts, order and queue. Steps and
 renderer groups live in separate arrays indexed by rank or declaration.
 Only indices survive growth. A failed insertion changes neither the
@@ -237,16 +243,16 @@ starts with fresh counts for the selected endpoints, including parallel
 edges. Only after the last sort of a choice may lifetime positions or
 executor classes borrow the queue. A new renderer choice restores the
 full order and starts with fresh roots. A portable storage retry keeps
-the live set and explicit bridges. The [Work driver](src/work/graph_compile.h)
+the live set and explicit bridges. The [Work driver](src/work/graph/compile.h)
 owns full validation, root iteration, projection, storage trials and staging.
 Portable Work supplies one root set and retains the accepted graph through
-batch emission. [Rendering](src/graph/graph.c) submits one or more
+batch emission. [Rendering](src/rendering/constraints/projection.c) submits one or more
 root sets with fixed storage constraints and no search. It stages
 public pairs and region lifetimes for inspection, compact steps for
 frame execution and both together for each reusable plan choice.
 Work discards earlier stages if a later choice fails.
 
-The [driver](src/work/graph_compile.h) alone starts a sort. Only a
+The [driver](src/work/graph/compile.h) alone starts a sort. Only a
 blocked storage trial can consume a saved alternative. A blocked full
 order reports a cycle. With fixed renderer hazards a blocked live order
 also reports a cycle. A terminal storage conflict, failed allocation or
@@ -256,11 +262,11 @@ The [two rollback boundaries](../../docs/work-graph-compilation.md#state-and-con
 keep trial edges out of portable dependencies and choice-specific edges
 out of the next renderer schedule.
 
-| Decision | [Portable Work](src/work/graph.c) | [Rendering](src/graph/graph.c) |
+| Decision | [Portable Work](src/work/compiler/prepare.c) | [Rendering](src/rendering/constraints/projection.c) |
 |---|---|---|
 | Ready key and rollback point | Rank by sorted name. Save the live prefix when both storage directions are possible. | Rank declaration indices by work ID. Save the structural prefix and full order only for multiple choices. |
 | Edges and cycle witness | Sort and combine dense semantic pairs, then rebuild links in ascending predecessor order before validation. | Keep parallel edges in insertion order for [exact diagnostics](README.md#dependencies-and-liveness). Reduce only the live public ID pairs after traversal. |
-| Coverage and reuse | A possible clobber blocks inheritance. Search permitted storage directions and protect readers through inclusive cell lifetimes. | [Partial replacements](src/recording/logical.c) require complete writes. Check byte and image ranges, guarded prefixes and generations. Overlapping writers need a proven direction. Round [lifetimes](src/graph/lifetimes.c) to steps and physical passes and retain pins until retirement. |
+| Coverage and reuse | A possible clobber blocks inheritance. Search permitted storage directions and protect readers through inclusive cell lifetimes. | [Partial replacements](src/rendering/recording/logical.c) require complete writes. Check byte and image ranges, guarded prefixes and generations. Overlapping writers need a proven direction. Round [lifetimes](src/rendering/constraints/lifetimes.c) to steps and physical passes and retain pins until retirement. |
 | Scheduling | Breaks move with their operations. Check each adjacent trial against semantic edges and storage. | Respect phases, fixed intervals, effect isolation and directional copy adjacency. [Private tests](README.md#headless-command-checks) can search optimized unordered intervals. |
 
 The shared pair reduction sorts by predecessor and successor and ORs the
@@ -269,7 +275,7 @@ between callers. Cycle walks follow unresolved predecessors in adjacency
 order. Only producer reasons propagate liveness. Only explicit order,
 including renderer phase order, bridges omitted work.
 
-[Rendering](README.md#draw-contract) supplies [packet facts](src/compiler/batch.h)
+[Rendering](README.md#draw-contract) supplies [packet facts](src/rendering/compiler/batch.h)
 to the [fixed-order scan](#fixed-order-grouping) without creating a portable
 program or instance list. A divisible indexed draw supplies N width-one
 units. An indivisible draw supplies one width-N unit with breaks at both

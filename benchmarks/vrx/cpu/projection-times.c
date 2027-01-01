@@ -1,7 +1,7 @@
 /* Timed boundaries for the 74f110c public graph fixture. The wrapped
  * calls are in different translation units from vrx_graph_project. */
 #include "probe.h"
-#include "graph/internal.h"
+#include "constraints/internal.h"
 
 extern __typeof__(vrx_graph_declare)   __real_vrx_graph_declare;
 extern __typeof__(vrx_graph_hazards)   __real_vrx_graph_hazards;

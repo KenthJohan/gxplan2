@@ -1,8 +1,8 @@
 /* Time reservation separately from writes without per-allocation clocks.
  * Every policy returns the same 8,192 independently checked requests. */
 #include "test_gpu.h"
-#include "../../../vendor/vrx/src/resources/upload.h"
-#include "../../../vendor/vrx/src/vrx_t2.h"
+#include "resources/upload.h"
+#include "vrx_t2.h"
 #include <SDL3/SDL_timer.h>
 #include <inttypes.h>
 #include <pthread.h>

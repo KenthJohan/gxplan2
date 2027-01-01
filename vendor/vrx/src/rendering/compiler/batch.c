@@ -1,5 +1,5 @@
 #include "plan.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 
 typedef vrx_entry_t      batch_order;
 typedef vrx_phase_plan_t batch_output;

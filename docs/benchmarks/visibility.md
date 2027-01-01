@@ -10,18 +10,18 @@ A [bounded compute output](../../vendor/vrx/include/vrx/vrx_logical.h)
 can now put its guard in word one of a five-word indexed command.
 The other outputs are a 32-bit overflow flag and a fixed allocation of
 16-byte index records. The flag is a root in every projection. Each
-[plan](../../vendor/vrx/src/compiler/execution.c) owns these declarations.
+[plan](../../vendor/vrx/src/rendering/compiler/execution.c) owns these declarations.
 Only the prefix below the clamped count is initialized. A draw must name
 the associated whole payload, index count and command. The reader needs
 both the complete indirect fetch and the guarded vertex storage read.
 
-[Frame instantiation](../../vendor/vrx/src/compiler/instantiate.c) binds
+[Frame instantiation](../../vendor/vrx/src/rendering/compiler/instantiate.c) binds
 the concrete ranges. Geometry, maximum instance count, payload type,
 capacity, usages, record alignment and compute pipeline bindings must
-fit. [Compilation](../../vendor/vrx/src/compiler/instances.c) freezes the
+fit. [Compilation](../../vendor/vrx/src/rendering/compiler/instances.c) freezes the
 selection, physical draw and both output slices. There is no host table
 reservation for a generated draw. The
-[submission check](../../vendor/vrx/src/backend/validate.c) compares the
+[submission check](../../vendor/vrx/src/rendering/backend/validate.c) compares the
 actual dispatch, argument fetch, geometry, payload, effective index
 binding, uniform base and ID mode before unmap. Vulkan now binds both
 members of the storage pair. Only CPU tables can share a descriptor
@@ -52,7 +52,7 @@ two compactions and two ordered render groups. A second schedule reuses
 the same physical argument and record slices between views. It requires
 both previous readers and the previous writer to finish before the next
 write. Tests inspect the actual live edges and stage masks. Native
-[Vulkan barriers](../../vendor/vrx/src/backend/vulkan/compute.c) cover
+[Vulkan barriers](../../vendor/vrx/src/rendering/backend/vulkan/compute.c) cover
 compute writes to shader, transfer and indirect access and wait on
 graphics including indirect fetch before subsequent compute. SDL GPU
 ends the passes and binds without cycling. Full image and buffer checks
@@ -250,7 +250,7 @@ For a single 10k-instance draw the first build lost 8–9% against the
 unchanged light controls. The generated selection added a second use
 of `vrx_instance_range`. With GCC 15.3 at `-O3` the hot host record
 loop acquired a function call per instance. The accepted version
-[resolves the whole owner](../../vendor/vrx/src/resources/upload.h)
+[resolves the whole owner](../../vendor/vrx/src/rendering/resources/upload.h)
 once for a generated draw and on cache misses for CPU records. It
 keeps the CPU address, owner binding, alignment, sequence, local ID
 and reserved word checks. The cold lookup is shared.
@@ -507,8 +507,8 @@ workload and samples are unchanged. [Review log](../data/vrx-9/visibility/review
 | Criterion from [the checklist](https://github.com/KenthJohan/gxplan2/blob/a3c5b97/TODO.md#94-compute-visibility-and-argument-generation) | Independent check |
 |---|---|
 | Equivalent full uploads and command counts | [Frame producer, line 191](../../benchmarks/vrx/gpu/driven/visibility.c) and raw CPU and GPU ordinals. Two calls per populated frame for each grouped strategy. Zero-count commands persist only on the GPU path. |
-| Bounded writes, ordering and strict effects | [Expansion, line 469](../../vendor/vrx/src/recording/logical.c), [frame checks, line 141](../../vendor/vrx/src/compiler/instantiate.c) and [live dependencies, line 29](../../vendor/vrx/tests/support/visibility_images.h). One draw in the observable group. Reversing producer order still leaves the expected final overlapping pixel. |
-| Submit, retry and lifetime | [Effective bindings, line 300](../../vendor/vrx/src/backend/validate.c), [generated selection, line 414](../../vendor/vrx/src/backend/validate.c), [Vulkan synchronization, line 108](../../vendor/vrx/src/backend/vulkan/compute.c), [slot completion, line 65](../../vendor/vrx/src/backend/submit.c) and [released objects, line 179](../../vendor/vrx/tests/support/visibility_images.h). Corruption, release and failed waits passed again under both pass policies. |
+| Bounded writes, ordering and strict effects | [Expansion, line 469](../../vendor/vrx/src/rendering/recording/logical.c), [frame checks, line 141](../../vendor/vrx/src/rendering/compiler/instantiate.c) and [live dependencies, line 29](../../vendor/vrx/tests/support/visibility_images.h). One draw in the observable group. Reversing producer order still leaves the expected final overlapping pixel. |
+| Submit, retry and lifetime | [Effective bindings, line 300](../../vendor/vrx/src/rendering/backend/validate.c), [generated selection, line 414](../../vendor/vrx/src/rendering/backend/validate.c), [Vulkan synchronization, line 108](../../vendor/vrx/src/rendering/backend/vulkan/compute.c), [slot completion, line 65](../../vendor/vrx/src/rendering/backend/submit.c) and [released objects, line 179](../../vendor/vrx/tests/support/visibility_images.h). Corruption, release and failed waits passed again under both pass policies. |
 | Stable visibility, capacity and stale records | The [kernel, line 25](../../vendor/vrx/tests/visibility.comp) writes complete guards and scatters only live ranks below capacity. The [oracle, line 154](../../benchmarks/vrx/gpu/driven/visibility.c) checks after drain. Full, empty, partial and overflowing states reached all three slots in both views. |
 
 **Fresh observations.** From a clean export run

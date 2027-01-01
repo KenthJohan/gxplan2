@@ -1,6 +1,6 @@
 #include "internal.h"
 #include "../resources/versions.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 #include <stdlib.h>
 
 #ifdef VRX_BENCH_DEPENDENCIES

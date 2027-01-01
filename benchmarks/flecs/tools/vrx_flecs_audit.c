@@ -1,7 +1,7 @@
 /* Only the measurement target decodes private opcodes. Verify actual T2
  * bindings and replay storage uploads before the mapping is released. */
 #include "../src/Vrx.h"
-#include "../../../vendor/vrx/src/vrx_t2.h"
+#include "../../../vendor/vrx/src/rendering/vrx_t2.h"
 #include <string.h>
 
 typedef struct {

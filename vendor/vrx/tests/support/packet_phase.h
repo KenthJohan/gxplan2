@@ -1,7 +1,7 @@
 #pragma once
 /* Standalone phase probes link with --wrap=realloc. Keep expected
  * packet order, spans and command checks in the individual probes. */
-#include "../../src/compiler/plan.h"
+#include "../../src/rendering/compiler/plan.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

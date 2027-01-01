@@ -10,11 +10,10 @@ bench=benchmarks/vrx/cpu
 lib=vendor/vrx
 mkdir "$tmp/previous"
 git archive 1496235 "$lib" | tar -xf - -C "$tmp/previous"
-mkdir -p "$tmp/previous/$bench"
-cp "$bench/vrx_upload_workers.c" "$tmp/previous/$bench"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3)"
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS
-       -I"$lib/include" -I"$lib/tests/support" -I"$lib/src/resources")
+       -I"$lib/include" -I"$lib/tests/support")
+probe=$PWD/$bench/vrx_upload_workers.c
 for offset in 0 16 32 48; do
     cat > "$tmp/$offset.ld" <<EOF
 SECTIONS {
@@ -26,13 +25,20 @@ done
 echo 'build,offset,single,block' > "$out/positions.csv"
 for version in previous current; do
     (
-        if [[ $version == previous ]]; then cd "$tmp/previous"; fi
-        allocator="$lib/src/resources/frame_allocator.c"
+        render=$lib/src/rendering
+        constraints=constraints
+        if [[ $version == previous ]]; then
+            cd "$tmp/previous"
+            render=$lib/src
+            constraints=graph
+        fi
+        flags+=(-I"$render" -I"$render/resources")
+        allocator="$render/resources/frame_allocator.c"
         units=()
-        for source in "$lib"/src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c}; do
+        for source in "$render"/{*.c,recording/*.c,resources/*.c,"$constraints"/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c}; do
             if [[ $source != "$allocator" ]]; then units+=("$source"); fi
         done
-        cc "${flags[@]}" -r "$bench/vrx_upload_workers.c" "$lib/tests/support/test_gpu.c" "${units[@]}" -o "$tmp/$version.o"
+        cc "${flags[@]}" -r "$probe" "$lib/tests/support/test_gpu.c" "${units[@]}" -o "$tmp/$version.o"
         builds=("$version")
         if [[ $version == current ]]; then
             # Only the ordinary descriptor predicates. Keep mapping, state,

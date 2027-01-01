@@ -5,7 +5,7 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 # All private variants use the same public headers.
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$PWD/include" -Itests/support)
-sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
+sources=(src/rendering/*.c src/rendering/{recording,resources,constraints,compiler,backend}/*.c)
 if [[ ${1:-} == --models ]]; then
     cc "${flags[@]}" -Itests/work tests/models/adjacency.c tests/work/blocks.c "${sources[@]}" -o "$build/adjacency"
     "$build/adjacency"
@@ -15,8 +15,8 @@ if [[ ${1:-} == --models ]]; then
 fi
 if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     compiler=${CC:-cc}
-    "$compiler" "${flags[@]}" -fstack-usage -c src/compiler/batch.c -o "$build/production.o"
-    "$compiler" "${flags[@]}" tests/prefix/packets.c src/compiler/sort.c "$build/production.o" \
+    "$compiler" "${flags[@]}" -fstack-usage -c src/rendering/compiler/batch.c -o "$build/production.o"
+    "$compiler" "${flags[@]}" tests/prefix/packets.c src/rendering/compiler/sort.c "$build/production.o" \
         -Wl,--wrap=realloc -o "$build/packets"
     "$build/packets"
     if [[ $1 == --prefix ]]; then exit 0; fi
@@ -27,16 +27,16 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
     if [[ $1 == --vulkan-commands ]]; then
         read -ra headers <<<"$(pkg-config --cflags vulkan)"
         flags+=(-DVRX_TEST_VULKAN "${headers[@]}")
-        sources+=(tests/vulkan_commands/*.c src/backend/vulkan/{replay,descriptors,compute}.c)
+        sources+=(tests/vulkan_commands/*.c src/rendering/backend/vulkan/{replay,descriptors,compute}.c)
     else
-        sources+=(tests/support/test_gpu.c src/backend/sdlgpu/*.c)
+        sources+=(tests/support/test_gpu.c src/rendering/backend/sdlgpu/*.c)
     fi
     # Compile the oracle, fixtures and all other renderer sources once.
     # All builds emit with the same production object. Only the private
     # links add a native trial scorer and a pre-emission search.
     common=()
     for src in "${sources[@]}"; do
-        if [[ $src != src/compiler/batch.c ]]; then common+=("$src"); fi
+        if [[ $src != src/rendering/compiler/batch.c ]]; then common+=("$src"); fi
     done
     "$compiler" "${flags[@]}" tests/equivalence/*.c "${reference[@]}" \
         "${common[@]}" -r -o "$build/common.o"
@@ -62,7 +62,7 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
             awk -v kind="$kind" -v vulkan="$vulkan" -f tests/exchange/compare.awk \
                 "$build/production.log" "$build/$kind.log"
         fi
-        "$compiler" "${flags[@]}" tests/exchange/packets.c src/compiler/sort.c "${batch[@]}" \
+        "$compiler" "${flags[@]}" tests/exchange/packets.c src/rendering/compiler/sort.c "${batch[@]}" \
             -Wl,--wrap={realloc,malloc,free} -o "$build/intervals"
         "$build/intervals" "$kind"
         awk -F '[:\t]' '{ print "stack", $(NF-2), $(NF-1), $NF }' "$build/$kind.su"
@@ -76,7 +76,7 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
     cp -R tests "$build/group"
     (
         cd "$build/group"
-        "$compiler" "${flags[@]}" -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "${reference[@]}" \
+        "$compiler" "${flags[@]}" -DVRX_TEST_GROUPING -Isrc/rendering tests/equivalence/*.c "${reference[@]}" \
             "${sources[@]}" "${sdl[@]}" -o ../grouping
         ../grouping
     )
@@ -85,8 +85,8 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
     cp -R tests "$build/choice"
     (
         cd "$build/choice"
-        "$compiler" "${flags[@]}" -DVRX_TEST_COMPACT -Isrc tests/equivalence/*.c "${reference[@]}" \
-            "${sources[@]}" src/compiler/{runs,run_plan}.c "${sdl[@]}" -o ../compact
+        "$compiler" "${flags[@]}" -DVRX_TEST_COMPACT -Isrc/rendering tests/equivalence/*.c "${reference[@]}" \
+            "${sources[@]}" src/rendering/compiler/{runs,run_plan}.c "${sdl[@]}" -o ../compact
     )
     env -u VRX_TEST_RUNS "$build/compact" > "$build/packets.log"
     VRX_TEST_RUNS=1 "$build/compact" | tee "$build/runs.log"
@@ -106,13 +106,13 @@ if [[ ${1:-} == --windows ]]; then
     read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan x11)"
     glslc -mfmt=c -fshader-stage=vert -DVERTEX tests/windows.glsl -o "$build/windows_vert.h"
     glslc -mfmt=c -fshader-stage=frag tests/windows.glsl -o "$build/windows_frag.h"
-    cc "${flags[@]}" -I"$build" tests/windows.c "${sources[@]}" src/backend/{sdlgpu,vulkan}/*.c "${libs[@]}" \
+    cc "${flags[@]}" -I"$build" tests/windows.c "${sources[@]}" src/rendering/backend/{sdlgpu,vulkan}/*.c "${libs[@]}" \
         -Wl,--wrap={SDL_WaitAndAcquireGPUSwapchainTexture,SDL_WaitForGPUIdle,vkAcquireNextImageKHR,vkQueueWaitIdle} -o "$build/windows"
     SDL_VIDEO_DRIVER=x11 run_validated "$build/windows"
     exit 0
 fi
 # Keep GNU linker fault injection out of the isolated C11 runner.
-cc "${flags[@]}" tests/work/allocations.c src/work/*.c -Wl,--wrap={calloc,realloc} -o "$build/work-allocations"
+cc "${flags[@]}" tests/work/allocations.c src/work/compiler/*.c -Wl,--wrap={calloc,realloc} -o "$build/work-allocations"
 "$build/work-allocations"
 cc "${flags[@]}" tests/portable.c tests/arrays.c "${sources[@]}" -Wl,--wrap=realloc -o "$build/portable"
 "$build/portable"
@@ -134,7 +134,7 @@ cc "${flags[@]}" tests/temporal.c -o "$build/temporal"
 echo "Temporal selection, request order, deadlines and retirement passed"
 if [[ ${1:-} == --portable ]]; then exit 0; fi
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
-sources+=(src/backend/sdlgpu/*.c)
+sources+=(src/rendering/backend/sdlgpu/*.c)
 if [[ ${1:-} != --placement && ${1:-} != --offscreen ]]; then
     cc "${flags[@]}" tests/reuse.c tests/support/test_gpu.c "${sources[@]}" "${sdl[@]}" \
         -Wl,--wrap={vrx_plan_compile,vrx_graph_declare,vrx_graph_roots,vrx_graph_hazards,vrx_graph_lifetimes,vrx_instantiate,malloc} -o "$build/reuse"
@@ -165,7 +165,7 @@ if [[ ${1:-} == --gpu || ${1:-} == --offscreen || ${1:-} == --placement ]]; then
     glslc -mfmt=c -DARRAY -DTINT tests/ids.vert -o "$build/tint_spv.h"
     glslc -mfmt=c tests/ids.frag -o "$build/fragment_spv.h"
     read -ra vk <<<"$(pkg-config --cflags --libs vulkan)"
-    sources+=(src/backend/vulkan/*.c)
+    sources+=(src/rendering/backend/vulkan/*.c)
     if [[ ${1:-} == --placement ]]; then
         cc "${flags[@]}" -DVRX_TEST_PLACEMENT -DVRX_BENCH_CHECK_GENERATION -I"$build" tests/ids.c "${sources[@]}" \
             "${sdl[@]}" "${vk[@]}" -Wl,--wrap={vkWaitForFences,vrx_gather_instances} -o "$build/placement"

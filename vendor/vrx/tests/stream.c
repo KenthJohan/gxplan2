@@ -1,6 +1,6 @@
 #include "test_gpu.h"
-#include "../src/resources/upload.h"
-#include "../src/backend/internal.h"
+#include "../src/rendering/resources/upload.h"
+#include "../src/rendering/backend/internal.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <stdalign.h>

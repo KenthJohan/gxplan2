@@ -1,9 +1,9 @@
 #pragma once
-#include "execution.h"
+#include "projection.h"
 #include "../logical.h"
 
 typedef uint32_t work_index;
-#include "../work/graph_state.h"
+#include "../../work/graph/state.h"
 
 typedef vrx_dependency_t        work_edge;
 typedef const vrx_work_group_t *work_keys;
@@ -13,7 +13,7 @@ static inline vrx_work_id_t work_graph_key(work_keys keys, work_index i)
 	return keys[i].work->id;
 }
 
-#include "../work/graph.h"
+#include "../../work/graph/traversal.h"
 
 typedef struct use {
 	const vrx_access_t *access;

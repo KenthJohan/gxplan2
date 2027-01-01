@@ -1,5 +1,5 @@
 #include "plan.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 #include <string.h>
 
 /* Walk the ordered inputs independently of batch cuts and generated records. */

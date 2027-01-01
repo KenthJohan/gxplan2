@@ -22,7 +22,7 @@ producer cost. Two versions of the same operation are distinct work.
 The original [six-view plan](../../benchmarks/vrx/gpu/bottleneck/plan.h)
 exports six stored colors and roots every overflow. It has **no optional
 work**. Even deleting all secondary exports would leave every declared
-prefix live. [Logical expansion](../../vendor/vrx/src/recording/logical.c)
+prefix live. [Logical expansion](../../vendor/vrx/src/rendering/recording/logical.c)
 rejects a missing overflow root in *any* choice. Emptying a draw list
 also preserves its [plan reads](../../vendor/vrx/README.md#reusable-execution-plans).
 Counting a whole generation phase per draw would charge required work
@@ -283,7 +283,7 @@ in isolation. See the [recalculation](../data/vrx-9a/admission/checks/diagnostic
 at `e2190cd`, we repeated just the four disputed cases with the
 [same hardware and build](#measurement-boundaries). No change to
 requests, declared effects, shaders, producer, queue or timing layer.
-The [offscreen path](../../vendor/vrx/src/backend/sdlgpu/submit.c)
+The [offscreen path](../../vendor/vrx/src/rendering/backend/sdlgpu/submit.c)
 skips swapchain acquisition. SDL claimed its hidden window on either
 the desktop X server or a fresh Xvfb server. The exported main image
 remained 3840×2160 on both. We reversed display order halfway through

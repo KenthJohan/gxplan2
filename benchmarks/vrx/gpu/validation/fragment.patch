@@ -1,5 +1,5 @@
---- a/src/backend/validate.c
-+++ b/src/backend/validate.c
+--- a/src/rendering/backend/validate.c
++++ b/src/rendering/backend/validate.c
 @@ -453 +453,3 @@
 -				for (uint32_t i = 0; i < cmd.instance_count; ++i) {
 +				/* Prove the full progression on each encounter, including

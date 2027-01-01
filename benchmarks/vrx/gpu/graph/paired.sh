@@ -20,7 +20,9 @@ cp benchmarks/support/gpu/vrx_timing.json "$out"
 
 build_version() (
     local version=$1 revision= app=examples/flecs_render_graph/src graph=benchmarks/vrx/gpu/graph
-    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/vrx/src -Ivendor/vrx/tests/support)
+    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/vrx/tests/support)
+    lib=vendor/vrx/src/rendering
+    constraints=constraints
     expand=vrx_expand_recording
     case $version in
         before|7h) revision=92c15e2; flags+=(-DVRX_CONTROL); expand=vrx_logical_build ;;
@@ -33,11 +35,18 @@ build_version() (
     if [[ -n $revision ]]; then
         mkdir "$out/$version"
         git archive "$revision" vendor/vrx "$graph" benchmarks/support examples/flecs_render_graph support/rendering | tar -xf - -C "$out/$version"
+        # The paired probes include the private headers of the selected renderer.
+        lib=vendor/vrx/src
+        constraints=graph
+        mkdir "$out/$version/probes"
+        git archive 7d3d8c2 "$graph"/{timing.c,intervals.h,space.h,setup.h} benchmarks/vrx/gpu/asteroids/timing.c |
+            tar -xf - -C "$out/$version/probes"
+        probe=$out/$version/probes/benchmarks/vrx/gpu
         if [[ $version == previous ]]; then cp "$graph"/{run.c,definition.h} "$out/$version/$graph/"; fi
         cd "$out/$version"
     fi
     # Link probes require separate caller and callee objects.
-    lib=vendor/vrx/src
+    flags+=(-I"$lib")
     common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,vrx_execution_build,"$expand"})
     if [[ ${2:-} == passes ]]; then flags+=(-DVRX_REUSE -DVRX_BENCH_PASSES); fi
     if [[ $version != 7i && ${2:-} == binding || $version == current || $version == control || ${2:-} == passes ]]; then
@@ -45,7 +54,7 @@ build_version() (
         if [[ -n $revision ]]; then plan_expand=vrx_logical_build; fi
         common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,"$plan_expand",vrx_instantiate})
     fi
-    sources=("$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c})
+    sources=("$lib"/{*.c,recording/*.c,"$constraints"/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c})
     if [[ ${2:-} == binding && $version != 7i ]]; then
         dir="$out/$version"
         mkdir "$dir"

@@ -1,6 +1,6 @@
 #include "blocks.h"
 #include "image_plans.h"
-#include "../../src/compiler/execution.h"
+#include "../../src/rendering/compiler/execution.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

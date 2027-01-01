@@ -139,8 +139,8 @@ Both preserved local IDs 0, 1, 2 of the second input.
 
 **Missed opportunities.** Six optimized streams and 30 VRX reference
 streams exceeded the minimum by one. The only optimized gap was unordered
-A B A. [State grouping](../vendor/vrx/src/compiler/sort.c) kept the sequence
-because pipeline and material matched. [Batch formation](../vendor/vrx/src/compiler/batch.c)
+A B A. [State grouping](../vendor/vrx/src/rendering/compiler/sort.c) kept the sequence
+because pipeline and material matched. [Batch formation](../vendor/vrx/src/rendering/compiler/batch.c)
 could only join adjacent equal geometry. With capacity two, A A then B
 uses two calls and two distinct vertex ranges require at least two. Painter
 order forbids that move. The other reference-mode gaps follow its deliberate
@@ -380,7 +380,7 @@ native call counts, GPU results or timing claims.
 ## Work on typed packets
 
 **Verified 2027-01-01** on `work-model` starting at `deb05ef`. The
-[fixed-order rule](../vendor/vrx/src/work/prefix.h) transfers directly.
+[fixed-order rule](../vendor/vrx/src/work/scheduling/prefix.h) transfers directly.
 The original decision kept production scheduling in VRX. Neither
 tested mapping saved a traversal or allocation, and both increased
 compiled code size. [Milestone 22](benchmarks/work-batches.md)
@@ -498,7 +498,7 @@ claims about other grouping predicates.
 ## Work scheduling on unordered draws
 
 **Decision (18), verified 2027-01-01 on `work-model` starting at `2ffa115`.**
-Share the [single adjacent exchange search](../vendor/vrx/src/work/exchange.h).
+Share the [single adjacent exchange search](../vendor/vrx/src/work/scheduling/exchange.h).
 Keep the renderer specialization private. It removed the extra draw in
 all nine optimized unordered cases without a draw or bind regression
 elsewhere in the matrix. Its repeated scans make a general production
@@ -514,8 +514,8 @@ only the winner. The swap counts and stack sizes below describe 18.
 
 | Caller | Entry and permission | Score |
 |---|---|---|
-| [Work](../vendor/vrx/src/work/batch.c) | Node rank in the first safe order. Reject a reversed semantic edge or a new storage conflict. | Count batches with the [fixed-order prefix](../vendor/vrx/WORK.md#fixed-order-grouping). Restore inclusive lifetimes before emission. |
-| [Private VRX build](../vendor/vrx/tests/exchange/trials.c) | Packet pointer and key after [production sorting](../vendor/vrx/src/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Read trial positions with the [packet reader](../vendor/vrx/src/compiler/batch.h) and count [Work batches](../vendor/vrx/src/work/prefix.h) locally. [Emit](../vendor/vrx/src/compiler/batch.c) once on the chosen phase. |
+| [Work](../vendor/vrx/src/work/compiler/batch.c) | Node rank in the first safe order. Reject a reversed semantic edge or a new storage conflict. | Count batches with the [fixed-order prefix](../vendor/vrx/WORK.md#fixed-order-grouping). Restore inclusive lifetimes before emission. |
+| [Private VRX build](../vendor/vrx/tests/exchange/trials.c) | Packet pointer and key after [production sorting](../vendor/vrx/src/rendering/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Read trial positions with the [packet reader](../vendor/vrx/src/rendering/compiler/batch.h) and count [Work batches](../vendor/vrx/src/work/scheduling/prefix.h) locally. [Emit](../vendor/vrx/src/rendering/compiler/batch.c) once on the chosen phase. |
 
 VRX stores interval ends and the proof for state-only batching in
 separate scratch. Those stay in place when an entry moves. Cuts at both
@@ -641,8 +641,8 @@ expands instances for search or allocates a class index.
 
 | Decision | Proof and scope |
 |---|---|
-| Permit movement | [VRX ordering](../vendor/vrx/src/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
-| Certify a class | After [validation](../vendor/vrx/src/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. Read pipeline and material from the packet. Compare flags including ID mode, [payload binding](../vendor/vrx/src/resources/upload.h) and all [geometry fields](../vendor/vrx/src/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. The [native comparison](../vendor/vrx/src/compiler/class.h) defines both equality and order on these units. The proof expires with the ordered interval and snapshot. |
+| Permit movement | [VRX ordering](../vendor/vrx/src/rendering/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
+| Certify a class | After [validation](../vendor/vrx/src/rendering/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. Read pipeline and material from the packet. Compare flags including ID mode, [payload binding](../vendor/vrx/src/rendering/resources/upload.h) and all [geometry fields](../vendor/vrx/src/rendering/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. The [native comparison](../vendor/vrx/src/rendering/compiler/class.h) defines both equality and order on these units. The proof expires with the ordered interval and snapshot. |
 | Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](benchmarks/work-selection.md#scalable-work-scheduling). For an inversion score the original with the production Work scan. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
 | Emit and verify | Run the shared batch scan over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
 
@@ -777,8 +777,8 @@ production and private build before comparing native calls.
 For each successful [compiler fixture](#compiler-command-counts), the
 [test device](../vendor/vrx/tests/vulkan_commands/device.c) provides
 slot zero, mapped staging and uniform memory, and named buffers. The
-[shared validator](../vendor/vrx/src/backend/validate.c) checks the
-compiled list before descriptor preparation and [native replay](../vendor/vrx/src/backend/vulkan/replay.c).
+[shared validator](../vendor/vrx/src/rendering/backend/validate.c) checks the
+compiled list before descriptor preparation and [native replay](../vendor/vrx/src/rendering/backend/vulkan/replay.c).
 [Vulkan doubles](../vendor/vrx/tests/vulkan_commands/calls.c) capture
 the calls, including descriptor writes and dynamic offsets. Buffer names
 and byte offsets identify operands independently of registry handles.

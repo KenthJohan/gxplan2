@@ -1,5 +1,5 @@
 #include "internal.h"
-#include "runs.h"
+#include "../scheduling/runs.h"
 
 /* A step ends at an implicit legal gap. Consecutive legal gaps
  * describe width-one units. Stop before a wider indivisible span,
@@ -77,7 +77,7 @@ static inline bool work_accept(work_sink *out, work_key key, work_range range)
 	return true;
 }
 
-#include "prefix.h"
+#include "../scheduling/prefix.h"
 
 bool work_partition(work_build *g, work_profile profile, partition_pass pass, size_t right, size_t *batches)
 {
@@ -123,7 +123,7 @@ typedef struct {
 	const work_profile *profile;
 } work_exchange_input;
 
-#include "exchange.h"
+#include "../scheduling/exchange.h"
 
 static inline work_score work_exchange_score(const work_exchange_input *input, size_t right, size_t *count)
 {

@@ -1,7 +1,7 @@
 #pragma once
 /* Inject failures before mapping and during instance generation. */
-#include "../../src/backend/vulkan/internal.h"
-#include "../../src/compiler/plan.h"
+#include "../../src/rendering/backend/vulkan/internal.h"
+#include "../../src/rendering/compiler/plan.h"
 
 static vkx_placement_t placement;
 static bool            fail_wait, corrupt_generation;

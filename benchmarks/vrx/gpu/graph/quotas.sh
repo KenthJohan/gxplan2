@@ -12,8 +12,8 @@ glslc -mfmt=c -DARRAY "$graph/scene.vert" -o "$build/array_spv.h"
 glslc -mfmt=c -DPLAIN "$lib/tests/ids.frag" -o "$build/fragment_spv.h"
 glslc -mfmt=c "$graph/cull.comp" -o "$build/buffer_spv.h"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
-cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$build" -I"$lib/include" -I"$lib/src" -I"$lib/tests/support" \
-    "$graph/quotas.c" "$lib"/src/{*.c,recording/*.c,graph/*.c,compiler/*.c,resources/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$build" -I"$lib/include" -I"$lib/src/rendering" -I"$lib/tests/support" \
+    "$graph/quotas.c" "$lib"/src/rendering/{*.c,recording/*.c,constraints/*.c,compiler/*.c,resources/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
     -Wl,--wrap={vkCmdCopyBuffer,SDL_UploadToGPUBuffer} "${libs[@]}" -o "$build/quotas"
 for api in sdl vulkan; do
     VK_LAYER_VALIDATE_SYNC=1 "$build/quotas" "$api" audit 2>&1 | tee "$out/$api.log"

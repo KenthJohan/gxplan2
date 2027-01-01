@@ -10,9 +10,9 @@ Pass merging stayed disabled.
 
 The [8.1 probe](dynamic-lists.md#array-transform-validation) changed 624
 pixels by exchanging two valid pushes. The validator tracked only whether
-a push existed. The [compiler](../../vendor/vrx/src/compiler/instances.c)
+a push existed. The [compiler](../../vendor/vrx/src/rendering/compiler/instances.c)
 now copies the model from each ordered array packet before emission. The
-[validator](../../vendor/vrx/src/backend/validate.c) compares the most
+[validator](../../vendor/vrx/src/rendering/backend/validate.c) compares the most
 recent push in the pass and pipeline with the next recorded matrix at
 **every array draw**. A repeated value can omit a push. It still consumes
 one expected matrix. The [draw contract](../../vendor/vrx/README.md#draw-contract)
@@ -63,7 +63,7 @@ scene on a new renderer. Their [retained capacity](../../benchmarks/vrx/gpu/grap
 includes T2 and compiler buffers. The [audit](../../benchmarks/vrx/gpu/graph/audit.h)
 uses one renderer through the sequence and reports graph capacity separately.
 It retained the 6.4 MB peak even through the explicit scene. The fixed
-[upload plan](../../vendor/vrx/src/resources/upload.h) grew from 344 to
+[upload plan](../../vendor/vrx/src/rendering/resources/upload.h) grew from 344 to
 360 B once per allocator, outside both capacity counters. Neither counter
 includes immutable setup plans, driver memory or allocator overhead.
 

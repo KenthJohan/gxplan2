@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/backend/vulkan/internal.h"
+#include "../../src/rendering/backend/vulkan/internal.h"
 
 /* Use a separate native command buffer to observe submitted bytes. */
 static void check_native_bytes(SDL_GPUDevice *device, SDL_GPUTransferBuffer *download, SDL_GPUBuffer *buffer, VkBuffer vk,

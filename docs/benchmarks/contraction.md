@@ -83,7 +83,7 @@ as the offscreen tests. For each choice, take VRX's live pairs including
 storage hazards. Check the expected IDs, combined reasons and stage
 masks. Rank by work ID so the first legal permutation is exactly the
 smallest-ready-ID schedule. Compare the three methods and pass each
-successful expansion through the [physical planner](../../vendor/vrx/src/compiler/execution.c)
+successful expansion through the [physical planner](../../vendor/vrx/src/rendering/compiler/execution.c)
 on a separate step list. No plan is mutated.
 
 | Choice | Current order | Legal orders / contiguous | Contiguous witness | Physical passes, current → witness |

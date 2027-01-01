@@ -184,7 +184,7 @@ both orders of two steps.
 
 **Search and scratch.** After the existing storage search, at most
 `n − 1` exchanges are tried for `n` live steps in nonempty work.
-The [Work scorer](../../vendor/vrx/src/work/batch.c) scans each outgoing arc at most once
+The [Work scorer](../../vendor/vrx/src/work/compiler/batch.c) scans each outgoing arc at most once
 across the trials. Each trial visits at most all live records, operand
 indices, exit requests and sources, plus all source pairs sharing a
 location. That last count can be quadratic in sources. Trials reuse
@@ -327,7 +327,7 @@ output and the scheduler's existing order and class storage.
 | Compact, direct | None | 2 runs | 4 | 0 | 0 |
 | Compact, indexed | Write 2 indices | 2 indices and 2 runs | 4 | 16 | 1 |
 
-The direct record counts reflect [the current loop](../../vendor/vrx/src/work/batch.c).
+The direct record counts reflect [the current loop](../../vendor/vrx/src/work/compiler/batch.c).
 The original direct scan consumed eight slices. The current reader
 groups the six permitted gaps into two runs here. At a transition from
 unit to wider spans it can inspect a closed gap twice. Without carry

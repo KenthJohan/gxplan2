@@ -1,5 +1,5 @@
 #include "test_gpu.h"
-#include "../src/vrx_t2.h"
+#include "../src/rendering/vrx_t2.h"
 #include <pthread.h>
 #include <string.h>
 

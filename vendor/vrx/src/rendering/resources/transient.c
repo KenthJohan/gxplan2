@@ -1,5 +1,5 @@
 #include "transient.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 #include <stdlib.h>
 
 /* A capacity belongs exclusively to a frame slot. A new compile can

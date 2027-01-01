@@ -2,10 +2,10 @@
 #define WORK_GRAPH_COMPILE_H
 
 /* Instantiate with a domain containing work_graph graph, its declaration
- * and storage inputs, and the graph.h key and edge types. One set of rules
+ * and storage inputs, and the traversal.h key and edge types. One set of rules
  * applies to all choices. Hooks supply facts and report their own failures.
  * They never sort, rewind or project the graph. */
-#include "graph.h"
+#include "traversal.h"
 
 typedef struct {
 	work_index        count;

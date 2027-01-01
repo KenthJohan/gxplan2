@@ -1,7 +1,7 @@
 /* One coordinator. Keep clocks outside command loops. */
 #include "scene.h"
-#include "../../vendor/vrx/src/backend/sdlgpu/internal.h"
-#include "../../vendor/vrx/src/backend/vulkan/internal.h"
+#include "../../vendor/vrx/src/rendering/backend/sdlgpu/internal.h"
+#include "../../vendor/vrx/src/rendering/backend/vulkan/internal.h"
 
 Observation *measuring;
 

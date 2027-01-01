@@ -60,9 +60,9 @@ occupied-byte totals.
 
 ### Array transform validation
 
-Follow-up on 2026-12-25 at `eb2fe2a`. The [emitter](../../vendor/vrx/src/compiler/emit.c)
-skips a repeated array matrix. The [validator](../../vendor/vrx/src/backend/validate.c)
-tracks whether a matrix was pushed. The [frozen draw](../../vendor/vrx/src/resources/upload.h)
+Follow-up on 2026-12-25 at `eb2fe2a`. The [emitter](../../vendor/vrx/src/rendering/compiler/emit.c)
+skips a repeated array matrix. The [validator](../../vendor/vrx/src/rendering/backend/validate.c)
+tracks whether a matrix was pushed. The [frozen draw](../../vendor/vrx/src/rendering/resources/upload.h)
 has no expected matrix to compare with the one in effect.
 
 Two temporary probes changed T2 **after** compilation. Both used fresh

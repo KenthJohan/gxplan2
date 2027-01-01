@@ -5,11 +5,11 @@
 ## Layout and retry
 
 Both paths in `ed0a0e5` reserved a render input and a device input for
-every work index. Only one could be used. The [union](../../vendor/vrx/src/recording/graph.h)
-uses the declaration's existing kind. The [join](../../vendor/vrx/src/recording/graph.c)
+every work index. Only one could be used. The [union](../../vendor/vrx/src/rendering/recording/declarations.h)
+uses the declaration's existing kind. The [join](../../vendor/vrx/src/rendering/recording/declarations.c)
 checks IDs and kinds before linking a draw, marking a group ordered or
 accepting dispatch dimensions. The compiler checks device operands even
-for dead groups. [Lowering](../../vendor/vrx/src/compiler/graph.c) reads
+for dead groups. [Lowering](../../vendor/vrx/src/rendering/compiler/lower.c) reads
 the payload by declaration index and copies the active member's data
 into the frozen schedule in execution order. Submission still validates
 T2 independently.

@@ -1,7 +1,7 @@
 /* Mutate bytes on the producer side of the observer. The original trace is
  * used only to prove what stayed equal, never to decode the new stream. */
 #include "observations.h"
-#include "../../src/backend/internal.h"
+#include "../../src/rendering/backend/internal.h"
 
 static size_t find(const vrx_t2cmd_list_t *list, unsigned wanted, unsigned skip)
 {

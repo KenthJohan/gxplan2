@@ -228,7 +228,7 @@ limits change. The [private renderer comparison](../../vendor/vrx/README.md#test
 the same closed-interval decision and stable merge on packet references.
 Each caller supplies a typed comparison whose equality means exactly
 that two admitted units can occupy the same batch, subject to capacity.
-Work compares class IDs through ranks. VRX compares [native bindings](../../vendor/vrx/src/compiler/class.h)
+Work compares class IDs through ranks. VRX compares [native bindings](../../vendor/vrx/src/rendering/compiler/class.h)
 through packet references. Neither algorithm inspects the other's layout.
 The [prefix scan](../../vendor/vrx/WORK.md#fixed-order-grouping) compares a candidate with
 the head of the open batch only if it can fit. Class equality must be
@@ -236,7 +236,7 @@ transitive. The merge comparison counter excludes these checks.
 See the [transfer results and costs](../work-equivalence.md#selection-on-native-packets).
 
 Work could count distinct classes exactly during the merge. A count alone
-cannot distinguish A A B from A B A. [Sequence density](../../vendor/vrx/src/compiler/sort.c)
+cannot distinguish A A B from A B A. [Sequence density](../../vendor/vrx/src/rendering/compiler/sort.c)
 permits direct indexing for unique sequence IDs, whereas class IDs can
 repeat or span `size_t`. The rank merge needs neither a key-range allocation
 nor a definition lookup. No new caller data enters selection.

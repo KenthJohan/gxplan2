@@ -398,7 +398,7 @@ validation took 236 / 236 µs against 217 / 218 µs. Resident renderer
 wall medians were 1599 / 1231 µs against 1581 / 1204 µs.
 
 The [timer](../../benchmarks/external/probes.c) isolates
-[command validation](../../vendor/vrx/src/backend/validate.c), which
+[command validation](../../vendor/vrx/src/rendering/backend/validate.c), which
 precedes replay and is unchanged since 7E. The unmodified 7E core
 control here already took 239 / 239 µs on those resident draws and
 [archived 7E](../data/vrx-7e/core/summary.csv) took 240 / 238 µs. The

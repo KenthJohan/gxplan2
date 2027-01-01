@@ -26,7 +26,7 @@ rollback. The portable storage search started new sorts itself. A change
 to graph state could therefore require two implementations.
 
 **Make Work the sole owner of graph compilation.** Both callers submit facts
-to one private C11 implementation in `vendor/vrx/src/work/`. Work controls
+to one private C11 implementation in `vendor/vrx/src/work/graph/`. Work controls
 every transition from graph construction through acceptance or failure.
 Changing how a projection is restored must require editing one algorithm.
 Different index widths, storage rules and result formats are legitimate.
@@ -143,7 +143,7 @@ flowchart TD
 
 ### Example private interface
 
-The [typed driver](../vendor/vrx/src/work/graph_compile.h) implements both
+The [typed driver](../vendor/vrx/src/work/graph/compile.h) implements both
 loops. The domain supplies roots and constraints through checked Work
 operations. It can inspect an order but cannot invoke the sort, change
 adjacency directly or start another projection. Allocation failure at
@@ -223,10 +223,10 @@ and relevant [checks](#evidence-and-stopping-rule) during each step.
 [Verification and implementation record](../TODO-DONE.md#231-move-graph-state-into-work)
 
 Define the private state contract first. Replace topology fields in
-[work/internal.h](../vendor/vrx/src/work/internal.h) and
-[graph/internal.h](../vendor/vrx/src/graph/internal.h) with that state.
+[work/compiler/internal.h](../vendor/vrx/src/work/compiler/internal.h) and
+[rendering/constraints/internal.h](../vendor/vrx/src/rendering/constraints/internal.h) with that state.
 Move checked growth, linking, pending counts, reachability and undo next
-to [the shared traversal](../vendor/vrx/src/work/graph.h). Replace the
+to [the shared traversal](../vendor/vrx/src/work/graph/traversal.h). Replace the
 independent edge managers in `work_link` and `vrx_graph_link`. Migrate
 [their callers](#4-close-the-migration) in the same step.
 
@@ -240,11 +240,11 @@ graph use in that phase.
 [Verification and implementation record](../TODO-DONE.md#232-make-portable-work-use-the-complete-driver)
 
 Move the full sort, projection, live sort and retry loop from
-[work/graph.c](../vendor/vrx/src/work/graph.c) and
-[work/storage.c](../vendor/vrx/src/work/storage.c) into the shared driver.
+[work/compiler/prepare.c](../vendor/vrx/src/work/compiler/prepare.c) and
+[work/compiler/storage.c](../vendor/vrx/src/work/compiler/storage.c) into the shared driver.
 Keep cell binding and overlap decisions in storage. Update
-[preparation and release](../vendor/vrx/src/work/compile.c) and
-[batching](../vendor/vrx/src/work/batch.c) to consume the accepted order.
+[preparation and release](../vendor/vrx/src/work/compiler/compile.c) and
+[batching](../vendor/vrx/src/work/compiler/batch.c) to consume the accepted order.
 Retire `work_schedule`, the orchestration in `work_project` and the retry
 loop in `work_store`. No second driver may remain behind the new entry point.
 
@@ -257,15 +257,15 @@ public results against the independent reference.
 [Verification and implementation record](../TODO-DONE.md#233-replace-the-renderer-graph-compiler)
 
 Route fresh inspection, compact frame compilation and every plan choice
-through the same driver. Split [dependency analysis](../vendor/vrx/src/graph/dependencies.c)
+through the same driver. Split [dependency analysis](../vendor/vrx/src/rendering/constraints/dependencies.c)
 into input facts, root selection and hazard rules. Remove the choice loop
 from `vrx_graph_project` and the call to culling from `vrx_graph_select`.
 Delete renderer-owned sort, cull and reachability in
-[graph/graph.c](../vendor/vrx/src/graph/graph.c).
+[rendering/constraints/projection.c](../vendor/vrx/src/rendering/constraints/projection.c).
 Retain only renderer input handling and result construction. Update
-[region lifetimes](../vendor/vrx/src/graph/lifetimes.c), [execution views](../vendor/vrx/src/graph/execution.h)
-and [plan ownership](../vendor/vrx/src/compiler/execution.c).
-[Recording](../vendor/vrx/src/recording/graph.c) and [lowering](../vendor/vrx/src/compiler/graph.c)
+[region lifetimes](../vendor/vrx/src/rendering/constraints/lifetimes.c), [execution views](../vendor/vrx/src/rendering/constraints/projection.h)
+and [plan ownership](../vendor/vrx/src/rendering/compiler/execution.c).
+[Recording](../vendor/vrx/src/rendering/recording/declarations.c) and [lowering](../vendor/vrx/src/rendering/compiler/lower.c)
 remain renderer responsibilities.
 
 **Exit** — Trace all three callers to one driver. Compare a sequence of

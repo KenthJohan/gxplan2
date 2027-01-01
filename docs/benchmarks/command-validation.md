@@ -156,7 +156,7 @@ accounting costs time on several builds but removing it also leaves
 a gap. The early 7C increase in the ordinary binaries did not hold
 across placements.
 
-The [validator](../../vendor/vrx/src/backend/validate.c) gained
+The [validator](../../vendor/vrx/src/rendering/backend/validate.c) gained
 dispatch handling and a larger validated result at 7E. These frames
 execute zero dispatches. The draw count and record checks are shared
 with the older implementation. In these GCC builds the full validator

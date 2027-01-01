@@ -1,7 +1,7 @@
 #include "plan.h"
 #include "execution.h"
 #include "../resources/compute.h"
-#include "../recording/graph.h"
+#include "../recording/declarations.h"
 #include <stdlib.h>
 #include <string.h>
 #include "../backend/device.h"

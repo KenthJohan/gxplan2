@@ -49,7 +49,7 @@ same version of its prerequisite. In VRX the indirect count, ordered
 records and candidate table must agree and stay alive through the last
 draw. The [plan](../../benchmarks/vrx/gpu/bottleneck/plan.h) checks actual
 producer-to-draw edges. A pilot that put all views in one phase failed
-with a [conflicting sequence](../../vendor/vrx/src/compiler/graph.c).
+with a [conflicting sequence](../../vendor/vrx/src/rendering/compiler/lower.c).
 Consumers of one prefix share the same logical ID. Each export therefore
 has a separate strict phase, preserving IDs and order on the original
 renderer. There is no linked selector or grouping variant.

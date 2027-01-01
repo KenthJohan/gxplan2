@@ -10,8 +10,8 @@ of Milestone 23. Measurements used the Step 1 working tree before commit.
 
 ## Ownership and checks
 
-Both callers instantiate [one graph state](../../vendor/vrx/src/work/graph_state.h)
-and [one traversal](../../vendor/vrx/src/work/graph.h). This removes
+Both callers instantiate [one graph state](../../vendor/vrx/src/work/graph/state.h)
+and [one traversal](../../vendor/vrx/src/work/graph/traversal.h). This removes
 `vrx_node_t`, `vrx_arc_t`, the combined portable step and node, the
 two sets of topology fields, `work_link`, `vrx_graph_link`, the bridge
 callback, `vrx_graph_reaches`, per-caller pending counts, the renderer
@@ -26,9 +26,9 @@ Both callers use one-based `size_t` links and undo only suffixes appended
 since the last reduction. Storage trials retain bridges. A new root choice
 also restores the saved order and clears liveness.
 
-The [portable driver](../../vendor/vrx/src/work/graph.c) and
-[storage search](../../vendor/vrx/src/work/storage.c) still request sorts.
-The [renderer](../../vendor/vrx/src/graph/graph.c) still drives projection.
+The [portable driver](../../vendor/vrx/src/work/compiler/prepare.c) and
+[storage search](../../vendor/vrx/src/work/compiler/storage.c) still request sorts.
+The [renderer](../../vendor/vrx/src/rendering/constraints/projection.c) still drives projection.
 It translates range and phase facts, applies its stricter hazard proofs
 and owns publication, physical passes and retirement. Portable classes
 borrow the queue only after the last storage retry. Renderer lifetime

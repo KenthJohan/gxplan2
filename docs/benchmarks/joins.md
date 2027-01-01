@@ -8,7 +8,7 @@ The old byte totals and pointer walks described the same columns twice.
 Neither accounted for alignment padding if a column's type changed.
 The [layout helper](../../vendor/vrx/src/core/layout.h) checks padding,
 multiplication and addition, returning each offset as it advances the
-active byte count. Both [join paths](../../vendor/vrx/src/recording/graph.c)
+active byte count. Both [join paths](../../vendor/vrx/src/rendering/recording/declarations.c)
 finish this calculation before reserving storage. Each new high water
 mark costs one resize. Each join clears only the active prefix and
 builds views from the current base.

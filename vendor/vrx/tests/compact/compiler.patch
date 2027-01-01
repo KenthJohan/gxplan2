@@ -1,5 +1,5 @@
---- a/compiler/compile.c
-+++ b/compiler/compile.c
+--- a/rendering/compiler/compile.c
++++ b/rendering/compiler/compile.c
 @@ -0,0 +1 @@
 +#include "lower.h"
 @@ -101 +102 @@
@@ -17,8 +17,8 @@
 @@ -337 +342 @@
 -	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, vrx_parallel_thresholds);
 +	return vrx_compile(frame, list, mode, executor->workers > 1 || (frame && frame->recording && uses_runs(frame->recording)) ? executor : NULL, vrx_parallel_thresholds);
---- a/compiler/graph.c
-+++ b/compiler/graph.c
+--- a/rendering/compiler/lower.c
++++ b/rendering/compiler/lower.c
 @@ -0,0 +1 @@
 +#include "lower.h"
 @@ -48 +49 @@
@@ -39,8 +39,8 @@
 +	bool valid = p ? (s->runs ? run_instantiate(r, snapshot) : vrx_instantiate(r, snapshot)) :
 +	                 check_groups(logical, r, snapshot);
 +	if (valid && sequences(s, logical)) {
---- a/compiler/instances.c
-+++ b/compiler/instances.c
+--- a/rendering/compiler/instances.c
++++ b/rendering/compiler/instances.c
 @@ -0,0 +1 @@
 +#include "lower.h"
 @@ -20 +21 @@
@@ -51,8 +51,8 @@
 +			if (w->schedule.runs)
 +				run_freeze(p, plan);
 +			else if (count)
---- a/compiler/instantiate.c
-+++ b/compiler/instantiate.c
+--- a/rendering/compiler/instantiate.c
++++ b/rendering/compiler/instantiate.c
 @@ -150,0 +151,7 @@
 +#ifdef VRX_RUN_PLAN
 +			if (!permitted(index, declared, w, in->mesh.indices, VRX_ACCESS_INDEX, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = g->indices}))
@@ -63,15 +63,15 @@
 +#else
 @@ -165,0 +173 @@
 +#endif
---- a/compiler/plan.h
-+++ b/compiler/plan.h
+--- a/rendering/compiler/plan.h
++++ b/rendering/compiler/plan.h
 @@ -33,0 +34 @@
 +	bool runs;
 @@ -57 +58 @@
 -const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
 +const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed, bool runs);
---- a/compiler/schedule.c
-+++ b/compiler/schedule.c
+--- a/rendering/compiler/schedule.c
++++ b/rendering/compiler/schedule.c
 @@ -0,0 +1 @@
 +#include "lower.h"
 @@ -71 +72 @@
@@ -103,20 +103,20 @@
 +	s->runs = uses_runs(r);
 +	return s->runs ? gather(s, r, stats, true) : gather(s, r, stats, false);
 +}
---- a/compiler/schedule.h
-+++ b/compiler/schedule.h
+--- a/rendering/compiler/schedule.h
++++ b/rendering/compiler/schedule.h
 @@ -37,0 +38 @@
 +	bool runs;
---- a/compiler/sort.c
-+++ b/compiler/sort.c
+--- a/rendering/compiler/sort.c
++++ b/rendering/compiler/sort.c
 @@ -0,0 +1 @@
 +#include "lower.h"
 @@ -156 +157,2 @@
 -	if (!vrx_sequence(phase, &changes))
 +	uint64_t next = 0;
 +	if (!vrx_sequence(phase, &changes) || (inputs->runs && !run_order(phase, &next)))
---- a/compiler/validate.c
-+++ b/compiler/validate.c
+--- a/rendering/compiler/validate.c
++++ b/rendering/compiler/validate.c
 @@ -0,0 +1 @@
 +#include "lower.h"
 @@ -15 +16 @@
@@ -133,8 +133,8 @@
 +	return runs ? validate(entries, count, snapshot, shared_indexed, true) :
 +	              validate(entries, count, snapshot, shared_indexed, false);
 +}
---- a/recording/encoder.c
-+++ b/recording/encoder.c
+--- a/rendering/recording/encoder.c
++++ b/rendering/recording/encoder.c
 @@ -0,0 +1 @@
 +#include "runs.h"
 @@ -103 +104 @@
@@ -195,8 +195,8 @@
 @@ -258 +279 @@
 -	return record_indexed(encoder, compact(draw), &draw, cmd);
 +	return record_indexed(encoder, compact(draw), &draw, cmd, NULL);
---- a/recording/graph.c
-+++ b/recording/graph.c
+--- a/rendering/recording/declarations.c
++++ b/rendering/recording/declarations.c
 @@ -0,0 +1 @@
 +#include "runs.h"
 @@ -64 +65 @@
@@ -245,13 +245,13 @@
 @@ -477 +498 @@
 -	vrx_draw_input_t *in = draw(e, VRX_ARRAY, &d->bindings, &d->color, d->id, false);
 +	vrx_draw_input_t *in = draw(e, VRX_ARRAY, &d->bindings, &d->color, d->id, false, NULL);
---- a/recording/graph.h
-+++ b/recording/graph.h
+--- a/rendering/recording/declarations.h
++++ b/rendering/recording/declarations.h
 @@ -59 +59 @@
 -vrx_logical_t *vrx_expand_recording(const vrx_joined_t *joined);
 +vrx_logical_t *vrx_expand_recording(const vrx_recording_t *r);
---- a/recording/logical.c
-+++ b/recording/logical.c
+--- a/rendering/recording/logical.c
++++ b/rendering/recording/logical.c
 @@ -0,0 +1 @@
 +#include "runs.h"
 @@ -54,0 +56 @@
@@ -304,8 +304,8 @@
 +{
 +	return build(&r->joined->desc, r, NULL, 0);
 +}
---- a/recording/packet.h
-+++ b/recording/packet.h
+--- a/rendering/recording/packet.h
++++ b/rendering/recording/packet.h
 @@ -105,0 +106,2 @@
 +	/* Only the selected draw API receives the live generation. */
 +	uint64_t draw_generation[2];

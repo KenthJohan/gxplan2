@@ -4,7 +4,7 @@
 #include "plan_inputs.h"
 #include "backend/internal.h"
 #include "compiler/execution.h"
-#include "recording/graph.h"
+#include "recording/declarations.h"
 #include <stdio.h>
 #include <stdlib.h>
 

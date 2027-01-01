@@ -23,7 +23,7 @@ static inline bool take_batch(batch_output *out, const vrx_packet_t *packet, vrx
 	return true;
 }
 
-#include "../../src/compiler/batch.h"
+#include "../../src/rendering/compiler/batch.h"
 
 bool score_interval(const work_exchange_input *view, size_t right, size_t *count)
 {

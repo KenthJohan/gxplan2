@@ -4,7 +4,7 @@
 
 ## Milestone 6G.2 upload strategies and staging budgets
 
-**Keep static meshes resident, reserve equal writes in blocks and mirror destination offsets when capacity allows.** Only one library change survived this experiment. [Copy planning](../../vendor/vrx/src/compiler/coalesce.c) now consumes the sealed table reservation in one step. The physical commands and logical validation are unchanged. Repacking and changing source quotas remain experiments.
+**Keep static meshes resident, reserve equal writes in blocks and mirror destination offsets when capacity allows.** Only one library change survived this experiment. [Copy planning](../../vendor/vrx/src/rendering/compiler/coalesce.c) now consumes the sealed table reservation in one step. The physical commands and logical validation are unchanged. Repacking and changing source quotas remain experiments.
 
 ### Reproducing the upload measurements
 

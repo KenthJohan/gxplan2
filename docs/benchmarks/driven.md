@@ -101,7 +101,7 @@ and unique scenes using both normal and light native counters.
 Both backends lost unique FPS in every pair. Median losses were
 3.2% / 2.8% SDL / Vulkan. Validation P50 rose 9.3% / 12.5%.
 
-The [correction](../../vendor/vrx/src/resources/upload.h) caches identity and
+The [correction](../../vendor/vrx/src/rendering/resources/upload.h) caches identity and
 layout across a single owner's records. Each pipeline or payload bind
 resets the proof. Compilation reserves its global state-only proof for
 frame payloads. Complete comparisons remain available locally. Every record
@@ -428,7 +428,7 @@ The initial join supplied a valid range and dependency, but the fast path
 for resolved reads bypassed the code that inferred group requirements.
 The [two-worker copy](../../vendor/vrx/tests/integration.c) failed its
 `VRX_REQUIRE_INDIRECT` assertion. Derive the requirement from the actual
-read in [logical expansion](../../vendor/vrx/src/recording/logical.c).
+read in [logical expansion](../../vendor/vrx/src/rendering/recording/logical.c).
 Unlike an upload, resolving a copied argument can scan the declared
 operations for a covering copy per draw. The timed graph selects uploads
 directly. These measurements do not establish scaling for many copies.
@@ -632,11 +632,11 @@ audits and six timing summaries survived unchanged. Strict typing and
 all 20 external tests passed. No renderer or timing binary changed.
 
 The fresh offscreen run passed on SDL GPU and Vulkan with merged and
-separate passes. The [join](../../vendor/vrx/src/recording/graph.c) proves
-that a whole CPU record reaches the selected range. [Frozen inputs](../../vendor/vrx/src/compiler/instances.c)
+separate passes. The [join](../../vendor/vrx/src/rendering/recording/declarations.c) proves
+that a whole CPU record reaches the selected range. [Frozen inputs](../../vendor/vrx/src/rendering/compiler/instances.c)
 keep its source and ordinal separate from the emitted fetch. The
-[validator](../../vendor/vrx/src/backend/validate.c) checks those words,
-the bindings, index records and group ends before [unmap](../../vendor/vrx/src/backend/submit.c).
+[validator](../../vendor/vrx/src/rendering/backend/validate.c) checks those words,
+the bindings, index records and group ends before [unmap](../../vendor/vrx/src/rendering/backend/submit.c).
 The [image and buffer tests](../../vendor/vrx/tests/support/table_images.h)
 exercise replacement, direct substitution and release during retry.
 Window recovery and placement use the shared results above.

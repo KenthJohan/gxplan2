@@ -1,8 +1,8 @@
 #include "submission.h"
 #include "plan_inputs.h"
-#include "../src/backend/internal.h"
-#include "../src/recording/graph.h"
-#include "../src/resources/transient.h"
+#include "../src/rendering/backend/internal.h"
+#include "../src/rendering/recording/declarations.h"
+#include "../src/rendering/resources/transient.h"
 #include <string.h>
 
 /* Track native allocations independently of the scheduler and registry. */

@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/resources/transient.h"
+#include "../../src/rendering/resources/transient.h"
 #include <inttypes.h>
 #include <stdio.h>
 

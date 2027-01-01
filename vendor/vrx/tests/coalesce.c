@@ -1,7 +1,7 @@
 /* Private compiler unit test. The public linear allocator cannot itself
  * produce overlapping reservations or multiple sources in one interval. */
-#include "../src/compiler/coalesce.h"
-#include "../src/resources/upload.h"
+#include "../src/rendering/compiler/coalesce.h"
+#include "../src/rendering/resources/upload.h"
 #include <assert.h>
 #include <string.h>
 

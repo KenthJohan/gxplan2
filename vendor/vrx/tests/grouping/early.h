@@ -1,7 +1,7 @@
 #pragma once
 /* Experimental direct frame arrays only. The view selects a typed array.
  * Members select relative elements, never offsets into a reordered copy. */
-#include "recording/graph.h"
+#include "recording/declarations.h"
 #include "vrx_t2.h"
 #include <string.h>
 

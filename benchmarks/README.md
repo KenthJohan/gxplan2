@@ -370,8 +370,8 @@ It excludes writes, recording and replay.
 
 ```sh
 out=$(mktemp -d)
-cc -std=gnu11 -O2 -Wall -Wextra -Werror -Ivendor/vrx/{include,src} \
-    benchmarks/vrx/cpu/vrx_allocation.c vendor/vrx/src/resources/{frame_allocator,registry,upload}.c \
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -Ivendor/vrx/{include,src/rendering} \
+    benchmarks/vrx/cpu/vrx_allocation.c vendor/vrx/src/rendering/resources/{frame_allocator,registry,upload,transient}.c \
     $(pkg-config --cflags --libs sdl3) -o "$out/owners"
 "$out/owners" > "$out/owners.csv"
 ```

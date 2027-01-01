@@ -14,7 +14,7 @@ The [independent compiler](../../vendor/vrx/WORK.md#rendering-specialization)
 and VRX both need a deterministic order of a finite graph, a rejection
 witness when that fails, the producer closure of a set of roots and
 explicit order through removed work. They now compile the same
-[traversal](../../vendor/vrx/src/work/graph.h). Both own their
+[traversal](../../vendor/vrx/src/work/graph/traversal.h). Both own their
 nodes, arcs, counts, order and queue. No graph conversion, new per-frame
 allocation or record per shader invocation is required.
 
@@ -37,7 +37,7 @@ cycle before culling. It would test a different program.
 
 The control is `35843210564a09962bc74650be56c31583a0b708` on
 `work-model`. Capture the projections with the added observers against
-unchanged production sources first. The [candidate](../../vendor/vrx/src/graph/graph.c)
+unchanged production sources first. The [candidate](../../vendor/vrx/src/rendering/constraints/projection.c)
 replaces the duplicate heap, sorts, cycle walk, liveness and explicit
 bridges. The VRX source at the control is unchanged since
 [9.6](integrated-9.md#permanent-external-comparisons).
@@ -101,7 +101,7 @@ and after integration. Times are medians of four candidate process medians.
 | 1,024 | 2,446.09 | 1.69 | 32 | 287,512 / 123,320 | 2,796 / 1,204 |
 
 At four words the cell representation wins on time and space. At 1,024
-words it materializes 1,536 sources and [compares source pairs](../../vendor/vrx/src/work/storage.c)
+words it materializes 1,536 sources and [compares source pairs](../../vendor/vrx/src/work/compiler/storage.c)
 to detect reuse conflicts. The VRX declarations still have the same
 four accesses and two gaps. VRX makes 26 allocations throughout.
 Retain the range representation for contiguous render resources.
@@ -134,10 +134,10 @@ This experiment does not change how workers record draws.
 | 1 | 12.16 | 2.02 | 4 | 1,536 / 1,280 |
 | 17 | 85.46 | 14.41 | 8 | 24,576 / 20,480 |
 
-The [grouping loop](../../vendor/vrx/src/work/batch.c) must account for
+The [grouping loop](../../vendor/vrx/src/work/compiler/batch.c) must account for
 arbitrary permitted cuts per record. VRX knows the allowed splits of a
 packet and can advance several instances together. Keep the longest-prefix
-rule and the [typed implementation](../../vendor/vrx/src/compiler/batch.c).
+rule and the [typed implementation](../../vendor/vrx/src/rendering/compiler/batch.c).
 The experiment leaves ordering fixed.
 
 ## Graph construction
@@ -415,7 +415,7 @@ slower.
 | 50k asteroids, SDL with four workers and simulation, validation | 1.375 / 1.058 | 0.993 (0.974–1.048) |
 | [1k mixed, native Vulkan](../data/vrx-12.4/check-scale/), drained P99 | 1.540 / 1.662 | 0.897 (0.634–1.255) |
 
-The [plan path](../../vendor/vrx/src/compiler/graph.c) selects a stored
+The [plan path](../../vendor/vrx/src/rendering/compiler/lower.c) selects a stored
 schedule at frame time. The shared traversal runs when building a
 definition or fresh schedule. It does not execute during validation,
 GPU execution or an explicit frame. The first large shifts affected

@@ -1,4 +1,4 @@
-#include "graph.h"
+#include "declarations.h"
 #include "../resources/versions.h"
 #include "../resources/geometry.h"
 #include <inttypes.h>

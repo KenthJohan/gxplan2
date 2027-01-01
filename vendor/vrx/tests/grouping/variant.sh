@@ -5,5 +5,5 @@ dest=${1:?new directory}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$dest"
 cp -R "$here/../../src" "$dest"
-cp "$here/early.h" "$dest/src"
+cp "$here/early.h" "$dest/src/rendering"
 patch --batch --fuzz=0 -s -d "$dest/src" -p1 < "$here/compiler.patch"

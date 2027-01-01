@@ -1,7 +1,7 @@
 /* Compile and link the full shared path without a native SDK. The device
  * offers offscreen execution only and two instances per physical draw. */
 #include <vrx.h>
-#include "../src/backend/internal.h"
+#include "../src/rendering/backend/internal.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>

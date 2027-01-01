@@ -33,11 +33,11 @@ writes every slot, including zeros after the compact prefix. A truncated
 command list can leave a valid but undrawn record suffix. Old records
 above the instance count must remain inaccessible.
 
-[Workers](../../vendor/vrx/src/recording/graph.c) store the mode in
-existing packet flags. A [frozen indirect selection](../../vendor/vrx/src/resources/upload.h)
+[Workers](../../vendor/vrx/src/rendering/recording/declarations.c) store the mode in
+existing packet flags. A [frozen indirect selection](../../vendor/vrx/src/rendering/resources/upload.h)
 uses the CPU source field for the device mode. The full byte range
 determines the command capacity. Only runs emit the new 32 B T2
-instruction. [Validation](../../vendor/vrx/src/backend/validate.c)
+instruction. [Validation](../../vendor/vrx/src/rendering/backend/validate.c)
 checks actual commands against independent selections before unmap.
 The shader owns the generated values. Inspect them after completion,
 outside the performance windows. Direct draws keep their original
@@ -51,7 +51,7 @@ record validation and need no run allocation.
 | SDL GPU Vulkan | First instance, individual and fixed | 65,535 in VRX |
 | Borrowed native device without enabled feature information | Original zero-base single | 1 |
 
-[Device creation](../../vendor/vrx/src/backend/vulkan/device.c) queries
+[Device creation](../../vendor/vrx/src/rendering/backend/vulkan/device.c) queries
 and enables the optional Vulkan features. The [timing layer](../../benchmarks/support/gpu/vrx_gpu_time.c)
 records the physical limit and enabled device bits. SDL GPU has no
 count-buffer draw. Its Vulkan implementation can expand a fixed call
@@ -74,7 +74,7 @@ the first view's allocations for the second view in the same frame.
 The [image suite](../../vendor/vrx/tests/support/visibility_images.h)
 checks the dependency reasons and stage masks for compute to indirect
 and vertex reads, both reads before overwrite, and two writers.
-[Vulkan](../../vendor/vrx/src/backend/vulkan/compute.c) orders writes
+[Vulkan](../../vendor/vrx/src/rendering/backend/vulkan/compute.c) orders writes
 and subsequent fetches in both directions. SDL GPU ends passes and
 binds without cycling. The overwrite case preserves the first view's
 pixels and its separate flags. The [buffer oracle](../../vendor/vrx/tests/support/visibility.h)
@@ -463,7 +463,7 @@ to `vrx_resolve_owner` in `vrx_validate_commands` and no out-of-line
 `vrx_instance_range` call. The validation function grew from 8,486
 to 8,659 bytes. Inspect with `nm -S` and
 `objdump -d --disassemble=vrx_validate_commands` on each `compare`.
-The [owner cache](../../vendor/vrx/src/backend/validate.c) and exact
+The [owner cache](../../vendor/vrx/src/rendering/backend/validate.c) and exact
 record checks remain. Layout, driver and CPU placement effects are
 still unresolved. Do not treat disabled overhead as zero.
 
@@ -683,9 +683,9 @@ observe those fields separately require independent equivalence.
 
 | [Original acceptance criterion](https://github.com/KenthJohan/gxplan2/blob/d729bb7/TODO.md#95-multi-draw-indirect-gpu-counts-and-occlusion) | Review evidence |
 |---|---|
-| Direct Vulkan and both VRX backends at equal visibility | [Direct recording](../../benchmarks/vrx/gpu/driven/direct_runs.h), [native features](../../vendor/vrx/src/backend/vulkan/device.c), [SDL ceiling](../../vendor/vrx/src/backend/sdlgpu/submit.c) and [native replay](../../vendor/vrx/src/backend/vulkan/replay.c). Identical packed records and arguments for grouping alone. Actual fixed and counted API interception agreed with declared work. Counted SDL rejected. |
-| Variable counts, two bounds and strict effects | [Output sizes and overflow roots](../../vendor/vrx/src/recording/logical.c), [shader](../../vendor/vrx/tests/runs.comp), [readbacks](../../vendor/vrx/tests/support/visibility.h) and [adversarial tests](../../vendor/vrx/tests/support/visibility_images.h). Each slot reached independent overflow states and a later empty frame. Every fixed command was initialized. Both views agreed through overwrite at the portable limit. The hardware maximum is unrepresentable here. |
-| Submission and lifetime | [Frozen selections](../../vendor/vrx/src/compiler/instances.c) precede independent [validation](../../vendor/vrx/src/backend/validate.c). Draw binding, range, stride, mode, capacity, offset and feature mutations failed. [Compute barriers](../../vendor/vrx/src/backend/vulkan/compute.c) include indirect and vertex-stage readers on the single queue. [Retirement](../../vendor/vrx/src/backend/submit.c) follows a successful wait. Releasing before retry and a failed wait with outstanding submissions passed again. |
+| Direct Vulkan and both VRX backends at equal visibility | [Direct recording](../../benchmarks/vrx/gpu/driven/direct_runs.h), [native features](../../vendor/vrx/src/rendering/backend/vulkan/device.c), [SDL ceiling](../../vendor/vrx/src/rendering/backend/sdlgpu/submit.c) and [native replay](../../vendor/vrx/src/rendering/backend/vulkan/replay.c). Identical packed records and arguments for grouping alone. Actual fixed and counted API interception agreed with declared work. Counted SDL rejected. |
+| Variable counts, two bounds and strict effects | [Output sizes and overflow roots](../../vendor/vrx/src/rendering/recording/logical.c), [shader](../../vendor/vrx/tests/runs.comp), [readbacks](../../vendor/vrx/tests/support/visibility.h) and [adversarial tests](../../vendor/vrx/tests/support/visibility_images.h). Each slot reached independent overflow states and a later empty frame. Every fixed command was initialized. Both views agreed through overwrite at the portable limit. The hardware maximum is unrepresentable here. |
+| Submission and lifetime | [Frozen selections](../../vendor/vrx/src/rendering/compiler/instances.c) precede independent [validation](../../vendor/vrx/src/rendering/backend/validate.c). Draw binding, range, stride, mode, capacity, offset and feature mutations failed. [Compute barriers](../../vendor/vrx/src/rendering/backend/vulkan/compute.c) include indirect and vertex-stage readers on the single queue. [Retirement](../../vendor/vrx/src/rendering/backend/submit.c) follows a successful wait. Releasing before retry and a failed wait with outstanding submissions passed again. |
 | Conservative occlusion | Every current-frame result matched the unculled image. Independent CPU rasterization matched all scene hashes. The displaced-camera negative control detected stale coverage. No temporal reuse, meshlet or bindless effect entered these comparisons. |
 
 **Fresh checks.** From a clean export of `2996dda` run

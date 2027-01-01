@@ -1,8 +1,8 @@
 #include "plan_inputs.h"
 #include "pool.h"
 #include "test_gpu.h"
-#include "../src/backend/internal.h"
-#include "../src/recording/packet.h"
+#include "../src/rendering/backend/internal.h"
+#include "../src/rendering/recording/packet.h"
 #include <stdlib.h>
 #include <string.h>
 

@@ -1,7 +1,7 @@
 /* Independently inspect every successfully lowered recording, including
  * clear-only, target-free, fully culled and recompiled frames. Test only. */
-#include "../../src/compiler/schedule.h"
-#include "../../src/recording/graph.h"
+#include "../../src/rendering/compiler/schedule.h"
+#include "../../src/rendering/recording/declarations.h"
 #include "passes.h"
 #include <vrx.h>
 #include <assert.h>

@@ -9,16 +9,20 @@ git archive ea437e3 benchmarks/vrx/cpu/work-batches.c | tar -xf - -C "$out"
 probes=$PWD/benchmarks/vrx/cpu
 for side in before after; do
     root=$PWD/vendor/vrx
+    work=src/work/compiler
+    batch=src/rendering/compiler/batch.c
     work_probe=$probes/work-batches.c
     if [[ $side == before ]]; then
         root=$out/vendor/vrx
+        work=src/work
+        batch=src/compiler/batch.c
         work_probe=$out/benchmarks/vrx/cpu/work-batches.c
     fi
     (
         cd "$root"
         flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude -Itests/support)
         for kind in production exchange select; do
-            src=(src/compiler/batch.c)
+            src=("$batch")
             if [[ $kind != production ]]; then
                 src+=(tests/exchange/trials.c -Wl,--wrap=vrx_batch_phase)
                 if [[ $side == after ]]; then src+=(tests/exchange/score.c); fi
@@ -26,8 +30,8 @@ for side in before after; do
             fi
             gcc "${flags[@]}" "$probes/batches.c" "${src[@]}" -Wl,--wrap=realloc -o "$out/$side-$kind"
         done
-        gcc -std=c11 -pedantic-errors -O2 -Wall -Wextra -Werror -Iinclude -Isrc/work \
-            "$work_probe" src/work/*.c -o "$out/$side-work"
+        gcc -std=c11 -pedantic-errors -O2 -Wall -Wextra -Werror -Iinclude -I"$work" \
+            "$work_probe" "$work"/*.c -o "$out/$side-work"
     )
 done
 echo 'pair,side,case,batches,repeats,total_thread_ns' > "$out/times.csv"

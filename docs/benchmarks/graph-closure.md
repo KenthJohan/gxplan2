@@ -23,21 +23,21 @@ losses that compilation time alone cannot explain.
 
 At the control, each caller could start a sort or rewind its own graph.
 Now the only production calls to the full and live sorts, choice restore
-and trial rollback are in [one typed C11 driver](../../vendor/vrx/src/work/graph_compile.h).
-Its two instantiations share [state](../../vendor/vrx/src/work/graph_state.h)
-and [traversals](../../vendor/vrx/src/work/graph.h). The driver validates
+and trial rollback are in [one typed C11 driver](../../vendor/vrx/src/work/graph/compile.h).
+Its two instantiations share [state](../../vendor/vrx/src/work/graph/state.h)
+and [traversals](../../vendor/vrx/src/work/graph/traversal.h). The driver validates
 all declarations before culling, closes each choice over data, bridges
 explicit paths, applies storage rules and stages an accepted order.
-The [fixed-order batch scheduler](../../vendor/vrx/src/work/prefix.h)
-and [exchange search](../../vendor/vrx/src/work/exchange.h) are unchanged.
+The [fixed-order batch scheduler](../../vendor/vrx/src/work/scheduling/prefix.h)
+and [exchange search](../../vendor/vrx/src/work/scheduling/exchange.h) are unchanged.
 See the [rollback and failure paths](../work-graph-compilation.md#state-and-control-flow).
 
 | Entry to `work_graph_compile` | Domain facts and use of the accepted order |
 |---|---|
-| [work_compile](../../vendor/vrx/src/work/compile.c) → [work_prepare](../../vendor/vrx/src/work/graph.c) | Sorted `size_t` ranks make name order dense. Resolve every cell, including omitted reads. Seed events and exit writers. Imports can supply all outputs of an empty plan. Combine semantic pairs before cycle diagnosis and after projection. Stage just that prefix. [Exchange and batches](../../vendor/vrx/src/work/batch.c) retain the graph through lifetime repair and emission. |
-| [vrx_graph_build](../../vendor/vrx/src/graph/graph.c) → fresh → vrx_graph_project | Use 32-bit declaration indices and stable work IDs. Keep parallel arcs through cycle diagnosis. Publish a reduced copy of live ID pairs, borrowed groups in schedule order and [lifetimes](../../vendor/vrx/src/graph/lifetimes.c) by byte, mip, layer and aspect. |
-| [vrx_schedule_graph](../../vendor/vrx/src/compiler/graph.c) → vrx_execution_build → fresh → vrx_graph_project | After the [join](../../vendor/vrx/src/recording/graph.c), request only indices and outgoing explicit order cuts for copies. Lower and free these steps. Grouping, device limits, packet emission, validation and retirement stay in rendering. |
-| [vrx_plan_compile](../../vendor/vrx/src/compiler/execution.c) → compile → vrx_graph_project | Submit every captured root set together. Each [projection](../../vendor/vrx/src/graph/execution.h) owns both views. After all succeed, derive physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
+| [work_compile](../../vendor/vrx/src/work/compiler/compile.c) → [work_prepare](../../vendor/vrx/src/work/compiler/prepare.c) | Sorted `size_t` ranks make name order dense. Resolve every cell, including omitted reads. Seed events and exit writers. Imports can supply all outputs of an empty plan. Combine semantic pairs before cycle diagnosis and after projection. Stage just that prefix. [Exchange and batches](../../vendor/vrx/src/work/compiler/batch.c) retain the graph through lifetime repair and emission. |
+| [vrx_graph_build](../../vendor/vrx/src/rendering/constraints/projection.c) → fresh → vrx_graph_project | Use 32-bit declaration indices and stable work IDs. Keep parallel arcs through cycle diagnosis. Publish a reduced copy of live ID pairs, borrowed groups in schedule order and [lifetimes](../../vendor/vrx/src/rendering/constraints/lifetimes.c) by byte, mip, layer and aspect. |
+| [vrx_schedule_graph](../../vendor/vrx/src/rendering/compiler/lower.c) → vrx_execution_build → fresh → vrx_graph_project | After the [join](../../vendor/vrx/src/rendering/recording/declarations.c), request only indices and outgoing explicit order cuts for copies. Lower and free these steps. Grouping, device limits, packet emission, validation and retirement stay in rendering. |
+| [vrx_plan_compile](../../vendor/vrx/src/rendering/compiler/execution.c) → compile → vrx_graph_project | Submit every captured root set together. Each [projection](../../vendor/vrx/src/rendering/constraints/projection.h) owns both views. After all succeed, derive physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
 
 **Deleted owners.** The combined portable step and node, `vrx_node_t`,
 `vrx_arc_t`, both sets of topology fields, `work_link`, `vrx_graph_link`
@@ -52,11 +52,11 @@ The [Bake project](../../vendor/vrx/project.json) and standalone test
 builds still pick up the same C translation units. The new private
 headers instantiate their algorithms at the two call sites.
 
-**Why the rules differ.** [Cell storage](../../vendor/vrx/src/work/storage.c)
+**Why the rules differ.** [Cell storage](../../vendor/vrx/src/work/compiler/storage.c)
 can propose either safe direction for two overlapping writers. It must
 protect readers, honor entry and exit, and account for reads before
 writes in the same step. Work saves alternatives and pops one only on
-a blocked trial. [Rendering](../../vendor/vrx/src/graph/dependencies.c)
+a blocked trial. [Rendering](../../vendor/vrx/src/rendering/constraints/dependencies.c)
 requires proof from terminal ownership, ancestry or a live path.
 Its pending-pair loop propagates writer and reader protections without
 sorting or undoing. A pass without progress rejects ambiguity.

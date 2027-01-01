@@ -3,7 +3,7 @@
  * compiler batch boundaries and the staging allocator. */
 #include <pool.h>
 #include "test_gpu.h"
-#include "../../src/vrx_t2.h"
+#include "../../src/rendering/vrx_t2.h"
 #include <SDL3/SDL_timer.h>
 #include <assert.h>
 #include <inttypes.h>

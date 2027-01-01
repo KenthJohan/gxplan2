@@ -1,8 +1,8 @@
 #include "plan_inputs.h"
 #include "test_gpu.h"
-#include "../src/backend/internal.h"
-#include "../src/compiler/execution.h"
-#include "../src/graph/internal.h"
+#include "../src/rendering/backend/internal.h"
+#include "../src/rendering/compiler/execution.h"
+#include "../src/rendering/constraints/internal.h"
 #include <string.h>
 
 /* Observe the real setup and frame paths independently. A stable revision

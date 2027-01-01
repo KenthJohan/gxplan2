@@ -1,6 +1,6 @@
 #include "../src/core/refcount.h"
-#include "../src/compiler/execution.h"
-#include "../src/recording/elements.h"
+#include "../src/rendering/compiler/execution.h"
+#include "../src/rendering/recording/elements.h"
 #include "plan_inputs.h"
 #include <assert.h>
 #include <pthread.h>

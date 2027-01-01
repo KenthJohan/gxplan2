@@ -3,7 +3,7 @@
 #include <vrx.h>
 #include <vrx/vrx_sdlgpu.h>
 #include "../../../support/rendering/pipelines.h"
-#include "../../../vendor/vrx/src/resources/registry.h"
+#include "../../../vendor/vrx/src/rendering/resources/registry.h"
 #include "vrx_upload_times.h"
 #include <inttypes.h>
 #include <stdio.h>

@@ -2,7 +2,7 @@
  * multiple root sets. No cell binding, search or renderer dependency. */
 #include <stdint.h>
 typedef uint32_t work_index;
-#include "../../src/work/graph_state.h"
+#include "../../src/work/graph/state.h"
 
 typedef const unsigned *work_keys;
 typedef struct {
@@ -28,7 +28,7 @@ static inline unsigned work_graph_key(work_keys keys, work_index i)
 	return keys[i];
 }
 
-#include "../../src/work/graph_compile.h"
+#include "../../src/work/graph/compile.h"
 
 static bool declare(work_domain *d, bool cyclic)
 {

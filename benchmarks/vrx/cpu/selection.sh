@@ -23,14 +23,16 @@ for side in before after; do
     fi
     for area in src/work tests/work; do
         printf '%s %s lines / bytes ' "$side" "$area"
-        cat "$root/$area/"*.[ch] | wc -lc
+        find "$root/$area" -name '*.[ch]' -exec cat {} + | wc -lc
     done
     for compiler in gcc clang-19; do
         dir=$out/$side-$compiler
         mkdir "$dir"
         (
             cd "$root"
-            for file in src/work/*.c; do
+            # Each revision supplies its own standalone Work sources.
+            mapfile -t sources < <(find src/work -name '*.c' | sort)
+            for file in "${sources[@]}"; do
                 "$compiler" "${flags[@]}" -fstack-usage -c "$file" -o "$dir/${file##*/}.o"
             done
             ar rcs "$dir/work.a" "$dir"/*.c.o
@@ -56,7 +58,7 @@ for side in before after; do
             cd "$current"
             # Same current fixtures on both sides. Only this allocation probe
             # uses the SDL headers. No rendering source or library is linked.
-            "$compiler" "${flags[@]}" "${sdl[@]}" "${cases[@]}" tests/work/policies.c src/work/*.c "$probe" "$dir/module.o" \
+            "$compiler" "${flags[@]}" "${sdl[@]}" "${cases[@]}" tests/work/policies.c src/work/compiler/*.c "$probe" "$dir/module.o" \
                 -Wl,--wrap={malloc,calloc,realloc,free,work_compile} -o "$dir/check"
             "$dir/check" > "$dir/plans.log"
             grep -c '^work ' "$dir/plans.log"

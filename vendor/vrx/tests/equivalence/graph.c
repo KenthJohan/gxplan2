@@ -4,7 +4,7 @@
 #include "observations.h"
 #include "lifetimes.h"
 #include "plan_inputs.h"
-#include "../../src/recording/graph.h"
+#include "../../src/rendering/recording/declarations.h"
 
 enum { SAVE_Q = 1,
 	PUT_Q,

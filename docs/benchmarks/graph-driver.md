@@ -11,8 +11,8 @@ through Milestone 23 closure.
 
 ## Ownership and checks
 
-[Portable preparation](../../vendor/vrx/src/work/graph.c) supplies one
-root set and a constant table of typed rules. The [driver](../../vendor/vrx/src/work/graph_compile.h)
+[Portable preparation](../../vendor/vrx/src/work/compiler/prepare.c) supplies one
+root set and a constant table of typed rules. The [driver](../../vendor/vrx/src/work/graph/compile.h)
 allocates graph state, requests declarations, combines semantic reasons,
 validates once and iterates root sets. It computes liveness and bridges,
 requests storage constraints, orders live work and saves remaining
@@ -23,13 +23,13 @@ build succeeds or the driver discards it.
 
 Removed `work_project`, `work_store`, the local reduction helper and the
 storage-owned direction stack, sorts and undo. Step 1 already removed
-`work_schedule`. [Cell rules](../../vendor/vrx/src/work/storage.c) bind
+`work_schedule`. [Cell rules](../../vendor/vrx/src/work/compiler/storage.c) bind
 definitions, check inclusive overlap and propose directions. They supply
 writer and reader protections and label rejections. Those facts depend on
 entry, read-before-write and exit semantics. Portable ranks allow in-place
 reduction for one projection. Only the semantic prefix becomes public
-dependencies. [Batching](../../vendor/vrx/src/work/batch.c) borrows the
-queue for classes after acceptance. [Finalization](../../vendor/vrx/src/work/compile.c)
+dependencies. [Batching](../../vendor/vrx/src/work/compiler/batch.c) borrows the
+queue for classes after acceptance. [Finalization](../../vendor/vrx/src/work/compiler/compile.c)
 retains graph and operands through exchange, lifetime repair and emission.
 
 | Check | Evidence |
@@ -42,7 +42,7 @@ retains graph and operands through exchange, lifetime repair and emission.
 
 No previous case was removed. The two added executables cover the
 shared driver's multi-choice path and failures beyond the bounded
-reference. [Renderer production](../../vendor/vrx/src/graph/graph.c)
+reference. [Renderer production](../../vendor/vrx/src/rendering/constraints/projection.c)
 still drives projection and requires proven hazards. Its inspection,
 compact and plan callers, timing probes and reuse wrappers remain intact
 for Step 3. No device, image or frame performance measurement.

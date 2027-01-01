@@ -16,7 +16,7 @@ Use blocks for known runs of independent small writes.
 The old staging experiment changed writer pointers and source origins but
 left claims bounded by the whole mapping and the GPU stride. An underestimated
 vertex partition could overwrite the next source. The
-[allocator](../../vendor/vrx/src/resources/frame_allocator.c) now installs
+[allocator](../../vendor/vrx/src/rendering/resources/frame_allocator.c) now installs
 the origins, writers and effective capacities together before the first
 reservation. Each claim, including a block or table suffix, checks its
 own capacity before committing either head. GPU slot strides stay fixed.
@@ -57,7 +57,7 @@ Compare [6L fixed asteroids](placement.md#fixed-asteroids) using 50,000
 instances, 1,000 fixed bins, 66,000 B of resident geometry and an 800 × 600
 offscreen target. The coordinator builds bins, scatters 3.2 MB of matrices
 and submits 1,000 draws. VRX generates 0.8 MB of indexed records. The
-[planner](../../vendor/vrx/src/backend/vulkan/submit.c) keeps CPU-read
+[planner](../../vendor/vrx/src/rendering/backend/vulkan/submit.c) keeps CPU-read
 inputs and generated records on the regular mapping through validation.
 Matrix-local and direct require write-only producers. Bulk-local copies
 validated data in replay. The historic record-local probes bypass selection

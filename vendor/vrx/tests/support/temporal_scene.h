@@ -2,7 +2,7 @@
 #include "temporal.h"
 #include "plan_inputs.h"
 #include "readback.h"
-#include "../../src/resources/transient.h"
+#include "../../src/rendering/resources/transient.h"
 #include <stdio.h>
 
 /* Two producer definitions, each with a pair of legal terminal sets.

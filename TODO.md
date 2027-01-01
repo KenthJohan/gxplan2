@@ -10,8 +10,9 @@
 
 ## Where to start
 
-**Next — [24 VRX source layout and APIs](#vrx-source-layout-and-apis).**
-Start with the module moves, then migrate the private and public interfaces.
+**Next — [24.2 Name functions for the work they perform](#242-name-functions-for-the-work-they-perform).**
+The [source moves](TODO-DONE.md#241-organize-sources-by-responsibility) are complete.
+Private function names and the public API are unchanged.
 Follow a named request first. [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 
@@ -29,48 +30,22 @@ established the [shared fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-or
 ## VRX source layout and APIs
 
 **Milestone 24.** Make [Milestone 23's ownership](docs/work-graph-compilation.md#target-ownership)
-visible in paths and calls. Four files named `graph.c` still obscure who prepares
-inputs, compiles the graph and consumes the order. Work owns the graph lifecycle
-and reusable scheduling algorithms. Rendering supplies constraints and turns the
-result into commands. Keep [one VRX library and independent C11 Work](docs/architecture.md#work-within-vrx).
+visible in paths and calls. Work owns the graph lifecycle and reusable
+scheduling algorithms. Rendering supplies constraints and turns the result
+into commands. Keep [one VRX library and independent C11 Work](docs/architecture.md#work-within-vrx).
 
-### 24.1 Organize sources by responsibility
-
-Move the [current modules](docs/architecture.md#package-layout) into this layout under `vendor/vrx/src/`.
-
-```text
-work/
-  graph/         shared state, traversal and compilation driver
-  scheduling/    order, exchange, runs and fixed-order grouping
-  compiler/      portable program preparation, storage, batching and plan emission
-rendering/
-  recording/     declarations, worker packets and join
-  constraints/   render dependencies, hazards, lifetimes and result construction
-  compiler/      schedule lowering, physical planning and T2 emission
-  resources/     handles, allocation, uploads and retirement
-  backend/       validation, submission, sdlgpu/ and vulkan/
-  renderer.c     managed frame lifecycle
-core/            array.h, layout.h and refcount.h
-```
-
-- [ ] Separate reusable Work headers from the portable compiler that uses them.
-  Limit rendering's private Work includes to `work/graph/` and `work/scheduling/`.
-  Keep Work independent of `rendering/` and `core/`.
-  Move the renderer's loose private headers and T2 files under `rendering/`
-  and `src/graph/` to `rendering/constraints/`. Apply the file moves in
-  [24.2](#242-name-functions-for-the-work-they-perform) with their private headers.
-- [ ] Migrate includes, source lists, shell globs and current documentation with
-  the moves. Verify the [isolated build and archive](#package-checks) and both
-  [headless backends](vendor/vrx/README.md#headless-command-checks) from clean builds.
+**Verified — [24.1 Organize sources by responsibility](TODO-DONE.md#241-organize-sources-by-responsibility).**
+The [package layout](docs/architecture.md#package-layout) separates shared
+Work headers from the portable compiler and rendering.
 
 ### 24.2 Name functions for the work they perform
 
-| File before 24.1 | File after 24.1 | Private function changes |
-|---|---|---|
-| `work/graph.c` | `work/compiler/prepare.c` | `work_prepare` → `work_prepare_schedule`, `work_find` → `work_find_operation_rank` |
-| `recording/graph.c` | `rendering/recording/declarations.c` | `vrx_graph_join` → `vrx_recording_join_inputs` |
-| `graph/graph.c` | `rendering/constraints/projection.c` | `vrx_graph_project` → `vrx_build_render_projections`, `vrx_execution_build` → `vrx_build_compact_schedule` |
-| `compiler/graph.c` | `rendering/compiler/lower.c` | `vrx_schedule_graph` → `vrx_lower_graph_schedule` |
+| Current file under `vendor/vrx/src/` | Private function changes |
+|---|---|
+| [work/compiler/prepare.c](vendor/vrx/src/work/compiler/prepare.c) | `work_prepare` → `work_prepare_schedule`, `work_find` → `work_find_operation_rank` |
+| [rendering/recording/declarations.c](vendor/vrx/src/rendering/recording/declarations.c) | `vrx_graph_join` → `vrx_recording_join_inputs` |
+| [rendering/constraints/projection.c](vendor/vrx/src/rendering/constraints/projection.c) | `vrx_graph_project` → `vrx_build_render_projections`, `vrx_execution_build` → `vrx_build_compact_schedule` |
+| [rendering/compiler/lower.c](vendor/vrx/src/rendering/compiler/lower.c) | `vrx_schedule_graph` → `vrx_lower_graph_schedule` |
 
 - [ ] Apply the renames through declarations, definitions, callers and tests.
   Name local callbacks for their actions, such as `seed_roots` and `stage_projection`.
@@ -403,7 +378,7 @@ permits.
   unchanged records, draw order and full images outside timing.
 - [ ] **Attribute costs.** Separate tracking and extraction from directory and page copies, publication,
   retirement and changed-run traversal. Time per-view resolution separately from projection and packing.
-  Using the [existing implementation](vendor/vrx/src/recording/elements.c), vary copy-on-write page size at
+  Using the [existing implementation](vendor/vrx/src/rendering/recording/elements.c), vary copy-on-write page size at
   fixed dirty destinations, then isolate batched handle lookup with identical generation and layout checks.
   Repeat in both orders without probes. Report process CPU, GPU time, completed FPS, latency tails and peak
   retained bytes by reader count.
@@ -471,7 +446,7 @@ producers at 2,001 draws before measuring completed frames.
 
 **Conditional.** [9.6](docs/benchmarks/integrated-9.md#correcting-traversal)
 already measured gather separately and ran both counter settings and the
-10k control. The [fixed-stride gather](vendor/vrx/src/compiler/schedule.c)
+10k control. The [fixed-stride gather](vendor/vrx/src/rendering/compiler/schedule.c)
 is unchanged from `0a50051` through `cf79a7b`. Resume only for a change to
 production packet layout or traversal, or a reproduced gather regression. A change
 in submission validation alone does not trigger this comparison.
@@ -565,8 +540,8 @@ merging enabled and the gain justifies memory and tail costs.
   so the meaning of `show_arrows` is explicit at setup and selection. Repeat the
   [window and title checks](docs/benchmarks/dynamic-lists.md#window-and-title-checks) with both roots on
   one plan.
-- [ ] Give [fresh expansion](vendor/vrx/src/recording/logical.c) and
-  [plan validation](vendor/vrx/src/compiler/instantiate.c) one definition of each packet's reads. Preserve
+- [ ] Give [fresh expansion](vendor/vrx/src/rendering/recording/logical.c) and
+  [plan validation](vendor/vrx/src/rendering/compiler/instantiate.c) one definition of each packet's reads. Preserve
   the separate scheduling paths,
   [command and table equivalence](docs/benchmarks/reuse.md#counting-builds-and-checking-execution) and
   [scratch bounds](docs/benchmarks/reuse.md#scratch-and-retained-capacity).
@@ -659,7 +634,7 @@ At the next change to the shared batch scan, apply the
 [bounded state-only comparison](docs/benchmarks/work-batches.md#optimization-decisions).
 Keep the scheduler in Work. A graph change alone does not trigger this check.
 
-Revisit a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c)
+Revisit a Bloom filter only if [definition lookups](vendor/vrx/src/work/compiler/compile.c)
 show many expensive misses and an exact index is too costly. Verify
 possible hits exactly.
 
@@ -672,15 +647,15 @@ demonstrated needs and avoid adding a general-purpose container library.
 
 - [ ] **Scoped allocation.** If profiling attributes significant time to these allocations, compare stable
   pages with individual allocations for
-  [inherited fragments and roots](vendor/vrx/src/graph/dependencies.c) and separately for
-  [copied plan declarations](vendor/vrx/src/compiler/execution.c). Keep graph-build and plan-revision
+  [inherited fragments and roots](vendor/vrx/src/rendering/constraints/dependencies.c) and separately for
+  [copied plan declarations](vendor/vrx/src/rendering/compiler/execution.c). Keep graph-build and plan-revision
   lifetimes separate. Extend the [graph construction controls](docs/benchmarks/graph.md#scratch-ownership)
   with partial updates, many roots and retained readers. Require stable addresses, correct cleanup on
   failure and repeatable time savings that justify peak and retained bytes.
 - [ ] **In-place heaps.** Deferred until another production workload needs a compatible heap.
   [The temporal experiment compares two requests directly](vendor/vrx/tests/support/temporal.h). If
-  triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/work/graph.h) and
-  [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader
+  triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/work/graph/traversal.h) and
+  [lifetime sweep](vendor/vrx/src/rendering/constraints/lifetimes.c). Preserve smallest-ready-ID order, latest-reader
   intervals, tie breaks and scratch reuse. Require identical results, no extra allocations and no
   repeatable scheduling regression.
 
@@ -876,7 +851,7 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 24 | [VRX source layout and APIs](#vrx-source-layout-and-apis) |
-| 24.1 | [Organize sources by responsibility](#241-organize-sources-by-responsibility) |
+| 24.1 | [Organize sources by responsibility](TODO-DONE.md#241-organize-sources-by-responsibility) |
 | 24.2 | [Name functions for the work they perform](#242-name-functions-for-the-work-they-perform) |
 | 24.3 | [Simplify the public API](#243-simplify-the-public-api) |
 | 23 | [Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation) |

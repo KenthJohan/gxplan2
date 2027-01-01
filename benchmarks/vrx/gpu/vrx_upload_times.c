@@ -1,5 +1,5 @@
 #include "vrx_upload_times.h"
-#include "../../../vendor/vrx/src/backend/sdlgpu/internal.h"
+#include "../../../vendor/vrx/src/rendering/backend/sdlgpu/internal.h"
 #include <SDL3/SDL_timer.h>
 
 extern __typeof__(SDL_WaitForGPUFences)                      __real_SDL_WaitForGPUFences;

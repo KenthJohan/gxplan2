@@ -1,5 +1,5 @@
 #include "score.h"
-#include "../../src/work/exchange.h"
+#include "../../src/work/scheduling/exchange.h"
 #include <stdlib.h>
 
 static inline work_score work_exchange_score(const work_exchange_input *view, size_t right, size_t *count)

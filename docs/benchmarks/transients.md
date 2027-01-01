@@ -3,7 +3,7 @@
 Verified 2026-12-25. Compare the working tree following `062eee9` (8.2.2) with independent
 allocations in the same build. The [contract](../../vendor/vrx/README.md#transient-ownership-and-pooling)
 makes ownership explicit on a reusable plan. The
-[allocator](../../vendor/vrx/src/resources/transient.c) can reuse an
+[allocator](../../vendor/vrx/src/rendering/resources/transient.c) can reuse an
 allocation only after the previous slot's last use on the same queue.
 A submitted frame keeps its whole pool until completion. The
 [lifecycle](../architecture.md#current-transient-storage) separates

@@ -1,7 +1,7 @@
 #include "check.h"
 #include "fixtures.h"
 #include "blocks.h"
-#include "../../src/work/runs.h"
+#include "../../src/work/scheduling/runs.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -205,7 +205,7 @@ static inline bool work_accept(work_sink *out, work_key key, work_range batch)
 	return true;
 }
 
-#include "../../src/work/prefix.h"
+#include "../../src/work/scheduling/prefix.h"
 
 static bool indexed_records(const Comparison *c, const Operation ops[], Cost *cost, work_plan *out)
 {

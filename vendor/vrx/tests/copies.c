@@ -1,5 +1,5 @@
 #include "submission.h"
-#include "../src/compiler/plan.h"
+#include "../src/rendering/compiler/plan.h"
 #include <stdio.h>
 #include <string.h>
 

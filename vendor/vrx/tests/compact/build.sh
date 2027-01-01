@@ -6,6 +6,6 @@ out=${1:?new directory}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$out"
 cp -R "$here/../../src" "$out/"
-cp "$here"/{runs,lower}.h "$out/src/"
-cp "$here"/{runs,run_plan}.c "$out/src/compiler/"
+cp "$here"/{runs,lower}.h "$out/src/rendering/"
+cp "$here"/{runs,run_plan}.c "$out/src/rendering/compiler/"
 patch --batch -s --fuzz=0 -p1 -d "$out/src" <"$here/compiler.patch"

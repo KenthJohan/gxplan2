@@ -11,11 +11,11 @@ The previous renderer descriptor required SDL types even for compiler users. Its
 | Portable producers | Include `<vrx.h>`. Frame, draw, allocation, compile and release calls stay common. |
 | Managed SDL setup | Include `<vrx/vrx_sdlgpu.h>`. Use `vrx_sdlgpu_create` with native fields on `vrx_sdlgpu_desc_t` and portable fields under `.renderer`. Use the SDL entry points for the borrowed device, pipelines, materials and imports. |
 | Explicit SDL setup | Initialize `vrx_backend_t` with `vrx_sdlgpu_init`. Set borrowed tables and target through `vrx_sdlgpu_views`. Use `vrx_backend_begin`, `vrx_backend_submit`, `vrx_backend_cancel` and `vrx_backend_fini` with caller-owned frame and T2 storage. |
-| Native implementation | Supply the [device view](../../vendor/vrx/src/backend/device.h) and [execution operations](../../vendor/vrx/src/backend/internal.h). Report whether work referenced resources and whether a completion token exists. The shared lifecycle decides rotation, blocking and retirement. |
+| Native implementation | Supply the [device view](../../vendor/vrx/src/rendering/backend/device.h) and [execution operations](../../vendor/vrx/src/rendering/backend/internal.h). Report whether work referenced resources and whether a completion token exists. The shared lifecycle decides rotation, blocking and retirement. |
 
 ## Private T2 decisions
 
-Keep the [stream](../../vendor/vrx/src/vrx_t2.h) unchanged for the first native implementation. Sizes below describe the current x86-64 ABI and hypothetical encodings. The [6K.1 offset](vulkan.md#geometry-addressing) and [descriptor](vulkan.md#descriptors-and-instance-base) experiments measured direct commands outside VRX. They cannot establish emission, validation or end-to-end costs of a new encoding. The two-backend comparison belongs to 6K.4.
+Keep the [stream](../../vendor/vrx/src/rendering/vrx_t2.h) unchanged for the first native implementation. Sizes below describe the current x86-64 ABI and hypothetical encodings. The [6K.1 offset](vulkan.md#geometry-addressing) and [descriptor](vulkan.md#descriptors-and-instance-base) experiments measured direct commands outside VRX. They cannot establish emission, validation or end-to-end costs of a new encoding. The two-backend comparison belongs to 6K.4.
 
 | Independent alternative | Decision and reason |
 |---|---|

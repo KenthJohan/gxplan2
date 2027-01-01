@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/recording/graph.h"
+#include "../../src/rendering/recording/declarations.h"
 
 static const uint32_t instance_code[] =
 #include "instances_spv.h"

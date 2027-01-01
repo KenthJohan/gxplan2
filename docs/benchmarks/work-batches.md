@@ -15,26 +15,26 @@ and an unrelated Asteroids control. VRX and the batch probes were identical.
 The two compilers could disagree because the renderer repeated the
 portable cut rule in separate loops for cached state and general indexed
 draws. Both production callers now instantiate
-[one Work scan](../../vendor/vrx/src/work/prefix.h). Its inputs contain
+[one Work scan](../../vendor/vrx/src/work/scheduling/prefix.h). Its inputs contain
 no proposed cut positions. It owns the cursor, compares the next unit
 with remaining space, asks for class equality only when a join is possible,
 splits at the latest legal gap and passes a complete range to the sink.
 
 | Removed from the control | Current owner and reason |
 |---|---|
-| State loop stopped at the first key change, limit or interval end. | [Ordering](../../vendor/vrx/src/compiler/sort.c) proves unit width and common layout. [Packet facts](../../vendor/vrx/src/compiler/batch.h) then use the cached state. Work schedules those units. Even a proven interval can change pipeline. |
+| State loop stopped at the first key change, limit or interval end. | [Ordering](../../vendor/vrx/src/rendering/compiler/sort.c) proves unit width and common layout. [Packet facts](../../vendor/vrx/src/rendering/compiler/batch.h) then use the cached state. Work schedules those units. Even a proven interval can change pipeline. |
 | General indexed loop calculated remaining instances, free space, packet splits and advances. Arrays and generated draws bypassed scheduling. | A divisible packet supplies N records of width one. A fixed draw supplies N records of width N and both breaks. Width alone would join two fixed singletons. All use the same Work scan. Reference mode adds breaks between packets while retaining permitted splits. |
-| The portable prefix took one slice per call. Callers tracked partial batches and the prefix patch maintained a second packet implementation. | [Work operations](../../vendor/vrx/src/work/batch.c) supply gaps and executor support. The scan retains a partially consumed run and reads each run once. Deleted `vrx_walk_batches`, the patch, its two replacement objects and their runner branches. [Historical reproduction](../work-equivalence.md#work-on-typed-packets) remains pinned. |
+| The portable prefix took one slice per call. Callers tracked partial batches and the prefix patch maintained a second packet implementation. | [Work operations](../../vendor/vrx/src/work/compiler/batch.c) supply gaps and executor support. The scan retains a partially consumed run and reads each run once. Deleted `vrx_walk_batches`, the patch, its two replacement objects and their runner branches. [Historical reproduction](../work-equivalence.md#work-on-typed-packets) remains pinned. |
 | The private unit score manufactured numeric keys for successive classes. | [Certified merges](../../vendor/vrx/tests/work/classes.h) compare typed keys directly. [Original and exchange scores](../../vendor/vrx/tests/exchange/score.c) use the production packet facts and a local byte budget. The score object separates this input type from the certified unit specialization. |
 
 **Remaining specialization.** The compiler generates separate code for
 different readers and sinks. Only one source chooses ends. Work retains
 breaks on operations. Rendering retains [fixed cuts](scheduling-state.md#order-and-cut-traces)
-in interval scratch even if the marked packet moves. [Packet classes](../../vendor/vrx/src/compiler/class.h)
+in interval scratch even if the marked packet moves. [Packet classes](../../vendor/vrx/src/rendering/compiler/class.h)
 distinguish resident identity, mesh and logical ID mode. Equal bindings
 cannot establish movement permission or eliminate a side effect.
-The [packet sink](../../vendor/vrx/src/compiler/batch.h) maps ranges to
-packet offsets. [Emission](../../vendor/vrx/src/compiler/batch.c) owns phase storage. Only host tables consume bytes. The cap
+The [packet sink](../../vendor/vrx/src/rendering/compiler/batch.h) maps ranges to
+packet offsets. [Emission](../../vendor/vrx/src/rendering/compiler/batch.c) owns phase storage. Only host tables consume bytes. The cap
 on total bytes can reject a sequence of individually legal batches.
 Copy adjacency is directional. Stable grouping and renderer exchange
 remain private. The independent enumeration and decoders retain their

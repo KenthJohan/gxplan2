@@ -1,9 +1,9 @@
 #include "passes.h"
 #include "submission.h"
 #include "lifetimes.h"
-#include "../src/recording/graph.h"
-#include "../src/compiler/plan.h"
-#include "../src/backend/internal.h"
+#include "../src/rendering/recording/declarations.h"
+#include "../src/rendering/compiler/plan.h"
+#include "../src/rendering/backend/internal.h"
 #include <pthread.h>
 #include <string.h>
 

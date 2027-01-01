@@ -1,5 +1,5 @@
 #include "test_gpu.h"
-#include "../src/vrx_t2.h"
+#include "../src/rendering/vrx_t2.h"
 #include <SDL3/SDL.h>
 #include <assert.h>
 #include <string.h>

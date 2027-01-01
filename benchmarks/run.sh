@@ -16,14 +16,14 @@ if [[ ${1:-} == --execution ]]; then
 fi
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
-sources=(vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c
-         vendor/vrx/src/graph/*.c vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/*.c vendor/vrx/src/backend/sdlgpu/*.c)
+sources=(vendor/vrx/src/rendering/*.c
+         vendor/vrx/src/rendering/{recording,resources,constraints,compiler,backend,backend/sdlgpu}/*.c)
 compile_workload() {
     cc "${flags[@]}" -pthread -Ivendor/vrx/include -Ivendor/vrx/tests/support "$@" "${sources[@]}" "${sdl[@]}"
 }
 
 if [[ ${1:-} == --upload-workers ]]; then
-    compile_workload -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS \
+    compile_workload -Ivendor/vrx/src/rendering -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS \
         benchmarks/vrx/cpu/vrx_upload_workers.c vendor/vrx/tests/support/test_gpu.c -o "$build/workers"
     "$build/workers"
     exit 0
@@ -69,7 +69,7 @@ if [[ $1 == --gpu-scaling || $1 == --gpu-staging ]]; then
     cp -R vendor/vrx/include "$target"
     suite=vrx_${1#--}
     suite=${suite//-/_}
-    cp --parents "${sources[@]}" vendor/vrx/src/{,*/,backend/sdlgpu/}*.h \
+    cp --parents "${sources[@]}" vendor/vrx/src/{core/,work/graph/,work/scheduling/,rendering/,rendering/*/,rendering/backend/sdlgpu/}*.h \
         "benchmarks/vrx/gpu/$suite.c" benchmarks/vrx/gpu/*.h \
         benchmarks/vrx/gpu/vrx_upload_times.c benchmarks/support/gpu/*.h support/rendering/*.h "$target/src"
     glslc -mfmt=c benchmarks/support/shaders/vrx_gpu_scaling.frag -o "$target/include/scaling_spv.h"

@@ -546,13 +546,13 @@ even when every packet uses the shortest format.
 ### Correcting traversal
 
 A direct indexed packet is the **unique minimum** in the [arena
-contract](../../vendor/vrx/src/recording/packet.h). Headers and
+contract](../../vendor/vrx/src/rendering/recording/packet.h). Headers and
 payloads are tightly concatenated. Any inline array or indirect
 argument extension makes total bytes strictly greater than 80 times
 count on this build. Prove a fixed stride for that worker at gather
 time. This eliminates the cursor dependency on the optional extension
 in a direct arena. Variable arenas still decode both fields. The
-[compiler](../../vendor/vrx/src/compiler/schedule.c) performs the same
+[compiler](../../vendor/vrx/src/rendering/compiler/schedule.c) performs the same
 state, flag and ownership work, without new metadata, worker branches
 or allocation. [Mixed-worker regression tests](../../vendor/vrx/tests/arrays.c)
 reverse the direct and variable arenas and reuse the schedule.

@@ -11,8 +11,8 @@ Keep `ea437e334429be8ad7091dcfe276a11300f74ffb` as the original Milestone
 
 ## Ownership and caller audit
 
-All three calls enter [vrx_graph_project](../../vendor/vrx/src/graph/graph.c).
-It instantiates [work_graph_compile](../../vendor/vrx/src/work/graph_compile.h)
+All three calls enter [vrx_graph_project](../../vendor/vrx/src/rendering/constraints/projection.c).
+It instantiates [work_graph_compile](../../vendor/vrx/src/work/graph/compile.h)
 with 32-bit declaration indices and a constant rule table. Work validates
 the whole structure once. For each choice it restores the structure as
 needed, requests roots, closes over producers, bridges explicit paths,
@@ -23,25 +23,25 @@ index and Work scratch on both exits.
 | Entry | Input and ownership |
 |---|---|
 | Inspection | `vrx_graph_build` passes the logical roots through `fresh`. It returns an owned schedule, sorted ID pairs and source lifetimes. The logical groups stay borrowed. |
-| Frame | [Lowering](../../vendor/vrx/src/compiler/graph.c) calls `vrx_execution_build` after the [recording join](../../vendor/vrx/src/recording/graph.c). The same `fresh` call asks only for group indices and outgoing copy cuts. Lowering frees them. |
-| Plan | [Setup](../../vendor/vrx/src/compiler/execution.c) passes every captured choice in one call. Each accepted order yields both views before the next projection. The plan takes the complete array, then derives physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
+| Frame | [Lowering](../../vendor/vrx/src/rendering/compiler/lower.c) calls `vrx_execution_build` after the [recording join](../../vendor/vrx/src/rendering/recording/declarations.c). The same `fresh` call asks only for group indices and outgoing copy cuts. Lowering frees them. |
+| Plan | [Setup](../../vendor/vrx/src/rendering/compiler/execution.c) passes every captured choice in one call. Each accepted order yields both views before the next projection. The plan takes the complete array, then derives physical passes, transient bounds and synchronization. Reuse borrows the selected steps directly. |
 
 Removed the renderer's `order`, `vrx_graph_cull`, `vrx_graph_select`,
 local adjacency walks for copy cuts and pair publication, explicit
 checkpoint, choice and rollback loops, two parallel result arrays and
 their publication counter. [Step 1](graph-state.md) already removed the
-renderer reachability algorithm. [Work](../../vendor/vrx/src/work/graph.h)
+renderer reachability algorithm. [Work](../../vendor/vrx/src/work/graph/traversal.h)
 now also supplies active pairs, the outgoing reason query and the
 inverse order in the idle queue.
 
-[Renderer rules](../../vendor/vrx/src/graph/dependencies.c) insert explicit
+[Renderer rules](../../vendor/vrx/src/rendering/constraints/dependencies.c) insert explicit
 and phase edges before producer arcs. Parallel arcs keep their original
 predecessor order until inspection reduces a copy. Range inheritance,
 prefix guarantees, effects and terminal writers determine the facts.
 Only ancestry, terminal ownership and proven paths establish a storage
 direction. The pending conflict scan propagates new reader protections.
 A pass with no progress rejects ambiguity. No sort or retry occurs in
-that scan. [Region lifetimes](../../vendor/vrx/src/graph/lifetimes.c)
+that scan. [Region lifetimes](../../vendor/vrx/src/rendering/constraints/lifetimes.c)
 still depend on bytes, mip bands, layers and aspects.
 
 | Check | Result |

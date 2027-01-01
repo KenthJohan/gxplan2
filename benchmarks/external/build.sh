@@ -40,12 +40,12 @@ if [[ ${2:-} == --vulkan ]]; then
 fi
 cc -std=gnu11 -O3 -pthread -DFLECS_NDEBUG -c "$flecs/flecs.c" -o "$out/flecs.o"
 build_renderer() {
-    local lib=$1 name=$2
+    local lib=$1/rendering name=$2
     local native=()
     if [[ $vulkan == --vulkan ]]; then native=("$lib"/backend/vulkan/*.c); fi
     cc "${flags[@]}" -DNDEBUG -DFLECS_NDEBUG -pthread -Ivendor/vrx/include -I"$flecs" -I"$out" \
         -I"$bgfx/include" -I"$bgfx/../bx/include" "${paths[@]}" benchmarks/flecs/src/{Vrx,pool}.c \
-        "$lib"/*.c "$lib"/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c "${native[@]}" \
+        "$lib"/*.c "$lib"/{recording,resources,constraints,compiler,backend,backend/sdlgpu}/*.c "${native[@]}" \
         "$out/flecs.o" "$bgfx"/.build/linux64_gcc/bin/lib{bgfx,bimg,bx}Release.a \
         -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so "${sdl[@]}" -lstdc++ -lX11 -ldl -lm -o "$out/$name"
 }
@@ -62,7 +62,7 @@ if [[ $vulkan == --vulkan ]]; then
         tree="$out/src-$variant"
         mkdir "$tree"
         cp -R vendor/vrx/src/. "$tree/"
-        patch -s --fuzz=0 -d "$tree" -p1 < "$src/$variant.patch"
+        patch -s --fuzz=0 -d "$tree/rendering" -p1 < "$src/$variant.patch"
         build_renderer "$tree" "$variant"
     done
 fi

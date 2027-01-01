@@ -119,7 +119,7 @@ sizes.
 
 ## Controls for isolating state changes
 
-The [native pipeline](../../vendor/vrx/src/backend/vulkan/renderer.c)
+The [native pipeline](../../vendor/vrx/src/rendering/backend/vulkan/renderer.c)
 uses a dynamic uniform for the record base and makes only viewport
 and scissor dynamic. The [direct control](../../benchmarks/vrx/gpu/driven/direct_runs.h)
 shares that graphics layout. An execution set

@@ -1,5 +1,5 @@
 #include "churn.h"
-#include "../src/vrx_t2.h"
+#include "../src/rendering/vrx_t2.h"
 
 static void setup(void)
 {

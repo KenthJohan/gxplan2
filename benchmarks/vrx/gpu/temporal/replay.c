@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-#include "graph/internal.h"
+#include "constraints/internal.h"
 
 enum { SIDE      = 64,
 	BYTES        = 4 * SIDE * SIDE,

@@ -35,7 +35,7 @@ static test_images_t images;
 #include "readback.h"
 #include "visibility.h"
 #include "measure.h"
-#include "../../src/backend/sdlgpu/internal.h"
+#include "../../src/rendering/backend/sdlgpu/internal.h"
 #include <sys/resource.h>
 
 static SDL_GPUDevice         *device;
@@ -53,7 +53,7 @@ static bool                   raw, occlusion;
 static unsigned               count = 10000, view_count = 2, population, per_batch, state_change;
 static vrx_render_draw_t      second_draw;
 static uint64_t               instantiate;
-#include "../../src/compiler/execution.h"
+#include "../../src/rendering/compiler/execution.h"
 extern __typeof__(vrx_instantiate) __real_vrx_instantiate;
 bool                               __wrap_vrx_instantiate(const vrx_recording_t *recording, const vrx_snapshot_t *snapshot)
 {

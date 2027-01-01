@@ -1,5 +1,5 @@
---- src/compiler/instances.c
-+++ new/compiler/instances.c
+--- src/rendering/compiler/instances.c
++++ new/rendering/compiler/instances.c
 @@ -0,0 +1 @@
 +#include "../early.h"
 @@ -12,0 +14,9 @@
@@ -22,8 +22,8 @@
 +				out += count;
 +				continue;
 +			}
---- src/compiler/instantiate.c
-+++ new/compiler/instantiate.c
+--- src/rendering/compiler/instantiate.c
++++ new/rendering/compiler/instantiate.c
 @@ -0,0 +1 @@
 +#include "../early.h"
 @@ -163,2 +164,7 @@
@@ -36,8 +36,8 @@
 +					if (!permitted(index, declared, w, in->instances, VRX_ACCESS_STORAGE, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = early_read(in, i)}))
 +						return false;
 +			} else if (!permitted(index, declared, w, in->instances, VRX_ACCESS_STORAGE, (vrx_region_t){.kind = VRX_BUFFER_RANGE, .buffer = records}))
---- src/compiler/schedule.c
-+++ new/compiler/schedule.c
+--- src/rendering/compiler/schedule.c
++++ new/rendering/compiler/schedule.c
 @@ -0,0 +1 @@
 +#include "../early.h"
 @@ -73,0 +75 @@
@@ -49,20 +49,20 @@
 +					cursor += early_bytes(list->length);
 +					instance_counts = UINT32_MAX;
 +				}
---- src/compiler/schedule.h
-+++ new/compiler/schedule.h
+--- src/rendering/compiler/schedule.h
++++ new/rendering/compiler/schedule.h
 @@ -34,0 +35 @@
 +	size_t additional_members;
---- src/compiler/validate.c
-+++ new/compiler/validate.c
+--- src/rendering/compiler/validate.c
++++ new/rendering/compiler/validate.c
 @@ -0,0 +1 @@
 +#include "../early.h"
 @@ -49 +50,2 @@
 -			    bytes > owner.end - offset || bytes % inputs.instances.stride || draw->instance_count > bytes / inputs.instances.stride)
 +			    bytes > owner.end - offset || bytes % inputs.instances.stride ||
 +			    ((packet->flags & EARLY_LIST) ? !early_ranges(packet, inputs.instances.stride) : draw->instance_count > bytes / inputs.instances.stride))
---- src/recording/graph.c
-+++ new/recording/graph.c
+--- src/rendering/recording/declarations.c
++++ new/rendering/recording/declarations.c
 @@ -0,0 +1 @@
 +#include "../early.h"
 @@ -644,0 +646,4 @@
@@ -70,8 +70,8 @@
 +			draw->instance_count = early_list(p)->instances;
 +			render->reads += early_list(p)->length - 1;
 +		}
---- src/recording/logical.c
-+++ new/recording/logical.c
+--- src/rendering/recording/logical.c
++++ new/rendering/recording/logical.c
 @@ -0,0 +1 @@
 +#include "../early.h"
 @@ -425 +426,5 @@

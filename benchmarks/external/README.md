@@ -126,7 +126,7 @@ and a display where SDL chooses BGRA8 UNORM.
 ```sh
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
 out=$(mktemp -d)
-bash benchmarks/external/build.sh "$out/build" --vulkan
+bash benchmarks/external/build.sh "$out/build" --vulkan --controls
 python3 -B benchmarks/external/native.py "$out/results" "$out/build"
 python3 -B benchmarks/external/native.py "$out/placement" "$out/build" --placement
 python3 -B benchmarks/external/native.py "$out/results" | cmp - "$out/results/summary.csv"
@@ -569,6 +569,8 @@ The [7H.3 controls](../../docs/benchmarks/instance-addressing.md#reproduction)
 keep 10k inputs, matrix bytes and mesh bindings fixed. The [builder](validation.sh)
 uses disposable trees for the historical index and byte encodings, a next-owner
 probe and checked owner IDs with and without independent selection checks.
+Both owner variants use the [7H.3 layout](../../docs/benchmarks/instance-addressing.md#reproduction)
+at `79c87b0` so the patches apply to the headers they were written for.
 The [runner](instances.py) audits both modes before timing optimized frames.
 The [report](instances/report.py) pairs by validator position, counter and run.
 

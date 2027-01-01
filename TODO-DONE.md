@@ -4,6 +4,26 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 24.1 Organize sources by responsibility
+
+Verified 2027-01-01 on `work-model` against `7d3d8c255c6072f8ac1ff3dba352bd5cc7c5e308`.
+[Parent](TODO.md#vrx-source-layout-and-apis) · [Package layout](docs/architecture.md#package-layout) ·
+[Work](vendor/vrx/WORK.md#build-and-test) · [Rendering](vendor/vrx/README.md) ·
+[Checks and controls](docs/data/vrx-24/layout/checks.txt)
+
+Moved 78 files, including all four former `graph.c` units and their private
+contracts. Rendering uses only Work's graph and scheduling headers. The
+portable compiler has no rendering or core dependency. Migrated test
+variants, build inputs, benchmark runners, source links and diagrams.
+No forwarding headers, function renames or public API changes.
+
+Clean GCC and Clang C11 builds, the single Bake archive and Work-only link,
+the non-device renderer suite, models and both headless targets passed.
+Matched the [Milestone 23 controls](docs/benchmarks/graph-closure.md#caller-verification)
+for 19,441 calls, 994 projections and six command reports. No device or timing
+study. [Private renaming](TODO.md#242-name-functions-for-the-work-they-perform)
+and the public API remain open.
+
 ## 23 Work graph compilation consolidation
 
 Verified 2027-01-01 on `work-model`. Original control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
@@ -30,7 +50,7 @@ Verified 2027-01-01 above `fb37504`. Documentation and evidence only.
 [Checks](docs/data/vrx-23/closure/checks.txt)
 
 Traced portable compilation, inspection, frame compilation and every
-plan choice to one [typed driver](vendor/vrx/src/work/graph_compile.h).
+plan choice to one [typed driver](vendor/vrx/src/work/graph/compile.h).
 Checked deleted owners, specialized rules, tests, timers and build inputs.
 Only historical controls retain old layouts and hook names. Preserved
 the independent oracles, original cases and late-failure coverage.
@@ -192,8 +212,8 @@ for trial and emission without runtime dispatch. Require independent
 field controls and matching orders, cuts, bindings, draws, faults and
 retries per build on both headless targets.
 
-The [comparison](vendor/vrx/src/compiler/class.h) reads packet fields.
-Only proven units can substitute cached state. The [walk](vendor/vrx/src/compiler/batch.h)
+The [comparison](vendor/vrx/src/rendering/compiler/class.h) reads packet fields.
+Only proven units can substitute cached state. The [walk](vendor/vrx/src/rendering/compiler/batch.h)
 uses local trial counts or cumulative phase output. Removed the exchange
 patch and private emission pass. Fixed VRX cuts and movable Work break
 owners remain distinct. All six reports matched, including 384 streams
@@ -214,7 +234,7 @@ against `a862ca2`.
 [Decisions, traces and costs](docs/benchmarks/work-batches.md) ·
 [Checks and matched reports](docs/data/vrx-22/batching/checks.txt)
 
-Required one [Work algorithm](vendor/vrx/src/work/prefix.h) to decide
+Required one [Work algorithm](vendor/vrx/src/work/scheduling/prefix.h) to decide
 fixed-order joins, capacity, internal splits and mandatory cuts for
 portable operations, state-only and general production draws and private
 trials. Removed both native loops and the prefix patch. Rendering supplies
@@ -415,7 +435,7 @@ including read, lifetime, effect, export, selection and ID checks.
 Separate command checks found one fewer draw, vertex bind and Vulkan
 descriptor bind in each of the nine cases. The other 303 reports matched.
 
-Share the [search](vendor/vrx/src/work/exchange.h). VRX supplies legal
+Share the [search](vendor/vrx/src/work/scheduling/exchange.h). VRX supplies legal
 intervals and native costs. Constant scratch and zero trial allocations
 still leave quadratic scans for single-instance packets. Further study
 would need a bounded scoring cost. Production rendering is unchanged.
@@ -520,7 +540,7 @@ Account for setup, visits, scratch and allocations. Check contiguity
 and prototype compiler-owned links only if relinking saves an order
 copy or rebuild.
 
-Retained a [C11 function on counts](vendor/vrx/src/work/prefix.h).
+Retained a [C11 function on counts](vendor/vrx/src/work/scheduling/prefix.h).
 All four traversals agreed on 5,720 feasible and 3,496 unsupported
 profiles across classes, breaks, gaps, snapshot support and capacity.
 Three records suffice to require unequal widths. The A steps in a
@@ -1210,7 +1230,7 @@ Verified 2026-12-26 in the working tree following `b99f946`. [8C inventory](docs
 
 Verified 2026-12-26 in the working tree following `b99f946`. [Contract](vendor/vrx/README.md#cpu-revision-ownership) · [Lifetime checks](docs/benchmarks/refcount.md#lifetime-checks) · [Allocation and retention](docs/benchmarks/refcount.md#allocation-and-retention) · [Decision](docs/benchmarks/refcount.md#decision) · [Raw evidence](docs/data/vrx-8d/refcount/)
 
-[Element revisions, pages](vendor/vrx/src/recording/elements.c) and [plans](vendor/vrx/src/compiler/execution.c) now share [relaxed checked retain and acquire-release final decrement](vendor/vrx/src/core/refcount.h) under a live owner. Publication, page uniqueness and destruction stay local. Saturation preserved the count. Partial construction, cancellation, replacement with two earlier readers and concurrent release passed with one destruction per object. Two readers allocated nothing and held 28,104 extra bytes across a one-page replacement at 100k slots. The shared checks passed on both backends. Across 204 RTX pairs FPS rose 0.09% and process CPU fell 0.17%, within unchanged variation. The short windows measure overall frame costs.
+[Element revisions, pages](vendor/vrx/src/rendering/recording/elements.c) and [plans](vendor/vrx/src/rendering/compiler/execution.c) now share [relaxed checked retain and acquire-release final decrement](vendor/vrx/src/core/refcount.h) under a live owner. Publication, page uniqueness and destruction stay local. Saturation preserved the count. Partial construction, cancellation, replacement with two earlier readers and concurrent release passed with one destruction per object. Two readers allocated nothing and held 28,104 extra bytes across a one-page replacement at 100k slots. The shared checks passed on both backends. Across 204 RTX pairs FPS rose 0.09% and process CPU fell 0.17%, within unchanged variation. The short windows measure overall frame costs.
 
 ## 8D.3 Evaluate one payload per joined operation
 

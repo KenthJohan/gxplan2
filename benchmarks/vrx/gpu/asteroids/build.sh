@@ -8,25 +8,29 @@ app=examples/flecs_render_graph/src
 base=79c87b000f93197a2efb7c2c790239ac25ea7458
 git archive "$base" "$app" support/rendering | tar -xf - -C "$out"
 git archive 92c15e2 vendor/vrx benchmarks/vrx/gpu/asteroids benchmarks/support/gpu | tar -xf - -C "$out"
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/vrx/src -I"$HOME/bake3/include/flecs")
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -I"$HOME/bake3/include/flecs")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
-lib=vendor/vrx/src
 cc "${flags[@]}" -fPIC -shared benchmarks/support/gpu/vrx_gpu_time.c -o "$out/timing.so"
 cp benchmarks/support/gpu/vrx_timing.json "$out"
 for layout in matrix compact; do
     (
+    lib=vendor/vrx/src/rendering
+    constraints=constraints
     stride=16
     schedule=vrx_execution_build
     end=vrx_renderer_end
     if [[ $layout == matrix ]]; then
         cd "$out"
+        lib=vendor/vrx/src
+        constraints=graph
         stride=64
         schedule=vrx_renderer_end
         end=vrx_graph_build
     fi
+    flags+=(-I"$lib")
     cc "${flags[@]}" -r "$lib"/{*.c,recording/*.c,resources/*.c,compiler/*.c,backend/compute.c,backend/sdlgpu/*.c,backend/vulkan/*.c} -o "$out/$layout-library.o"
     # Separate objects keep graph publication visible to the linker probe.
-    cc "${flags[@]}" -r "$lib"/graph/*.c -o "$out/$layout-graph.o"
+    cc "${flags[@]}" -r "$lib/$constraints"/*.c -o "$out/$layout-graph.o"
     # Keep the validator separate so only the timed executable wraps its call.
     cc "${flags[@]}" -c "$lib/backend/validate.c" -o "$out/$layout-validate.o"
     common=("${flags[@]}" "$lib/backend/submit.c" -DSTRIDE="$stride" -I"$app" "$app"/*.c "$out/$layout-library.o" "$out/$layout-graph.o" "$out/$layout-validate.o" -L"$HOME/bake3/x64-Linux/debug/lib" -lflecs "${libs[@]}" -lm

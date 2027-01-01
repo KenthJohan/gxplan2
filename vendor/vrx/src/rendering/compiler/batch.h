@@ -1,6 +1,6 @@
 #pragma once
 #include "plan.h"
-#include "../work/runs.h"
+#include "../../work/scheduling/runs.h"
 
 /* Production and trial builds supply batch_entry and take_batch.
  * A key borrows an immutable entry in the supplied order. */
@@ -60,7 +60,7 @@ WORK_SCAN_INLINE bool work_accept(work_sink *sink, work_key head, work_range ran
 	return take_batch(sink->out, p, batch);
 }
 
-#include "../work/prefix.h"
+#include "../../work/scheduling/prefix.h"
 
 static inline bool vrx_batch_interval(vrx_batch_limits_t limits, const batch_order *order,
 uint32_t first, vrx_interval_t interval, batch_output *out)

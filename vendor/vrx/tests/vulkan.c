@@ -1,6 +1,6 @@
 /* Exercise real Vulkan objects, replacing only individual driver outcomes. */
-#include "../src/backend/vulkan/internal.h"
-#include "../src/resources/transient.h"
+#include "../src/rendering/backend/vulkan/internal.h"
+#include "../src/rendering/resources/transient.h"
 #include "plan_inputs.h"
 #include <SDL3/SDL.h>
 #include <assert.h>

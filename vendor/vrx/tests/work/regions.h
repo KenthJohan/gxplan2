@@ -1,7 +1,7 @@
 #ifndef WORK_TEST_REGIONS_H
 #define WORK_TEST_REGIONS_H
 
-#include "../../src/work/internal.h"
+#include "../../src/work/compiler/internal.h"
 
 typedef size_t work_class_item;
 typedef size_t work_class_table;

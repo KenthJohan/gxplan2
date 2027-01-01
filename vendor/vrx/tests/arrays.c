@@ -1,11 +1,11 @@
 #include "../src/core/array.h"
 #include "../src/core/layout.h"
-#include "../src/recording/graph.h"
+#include "../src/rendering/recording/declarations.h"
 #include "plan_inputs.h"
-#include "../src/backend/internal.h"
-#include "../src/compiler/plan.h"
-#include "../src/graph/internal.h"
-#include "../src/resources/transient.h"
+#include "../src/rendering/backend/internal.h"
+#include "../src/rendering/compiler/plan.h"
+#include "../src/rendering/constraints/internal.h"
+#include "../src/rendering/resources/transient.h"
 #include <assert.h>
 #include <string.h>
 

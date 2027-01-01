@@ -1,6 +1,6 @@
 #include "internal.h"
 #include "../resources/versions.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 #include <stdlib.h>
 
 /* A writer owns a disjoint region. Coverage has already forwarded exactly

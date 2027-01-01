@@ -46,11 +46,11 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 same private C11 driver. [One graph compiler in Work](work-graph-compilation.md)
 defines its ownership and invariants for [Milestone 23](../TODO-DONE.md#23-work-graph-compilation-consolidation).
 
-**Work module.** The [portable compiler](../vendor/vrx/src/work/graph.c)
-submits one root set to the [Work graph driver](../vendor/vrx/src/work/graph_compile.h).
+**Work module.** The [portable compiler](../vendor/vrx/src/work/compiler/prepare.c)
+submits one root set to the [Work graph driver](../vendor/vrx/src/work/graph/compile.h).
 The driver builds and validates the full graph before seeding outputs and
 effects. Only data retains producers. Only explicit order crosses omitted
-steps. [Cell storage](../vendor/vrx/src/work/storage.c) binds the survivors
+steps. [Cell storage](../vendor/vrx/src/work/compiler/storage.c) binds the survivors
 and identifies the permitted directions for each overlap. The driver
 keeps untried directions and restores their edge prefixes on cycles.
 It stages the semantic pairs only after accepting an order.
@@ -59,8 +59,8 @@ the chosen order, sources, observations and cuts against the independent
 reference.
 
 **Shared graph state.** Both callers instantiate the same private
-[C11 state](../vendor/vrx/src/work/graph_state.h) and
-[traversal](../vendor/vrx/src/work/graph.h). Work stores topology
+[C11 state](../vendor/vrx/src/work/graph/state.h) and
+[traversal](../vendor/vrx/src/work/graph/traversal.h). Work stores topology
 separately from portable steps and renderer groups. Nodes, order and
 queue use `size_t` ranks or 32-bit declaration indices. One-based links
 and pending counts always use `size_t`. Appending a constraint preserves
@@ -73,7 +73,7 @@ new root set restores the structural order, removes the entire suffix
 and starts with fresh live flags. Only a single choice can compact
 the structural arcs in place. The [driver checks](benchmarks/graph-driver.md)
 exercise both modes, including cleanup after a later choice fails.
-[Rendering](../vendor/vrx/src/graph/graph.c) supplies declaration, root,
+[Rendering](../vendor/vrx/src/rendering/constraints/projection.c) supplies declaration, root,
 hazard and publication rules. Inspection and fresh frame compilation
 each submit one choice. Plan setup submits all choices in one call.
 Work stages each accepted order before restoring scratch. The plan takes
@@ -159,17 +159,17 @@ It shares preparation, scoring, exchange and publication with the library.
 The [Work region proof](../vendor/vrx/tests/work/regions.h) marks membership
 after the final graph sort. The [private merge](../vendor/vrx/tests/work/classes.h)
 borrows typed entries and returns an improvement in scratch. The
-[exchange search](../vendor/vrx/src/work/exchange.h) sees positions and
+[exchange search](../vendor/vrx/src/work/scheduling/exchange.h) sees positions and
 scores. Both candidates read the original order. Work installs the
 winner and restores source lifetimes before emitting batch slices.
 
 The renderer supplies group IDs, [storage admission](../vendor/vrx/README.md#dependencies-and-liveness)
 and command formats. Lifetime analysis borrows the queue for inverse
 positions after the live sort and before the next projection.
-Both compilers instantiate [one fixed-order scheduler](../vendor/vrx/src/work/prefix.h).
+Both compilers instantiate [one fixed-order scheduler](../vendor/vrx/src/work/scheduling/prefix.h).
 Work owns the cursor, joins, partial runs, capacity and batch ends.
-The [portable reader](../vendor/vrx/src/work/batch.c) translates snapshot
-support and legal gaps into widths. The [packet reader](../vendor/vrx/src/compiler/batch.h)
+The [portable reader](../vendor/vrx/src/work/compiler/batch.c) translates snapshot
+support and legal gaps into widths. The [packet reader](../vendor/vrx/src/rendering/compiler/batch.h)
 supplies class equality, isolation and splitting permission. Work never
 imports rendering contracts. See the [production traces](benchmarks/work-batches.md#decision-traces).
 
@@ -177,7 +177,7 @@ In [private command tests](work-equivalence.md#selection-on-native-packets),
 VRX supplies closed unordered intervals, a native class comparison and
 device capacity. Both tests share the choice for a certified interval,
 the stable merge and the adjacent exchange search.
-[Trial scoring](../vendor/vrx/tests/exchange/score.c) and [production emission](../vendor/vrx/src/compiler/batch.c)
+[Trial scoring](../vendor/vrx/tests/exchange/score.c) and [production emission](../vendor/vrx/src/rendering/compiler/batch.c)
 use the same packet facts and Work scan.
 Only the latter can grow output or accumulate bytes across intervals.
 Work breaks follow their owners. VRX cuts stay fixed even when the marked
@@ -209,20 +209,20 @@ flowchart TD
     Comparison --> Private
     subgraph Library[VRX archive]
         Private -->|Renderer graph rules| Driver
-        Private -->|Edge and storage facts| Walk[src/work/graph.h]
-        Private --> State[src/work/graph_state.h]
+        Private -->|Edge and storage facts| Walk[src/work/graph/traversal.h]
+        Private --> State[src/work/graph/state.h]
         Work --> State
-        Private -->|Order intervals| Binding[src/compiler/class.h]
-        Private -->|Emit batches| Batcher[src/compiler/batch.c]
-        Batcher --> Native[src/compiler/batch.h]
+        Private -->|Order intervals| Binding[src/rendering/compiler/class.h]
+        Private -->|Emit batches| Batcher[src/rendering/compiler/batch.c]
+        Batcher --> Native[src/rendering/compiler/batch.h]
         Native --> Binding
-        Work[Work compiler] --> Driver[src/work/graph_compile.h]
+        Work[src/work/compiler] --> Driver[src/work/graph/compile.h]
         Driver --> Walk
-        Work --> Exchange[src/work/exchange.h]
-        Exchange --> Position[src/work/order.h]
-        Work --> Prefix[src/work/prefix.h]
+        Work --> Exchange[src/work/scheduling/exchange.h]
+        Exchange --> Position[src/work/scheduling/order.h]
+        Work --> Prefix[src/work/scheduling/prefix.h]
         Native --> Prefix
-        Prefix --> Runs[src/work/runs.h]
+        Prefix --> Runs[src/work/scheduling/runs.h]
         Work --> Header[vrx/vrx_work.h]
     end
     Comparison -->|Private unordered builds| Trials[tests/exchange/trials.c]
@@ -270,17 +270,23 @@ include/vrx/            public contracts and backend-specific headers
 tests/                  rendering fixtures and integration checks
   work/                 C11 reference, policy comparisons, replay and contiguity tests
 src/
-  work/                 portable compiler, graph driver, state and traversal, exchange and prefix rules
+  work/
+    graph/              shared graph state, traversal and compilation driver
+    scheduling/         order, exchange, runs and fixed-order grouping
+    compiler/           portable program preparation, cell storage, batching and plan emission
   core/                 private, header-only storage and reference count utilities
-  recording/            named graph inputs, logical descriptions and typed worker packets
-  graph/                dependency and hazard rules, execution views and single-queue lifetimes
-  compiler/             ordering, packet facts, physical planning and T2 emission
-  resources/            identity, allocation, uploads and transient pools
-  backend/              common validation, submission and retirement
-    sdlgpu/             SDL GPU execution
-    vulkan/             Vulkan execution
-  renderer.c            managed frame and registration ownership
-  vrx_t2.h, t2.c        private command definitions
+  rendering/
+    recording/          declarations, typed worker packets and join
+    constraints/        dependencies, hazards, lifetimes and projection results
+    compiler/           schedule lowering, packet facts, physical planning and T2 emission
+    resources/          handles, allocation, uploads, transient pools and retirement
+    backend/            common validation and submission
+      sdlgpu/           SDL GPU execution
+      vulkan/           Vulkan execution
+    renderer.c          managed frame and registration ownership
+    logical.h           shared declaration and access contracts
+    attachment.h        attachment rules for recording and validation
+    vrx_t2.h, t2.c      private command definitions
 ```
 
 ## Target system architecture
@@ -366,19 +372,21 @@ flowchart LR
     Execution --> Resources
     Execution --> T2
     Execution --> Ops[Native operations and submission outcomes]
-    Recording[recording] --> Packets[T1 packet definitions]
-    Recording --> Resources[resources]
-    Compiler[compiler] --> Packets
+    Recording[rendering/recording] --> Packets[T1 packet definitions]
+    Recording --> Resources[rendering/resources]
+    Compiler[rendering/compiler] --> Packets
     Compiler --> Resources
-    Compiler --> Graph[graph analysis API]
+    Compiler --> Graph[rendering/constraints]
     Compiler --> T2[Private T2 definitions]
     Compiler --> Device[Device limits, material views, clock and allocation API]
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
     Graph --> Driver
-    Work[Work compiler] --> Driver[Graph compilation driver in src/work]
-    Driver --> Walk[Graph state, traversal and pair reduction in src/work]
+    Work[work/compiler] --> Driver[work/graph/compile.h]
+    Driver --> Walk[State and traversal in work/graph]
+    Work --> Scheduling[work/scheduling]
+    Compiler -->|Fixed-order grouping| Scheduling
     Work --> WorkAPI[vrx/vrx_work.h]
     Graph --> Resources
     Graph --> Arrays[core/array.h]
@@ -388,11 +396,11 @@ flowchart LR
     Recording --> References[core/refcount.h]
     Compiler --> References
     Resources --> Arrays
-    SDL[backend/sdlgpu] --> T2
+    SDL[rendering/backend/sdlgpu] --> T2
     SDL -->|Setup| Renderer
     SDL -->|implements| Ops
     SDL -->|implements| Device
-    Vulkan[backend/vulkan] -->|Setup| Renderer
+    Vulkan[rendering/backend/vulkan] -->|Setup| Renderer
     Vulkan -->|implements| Ops
     Vulkan -->|implements| Device
     Vulkan --> T2
@@ -400,9 +408,9 @@ flowchart LR
 
 ## Target compilation pipeline
 
-**Implemented.** [Frame-local compilation](../vendor/vrx/src/compiler/graph.c)
+**Implemented.** [Frame-local compilation](../vendor/vrx/src/rendering/compiler/lower.c)
 builds and frees a schedule for one joined recording. At setup a separate
-[plan compiler](../vendor/vrx/src/compiler/execution.c) owns declarations
+[plan compiler](../vendor/vrx/src/rendering/compiler/execution.c) owns declarations
 and shares the same [graph analysis](#current-logical-declarations). It
 builds the producer edges once and projects each root set independently.
 A frame selection holds one reference to its immutable revision through
@@ -412,7 +420,7 @@ defines range parameters, empty lists and ownership.
 
 **Implemented frame execution.** Begin retains a revision and a root choice
 for the current mapping. After all workers join, the compiler resolves
-names with setup indices and [checks the frame](../vendor/vrx/src/compiler/instantiate.c).
+names with setup indices and [checks the frame](../vendor/vrx/src/rendering/compiler/instantiate.c).
 It translates each slot as a unit and restricts whole operands to active
 prefixes. Fixed operands must still fit. Matching lengths across replacements
 preserve the coverage proved at setup. Each draw must stay within its
@@ -485,20 +493,20 @@ flowchart TD
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
-| [recording/elements.c](../vendor/vrx/src/recording/elements.c) | Publish immutable descriptions, generation-checked occupants and changed destination runs |
-| [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
-| [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Supply phase and explicit order, trace inherited byte ranges, prove coverage per version, seed roots and constrain overlapping uses of a backing allocation |
-| [work/graph_compile.h](../vendor/vrx/src/work/graph_compile.h) | Validate once, iterate root choices, project and order live work, manage storage trials and discard staged results on failure |
-| [work/graph_state.h](../vendor/vrx/src/work/graph_state.h) and [work/graph.h](../vendor/vrx/src/work/graph.h) | Maintain topology and checkpoints, count pending edges, order, diagnose cycles, project live paths and test reachability |
-| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Instantiate the Work driver, label errors and stage inspection and compact results from its accepted order |
-| [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
-| [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
-| [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Define inspection, compact and paired plan results for a root choice |
-| [compiler/execution.c](../vendor/vrx/src/compiler/execution.c) | Own plan revisions, binding indices, pass decisions, slot lifetimes and stage masks for each choice |
-| [resources/transient.c](../vendor/vrx/src/resources/transient.c) | Assign compatible whole allocations, keep frame slots independent and retire aliases |
-| [resources/versions.c](../vendor/vrx/src/resources/versions.c), [geometry.h](../vendor/vrx/src/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
-| [resources/bindings.c](../vendor/vrx/src/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
-| [resources/upload.c](../vendor/vrx/src/resources/upload.c) | Describe a joined host request or a frozen upload in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
+| [rendering/recording/elements.c](../vendor/vrx/src/rendering/recording/elements.c) | Publish immutable descriptions, generation-checked occupants and changed destination runs |
+| [rendering/recording/logical.c](../vendor/vrx/src/rendering/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
+| [rendering/constraints/dependencies.c](../vendor/vrx/src/rendering/constraints/dependencies.c) | Supply phase and explicit order, trace inherited byte ranges, prove coverage per version, seed roots and constrain overlapping uses of a backing allocation |
+| [work/graph/compile.h](../vendor/vrx/src/work/graph/compile.h) | Validate once, iterate root choices, project and order live work, manage storage trials and discard staged results on failure |
+| [work/graph/state.h](../vendor/vrx/src/work/graph/state.h) and [work/graph/traversal.h](../vendor/vrx/src/work/graph/traversal.h) | Maintain topology and checkpoints, count pending edges, order, diagnose cycles, project live paths and test reachability |
+| [rendering/constraints/projection.c](../vendor/vrx/src/rendering/constraints/projection.c) | Instantiate the Work driver, label errors and stage inspection and compact results from its accepted order |
+| [rendering/constraints/definition.c](../vendor/vrx/src/rendering/constraints/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
+| [rendering/constraints/lifetimes.c](../vendor/vrx/src/rendering/constraints/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
+| [rendering/constraints/projection.h](../vendor/vrx/src/rendering/constraints/projection.h) | Define inspection, compact and paired plan results for a root choice |
+| [rendering/compiler/execution.c](../vendor/vrx/src/rendering/compiler/execution.c) | Own plan revisions, binding indices, pass decisions, slot lifetimes and stage masks for each choice |
+| [rendering/resources/transient.c](../vendor/vrx/src/rendering/resources/transient.c) | Assign compatible whole allocations, keep frame slots independent and retire aliases |
+| [rendering/resources/versions.c](../vendor/vrx/src/rendering/resources/versions.c), [geometry.h](../vendor/vrx/src/rendering/resources/geometry.h) | Check containment, backing identity, subresource intersection and shared geometry layout |
+| [rendering/resources/bindings.c](../vendor/vrx/src/rendering/resources/bindings.c) | Keep copied portable views with each managed registration through retirement |
+| [rendering/resources/upload.c](../vendor/vrx/src/rendering/resources/upload.c) | Describe a joined host request or a frozen upload in the [original log](#current-upload-path) with its slot, generation, revision, useful bytes and initialized tail |
 
 [Version coverage](../vendor/vrx/README.md#dependencies-and-liveness) determines
 which producers survive. Only uncovered fragments of a partial update reach
@@ -617,25 +625,25 @@ flowchart TD
 |---|---|
 | [core/array.h](../vendor/vrx/src/core/array.h) | Check element counts and allocation sizes for independent arrays. Owners retain typed fields, lifetimes and rollback. |
 | [core/layout.h](../vendor/vrx/src/core/layout.h) | Calculate aligned column offsets and the active size of a [join block](../vendor/vrx/README.md#performance-boundaries). Recording owns the allocation and binds views after growth. |
-| `recording/encoder.c`, `recording/packet.h` | Own worker arenas, explicit passes and typed packets |
-| [recording/graph.c](../vendor/vrx/src/recording/graph.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references into [one payload per declared group](../vendor/vrx/README.md#performance-boundaries) after the join |
-| `compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
-| [compiler/instantiate.c](../vendor/vrx/src/compiler/instantiate.c) | Check bindings, common slot translations and lengths, physical aliases, device operands and exact per-group read permissions before lowering |
-| [compiler/graph.c](../vendor/vrx/src/compiler/graph.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |
-| `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
-| `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
-| `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
-| [compiler/class.h](../vendor/vrx/src/compiler/class.h) | Compare state, flags, payload binding and geometry on immutable packets. Interval analysis proves the part independent of state. |
-| [work/prefix.h](../vendor/vrx/src/work/prefix.h) | Schedule the longest legal batch on a fixed interval. Return the exact input range, skip and count. |
-| [compiler/batch.h](../vendor/vrx/src/compiler/batch.h), [compiler/batch.c](../vendor/vrx/src/compiler/batch.c) | Supply packet facts and instance capacity. Map ranges to draws. The phase owns cumulative table bytes, retained output and counters. |
-| `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per CPU table and fill disjoint records |
-| `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
-| `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
-| `renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
-| `backend/device.h`, `backend/internal.h` | Expose device limits, the host clock, allocation operations, opaque material equality keys and the native execution contract |
-| `backend/submit.c`, `backend/validate.c` | Validate frozen T2, manage slots and retire references for both entry points |
-| `backend/sdlgpu/` | Own or borrow the SDL device, register native resources, map transfers, replay and report completion |
-| `backend/vulkan/` | Own or borrow the Vulkan device and offscreen image, manage swapchains, allocate buffers and descriptor sets, replay and fence work on one queue |
+| `rendering/recording/encoder.c`, `rendering/recording/packet.h` | Own worker arenas, explicit passes and typed packets |
+| [rendering/recording/declarations.c](../vendor/vrx/src/rendering/recording/declarations.c) | Copy graph operations and selected names into each worker arena, pin resident inputs and resolve references into [one payload per declared group](../vendor/vrx/README.md#performance-boundaries) after the join |
+| `rendering/compiler/schedule.{c,h}` | Own compiler references, workspace and phase offsets. Partition into contiguous declaration ranges |
+| [rendering/compiler/instantiate.c](../vendor/vrx/src/rendering/compiler/instantiate.c) | Check bindings, common slot translations and lengths, physical aliases, device operands and exact per-group read permissions before lowering |
+| [rendering/compiler/lower.c](../vendor/vrx/src/rendering/compiler/lower.c) | Check group sequences and device operands. Resolve color loads, publish counts and lower live operations in dependency order |
+| `rendering/compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
+| `rendering/compiler/compile.c`, `rendering/compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
+| `rendering/compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
+| [rendering/compiler/class.h](../vendor/vrx/src/rendering/compiler/class.h) | Compare state, flags, payload binding and geometry on immutable packets. Interval analysis proves the part independent of state. |
+| [work/scheduling/prefix.h](../vendor/vrx/src/work/scheduling/prefix.h) | Schedule the longest legal batch on a fixed interval. Return the exact input range, skip and count. |
+| [rendering/compiler/batch.h](../vendor/vrx/src/rendering/compiler/batch.h), [rendering/compiler/batch.c](../vendor/vrx/src/rendering/compiler/batch.c) | Supply packet facts and instance capacity. Map ranges to draws. The phase owns cumulative table bytes, retained output and counters. |
+| `rendering/compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per CPU table and fill disjoint records |
+| `rendering/compiler/coalesce.c`, `rendering/compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
+| `rendering/vrx_t2.h`, `rendering/t2.c`, `rendering/attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |
+| `rendering/renderer.c` | Own recording, compiler settings, commands, managed registrations and setup uploads |
+| `rendering/backend/device.h`, `rendering/backend/internal.h` | Expose device limits, the host clock, allocation operations, opaque material equality keys and the native execution contract |
+| `rendering/backend/submit.c`, `rendering/backend/validate.c` | Validate frozen T2, manage slots and retire references for both entry points |
+| `rendering/backend/sdlgpu/` | Own or borrow the SDL device, register native resources, map transfers, replay and report completion |
+| `rendering/backend/vulkan/` | Own or borrow the Vulkan device and offscreen image, manage swapchains, allocate buffers and descriptor sets, replay and fence work on one queue |
 
 ```text
 Worker arena, repeated per draw
@@ -695,7 +703,7 @@ Join all started jobs before consuming results or rolling back. See
 [dispatch decisions](engineering-findings.md#which-optimizations-earned-their-place)
 and [failure tests](../vendor/vrx/tests/planning.c).
 
-**Emission.** One [encoding walk](../vendor/vrx/src/compiler/emit.c) supports
+**Emission.** One [encoding walk](../vendor/vrx/src/rendering/compiler/emit.c) supports
 inline growth, exact sizing and bounded writes. Parallel ranges cut after
 draws. Each starts with the binding snapshot and next operation index.
 The first owns entry uploads, the next owns any transitions after a cut and
@@ -766,13 +774,13 @@ flowchart TD
 
 | Implemented code under `vendor/vrx/src/` | Responsibility |
 |---|---|
-| `resources/frame_allocator.c` | Reserve aligned producer spans and the sealed table suffix, initialize transfer tails and index instance reservations |
-| `resources/upload.c`, `resources/registry.c` | Keep the original request log, freeze a stable producer permutation when needed, check ordered coverage and retire registrations |
-| `compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads and the live schedule, merge within intervals and emit T2 |
-| `backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |
-| `backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
-| `backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfers with vertex, index, indirect and shader reads |
-| `resources/compute.c`, `backend/compute.c`, `backend/vulkan/compute.c` | Check and pin dispatch operands, register compute pipelines, validate commands and record Vulkan descriptors and queue barriers |
+| `rendering/resources/frame_allocator.c` | Reserve aligned producer spans and the sealed table suffix, initialize transfer tails and index instance reservations |
+| `rendering/resources/upload.c`, `rendering/resources/registry.c` | Keep the original request log, freeze a stable producer permutation when needed, check ordered coverage and retire registrations |
+| `rendering/compiler/{instances,compile,coalesce,emit}.c` | Join instance writers, freeze uploads and the live schedule, merge within intervals and emit T2 |
+| `rendering/backend/{submit,validate}.c` | Check frozen requests before unmapping and transfer recording pins according to submission outcome |
+| `rendering/backend/sdlgpu/{submit,replay}.c` | Own SDL mappings and fences and dispatch validated commands |
+| `rendering/backend/vulkan/{device,submit,descriptors,replay}.c` | Keep slot mappings resident, bind uniform and storage descriptors, and synchronize transfers with vertex, index, indirect and shader reads |
+| `rendering/resources/compute.c`, `rendering/backend/compute.c`, `rendering/backend/vulkan/compute.c` | Check and pin dispatch operands, register compute pipelines, validate commands and record Vulkan descriptors and queue barriers |
 
 The public backends use one transfer buffer per slot and one slot partition in each vertex, index and storage buffer. Source offsets are local to the mapped slot. GPU offsets include the slot's base in the selected destination. The low-level GPU smoke test covers all three partitions with its 4,096-byte mapping. In slot zero the 1,024-byte vertex and 512-byte index partitions precede storage. Instance validation uses the recorded source offset.
 
@@ -921,18 +929,18 @@ flowchart TD
     Free --> Release[Release owned targets and device]
 ```
 
-The [SDL factory](../vendor/vrx/src/backend/sdlgpu/renderer.c) or [Vulkan factory](../vendor/vrx/src/backend/vulkan/renderer.c) passes the owned or borrowed device to the [shared renderer](../vendor/vrx/src/renderer.c). The [slot owner](../vendor/vrx/src/backend/submit.c) releases acquired resources in dependency order, closing an owned device last even on partial setup. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
+The [SDL factory](../vendor/vrx/src/rendering/backend/sdlgpu/renderer.c) or [Vulkan factory](../vendor/vrx/src/rendering/backend/vulkan/renderer.c) passes the owned or borrowed device to the [shared renderer](../vendor/vrx/src/rendering/renderer.c). The [slot owner](../vendor/vrx/src/rendering/backend/submit.c) releases acquired resources in dependency order, closing an owned device last even on partial setup. Failed teardown waits retain ownership for retry. Managed end cancels a still-mapped frame if compilation or validation fails. Explicit calls leave that decision to the caller. Both use the following slot transitions.
 
 ### Current transient storage
 
 [Plan definitions](../vendor/vrx/include/vrx/vrx_plan.h) mark produced
-slots that VRX owns. The [plan compiler](../vendor/vrx/src/compiler/execution.c)
+slots that VRX owns. The [plan compiler](../vendor/vrx/src/rendering/compiler/execution.c)
 unions all live source intervals of each slot, including preserved regions,
 and expands each interval to cover its physical passes. Each pass names
 one attachment. Zero selects the frame target and positive indices select
 transient declarations. Loads and terminal versions are checked per target.
 
-[Resources](../vendor/vrx/src/resources/transient.c) bind whole objects
+[Resources](../vendor/vrx/src/rendering/resources/transient.c) bind whole objects
 after the join, once per compilation. A buffer can grow without moving
 an earlier submission. Images require matching dimensions and format.
 Logical handles stay distinct across reuse, so the existing frozen checks
@@ -961,15 +969,15 @@ flowchart TD
 
 SDL orders uses of one native object through separate passes without
 cycling. Vulkan reuses buffers with transfer and dispatch dependencies.
-For disjoint identical images the [native allocator](../vendor/vrx/src/backend/vulkan/target.c)
-binds alias-capable images to one allocation. [Replay](../vendor/vrx/src/backend/vulkan/replay.c)
+For disjoint identical images the [native allocator](../vendor/vrx/src/rendering/backend/vulkan/target.c)
+binds alias-capable images to one allocation. [Replay](../vendor/vrx/src/rendering/backend/vulkan/replay.c)
 orders attachment writes before the next image's initial layout transition.
 Exported images finish in transfer source layout. See the [output lifetime
 contract](../vendor/vrx/README.md#transient-ownership-and-pooling).
 
 ### Native Vulkan target lifecycle
 
-The [Vulkan backend](../vendor/vrx/README.md#native-vulkan) keeps command pools, staging, dynamic uniforms and descriptor sets per slot. The [validator](../vendor/vrx/src/backend/validate.c) counts uniform writes and bounds material indices from the actual commands. The [descriptor pool](../vendor/vrx/src/backend/vulkan/descriptors.c) is reset only after slot completion. Each immutable material selects the layout for its sampler count. A pass transition orders earlier attachment writes before the next load.
+The [Vulkan backend](../vendor/vrx/README.md#native-vulkan) keeps command pools, staging, dynamic uniforms and descriptor sets per slot. The [validator](../vendor/vrx/src/rendering/backend/validate.c) counts uniform writes and bounds material indices from the actual commands. The [descriptor pool](../vendor/vrx/src/rendering/backend/vulkan/descriptors.c) is reset only after slot completion. Each immutable material selects the layout for its sampler count. A pass transition orders earlier attachment writes before the next load.
 
 ```mermaid
 flowchart TD
@@ -1039,7 +1047,7 @@ lifecycle](#native-vulkan-target-lifecycle) for presentation completion.
 
 ## Current buffer lifecycle
 
-This diagram applies to persistent buffers, imported buffers and managed bindings. The [binding pools](../vendor/vrx/src/resources/bindings.c) each hold 256 live identities. Recording checks full identities before compacting pipeline and material indices into T1. The immutable backend views remain available for pinned slots and submission checks the pin bits. Each submitted slot retains the actual pipeline and copied material bindings. Texture and sampler objects remain borrowed. Release immediately invalidates the handle for new recordings. A slot can be reused with a new generation while an older submission still holds the original allocation.
+This diagram applies to persistent buffers, imported buffers and managed bindings. The [binding pools](../vendor/vrx/src/rendering/resources/bindings.c) each hold 256 live identities. Recording checks full identities before compacting pipeline and material indices into T1. The immutable backend views remain available for pinned slots and submission checks the pin bits. Each submitted slot retains the actual pipeline and copied material bindings. Texture and sampler objects remain borrowed. Release immediately invalidates the handle for new recordings. A slot can be reused with a new generation while an older submission still holds the original allocation.
 
 ```mermaid
 stateDiagram-v2
@@ -1068,8 +1076,8 @@ were projected through that child.
 
 ## Dependency and header rules
 
-- Keep `src/work/` independent of rendering. Its only public include is `vrx/vrx_work.h`. Only graph analysis includes its private graph headers in production rendering.
-- Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
+- Keep `src/work/` independent of `rendering/` and `core/`. Its only public include is `vrx/vrx_work.h`. Rendering constraints may include `work/graph/` and the rendering compiler may include `work/scheduling/`. Keep `work/compiler/` private to the portable implementation and its tests and probes.
+- Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/rendering/vrx_t2.h` outside the public include tree.
 - Recording produces packets without calling the scheduler or backend. Graph analysis accepts expanded declarations without depending on compiler internals. The compiler consumes the live order alongside sealed packets.
 - Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL and Vulkan types out of portable modules.
 - The compiler emits T2 using declared backend capabilities. Replay reads the same command definitions without importing compiler algorithms. This keeps ordering decisions testable without GPU execution.

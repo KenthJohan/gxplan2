@@ -1,8 +1,8 @@
 #include "plan.h"
-#include "../recording/graph.h"
+#include "../recording/declarations.h"
 #include "../resources/compute.h"
 #include "execution.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 

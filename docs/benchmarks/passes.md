@@ -8,7 +8,7 @@ more. No control changed the order of the work.
 
 ## Physical boundaries and rejection
 
-The [planner](../../vendor/vrx/src/compiler/execution.c) previously assigned
+The [planner](../../vendor/vrx/src/rendering/compiler/execution.c) previously assigned
 one physical pass to each render group. This made a pass begin the only
 place to check its work ID. The [pass contract](../../vendor/vrx/README.md#physical-render-passes)
 now describes spans of consecutive live steps. A reusable plan fixes these
@@ -16,7 +16,7 @@ spans per root choice. Fresh graphs apply the same rule after scheduling.
 The smallest ready work ID still wins. No dependency, copy cut or lifetime
 changes. Every group retains its own ordering and batching phase.
 
-The [definition checks](../../vendor/vrx/src/graph/definition.c) restrict
+The [definition checks](../../vendor/vrx/src/rendering/constraints/definition.c) restrict
 execution to one whole color target and read-only draw inputs. Neither
 feedback nor resolves are expressible on the executable path. A continuation
 must load the preceding group's stored output. A new clear, a discard
@@ -25,11 +25,11 @@ load, a copy, a dispatch or an observable group breaks the chain. The
 target sampling and a load of discarded contents.
 
 T2 names each group at pass begin or at a marker. The
-[validator](../../vendor/vrx/src/backend/validate.c) checks the expected
+[validator](../../vendor/vrx/src/rendering/backend/validate.c) checks the expected
 transition, draw count and complete consumption of indexed inputs before
 advancing. It checks each draw against the geometry and matrix snapshots.
 Bindings may carry across a marker. The marker emits no native command.
-The [parallel emitter](../../vendor/vrx/src/compiler/emit.c) resumes at the
+The [parallel emitter](../../vendor/vrx/src/rendering/compiler/emit.c) resumes at the
 logical phase containing the last completed draw, including when a cut
 immediately precedes an empty group.
 

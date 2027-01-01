@@ -6,7 +6,7 @@ read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 for tree in vendor/vrx "$out/vrx"; do
     (
         cd "$tree"
-        sources=(src/*.c src/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c tests/support/{test_gpu,schedule}.c)
+        sources=(src/rendering/*.c src/rendering/{recording,resources,constraints,compiler,backend,backend/sdlgpu}/*.c tests/support/{test_gpu,schedule}.c)
         for suite in planning integration; do
             cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -Itests/support \
                 "tests/$suite.c" "${sources[@]}" -Wl,--wrap=vrx_schedule_graph "${sdl[@]}" -o "$out/$suite"

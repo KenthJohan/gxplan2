@@ -1,8 +1,8 @@
 #include "packet.h"
 #include "../attachment.h"
 #include "../resources/registry.h"
-#include "graph.h"
-#include "../core/array.h"
+#include "declarations.h"
+#include "../../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 

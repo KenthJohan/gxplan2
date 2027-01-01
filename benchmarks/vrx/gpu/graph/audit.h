@@ -2,7 +2,7 @@
 
 #include "../../../support/gpu/transfers.h"
 #include "compiler/execution.h"
-#include "recording/graph.h"
+#include "recording/declarations.h"
 
 static unsigned live, order[PRODUCERS + VIEWS];
 static size_t   pairs, accesses;

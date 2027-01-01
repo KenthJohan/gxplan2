@@ -3,7 +3,7 @@
 typedef vrx_analysis_t work_domain;
 typedef vrx_choices_t  work_declarations;
 typedef uint32_t       work_storage; /* Number of indexed version ranges. */
-#include "../work/graph_compile.h"
+#include "../../work/graph/compile.h"
 
 static bool cycle(vrx_analysis_t *g, const work_arc *a)
 {

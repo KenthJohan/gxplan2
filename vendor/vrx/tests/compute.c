@@ -1,6 +1,6 @@
 #include "submission.h"
 #include "compute.h"
-#include "../src/backend/internal.h"
+#include "../src/rendering/backend/internal.h"
 #include <string.h>
 
 /* Record actual SDL calls. No shader or native device is used in this suite. */

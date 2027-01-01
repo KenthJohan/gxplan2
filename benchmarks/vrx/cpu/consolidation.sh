@@ -20,8 +20,13 @@ for side in before after; do
             find "$area" -name '*.[ch]' -print0 | xargs -0 cat | wc -lc
         done
         # The public graph builder projects renderer-specific work IDs.
+        if [[ $side == before && ! -d src/rendering ]]; then
+            sources=(src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c})
+        else
+            sources=(src/rendering/{*.c,recording/*.c,resources/*.c,constraints/*.c,compiler/*.c,backend/*.c})
+        fi
         cc "${flags[@]}" -std=gnu11 -pthread -Itests/support "${sdl[@]}" -DVRX_GRAPH_SPACE \
-            tests/graph.c "$probe" src/{*.c,recording/*.c,resources/*.c,graph/*.c,compiler/*.c,backend/*.c} \
+            tests/graph.c "$probe" "${sources[@]}" \
             "${wrap[@]}" -Wl,--wrap=vrx_graph_build -o "$out/$side-graph"
         "$out/$side-graph" > "$out/$side-graph.log"
         grep -c '^allocations=' "$out/$side-graph.log"

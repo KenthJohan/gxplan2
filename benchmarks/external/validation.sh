@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Called by history.sh in a fresh directory, independent of bgfx. Only instances uses the working tree.
+# Reproduce the historical validator builds with their matching private layouts.
 set -euo pipefail
 out=$(realpath "$1")
 experiment=$2
@@ -34,11 +34,7 @@ validation_build() (
     echo "$name $2"
     mkdir "$dir"
     local paths=(benchmarks/{external,flecs/src,support} support/rendering vendor/vrx/{include,src})
-    if [[ $2 == current ]]; then
-        cp -R --parents "${paths[@]}" vendor/vrx/tests/support/plan_inputs.h "$dir"
-    else
-        git archive "$2" "${paths[@]}" | tar -xf - -C "$dir"
-    fi
+    git archive "$2" "${paths[@]}" | tar -xf - -C "$dir"
     cd "$dir"
     patch -s -F0 -d "$src" -p1 < "$tools/validation.patch"
     cp "$tools"/validation.{c,h} "$src/"
@@ -162,8 +158,8 @@ fi
 if [[ $experiment == instances ]]; then
     validation_build 7g 781a1ad
     for name in matrix bytes next; do validation_build "$name" 561ae26; done
-    validation_build owner current
-    validation_build frozen current
+    validation_build owner 79c87b0
+    validation_build frozen 79c87b0
     exit 0
 fi
 validation_build 6l c505bb3f66e6fbfb0bd9eb506002181922f6ed34

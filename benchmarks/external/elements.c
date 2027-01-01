@@ -1,14 +1,14 @@
 /* One plan, one view and a fresh slot per frame. Use the same producer,
  * shader and transfer path as the external material controls. */
 #include "draws.h"
-#include "../../vendor/vrx/src/vrx_t2.h"
+#include "../../vendor/vrx/src/rendering/vrx_t2.h"
 #include <inttypes.h>
 #include <time.h>
 
 #ifdef VRX_BIND_DIAGNOSTIC
 #include <assert.h>
 #include "../vrx/gpu/graph/space.h"
-#include "../../vendor/vrx/src/compiler/execution.h"
+#include "../../vendor/vrx/src/rendering/compiler/execution.h"
 extern __typeof__(vrx_plan_compile) __real_vrx_plan_compile;
 vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_definition_t *d)
 {

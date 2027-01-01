@@ -36,11 +36,11 @@ tolerance for latency spikes belong to the application.
   should isolate the representation under the same bindings and
   placements. Repeated interleaved writes remain placement-sensitive.
 - **The traversal correction is narrow and justified.** In
-  [recording](../../vendor/vrx/src/recording/packet.h) a direct
+  [recording](../../vendor/vrx/src/rendering/recording/packet.h) a direct
   indexed payload is strictly smaller than an array, and indirect
   addressing appends bytes. No writer inserts padding. A sealed
   worker at the minimum byte total can advance by a constant stride.
-  [Gather](../../vendor/vrx/src/compiler/schedule.c) still checks
+  [Gather](../../vendor/vrx/src/rendering/compiler/schedule.c) still checks
   state, sequence, flags and depth. Mixed arenas retain tagged
   traversal. The two 100k series won 27/32 host windows, with
   0.923–0.933× compile time. Inter-completion rates corroborate
@@ -48,17 +48,17 @@ tolerance for latency spikes belong to the application.
 
 ## Rechecking correctness
 
-[Recording](../../vendor/vrx/src/recording/graph.c) proposes dirty
-pages against each destination. [Registry publication](../../vendor/vrx/src/resources/registry.c)
+[Recording](../../vendor/vrx/src/rendering/recording/declarations.c) proposes dirty
+pages against each destination. [Registry publication](../../vendor/vrx/src/rendering/resources/registry.c)
 requires the expected writer set. The resource and generation are
-part of the selection. [Validation](../../vendor/vrx/src/backend/validate.c)
+part of the selection. [Validation](../../vendor/vrx/src/rendering/backend/validate.c)
 compares the independent frozen draw and source against T2. This
 covers buffer, offsets, 20-byte stride, command capacity, mode, enabled
 features, geometry, payload and owner. CPU arguments can be read at
 submission. For device writes only the envelope is available then.
 
 [View IDs and access ranges](../../vendor/vrx/tests/support/visibility.h)
-and the [smallest-ready-ID order](../../vendor/vrx/src/graph/graph.c)
+and the [smallest-ready-ID order](../../vendor/vrx/src/rendering/constraints/projection.c)
 put classify before the optional scan and scatter for the timed views.
 The [scan](../../vendor/vrx/tests/scan.comp) assigns disjoint spans,
 synchronizes shared reads and writes and replaces just the block
@@ -66,7 +66,7 @@ totals. [Scatter](../../vendor/vrx/tests/runs.comp) takes the previous
 inclusive prefix as its base. The last group writes both bounded counts,
 independent overflow flags and a zero tail. The [direct Vulkan control](../../benchmarks/vrx/gpu/driven/direct_runs.h)
 orders transfers before compute and compute writes before later reads.
-[VRX submission](../../vendor/vrx/src/backend/submit.c) only clears a
+[VRX submission](../../vendor/vrx/src/rendering/backend/submit.c) only clears a
 pending slot after a successful wait. The [mutation and reuse tests](../../vendor/vrx/tests/support/visibility_images.h)
 exercise sealed retries, release before submission, failed waits and
 three-slot reuse. Readback follows completion and stays outside timing.

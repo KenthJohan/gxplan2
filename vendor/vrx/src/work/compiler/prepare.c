@@ -28,7 +28,7 @@ static inline work_index work_graph_key(work_keys keys, work_index i)
 	return i;
 }
 
-#include "graph_compile.h"
+#include "../graph/compile.h"
 
 static bool cycle(work_build *g, const work_arc *a)
 {

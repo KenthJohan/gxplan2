@@ -1,13 +1,13 @@
-#ifndef WORK_INTERNAL_H
-#define WORK_INTERNAL_H
+#ifndef WORK_COMPILER_INTERNAL_H
+#define WORK_COMPILER_INTERNAL_H
 
 #include <vrx/vrx_work.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include "order.h"
+#include "../scheduling/order.h"
 
 typedef size_t work_index;
-#include "graph_state.h"
+#include "../graph/state.h"
 
 typedef struct {
 	const work_version *version;

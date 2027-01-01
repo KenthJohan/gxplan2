@@ -1,7 +1,7 @@
 #ifndef WORK_CLASSES_H
 #define WORK_CLASSES_H
 
-#include "../../src/work/runs.h"
+#include "../../src/work/scheduling/runs.h"
 #include <stdlib.h>
 
 /* Supply work_class_item, work_class_table and work_class_compare.
@@ -66,7 +66,7 @@ static inline bool work_accept(work_sink *count, work_key key, work_range range)
 	return true;
 }
 
-#include "../../src/work/prefix.h"
+#include "../../src/work/scheduling/prefix.h"
 
 static size_t work_class_batches(const work_class_item *order, const work_class_table *classes, size_t n, size_t capacity,
 work_class_result *result)

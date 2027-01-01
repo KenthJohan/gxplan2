@@ -1,6 +1,6 @@
 #include "schedule.h"
 #include "class.h"
-#include "../core/array.h"
+#include "../../core/array.h"
 #include <stdlib.h>
 #include <string.h>
 

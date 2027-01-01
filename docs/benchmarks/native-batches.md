@@ -15,20 +15,20 @@ equality. Only a separate interval proof permits substituting cached state.
 
 | Before | Current owner | Dependency removed |
 |---|---|---|
-| `state_run`, `compatible` and the selector each described compatible layouts. | [Packet classes](../../vendor/vrx/src/compiler/class.h) order state, then flags, physical payload and geometry. [Ordering](../../vendor/vrx/src/compiler/sort.c) proves the latter three constant on batchable units with zero depth. [Gather](../../vendor/vrx/src/compiler/schedule.c) caches the same state. | Deleted `compatible` and the selector's packed-key and field logic. The [typed class accessor](../../vendor/vrx/tests/exchange/select.h) only follows packet references. |
-| Equality compared two slices and three scalars. Selection listed the nine fields again. | [Geometry](../../vendor/vrx/src/resources/geometry.h) orders each full slice, stride, index format and count once. [Payload identity](../../vendor/vrx/src/resources/upload.h) maps frame reservations to zero and preserves resident IDs. | Validation, binding reuse and batching share value comparisons. Padding, instance addresses and input counts play no part in class order. |
-| The patch rewrote the production loop and a nullable phase selected counting or emission. | [One traversal](../../vendor/vrx/src/compiler/batch.h) consumes a fixed interval, typed entry access and output. It handles isolated arrays and generated draws, state runs, joins, partial packets, capacity and byte charges. | Deleted the exchange source patch, patched scan and private emission pass. The [test link](../../vendor/vrx/tests/run.sh) selects a trial object at link time. It uses the exact production batch object for emission. |
-| A job passed the entire device snapshot through ordering, batching and private scoring. | [Compilation](../../vendor/vrx/src/compiler/compile.c) keeps the snapshot for validation and gathering. [Ordering inputs and batch limits](../../vendor/vrx/src/compiler/plan.h) separate proof facts from instance capacity, storage bytes and permission to combine. | No device callback or upload plan in either scheduling input. Phase tests no longer construct those objects. |
+| `state_run`, `compatible` and the selector each described compatible layouts. | [Packet classes](../../vendor/vrx/src/rendering/compiler/class.h) order state, then flags, physical payload and geometry. [Ordering](../../vendor/vrx/src/rendering/compiler/sort.c) proves the latter three constant on batchable units with zero depth. [Gather](../../vendor/vrx/src/rendering/compiler/schedule.c) caches the same state. | Deleted `compatible` and the selector's packed-key and field logic. The [typed class accessor](../../vendor/vrx/tests/exchange/select.h) only follows packet references. |
+| Equality compared two slices and three scalars. Selection listed the nine fields again. | [Geometry](../../vendor/vrx/src/rendering/resources/geometry.h) orders each full slice, stride, index format and count once. [Payload identity](../../vendor/vrx/src/rendering/resources/upload.h) maps frame reservations to zero and preserves resident IDs. | Validation, binding reuse and batching share value comparisons. Padding, instance addresses and input counts play no part in class order. |
+| The patch rewrote the production loop and a nullable phase selected counting or emission. | [One traversal](../../vendor/vrx/src/rendering/compiler/batch.h) consumes a fixed interval, typed entry access and output. It handles isolated arrays and generated draws, state runs, joins, partial packets, capacity and byte charges. | Deleted the exchange source patch, patched scan and private emission pass. The [test link](../../vendor/vrx/tests/run.sh) selects a trial object at link time. It uses the exact production batch object for emission. |
+| A job passed the entire device snapshot through ordering, batching and private scoring. | [Compilation](../../vendor/vrx/src/rendering/compiler/compile.c) keeps the snapshot for validation and gathering. [Ordering inputs and batch limits](../../vendor/vrx/src/rendering/compiler/plan.h) separate proof facts from instance capacity, storage bytes and permission to combine. | No device callback or upload plan in either scheduling input. Phase tests no longer construct those objects. |
 
 [Trials](../../vendor/vrx/tests/exchange/trials.c) use dense local positions
 and a read-only permutation. Each trial starts at zero draws and bytes.
-[Emission](../../vendor/vrx/src/compiler/batch.c) uses phase positions,
+[Emission](../../vendor/vrx/src/rendering/compiler/batch.c) uses phase positions,
 carries the byte count across intervals and owns retained storage and
 counters. The two typed instantiations cost private text but have one
 source loop and no runtime callback or policy switch. The linker redirects
 only the private phase entry. Production imports no research code.
 
-The [exchange search](../../vendor/vrx/src/work/exchange.h) still sees
+The [exchange search](../../vendor/vrx/src/work/scheduling/exchange.h) still sees
 positions and costs. The [unit merge](../../vendor/vrx/tests/work/classes.h)
 still sees typed entries and comparisons. Its unit prefix score applies
 only after certification. Every such unit uses one host record, so a

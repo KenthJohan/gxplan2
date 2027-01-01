@@ -3,7 +3,7 @@
  * even when the two encoders record the pieces in a different order. */
 #include "device.h"
 #include "plan_inputs.h"
-#include "recording/graph.h"
+#include "recording/declarations.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <time.h>

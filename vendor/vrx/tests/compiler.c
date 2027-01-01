@@ -1,7 +1,7 @@
 /* Exercise ordering through the public encoder and emitted shader inputs.
  * No compiler headers, sort keys or implementation comparators. */
 #include "test_gpu.h"
-#include "../src/vrx_t2.h"
+#include "../src/rendering/vrx_t2.h"
 #include <stdlib.h>
 #include <string.h>
 

@@ -1,6 +1,6 @@
 #pragma once
 /* Private variant only. Format is part of claiming the generation. */
-#include "recording/graph.h"
+#include "recording/declarations.h"
 
 typedef enum { VRX_PACKETS,
 	VRX_RUNS } vrx_format_t;

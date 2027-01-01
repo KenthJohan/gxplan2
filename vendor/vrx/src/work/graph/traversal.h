@@ -1,7 +1,7 @@
-#ifndef WORK_GRAPH_H
-#define WORK_GRAPH_H
+#ifndef WORK_GRAPH_TRAVERSAL_H
+#define WORK_GRAPH_TRAVERSAL_H
 
-/* Include graph_state.h and define work_edge, work_keys and
+/* Include state.h and define work_edge, work_keys and
  * work_graph_key(keys, index). Keys rank ready nodes and identify
  * endpoints when publishing a copy of the active pairs. */
 

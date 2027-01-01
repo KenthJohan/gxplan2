@@ -59,12 +59,12 @@ binding before comparing the bindings.
 
 ### Sharing an algorithm across layouts
 
-**Implemented precedent.** [Portable Work](../vendor/vrx/src/work/internal.h) and
-[rendering](../vendor/vrx/src/graph/internal.h) choose the dense index type
-before including [graph state](../vendor/vrx/src/work/graph_state.h).
-The [portable instantiation](../vendor/vrx/src/work/graph.c) and renderer
+**Implemented precedent.** [Portable Work](../vendor/vrx/src/work/compiler/internal.h) and
+[rendering](../vendor/vrx/src/rendering/constraints/internal.h) choose the dense index type
+before including [graph state](../vendor/vrx/src/work/graph/state.h).
+The [portable instantiation](../vendor/vrx/src/work/compiler/prepare.c) and renderer
 define a pair type and a `static inline` function named `work_graph_key`
-before including the [traversal](../vendor/vrx/src/work/graph.h).
+before including the [traversal](../vendor/vrx/src/work/graph/traversal.h).
 Work uses a sorted rank and the renderer reads a work ID through a declaration
 index. Adjacency, rollback, the heap, graph walks and
 [dependency pair reduction](../vendor/vrx/WORK.md#rendering-specialization)
@@ -72,12 +72,12 @@ have one source. Each translation unit compiles its own
 typed version. [PostgreSQL's sort template](https://raw.githubusercontent.com/postgres/postgres/master/src/include/lib/sort_template.h)
 also parameterizes function names and types when multiple versions are needed.
 
-The [graph driver](../vendor/vrx/src/work/graph_compile.h) uses typed rules
+The [graph driver](../vendor/vrx/src/work/graph/compile.h) uses typed rules
 for whole stages. Both production callers supply constant tables. Both optimized
 [consumer links](benchmarks/graph-driver.md#source-and-linked-size) resolved
 those calls directly, as did the [renderer graph object](benchmarks/renderer-graph.md#source-and-linked-size)
 with GCC. The [32-bit test](../vendor/vrx/tests/work/driver.c) and
-[renderer](../vendor/vrx/src/graph/graph.c) use the driver without a storage search.
+[renderer](../vendor/vrx/src/rendering/constraints/projection.c) use the driver without a storage search.
 
 For example, one translation unit can read `items[i].length` and another
 can read `lengths[i]` through the same accessor name. The shared loop
@@ -86,15 +86,15 @@ the access without a function pointer or a layout switch per item.
 
 **Fixed-order grouping.** The [portable comparison](benchmarks/work-scheduling.md#grouping-comparison)
 established that widths, permitted gaps, breaks, class equality and a
-count limit suffice. The [production scan](../vendor/vrx/src/work/prefix.h)
+count limit suffice. The [production scan](../vendor/vrx/src/work/scheduling/prefix.h)
 also owns the cursor. A typed reader supplies one run at a time and
 a sink consumes complete batches.
 
 | Input layout | Facts supplied to Work |
 |---|---|
-| [Work records](../vendor/vrx/src/work/batch.c) | Operation breaks, class and snapshot support. Consecutive permitted gaps form a run of width-one units. Retain the width of each larger indivisible span. |
+| [Work records](../vendor/vrx/src/work/compiler/batch.c) | Operation breaks, class and snapshot support. Consecutive permitted gaps form a run of width-one units. Retain the width of each larger indivisible span. |
 | [Compact test runs](../vendor/vrx/tests/work/grouping.c) | Consecutive equal-width units. Preserve the operation, starting ordinal and offset within a run. |
-| [Production packets](../vendor/vrx/src/compiler/batch.h) | N width-one units for a divisible indexed packet, one isolated width-N unit otherwise. Supply cached state only with a proof. Keep physical offsets, host byte budgets and directional copies local. |
+| [Production packets](../vendor/vrx/src/rendering/compiler/batch.h) | N width-one units for a divisible indexed packet, one isolated width-N unit otherwise. Supply cached state only with a proof. Keep physical offsets, host byte budgets and directional copies local. |
 
 For a compatible run of positive width `w`, the maximum fitting part
 in `r` slots is a whole number of units. Only round down if the run
@@ -119,7 +119,7 @@ fixed input orders and warm CPU stages.
 
 The [Linux linked list](https://docs.kernel.org/core-api/list.html) is
 intrusive because each item embeds a `struct list_head`. Embedded links
-can also be indices. [Work graph records](../vendor/vrx/src/work/graph_state.h)
+can also be indices. [Work graph records](../vendor/vrx/src/work/graph/state.h)
 embed one-based links. Both callers keep their operation payloads in
 separate arrays. Compile-time specialization can work
 with either embedded or external state.
@@ -156,7 +156,7 @@ The [producer](../benchmarks/external/sdl.c) can repack matrices and renumber in
 |---|---|
 | [Mazurkiewicz traces](https://www.csa.iisc.ac.in/~deepakd/atc-common/wolfgang-aat.pdf#page=166) describe equivalent sequences under adjacent swaps of independent actions. | Derive independence from declared access ranges, versions, effects and [phase order](../vendor/vrx/README.md#ordering-and-reference-execution). Equal materials prove neither independence nor permission to batch. Preserve depth and sequence ties, painter order and interval boundaries. |
 | [List homomorphisms](https://www.infosun.fim.uni-passau.de/publications/docs/GL00acta.pdf#page=9) allow independent work on pieces of a sequence. | Let `G` collect ordered lists by key. For consecutive ranges of the required order, `G(X ++ Y) = G(X) ⊕ G(Y)`, where `⊕` concatenates corresponding lists. This is associative. Interleaved workers must merge by the required order. Emitting each key once also requires legal contiguity and [draw compatibility](../vendor/vrx/README.md#draw-contract) within device limits. |
-| [Eager and lazy aggregation](https://www.vldb.org/conf/1995/P345.PDF) move grouping across other query operations when semantics permit. | Compare factoring common draw state before recording with [sorting](../vendor/vrx/src/compiler/sort.c) and [batching](../vendor/vrx/src/compiler/batch.c) after recording. Expanding a compact group must recover the ordered instances, multiplicity, payload selection and any shader-visible IDs. |
+| [Eager and lazy aggregation](https://www.vldb.org/conf/1995/P345.PDF) move grouping across other query operations when semantics permit. | Compare factoring common draw state before recording with [sorting](../vendor/vrx/src/rendering/compiler/sort.c) and [batching](../vendor/vrx/src/rendering/compiler/batch.c) after recording. Expanding a compact group must recover the ordered instances, multiplicity, payload selection and any shader-visible IDs. |
 | [Incremental view maintenance](https://www.vldb.org/conf/1991/P577.PDF) updates a derived relation from changes to its inputs. | Maintain [ordered occurrences per view](benchmarks/contraction.md#ordered-views-after-edits). An equal-valued replacement still retracts the old source. Visibility and depth can change independently of the description table. Charge [Flecs extraction and revision retention](../TODO.md#flecs-extraction-and-revision-costs) separately. |
 
 ### Contiguous blocks in a dependency graph
@@ -178,7 +178,7 @@ VRX [finds live producers](../vendor/vrx/README.md#dependencies-and-liveness) by
 
 - [Frostbite FrameGraph, GDC 2017](https://gdcvault.com/play/1024045/FrameGraph-Extensible-Rendering-Architecture-in) models passes and resources together. [Filament’s frame graph](https://github.com/google/filament/blob/main/filament/src/fg/FrameGraph.cpp) culls unused work before computing first and last users. [Unreal RDG](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-dependency-graph-in-unreal-engine) uses transient lifetimes for aliasing. In [8.3](../TODO-DONE.md#83-transient-resource-ownership-and-pooling), compare the live intervals within each schedule with the capacity still held by earlier submissions.
 - [SDL GPU cycling](https://wiki.libsdl.org/SDL3/CategoryGPU) can rotate the internal resource behind a handle. Test partial writes and delayed completion before relying on old bytes or counting a resource as reusable.
-- [Princeton’s interval sweep](https://algs4.cs.princeton.edu/93intersection/IntervalIntersection.java.html) visits endpoints in order. [Plan binding](benchmarks/elements.md#binding) compares an offset scan like [VRX’s graph analysis](../vendor/vrx/src/graph/dependencies.c) with pairwise tests within a backing. VRX byte ranges are half-open. Adjacent reservations are disjoint, and the legality of overlaps depends on the declared slots.
+- [Princeton’s interval sweep](https://algs4.cs.princeton.edu/93intersection/IntervalIntersection.java.html) visits endpoints in order. [Plan binding](benchmarks/elements.md#binding) compares an offset scan like [VRX’s graph analysis](../vendor/vrx/src/rendering/constraints/dependencies.c) with pairwise tests within a backing. VRX byte ranges are half-open. Adjacent reservations are disjoint, and the legality of overlaps depends on the declared slots.
 
 ## Draw preparation and reuse
 

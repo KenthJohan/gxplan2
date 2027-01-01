@@ -5,7 +5,7 @@ that unchanged revision and the [7I frame-local path](recording.md#execution-con
 
 ## Plan and lifetime checks
 
-The [setup compiler](../../vendor/vrx/src/compiler/execution.c) takes ownership
+The [setup compiler](../../vendor/vrx/src/rendering/compiler/execution.c) takes ownership
 of a copy of the definition. One structural analysis checks every branch,
 including dead work. Each declared root set gets its own live order, storage
 constraints, dependency reasons, copy boundaries, stage masks, lifetime

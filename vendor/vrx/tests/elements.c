@@ -1,6 +1,6 @@
 #include "plan_inputs.h"
 #include "test_gpu.h"
-#include "../src/backend/internal.h"
+#include "../src/rendering/backend/internal.h"
 #include <string.h>
 
 /* Compare T2 on consecutive generations with an independently rebuilt list.

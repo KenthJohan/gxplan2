@@ -33,6 +33,6 @@ glslc -mfmt=c -DOCCLUSION "$lib/tests/visibility.comp" -o "$out/occlusion_spv.h"
 glslc -mfmt=c "$lib/tests/visibility.vert" -o "$out/visibility_vert.h"
 glslc -mfmt=c "$lib/tests/ids.frag" -o "$out/fragment_spv.h"
 cc "${flags[@]}" "${extras[@]}" -I"$out" -I"$lib/include" -I"$lib/tests/support" "$src/visibility.c" \
-    "$lib"/src/{*,{recording,resources,graph,compiler,backend,backend/sdlgpu,backend/vulkan}/*}.c \
+    "$lib"/src/rendering/{*,{recording,resources,constraints,compiler,backend,backend/sdlgpu,backend/vulkan}/*}.c \
     -Wl,--wrap={vrx_instantiate,vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences} -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so \
     $(pkg-config --cflags --libs sdl3 vulkan) -o "$out/visibility"

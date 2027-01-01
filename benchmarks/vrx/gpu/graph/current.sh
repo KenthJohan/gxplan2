@@ -11,16 +11,30 @@ previous=$PWD/docs/data/vrx-7h4/graph
 frozen=$PWD/docs/data/vrx-7f2/frames
 lib=${2:-vendor/vrx}
 tests=$lib/tests
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
+render=$lib/src/rendering
+analysis=$render/constraints
+fixture=$bench/run.c
+git show 56a0bcb:vendor/vrx/tests/integration.c > "$tmp/integration.c"
+if [[ $# == 2 && ! -d $render ]]; then
+    # Keep exported Milestone 23 controls with their matching fixture.
+    render=$lib/src
+    analysis=$render/graph
+    git archive 7d3d8c2 benchmarks/vrx/gpu/graph/{run.c,audit.h} | tar -xf - -C "$tmp"
+    fixture=$tmp/benchmarks/vrx/gpu/graph/run.c
+else
+    # Update only the private includes in the pre-indirect fixture.
+    sed -i -e 's@^#include "../src/@#include "../src/rendering/@' -e 's@recording/graph.h@recording/declarations.h@' "$tmp/integration.c"
+fi
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$render" -I"$tests/support")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 glslc -mfmt=c "$bench/scene.vert" -o "$tmp/indexed_spv.h"
 glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"
 glslc -mfmt=c -DPLAIN "$tests/ids.frag" -o "$tmp/fragment_spv.h"
 glslc -mfmt=c "$bench/cull.comp" -o "$tmp/buffer_spv.h"
-allocator="$lib/src/resources/frame_allocator.c"
-planner="$lib/src/compiler/execution.c"
+allocator="$render/resources/frame_allocator.c"
+planner="$render/compiler/execution.c"
 units=()
-for source in "$lib"/src/{*.c,recording/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c}; do
+for source in "$render"/{*.c,recording/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c}; do
     if [[ $source != "$allocator" && $source != "$planner" ]]; then units+=("$source"); fi
 done
 cc "${flags[@]}" -r "${units[@]}" -o "$tmp/common.o"
@@ -29,11 +43,11 @@ cc "${flags[@]}" -r "${units[@]}" -o "$tmp/common.o"
 cc "${flags[@]}" -r "$planner" "$tmp/common.o" -o "$tmp/merged.o"
 cc "${flags[@]}" -r -DVRX_SEPARATE_PASSES "$planner" "$tmp/common.o" -o "$tmp/separate.o"
 cc "${flags[@]}" -c "$allocator" -o "$tmp/allocator.o"
-cc "${flags[@]}" -r "$lib"/src/graph/*.c -o "$tmp/analysis.o"
+cc "${flags[@]}" -r "$analysis"/*.c -o "$tmp/analysis.o"
 build_audit() {
     local binary=$1 policy=$2
     shift 2
-    cc "${flags[@]}" "$@" "$bench/run.c" "$tmp/$policy.o" "$tmp/allocator.o" "$tmp/analysis.o" \
+    cc "${flags[@]}" "$@" "$fixture" "$tmp/$policy.o" "$tmp/allocator.o" "$tmp/analysis.o" \
         -Wl,--wrap={vrx_execution_build,vrx_next_generation,vkCmdCopyBuffer,SDL_UploadToGPUBuffer} "${libs[@]}" -o "$tmp/$binary"
 }
 build_audit audit merged
@@ -41,7 +55,6 @@ build_audit merged merged -DVRX_AUDIT_PASSES
 build_audit separate separate -DVRX_AUDIT_PASSES -DVRX_SEPARATE_PASSES
 # The indirect argument tests in 76a9887 changed the input program.
 # Run the last pre-indirect integration fixture and the expanded one.
-git show 56a0bcb:vendor/vrx/tests/integration.c > "$tmp/integration.c"
 trace() {
     local suite=$1 source=$2
     # Historical command bytes contain a pass for every logical render.
@@ -53,7 +66,7 @@ trace integration "$tmp/integration.c"
 trace indirect "$tests/integration.c"
 trace copies "$tests/copies.c"
 trace compute "$tests/compute.c"
-cc "${flags[@]}" "$bench/historical.c" "$lib/src/t2.c" -o "$tmp/historical"
+cc "${flags[@]}" "$bench/historical.c" "$render/t2.c" -o "$tmp/historical"
 # Prove the unit conversion is the only shader change.
 sed 's/record.x \/ 64u/record.x/' "$bench/scene.vert" > "$tmp/matrix.vert"
 cd "$tmp"

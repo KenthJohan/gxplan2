@@ -1,9 +1,9 @@
 #pragma once
 /* GNU link probes, used only in the paired recording builds. */
 #include "compiler/plan.h"
-#include "graph/execution.h"
+#include "constraints/projection.h"
 #ifndef VRX_CONTROL
-#include "recording/graph.h"
+#include "recording/declarations.h"
 #endif
 #include <time.h>
 

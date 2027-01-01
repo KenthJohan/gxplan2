@@ -2,7 +2,7 @@
 #include "lifetimes.h"
 #include "copies.h"
 #include "projection.h"
-#include "../src/compiler/execution.h"
+#include "../src/rendering/compiler/execution.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

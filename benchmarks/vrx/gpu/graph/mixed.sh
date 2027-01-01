@@ -7,15 +7,21 @@ read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 echo 'version,api,mode,scene,indexed,arrays,records,tables,owner_B,owner_capacity_B,selection_B,selection_capacity_B,compiler_B' > "$out/mixed.csv"
 for version in 7h current; do
     (
-        if [[ $version == 7h ]]; then cd "$out/7h"; fi
+        lib=vendor/vrx/src/rendering
+        constraints=constraints
+        if [[ $version == 7h ]]; then
+            cd "$out/7h"
+            lib=vendor/vrx/src
+            constraints=graph
+        fi
         build="$out/graph-$version"
         mkdir -p "$build/mixed"
         # Match the shared-input upload log size and allow a 10,001st packet.
         sed 's/MAX_DRAWS + 256/mode == VRX_COMPILE_REFERENCE ? 20003 : 10003/' \
             benchmarks/vrx/gpu/graph/device.h > "$build/mixed/device.h"
         cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$build/mixed" -I"$build" \
-            -Ivendor/vrx/include -Ivendor/vrx/src -Ivendor/vrx/tests/support "$probe/mixed.c" \
-            vendor/vrx/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
+            -Ivendor/vrx/include -I"$lib" -Ivendor/vrx/tests/support "$probe/mixed.c" \
+            "$lib"/{*.c,recording/*.c,"$constraints"/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
             "${libs[@]}" -o "$build/mixed/run"
         for api in sdl vulkan; do
             for mode in 0 1; do

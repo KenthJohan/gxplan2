@@ -1,6 +1,6 @@
 #pragma once
 #include "compiler/execution.h"
-#include "graph/internal.h"
+#include "constraints/internal.h"
 
 /* In setup, time projection including lifetime publication. The nested
  * lifetime clock accumulates all root sets. No public graph inspection. */

@@ -5,8 +5,8 @@
 #include <X11/Xutil.h>
 #include <vulkan/vulkan.h>
 #include <vrx.h>
-#include "graph/execution.h"
-#include "recording/graph.h"
+#include "constraints/projection.h"
+#include "recording/declarations.h"
 #include "resources/geometry.h"
 #include "backend/internal.h"
 #include "../../../../support/rendering/shaders/arrow_layout.h"

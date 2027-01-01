@@ -1,6 +1,6 @@
 #pragma once
-#include "../../src/compiler/plan.h"
-#include "../../src/work/order.h"
+#include "../../src/rendering/compiler/plan.h"
+#include "../../src/work/scheduling/order.h"
 
 /* Read one fixed interval, with right zero for the original. The
  * search and walk both use local indices, even after a moving cut. */

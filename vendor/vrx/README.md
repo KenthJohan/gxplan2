@@ -3,8 +3,14 @@
 One [Bake project](project.json) builds `libvrx.a` with two modules.
 [Work](WORK.md) compiles finite programs against caller-supplied storage and
 capabilities. Rendering compiles typed packets for SDL GPU and Vulkan.
-It supplies rendering rules to Work's private [graph compiler](src/work/graph_compile.h).
 Include `<vrx/vrx_work.h>` for Work alone or `<vrx.h>` for both interfaces.
+
+[Recording](src/rendering/recording/declarations.c) joins worker inputs.
+[Render constraints](src/rendering/constraints/projection.c) supply facts
+to Work's [graph driver](src/work/graph/compile.h) and stage its results.
+The [compiler](src/rendering/compiler/lower.c) lowers the accepted schedule
+and uses Work's [fixed-order grouping](src/work/scheduling/prefix.h).
+Rendering never includes the portable compiler's private headers.
 
 [Graph rules](#dependencies-and-liveness) · [Reusable plans](#reusable-execution-plans) ·
 [Draw contract](#draw-contract) · [Measurements](#measurements) ·
@@ -69,7 +75,7 @@ Prefer cached host memory for transfer sources because submission validation
 reads the mapped instance records before replay.
 The entire three-slot storage buffer must fit maxStorageBufferRange.
 
-The [owned device](src/backend/vulkan/device.c) does not enable
+The [owned device](src/rendering/backend/vulkan/device.c) does not enable
 `VK_EXT_device_generated_commands`. [Compatible indexed runs](#compatible-indexed-runs)
 use ordinary indirect commands. They keep pipeline and geometry bindings
 fixed within a run. The [generated-command controls](../../benchmarks/vrx/gpu/generated/README.md#103-verify-execution)
@@ -274,8 +280,8 @@ the same API to unregister it. External GPU work is outside this accounting.
 
 ### CPU revision ownership
 
-[Element revisions](src/recording/elements.c), their pages and
-[execution plans](src/compiler/execution.c) start with one reference.
+[Element revisions](src/rendering/recording/elements.c), their pages and
+[execution plans](src/rendering/compiler/execution.c) start with one reference.
 Keep an existing owner live throughout acquisition. Serialize publication
 and transfer to readers separately. The [private counter](src/core/refcount.h)
 uses relaxed compare-exchange to retain and rejects `UINT32_MAX` without
@@ -498,9 +504,9 @@ If the reader is culled, the order still connects surviving groups across
 it. Combining reasons never replaces the ranges or stages of the accesses.
 
 Inspection, frame compilation and plan setup instantiate the same
-[Work driver](src/work/graph_compile.h) on dense 32-bit group indices.
+[Work driver](src/work/graph/compile.h) on dense 32-bit group indices.
 Work validates the structure once, restores it between choices and orders
-each live projection once. [Renderer rules](src/graph/dependencies.c)
+each live projection once. [Renderer rules](src/rendering/constraints/dependencies.c)
 supply phase and producer edges, seed effects and output writers and
 require proven hazards. A blocked live order rejects the build.
 Inspection borrows the queue for lifetime positions after acceptance
@@ -509,7 +515,7 @@ Keep parallel arcs in insertion order for diagnostics and root rollback.
 Each choice starts with the full graph's order and its own roots.
 Only producer edges propagate liveness. Only explicit order, including
 pass sequencing, bridges omitted work. Derive storage edges on that live
-projection. The renderer [resolves conflicts](src/graph/dependencies.c)
+projection. The renderer [resolves conflicts](src/rendering/constraints/dependencies.c)
 until every direction is proven or a pass makes no progress. Reader
 protections can supply new paths for a pending pair. This scan only adds
 constraints. It never schedules a trial or chooses between unproven
@@ -541,9 +547,9 @@ Order-only edges carry zero masks. Native synchronization remains on the
 shared execution path for both recording modes.
 
 Work stages inspection and compact steps together for each plan choice.
-The [renderer stage](src/graph/graph.c) releases the current inspection
+The [renderer stage](src/rendering/constraints/projection.c) releases the current inspection
 graph if compact allocation fails. Work discards all earlier pairs.
-The [plan compiler](src/compiler/execution.c) takes ownership only after
+The [plan compiler](src/rendering/compiler/execution.c) takes ownership only after
 all choices succeed, then derives synchronization and physical passes.
 If that processing fails, the plan releases every pair. A prior published
 revision remains usable throughout.
@@ -1413,7 +1419,7 @@ shader uses the hardware instance ID solely to address records and combining
 or splitting preserves all observable behavior. Shaders that observe the raw
 ID must leave it clear. Side effects always keep their original draw.
 
-[Indexed batch classes](src/compiler/class.h) compare pipeline and material,
+[Indexed batch classes](src/rendering/compiler/class.h) compare pipeline and material,
 then flags including shader ID mode, payload binding and geometry. Frame
 owners share a binding. A resident owner matches only itself. Compare both
 full buffer slices, stride, index format and count. Input instance addresses
@@ -1429,10 +1435,10 @@ A failed proof uses full packet comparisons. Effects stay isolated and no
 batch crosses an interval end. All proofs expire at recompilation.
 
 [Work](WORK.md#fixed-order-grouping) schedules each ordered interval.
-[Rendering](src/compiler/batch.h) supplies the cached state or full
+[Rendering](src/rendering/compiler/batch.h) supplies the cached state or full
 class comparison, divisibility, isolation and instance limit. Work
 chooses joins and splits, including partial packets, in both modes.
-[Emission](src/compiler/batch.c) preserves packet and local instance
+[Emission](src/rendering/compiler/batch.c) preserves packet and local instance
 order, charges only host tables and accumulates the phase byte budget.
 An array or generated draw occupies one isolated batch with no host table.
 The optimized compiler combines adjacent permitted inputs of the same
@@ -1481,7 +1487,7 @@ and end offset before any growth. Alignment may not exceed that of
 clears only the active bytes and binds every view from the resulting base.
 Views expire on the next join, even at unchanged capacity. A failed
 resize leaves the previous allocation intact for a sealed retry.
-Each declared work index has one [joined input](src/recording/graph.h),
+Each declared work index has one [joined input](src/rendering/recording/declarations.h),
 including empty renders and groups later culled. The declaration's kind
 selects the render list, scheduled copy or scheduled dispatch. Use the
 original declaration index even when recording and execution orders differ.

@@ -74,7 +74,7 @@ record-count test at constant calls and owners. Both APIs pooled, in µs.
 
 The increase to `678ff78` grew from 1.14 to 2.04 µs, about 0.13–0.14 ns
 per record across the four populations. Two owner resolutions per frame
-cannot account for that slope. The [CPU record loop](../../vendor/vrx/src/backend/validate.c)
+cannot account for that slope. The [CPU record loop](../../vendor/vrx/src/rendering/backend/validate.c)
 has the same source between those revisions. The diff in that file adds
 indirect run handling around the draw dispatch. Generated code changed.
 The exact instruction or cache effect responsible remains unresolved.
@@ -116,7 +116,7 @@ mix changes instruction and memory behavior. Do not sum the medians.
   and registry checks. Both increments grew. Neither isolates a single
   added branch.
 - **Owner changes.** Alternating owners with one draw added 10.93 →
-  60.92 µs. [Owner lookup](../../vendor/vrx/src/resources/upload.h)
+  60.92 µs. [Owner lookup](../../vendor/vrx/src/rendering/resources/upload.h)
   previously handled a frame request inline. Today a miss resolves a
   frame request or resident table, layout and effective buffer. A hit
   still checks bounds and stride. Vertex and index changes alone do
@@ -239,7 +239,7 @@ At 10k resident the one-worker validation controls were 262 / 245 µs
 on SDL and 264 / 248 µs on Vulkan. Busy validation had no consistent
 penalty relative to idle. At 50k, dynamic geometry added about
 218–258 µs at matching load. It changes transfers, bindings and
-[coverage checks](../../vendor/vrx/src/resources/registry.c) for frame
+[coverage checks](../../vendor/vrx/src/rendering/resources/registry.c) for frame
 buffers. Replay took roughly twice as long on SDL. These are current
 contention controls. They cannot assign a historical whole-frame loss
 to the driver, a clock change or the independent simulation.

@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/backend/internal.h"
+#include "../../src/rendering/backend/internal.h"
 
 /* A rejected list must never reach the native queue, even temporarily. */
 static vrx_submission_t unexpected_submit(const vrx_backend_t *backend, const vrx_validated_frame_t *frame)

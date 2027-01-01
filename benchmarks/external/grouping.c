@@ -5,7 +5,7 @@
 #include "early.h"
 #endif
 #include "compiler/plan.h"
-#include "recording/graph.h"
+#include "recording/declarations.h"
 #include "vrx_t2.h"
 #include "grouping_vert.h"
 const size_t grouping_size = sizeof grouping_vert;

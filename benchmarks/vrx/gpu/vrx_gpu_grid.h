@@ -1,7 +1,7 @@
 #pragma once
 
 #include <vrx.h>
-#include "../../../vendor/vrx/src/backend/sdlgpu/internal.h"
+#include "../../../vendor/vrx/src/rendering/backend/sdlgpu/internal.h"
 #include "../../support/gpu/vrx_gpu_assets.h"
 #include "vrx_upload_times.h"
 #include <inttypes.h>
