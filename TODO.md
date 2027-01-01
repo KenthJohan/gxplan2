@@ -10,8 +10,10 @@
 
 ## Where to start
 
-**Next — [First-index addressing](#first-index-addressing).**
-Follow the [renderer performance priorities](#renderer-performance-priorities).
+**Next — [Architectural consolidation](#architectural-consolidation) (20).**
+Start with the code linked by a Work-only consumer before testing another
+scheduler in rendering. [First-index addressing](#first-index-addressing)
+remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
 
 <a name="scalable-work-scheduling"></a>
@@ -43,6 +45,42 @@ The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 [typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
 tests. Keep production batching, phase order and reuse proofs in VRX.
 Adopting the shared implementation would require a separate decision.
+
+## Architectural consolidation
+
+[`work_compile`](vendor/vrx/src/work/compile.c) selects the adjacent exchange
+policy. Its [batch object](vendor/vrx/src/work/batch.c) also includes the
+experimental class grouping and counters from [Milestone 19](TODO-DONE.md#19-scalable-work-scheduling).
+Keep those comparisons reproducible without shipping their code in
+applications that use only the public API.
+
+- [ ] **Trace ownership.** Map each traversal, scheduling and grouping
+  decision to its production and test callers. Use the
+  [rendering contract](vendor/vrx/WORK.md#rendering-specialization) to
+  distinguish duplicate decisions from domain-specific checks.
+- [ ] **Isolate experiments.** Compare the [standalone consumer](vendor/vrx/tests/work/consumer.c)
+  at `429fd35` and after consolidation with identical compiler and linker
+  flags. Inspect the linked code for experimental paths, including inlined
+  functions. Preserve [one VRX library](docs/architecture.md#work-within-vrx), the public API
+  and default scheduling behavior. Retain the [class grouping comparison](vendor/vrx/WORK.md#scaling-comparison)
+  in isolated tests without copying the compiler.
+- [ ] **Consolidate proven duplication.** Remove redundant implementations
+  and repeated fixture setup where the contracts agree. Keep the
+  [exhaustive reference](vendor/vrx/WORK.md#independent-reference) and
+  command decoders independent of the decisions they check. Retain
+  [specialized packet loops](docs/work-equivalence.md#work-on-typed-packets)
+  where sharing would add work or obscure rendering constraints.
+- [ ] **Verify behavior.** Run the [C11 and archive checks](vendor/vrx/WORK.md#build-and-test).
+  Compare public plans, reads, lifetimes, outputs, effects and diagnostics
+  with the baseline. Preserve rejection and fault coverage. If shared
+  renderer code or fixtures change, rerun both [headless command targets](vendor/vrx/README.md#tests)
+  and compare orders, cuts, draws and binds.
+
+**Done when** the standalone executable excludes research-only policies
+and counters, the comparisons remain reproducible and the review explains
+which specializations still serve distinct needs. Report the
+[cost changes](#verification-by-change). Stop before adding a policy,
+transferring class grouping or timing frames.
 
 ## Renderer performance priorities
 
@@ -713,6 +751,11 @@ and decision rule first. Start with the affected stage. At the limit,
 record any uncertainty and the specific change needed to resolve it.
 Keep required correctness and closure checks in force.
 
+For changes to compiler algorithms or their ownership, compare production
+and test source sizes separately. Report changes in linked code size,
+algorithmic complexity, allocations and peak scratch under matched inputs
+and build flags. Use these costs to explain tradeoffs. Avoid line-count targets.
+
 | What needs verification | Required evidence |
 |---|---|
 | Work theory or standalone compiler policy | Check the argument against worked examples and counterexamples. Compare plans, costs and rejections with the independent reference under matched constraints. Use [C11 package checks](#package-checks) without renderer SDKs, GPU execution or FPS thresholds. |
@@ -763,6 +806,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 20 | [Architectural consolidation](#architectural-consolidation) |
 | 19 | [Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling) |
 | 18 | [Test Work scheduling on unordered draws](TODO-DONE.md#18-test-work-scheduling-on-unordered-draws) |
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
