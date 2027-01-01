@@ -82,10 +82,10 @@ void report(const RefAnswers *answers, const Profile *profile, const Expansion *
 	c->passes, c->uploads, c->entry_bytes, c->table_bytes, c->copies, c->copy_bytes, c->command_bytes);
 	if (verdict == REF_NONMINIMAL) {
 		bool reference = profile->mode == VRX_COMPILE_REFERENCE;
-		CHECK(reference || profile->unordered_aba);
+		CHECK(reference || profile->separated_repeat);
 		individual += reference;
 		known += !reference;
-		printf(" %s excess_over_minimum=%d", reference ? "individual calls" : "known unordered A B A", batches - answers->minimum);
+		printf(" %s excess_over_minimum=%d", reference ? "individual calls" : "known unordered repeat", batches - answers->minimum);
 	}
 	putchar('\n');
 	++accepted;
@@ -109,7 +109,7 @@ int main(void)
 {
 	test_compiler();
 	test_graph();
-	printf("%u legal streams (%u known unordered A B A, %u reference above minimum), "
+	printf("%u legal streams (%u known unordered repeats, %u reference above minimum), "
 	       "%u expected rejections, %u correctness faults and %u count faults detected\n",
 	accepted, known, individual, rejected, faults, count_faults);
 #ifdef VRX_TEST_VULKAN

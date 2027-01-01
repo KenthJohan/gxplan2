@@ -231,7 +231,7 @@ with an internal producer edge. Given the fixed pieces, forced gaps make
 the costs additive. The sum of the movable pieces' bounds and the fixed
 pieces' prefix costs is optimal under those restrictions.
 
-**Decision rule.** On each admitted piece, [stably order ranks](tests/work/classes.h) by
+**Decision rule.** On each admitted piece, [stably order entries](tests/work/classes.h) by
 ascending class, preserving input order within equal classes. Score the
 original and the entire candidate with the same unit prefix rule. Commit
 only a strict decrease. No sequence of local savings is assumed.
@@ -276,11 +276,19 @@ executor. No caller estimate is needed. Estimates cannot authorize moves,
 prove storage safe or bypass validation.
 
 Work cannot infer native reordering permission from a batch key,
-price binding changes or predict future reuse. Rendering would have to prove
+price binding changes or predict future reuse. Rendering must prove
 [independent ordering and batching permissions](README.md#ordering-and-reference-execution),
 stable boundaries, class equivalence and capacity units for each native
 interval. Recheck those facts when the packets, permissions, bindings or
-limits change. Native proof costs remain unmeasured.
+limits change. The [private renderer comparison](README.md#tests) uses
+the same closed-interval decision and stable merge on packet references.
+Each caller supplies a typed comparison whose equality means exactly
+that two admitted units can occupy the same batch, subject to capacity.
+Work compares class IDs through ranks. VRX compares native bindings.
+Each shared prefix scan of `n` units now compares adjacent classes
+`n − 1` times for nonempty work. The merge comparison counter excludes
+those checks. Work's rank scratch, scans and policy results are unchanged.
+See the [transfer results and costs](../../docs/work-equivalence.md#selection-on-native-packets).
 
 Work could count distinct classes exactly during the merge. A count alone
 cannot distinguish A A B from A B A. [Sequence density](src/compiler/sort.c)

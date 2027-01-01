@@ -17,7 +17,7 @@
 +		if (count)
 +			++*count;
 +		else if (!append(phase, batch))
-@@ -88,0 +92,38 @@
+@@ -88,0 +92,47 @@
 +typedef struct {
 +	vrx_phase_plan_t   *phase;
 +	const vrx_inputs_t *inputs;
@@ -41,14 +41,23 @@
 +	return build(input->phase, input->inputs, input->first, input->end, count) ? WORK_SCORED : WORK_SCORE_ERROR;
 +}
 +
++#ifdef VRX_TEST_SELECT
++#include "select.h"
++#else
++static bool select_interval(work_exchange_input *input, size_t n)
++{
++	size_t best;
++	return work_choose_exchange(input, n, &best);
++}
++#endif
++
 +static bool schedule(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
 +{
 +	if (inputs->mode == VRX_COMPILE_OPTIMIZED && phase->order == VRX_PHASE_UNORDERED) {
 +		for (uint32_t first = 0; first < phase->count;) {
 +			uint32_t end = phase->scratch[first].interval.end;
 +			work_exchange_input input = {phase, inputs, first, end};
-+			size_t best;
-+			if (end - first > 1 && !work_choose_exchange(&input, end - first, &best))
++			if (end - first > 1 && !select_interval(&input, end - first))
 +				return false;
 +			first = end;
 +		}
@@ -56,6 +65,6 @@
 +	return build(phase, inputs, 0, phase->count, NULL);
 +}
 +
-@@ -94 +135 @@
+@@ -94 +144 @@
 -	bool             ok     = build(&result, inputs);
 +	bool             ok     = schedule(&result, inputs);

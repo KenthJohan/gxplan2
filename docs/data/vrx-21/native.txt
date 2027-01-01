@@ -1,0 +1,119 @@
+Milestone 21 native packet comparison, 2027-01-01 on work-model
+Base 85b9b43, private test changes only
+AMD Ryzen 7 7800X3D, x86-64 Linux 7.3.0-27
+GCC 15.3, Clang 19.1, SDL 3.5.0, Vulkan headers 1.4.357
+Untimed, no GPU execution
+
+Exit 0 for each final check
+sh vendor/vrx/tests/work/run.sh
+sh vendor/vrx/tests/work/isolate.sh
+CC=clang-19 sh vendor/vrx/tests/work/isolate.sh
+sh vendor/vrx/tests/archive.sh
+bash vendor/vrx/tests/run.sh --equivalence
+bash vendor/vrx/tests/run.sh --vulkan-commands
+
+All four Work reports matched work.log byte for byte.
+The archive check used a fresh Bake home and linked a standalone consumer.
+Both initial command runs caught a stale two-mesh allocation in the compact
+control. Both passed after its allocation used the common fixture extent.
+The final phase table changed only the position of the capacity-one probe.
+Full reports are in native-equivalence.log.gz and native-vulkan.log.gz.
+
+Source and executable counts
+before lines and bytes
+src   13382  511329
+tests   25370 1057941
+tests/work    4856  165575
+tests/exchange     180    7428
+before-tests  :
+.text                  86672     4800
+before-consumer  :
+.text                14032    4352
+after lines and bytes
+src   13382  511329
+tests   25700 1069604
+tests/work    4881  166379
+tests/exchange     442   15747
+after-tests  :
+.text                  86736     4800
+after-consumer  :
+.text                14032    4352
+Matched consumer .text and saved Work report
+equivalence
+production linked .text 193582
+stack vrx_batch_phase 208 static
+exchange linked .text 194126
+exchange saved 27 draws and 36 T2 buffer binds
+stack build 112 static
+stack vrx_batch_phase 224 static
+select linked .text 195902
+select saved 36 draws and 45 T2 buffer binds
+stack work_class_compare.constprop.isra 8 static
+stack work_class_batches.constprop 64 static
+stack build 112 static
+stack vrx_batch_phase 352 static
+vulkan
+production linked .text 219118
+stack vrx_batch_phase 208 static
+exchange linked .text 219662
+exchange saved 27 draws and 36 T2 buffer binds
+Vulkan saved 36 vertex binds and 27 descriptor binds
+stack build 112 static
+stack vrx_batch_phase 224 static
+select linked .text 221438
+select saved 36 draws and 45 T2 buffer binds
+Vulkan saved 45 vertex binds and 36 descriptor binds
+stack work_class_compare.constprop.isra 8 static
+stack work_class_batches.constprop 64 static
+stack build 112 static
+stack vrx_batch_phase 352 static
+
+Reproduce the counts from the project root using Bash and GNU binutils.
+The headless runner reports executable .text and -fstack-usage directly.
+The following compares all source files under each path and links the
+standalone C11 executables with the same options on each side.
+
+set -eo pipefail
+out=$(mktemp -d)
+mkdir "$out/base"
+git archive 85b9b43 vendor/vrx | tar -xf - -C "$out/base"
+root=$PWD
+for side in before after; do
+    tree=$root
+    if [[ $side == before ]]; then tree=$out/base; fi
+    (
+        cd "$tree/vendor/vrx"
+        echo "$side lines and bytes"
+        for area in src tests tests/work tests/exchange; do
+            printf '%s ' "$area"
+            find "$area" -type f -exec cat {} + | wc -lc
+        done
+        flags=(-std=c11 -pedantic-errors -O2 -g -Wall -Wextra -Werror -Iinclude)
+        gcc "${flags[@]}" tests/work/{compiler,reference,replay,large,grouping,blocks,policies}.c src/work/*.c -o "$out/$side-tests"
+        gcc "${flags[@]}" tests/work/consumer.c src/work/*.c -o "$out/$side-consumer"
+        "$out/$side-consumer"
+        "$out/$side-tests" > "$out/$side-work.log"
+        sed -n '/^Work comparisons/,/^vertices graphs/{ /^vertices graphs/!p; }' "$root/docs/data/vrx-21/work.log" | cmp - "$out/$side-work.log"
+        cd "$out"
+        size -A "$side-tests" "$side-consumer" | grep -E '(:$|^\.text )'
+    )
+done
+for side in before after; do
+    objcopy -O binary --only-section=.text "$out/$side-consumer" "$out/$side.text"
+done
+cmp "$out/before.text" "$out/after.text"
+echo "Matched consumer .text and saved Work report"
+
+Native phase controls with address, undefined behavior and leak checks
+Exit 0. Output matched the 22 selection probes in native-equivalence.log.gz.
+Leak inspection required running the binary outside process tracing.
+Run from the project root with a fresh temporary directory.
+
+out=$(mktemp -d)
+cd vendor/vrx
+patch --batch --fuzz=0 -s -o "$out/check.c" src/compiler/batch.c < tests/exchange/batch.patch
+clang-19 -std=gnu11 -O1 -g -Wall -Wextra -Werror -fno-omit-frame-pointer \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude -Isrc/compiler -Itests/exchange \
+    -DVRX_TEST_SELECT tests/exchange/packets.c src/compiler/sort.c "$out/check.c" \
+    -Wl,--wrap={realloc,malloc,free} -o "$out/check"
+ASAN_OPTIONS=detect_leaks=1 "$out/check" select

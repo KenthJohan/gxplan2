@@ -6,9 +6,9 @@ Each entry below records a verified scope. To audit the original tasks, verifica
 
 ## 21 Choose algorithms from work properties
 
-Verified the first three items on 2027-01-01 on `work-model` using the
-checklist at `38b6afb` and selection results at `36389eb`.
-[Active parent](TODO.md#choose-algorithms-from-work-properties) ·
+Verified 2027-01-01 on `work-model` using the checklist at `38b6afb`,
+Work results at `36389eb` and renderer transfer starting at `85b9b43`.
+[Native comparison](docs/work-equivalence.md#selection-on-native-packets) ·
 [Control results and costs](vendor/vrx/WORK.md#selection-comparison) ·
 [C11 checks](docs/data/vrx-21/work.log) · [Matched links](docs/data/vrx-21/links.txt)
 
@@ -37,7 +37,25 @@ and executor. Even an exact class count cannot distinguish A A B from A B A.
 Reopen only for a specific objective with missing caller information.
 Test absent, accurate, stale and incorrect estimates privately. Require
 unchanged legality and rejections and a gain after supplying and checking
-the estimate. Renderer transfer remains open.
+the estimate.
+
+**Assess renderer transfer.** Compare production, one exchange and
+selection on the same native entries. Require movement permission
+independently of batching, fixed intervals, effect isolation, exact
+classes and device capacity. At capacity two, strict A B A and A B C A
+kept three and four draws. Free A B A reached two with either search.
+Only selection reached three on free A B C A. All three single swaps
+needed four. Keep the shared decision, stable merge and exchange private.
+VRX owns those proofs, the batch score, bindings and emission.
+
+The [SDL](docs/data/vrx-21/native-equivalence.log.gz) and
+[Vulkan](docs/data/vrx-21/native-vulkan.log.gz) headless tests each passed 384 streams and
+88 expected rejections per build, including moving cuts, splits, effects,
+shader IDs and binding checks. Exchange saved 27 draws and 36 T2 buffer
+binds. Selection saved 36 and 45. The [costs](docs/work-equivalence.md#native-costs-and-limits)
+include 32 B of scratch per merged packet and quadratic exchange on
+some uncertified intervals. [C11, archive and phase checks](docs/data/vrx-21/native.txt)
+passed. No production adoption, GPU execution or frame timings.
 
 ## 20 Architectural consolidation
 

@@ -70,8 +70,8 @@ Counts bounds(const RefOrder *order, int minimum, const Profile *profile)
 			c.draws += (records[i] + DRAW_CAPACITY - 1) / DRAW_CAPACITY;
 	} else {
 		c.draws = minimum - c.copies;
-		/* Only the separated A draws qualify. A A B must use two calls. */
-		if (profile->unordered_aba && order->minimum == minimum + 1)
+		/* Only a separated repeat in the same interval qualifies. */
+		if (profile->separated_repeat && order->minimum == minimum + 1)
 			++c.draws;
 	}
 	c.pushes = c.draws;

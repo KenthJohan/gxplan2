@@ -3,35 +3,62 @@
 
 #include "../../src/work/prefix.h"
 
-/* A freely permutable interval of unit records, closed at both ends,
- * with positive capacity. The caller has established executor support.
- * Ranks index the caller's class table. Scratch holds two n-rank runs.
- * Pass the known positive score or zero for an unscored subinterval.
- * No operation, graph, binding or payload belongs to this algorithm. */
+/* Supply work_class_item, work_class_table and work_class_compare.
+ * The comparison must order whole batch classes, with zero exactly
+ * for equal classes. Movement is a separate proof by the caller. */
+typedef enum {
+	WORK_KEEP_ORDER,
+	WORK_GROUP_INTERVAL,
+	WORK_TRY_EXCHANGE
+} work_method;
+
+/* Each item contributes at least one record. After support, nonempty
+ * work has positive capacity. A zero score means still unscored. */
+static inline bool work_at_bound(size_t n, size_t capacity, size_t score)
+{
+	return n < 2 || capacity == 1 || (score && score == 1 + (n - 1) / capacity);
+}
+
+/* A closed interval of freely permutable units can attain the class
+ * bound. With two units or sorted keys it already does. Without that
+ * certificate, score legal exchanges from the original order. */
+static inline work_method work_select_interval(size_t n, bool certified, bool inverted)
+{
+	if (!certified)
+		return WORK_TRY_EXCHANGE;
+	return n > 2 && inverted ? WORK_GROUP_INTERVAL : WORK_KEEP_ORDER;
+}
+
 typedef struct {
 	size_t scored, comparisons, copies, committed, saved;
 } work_class_result;
 
-static size_t work_class_batches(const size_t *order, const size_t *classes, size_t n, size_t capacity,
+static size_t work_class_batches(const work_class_item *order, const work_class_table *classes, size_t n, size_t capacity,
 work_class_result *result)
 {
 	work_prefix prefix = {0};
+	size_t      key    = 0;
 	for (size_t i = 0; i < n; ++i) {
-		work_run run = {1, 1, classes[order[i]], false, false};
+		/* Only equality with the previous unit matters to the prefix. */
+		if (i && work_class_compare(classes, order + i - 1, order + i))
+			key = i;
+		work_run run = {1, 1, key, false, false};
 		work_prefix_take(&prefix, capacity, &run);
 		++result->scored;
 	}
 	return prefix.batches;
 }
 
-static work_class_result work_group_classes(size_t *order, const size_t *classes, size_t n,
-size_t capacity, size_t before, size_t *scratch)
+/* Two n-entry runs. Keep the original until a strict improvement.
+ * Pass the known score or zero for an unscored subinterval. */
+static work_class_result work_group_classes(work_class_item *order, const work_class_table *classes, size_t n,
+size_t capacity, size_t before, work_class_item *scratch)
 {
 	work_class_result result = {0};
 	if (!before)
 		before = work_class_batches(order, classes, n, capacity, &result);
-	const size_t *src = order;
-	size_t       *dst = scratch;
+	const work_class_item *src = order;
+	work_class_item       *dst = scratch;
 	/* The two buffers leave the original intact on ties. Their combined
 	 * extent also bounds twice any width or index used here. */
 	for (size_t width = 1; width < n; width *= 2) {
@@ -43,7 +70,7 @@ size_t capacity, size_t before, size_t *scratch)
 				bool take_left = right == end;
 				if (left < mid && right < end) {
 					++result.comparisons;
-					take_left = classes[src[left]] <= classes[src[right]];
+					take_left = work_class_compare(classes, src + left, src + right) <= 0;
 				}
 				dst[i] = src[take_left ? left++ : right++];
 				++result.copies;

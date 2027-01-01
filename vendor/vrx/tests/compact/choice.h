@@ -21,7 +21,7 @@ static void check_choice(const Case *c, Path path, vrx_execution_plan_t *plan)
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, REF_OPS, 1024}));
 	vrx_t2cmd_list_t list   = {0};
 	vrx_encoder_t    stale  = {0};
-	Device           device = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6), {0}, FIRST};
+	Device           device = {test_buffer(&b, VRX_BUFFER_VERTEX, MESHES * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6), {0}, FIRST};
 	vrx_geometry_t   mesh   = {.vertices = {device.vertices, 0, TRIANGLE}, .indices = {device.indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
 	for (unsigned i = 0; i < 4; ++i) {
 		bool runs = i % 2;

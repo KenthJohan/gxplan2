@@ -18,15 +18,16 @@ vrx_geometry_t mesh, const vrx_gring_slice_t arrays[RESERVATIONS])
 		while (end < c->n && !(source[i].flags & VRX_SIDE_EFFECT) && !source[i].indivisible && !source[end].indivisible && !source[end].flags &&
 		       group(c, path, source[end]) == group(c, path, source[i]) && source[end].depth == source[i].depth)
 			++end;
-		unsigned key[REF_OPS], counts[128] = {0}, cursor[128];
+		enum { KEYS = (EFFECT_PIPELINE + 1) * 16 * MESHES };
+		unsigned key[REF_OPS], counts[KEYS] = {0}, cursor[KEYS];
 		for (unsigned j = i; j < end; ++j) {
 			Draw d = source[j];
 			key[j] = (c->order == VRX_PHASE_UNORDERED || c->order == VRX_PHASE_OPAQUE) ?
-			         (d.pipeline * 16 + d.material) * 2 + (c->order == VRX_PHASE_UNORDERED ? d.mesh : 0) :
+			         (d.pipeline * 16 + d.material) * MESHES + (c->order == VRX_PHASE_UNORDERED ? d.mesh : 0) :
 			         0;
 			++counts[key[j]];
 		}
-		early_prefix(counts, cursor, 128);
+		early_prefix(counts, cursor, KEYS);
 		for (unsigned j = i; j < end; ++j)
 			ordered[i + cursor[key[j]]++] = source[j];
 		/* A cut belongs to the interval even when its first item moves. */

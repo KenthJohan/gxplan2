@@ -49,6 +49,7 @@ if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-comman
         "$build/equivalence" > "$build/$kind.log"
         if [[ $kind == production ]]; then
             cat "$build/$kind.log" "$build/$kind.spans"
+            size -A "$build/equivalence" | awk '$1 == ".text" {print "production linked .text", $2}'
         else
             # Each run has already checked legality and command bounds.
             # The decoded reports include every order and exact cut mask.
@@ -67,15 +68,22 @@ if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-comman
         exit 0
     fi
     patch --batch --fuzz=0 -s -o "$build/exchange.c" src/compiler/batch.c < tests/exchange/batch.patch
-    "$compiler" "${flags[@]}" -Isrc/compiler -fstack-usage -c "$build/exchange.c" -o "$build/exchange.o"
-    "$compiler" -pthread "$build/common.o" "$build/exchange.o" "${sdl[@]}" -o "$build/equivalence"
-    "$build/equivalence" > "$build/exchange.log"
     vulkan=0
     if [[ $1 == --vulkan-commands ]]; then vulkan=1; fi
-    awk -v vulkan="$vulkan" -f tests/exchange/compare.awk "$build/production.log" "$build/exchange.log"
-    for kind in production exchange; do
+    for kind in production exchange select; do
+        if [[ $kind != production ]]; then
+            policy=()
+            if [[ $kind == select ]]; then policy=(-DVRX_TEST_SELECT); fi
+            "$compiler" "${flags[@]}" "${policy[@]}" -Isrc/compiler -Itests/exchange -fstack-usage \
+                -c "$build/exchange.c" -o "$build/$kind.o"
+            "$compiler" -pthread "$build/common.o" "$build/$kind.o" "${sdl[@]}" -o "$build/equivalence"
+            "$build/equivalence" > "$build/$kind.log"
+            size -A "$build/equivalence" | awk -v kind="$kind" '$1 == ".text" {print kind, "linked .text", $2}'
+            awk -v kind="$kind" -v vulkan="$vulkan" -f tests/exchange/compare.awk \
+                "$build/production.log" "$build/$kind.log"
+        fi
         "$compiler" "${flags[@]}" tests/exchange/packets.c src/compiler/sort.c "$build/$kind.o" \
-            -Wl,--wrap=realloc -o "$build/intervals"
+            -Wl,--wrap={realloc,malloc,free} -o "$build/intervals"
         "$build/intervals" "$kind"
         awk -F '[:\t]' '{ print "stack", $(NF-2), $(NF-1), $NF }' "$build/$kind.su"
     done

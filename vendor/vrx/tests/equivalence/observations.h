@@ -15,6 +15,7 @@ enum {
 	SECOND,
 	PATCH,
 	TRIANGLE        = 60,
+	MESHES          = 3,
 	STRIDE          = 64,
 	RESERVATIONS    = 2,
 	PAYLOAD_BYTES   = RESERVATIONS * REF_CELLS * STRIDE,
@@ -60,6 +61,9 @@ typedef struct {
 typedef enum {
 	UI,
 	UNORDERED_ABA,
+	UNORDERED_ABCA,
+	UNORDERED_SPLIT,
+	UNORDERED_CUT,
 	MATERIALS,
 	TIES,
 	OWNERS,
@@ -92,7 +96,7 @@ typedef struct {
 	vrx_compile_mode_t mode;
 	unsigned           declared_groups, copy_size;
 	unsigned           packet[REF_OPS + 1];
-	bool               unordered_aba;
+	bool               separated_repeat;
 } Profile;
 
 typedef struct {

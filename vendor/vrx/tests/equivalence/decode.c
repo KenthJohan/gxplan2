@@ -102,7 +102,7 @@ unsigned group, vrx_t2cmd_draw_t cmd)
 {
 	vrx_buffer_slice_t v = b->vertices.slice, i = b->indices.slice;
 	CHECK(v.buffer.id == device.vertices.id && b->vertices.element_size == 20);
-	CHECK(v.byte_size == TRIANGLE && (v.byte_offset == 0 || v.byte_offset == TRIANGLE));
+	CHECK(v.byte_size == TRIANGLE && !(v.byte_offset % TRIANGLE) && v.byte_offset / TRIANGLE < MESHES);
 	CHECK(i.buffer.id == device.indices.id && b->indices.element_size == VRX_INDEX_U16);
 	CHECK(!i.byte_offset && i.byte_size == 6);
 	CHECK(b->payload && b->table && b->pushed && b->pipeline != UINT32_MAX && b->material != UINT32_MAX);

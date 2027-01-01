@@ -1685,8 +1685,9 @@ feasible answers. Then check draws, bindings, passes, copies and bytes
 against the fixture and reconcile the compiler counters. Each draw fragment
 and scheduled copy costs one call in the comparison. Reference mode keeps
 each input separate subject to capacity. At capacity two the only allowed
-optimized excess is one draw for the production unordered A B A case
-when the two A draws remain separated. A legal two-draw order passes.
+optimized excess is one draw for a separated repeat in the unordered
+A B A, A B C A, split-middle and moving-cut fixtures. Joining the
+pair within its interval must attain the minimum.
 The private grouping build also checks individual calls per input header.
 
 Both command targets also test the [single adjacent exchange](WORK.md#choosing-one-exchange)
@@ -1699,6 +1700,18 @@ At capacity two the candidate must select B A A for unordered A B A
 and preserve strict A B A. Reference mode retains the production order.
 The [native phase controls](tests/exchange/packets.c) also check capacity
 one, interval boundaries and the table budget. See the [paired results and search costs](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws).
+
+The [private selection build](tests/exchange/select.h) uses these same intervals. Only optimized
+unordered phases permit movement. A side effect is a singleton. The cut
+before an interval stays in scratch when its first packet moves. Within
+a closed interval, certify unit, batchable direct indexed packets and
+order by the complete native batch class. Compare pipeline, material,
+ID flags, physical payload binding and every geometry field. The device
+instance limit is the class capacity. Keep production order on a draw
+tie. For other movable intervals use the native exchange comparison.
+Among production, exchange and selection, require strict A B C A to keep
+four draws and free A B C A to reach three only under selection. Verify
+binds independently of the draw score. See [native results and costs](../../docs/work-equivalence.md#selection-on-native-packets).
 
 Both command targets include the [Work prefix comparison](../../docs/work-equivalence.md#work-on-typed-packets)
 with two [private variants](tests/prefix/batch.patch) of [batch.c](src/compiler/batch.c).

@@ -26,6 +26,12 @@ static const Draw meshes[] = {
 {.sequence = 2, .slot = 1, .count = 1, .mesh = 1},
 {.sequence = 3, .slot = 4, .count = 1}};
 
+static const Draw three_meshes[] = {
+{.sequence = 1, .slot = 0, .count = 1},
+{.sequence = 2, .slot = 1, .count = 1, .mesh = 1},
+{.sequence = 3, .slot = 2, .count = 1, .mesh = 2},
+{.sequence = 4, .slot = 4, .count = 1}};
+
 /* Three A inputs cross capacity, then a state change and a return to A.
  * Alternating owners keep the first three private headers distinct too. */
 static const Draw materials[] = {
@@ -76,6 +82,12 @@ static const Case cases[] = {
 #endif
 {"strict-ui", VRX_PHASE_STRICT, 3, UI, 3, meshes},
 {"unordered", VRX_PHASE_UNORDERED, 2, UNORDERED_ABA, 3, meshes},
+{"strict-abca", VRX_PHASE_STRICT, 4, UI, 4, three_meshes},
+{"unordered-abca", VRX_PHASE_UNORDERED, 3, UNORDERED_ABCA, 4, three_meshes},
+/* A movable packet can require more than one device draw. */
+{"free-split", VRX_PHASE_UNORDERED, 3, UNORDERED_SPLIT, 3, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .mesh = 1, .count = 3}, {.sequence = 3, .slot = 4, .count = 1}}},
+/* A | B A B permits A | A B B. Only the Bs can join. */
+{"free-cut", VRX_PHASE_UNORDERED, 3, UNORDERED_CUT, 4, (const Draw[]){{.sequence = 1, .count = 1}, {.sequence = 2, .slot = 1, .mesh = 1, .count = 1, .flags = VRX_BOUNDARY_BEFORE}, {.sequence = 3, .slot = 2, .count = 1}, {.sequence = 4, .slot = 4, .mesh = 1, .count = 1}}},
 {"materials", VRX_PHASE_STRICT, 4, MATERIALS, 5, materials},
 {"pipelines", VRX_PHASE_STRICT, 4, MATERIALS, 5, pipelines},
 {"front-ties", VRX_PHASE_FRONT_TO_BACK, 3, TIES, 4, depths},
@@ -112,7 +124,8 @@ static unsigned copy_source(const Case *c)
 
 static bool intervals(const Case *c)
 {
-	return c->scenario == BOUNDARY || c->scenario == RUN_CUT || c->scenario == MOVING_CUT || c->scenario == INNER_JOIN;
+	return c->scenario == BOUNDARY || c->scenario == RUN_CUT || c->scenario == MOVING_CUT ||
+	       c->scenario == INNER_JOIN || c->scenario == UNORDERED_CUT;
 }
 
 static unsigned group(const Case *c, Path path, Draw d)
@@ -221,7 +234,7 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 {
 	Invocation  inv            = {.profile = {.capacity = DRAW_CAPACITY, .carry = true, .binding_supported = true}};
 	RefProgram *p              = &inv.program;
-	p->version[p->nversions++] = (RefVersion){VERTICES, 2, 0, true, {1, 2}};
+	p->version[p->nversions++] = (RefVersion){VERTICES, MESHES, 0, true, {1, 2, 3}};
 	p->version[p->nversions++] = (RefVersion){INDICES, 1, 0, true, {3}};
 	for (int i = 0; i < RESERVATIONS; ++i) {
 		RefVersion *v = &p->version[p->nversions++];
@@ -246,8 +259,8 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 		op->event[op->nevents++] = (RefEffect){DRAW_EVENT, true};
 		if (effect)
 			op->event[op->nevents++] = (RefEffect){EFFECT_EVENT, true};
-		CHECK(d.pipeline <= EFFECT_PIPELINE && d.material < 16 && d.mesh < 2);
-		op->batch_class = (d.pipeline * 16 + d.material) * 2 + d.mesh;
+		CHECK(d.pipeline <= EFFECT_PIPELINE && d.material < 16 && d.mesh < MESHES);
+		op->batch_class = (d.pipeline * 16 + d.material) * MESHES + d.mesh;
 		op->before      = effect || d.indivisible || replacement(c);
 		op->after       = effect || d.indivisible;
 		if (!effect && !d.indivisible)
@@ -276,6 +289,20 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 	ref_enumerate(p, &inv.binding, &inv.profile, answers);
 	interval_cuts(c, answers);
 	CHECK(answers->minimum == c->minimum);
+	if (c->scenario == UNORDERED_ABCA) {
+		CHECK(answers->logical == 24 && answers->safe == 24 && answers->partitions == 36);
+		/* The original and all three single swaps keep the As apart. */
+		for (int right = 0; right < 4; ++right) {
+			RefTrace trial = {.nsteps = 4};
+			for (int i = 0; i < 4; ++i)
+				trial.run[i].step.name = 1 + i;
+			if (right) {
+				trial.run[right - 1].step.name = right + 1;
+				trial.run[right].step.name = right;
+			}
+			CHECK(matching_order(answers, &trial)->minimum == 4);
+		}
+	}
 	if (c->scenario == MOVING_CUT)
 		CHECK(answers->logical == 2 && answers->partitions == 2);
 	if (c->scenario == INNER_JOIN)
@@ -323,7 +350,7 @@ static vrx_execution_plan_t *draw_plan(const Case *c)
 {
 	enum { BYTES = REF_CELLS * STRIDE };
 	vrx_version_t versions[PATCH + REF_OPS] = {
-	plan_buffer(VERTICES, VERTICES, 2 * TRIANGLE, VRX_IMPORTED_INITIALIZED),
+	plan_buffer(VERTICES, VERTICES, MESHES * TRIANGLE, VRX_IMPORTED_INITIALIZED),
 	plan_buffer(INDICES, INDICES, 6, VRX_IMPORTED_INITIALIZED),
 	plan_buffer(FIRST, FIRST, BYTES, VRX_IMPORTED_INITIALIZED),
 	plan_buffer(SECOND, SECOND, BYTES, VRX_IMPORTED_INITIALIZED),
@@ -403,7 +430,7 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 		CHECK(vrx_frame_begin(frame, b->resources, &b->ring, &(vrx_frame_desc_t){&pass, 1}));
 #endif
 	vrx_encoder_t  e    = vrx_frame_encoder(frame, 0);
-	vrx_geometry_t mesh = {.vertices = {device.vertices, 0, 2 * TRIANGLE}, .indices = {device.indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
+	vrx_geometry_t mesh = {.vertices = {device.vertices, 0, MESHES * TRIANGLE}, .indices = {device.indices, 0, 6}, .vertex_stride = 20, .index_format = VRX_INDEX_U16, .count = 3};
 	if (graph) {
 		if (path == GRAPH)
 			graph_groups(c, frame, layout);
@@ -469,9 +496,10 @@ static bool record(const Case *c, Path path, Layout layout, vrx_backend_t *b, vr
 #include "../compact/choice.h"
 #endif
 
-/* The two meshes and the three selected records all live through the
- * same render group, independently of which draw is first or last. */
-static void mesh_lifetimes(const vrx_recording_t *recording, Path path)
+/* Selected geometry and records live through the same render group,
+ * independently of which draw is first or last. The plan declares the
+ * whole vertex buffer. Fresh accesses cover only the selected slices. */
+static void mesh_lifetimes(const vrx_recording_t *recording, Path path, unsigned selected_meshes)
 {
 	vrx_logical_t *logical = NULL;
 	vrx_graph_t   *fresh   = NULL;
@@ -486,13 +514,14 @@ static void mesh_lifetimes(const vrx_recording_t *recording, Path path)
 	}
 	const vrx_graph_t *graph = path == GRAPH ? fresh : recording->plan.schedule->graph;
 	CHECK(graph && graph->live_count == 1 && graph->schedule[0]->work->id == 10);
-	check_bytes(graph, VERTICES, 0, 2 * TRIANGLE, 0, 1);
+	for (unsigned i = 0; i < MESHES; ++i)
+		check_bytes(graph, VERTICES, i * TRIANGLE, TRIANGLE, 0, path == PLAN || i < selected_meshes);
 	check_bytes(graph, INDICES, 0, 6, 0, 1);
 	/* Fresh accesses use the two consecutive physical reservations.
 	 * The reusable plan names a separate symbolic slot for each. */
 	unsigned second = path == GRAPH ? REF_CELLS * STRIDE : 0;
 	for (unsigned i = 0; i < REF_CELLS; ++i) {
-		check_bytes(graph, FIRST, i * STRIDE, STRIDE, 0, i < 2);
+		check_bytes(graph, FIRST, i * STRIDE, STRIDE, 0, i < selected_meshes);
 		check_bytes(graph, SECOND, second + i * STRIDE, STRIDE, 0, i == 0);
 	}
 	check_use(graph, 30, 0, 0, VRX_ASPECT_COLOR, 1, 2);
@@ -509,7 +538,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	vrx_frame_t frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){3, REF_OPS, 1024}));
 	CHECK(vrx_backend_begin(&b));
-	Device device = {test_buffer(&b, VRX_BUFFER_VERTEX, 2 * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
+	Device device = {test_buffer(&b, VRX_BUFFER_VERTEX, MESHES * TRIANGLE), test_buffer(&b, VRX_BUFFER_INDEX, 6),
 	b.ring.uploads->buffers[VRX_FRAME_STORAGE], FIRST};
 	bool   runs   = false;
 #ifdef VRX_TEST_COMPACT
@@ -517,7 +546,8 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 #endif
 	Profile profile = {.scenario = c->scenario, .mode = mode, .copy_size = STRIDE};
 #ifndef VRX_TEST_GROUPING
-	profile.unordered_aba = c->scenario == UNORDERED_ABA;
+	profile.separated_repeat = c->scenario == UNORDERED_ABA || c->scenario == UNORDERED_ABCA ||
+	                           c->scenario == UNORDERED_SPLIT || c->scenario == UNORDERED_CUT;
 #endif
 	for (unsigned i = 0; i < c->n; ++i) {
 		Draw d = c->draw[i];
@@ -577,8 +607,8 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 		decode(&list, device, &actual);
 		check_submission(&b, &list, &actual.counts);
 		report(answers, &profile, &actual, &list);
-		if (c->draw == meshes && path != EXPLICIT)
-			mesh_lifetimes(frame.recording, path);
+		if ((c->draw == meshes || c->draw == three_meshes) && path != EXPLICIT)
+			mesh_lifetimes(frame.recording, path, c->n - 1);
 #ifdef VRX_TEST_VULKAN
 		check_vulkan_draws(&b, &list, device, answers, &profile);
 #endif

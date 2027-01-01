@@ -82,7 +82,9 @@ flowchart TD
     Tests[Work tests] --> Reference[Exhaustive test reference]
     Tests --> Policies[Scheduling comparisons]
     Policies -->|Public API and private stages| Work
+    Policies -->|Node ranks| Selection[Private interval selection and stable merge]
     Integration[Command tests] --> Renderer
+    Integration -->|Native packet references| Selection
     Integration --> Reference
     Reference --> Model[Work model and observations]
     Work --> Model
@@ -123,14 +125,17 @@ The [test driver](../vendor/vrx/tests/work/policies.c) compares that
 entry point, the original order, class grouping and [selection without hints](../vendor/vrx/WORK.md#selection-without-hints).
 It shares preparation, scoring, exchange and publication with the library.
 The test selector proves movement permissions on Work's graph and binding.
-The merge uses only ranks and class keys.
+The [private merge](../vendor/vrx/tests/work/classes.h) operates on typed
+order entries. Work compares the class IDs of node ranks.
 
 The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
 directly on its graph. It retains its storage admission rules, packet
 grouping and command formats. Work never imports rendering contracts.
-In [private command tests](work-equivalence.md#work-scheduling-on-unordered-draws),
-VRX also supplies an ordered interval and a native batch count to the
-same adjacent exchange search that Work uses on its live node indices.
+In [private command tests](work-equivalence.md#selection-on-native-packets),
+VRX supplies closed unordered intervals, a native class comparison and
+device capacity. Both tests share the choice for a certified interval,
+the stable merge and the adjacent exchange search. VRX scores exchanges
+with its batcher. Work checks graph order and storage for each trial.
 The exhaustive reference lives in [Work tests](../vendor/vrx/tests/work/).
 [Renderer fixtures](../vendor/vrx/tests/equivalence/) decode commands
 before submitting observations to the reference.

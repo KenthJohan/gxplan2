@@ -327,9 +327,10 @@ checks each result in three stages.
    preserves bindings and requires a draw cut.
 2. **Efficiency.** Derive [bounds](../vendor/vrx/tests/equivalence/counts.c)
    from the matching reference order and device profile. Optimized draws
-   plus scheduled copies must reach the global minimum. Only production
-   [unordered A B A](#batch-counts) may exceed it by one, and only when
-   that order itself requires three calls. Reference mode issues individual
+   plus scheduled copies must reach the global minimum. Allow one extra
+   call only for the [separated repeats](#selection-on-native-packets)
+   when that order itself requires it. The original matrix had just
+   [unordered A B A](#batch-counts). Reference mode issues individual
    calls per input packet subject to capacity. The [fixtures](../vendor/vrx/tests/equivalence/compiler.c)
    identify shared private headers independently of the producer.
 3. **Accounting.** Compare decoded counts with [compiler statistics](../vendor/vrx/README.md#measurements).
@@ -615,12 +616,152 @@ bash vendor/vrx/tests/run.sh --equivalence
 bash vendor/vrx/tests/run.sh --vulkan-commands
 ```
 
+## Selection on native packets
+
+**Decision (21), verified 2027-01-01 on `work-model` starting at `85b9b43`.**
+Share the [closed-interval decision and stable merge](../vendor/vrx/tests/work/classes.h)
+and [one exchange](#work-scheduling-on-unordered-draws) in tests. VRX
+can prove the preconditions on its own packets. No caller estimate is
+needed for draw count. Keep both production policies unchanged.
+
+The [runner](../vendor/vrx/tests/run.sh) links each of three batch objects
+with the same fixtures, independent C11 reference and renderer. Each starts
+from production order. The [private selector](../vendor/vrx/tests/exchange/select.h)
+compares native 16-byte entries directly. Work
+compares ranks through its class table. Neither builds another program,
+expands instances for search or allocates a class index.
+
+| Decision | Proof and scope |
+|---|---|
+| Permit movement | [VRX ordering](../vendor/vrx/src/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
+| Certify a class | After [validation](../vendor/vrx/src/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. The [high key word](../vendor/vrx/src/compiler/schedule.c) is pipeline and material. Compare flags including ID mode, [payload binding](../vendor/vrx/src/resources/upload.h) and all [geometry fields](../vendor/vrx/src/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. This is precisely [native compatibility](../vendor/vrx/src/compiler/batch.c) on these units. The proof expires with the ordered interval and snapshot. |
+| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](../vendor/vrx/WORK.md#scalable-work-scheduling). For an inversion score the original with native batching. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
+| Emit and verify | Run native batching over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
+
+### Orders and commands
+
+At capacity two the repeated A in A B A and A B C A uses distinct input IDs and frame
+reservations. A B C A shares a pipeline, material and index binding.
+Three vertex slices distinguish the geometries. Each packet contributes
+one batchable instance. The [oracle](../vendor/vrx/tests/equivalence/compiler.c)
+found 24 safe orders and 36 feasible partitions including their orders.
+It checked the original and each of the three adjacent swaps separately.
+All four need four calls. This is the smallest free unit distinction.
+With at most three units a separated pair can meet in one swap.
+
+Each cell gives the input order and **draws / T2 buffer binds**. The
+same results held for contiguous, interleaved and shuffled recording on
+explicit frames, fresh graphs and reused plans. A vertical bar is a
+required cut.
+
+| Optimized input | Production | One exchange | Selection |
+|---|---|---|---|
+| Strict A B A | 123 · 3 / 6 | 123 · 3 / 6 | 123 · 3 / 6 |
+| Free A B A | 123 · 3 / 6 | 213 · 2 / 5 | 132 · 2 / 5 |
+| Strict A B C A | 1234 · 4 / 7 | 1234 · 4 / 7 | 1234 · 4 / 7 |
+| Free A B C A | 1234 · 4 / 7 | 1234 · 4 / 7 | 1423 · 3 / 6 |
+| A \| B A B | 1\|234 · 4 / 7 | 1\|324 · 3 / 5 | 1\|324 · 3 / 5 |
+| Free A B(3 instances) A | 123 · 4 / 6 | 213 · 3 / 5 | 213 · 3 / 5 |
+
+In A | B A B the moving B leaves two adjacent As on opposite sides of the cut.
+They share a vertex bind and require two draws. The split B rules out
+unit grouping. Both searches then use exchange and emit B in pieces of
+two and one, preserving local IDs 0, 1, 2. For A B C A, selection
+changes the cut mask from `0x7` to `0x6`. Explicit T2 shrinks from
+324 to 280 B and graph or plan T2 from 328 to 284 B. One upload still
+contains 512 B of entry data and 64 B of records. Pipeline and material
+remain at one bind each. Vulkan vertex / index / descriptor binds go
+from 4 / 1 / 5 to 3 / 1 / 4.
+
+Across **384 streams per build per target**, exchange saved 27 draws
+and 36 T2 buffer binds. Selection saved 36 and 45, reaching every
+optimized minimum in this matrix. Vulkan saved the corresponding 36
+and 45 vertex binds, and 27 and 36 descriptor binds. All other reports
+matched production, including 99 reference streams above minimum.
+Each build checked 88 expected rejections, 234 correctness faults and
+99 count faults. Vulkan also checked 12 generated runs, 12 unsupported
+requests, 805 argument or binding faults, 528 dependency faults and
+18 redundant binds.
+
+### Native costs and limits
+
+Count work **after production sorting through batch planning**. Reading
+the phase permission and each saved interval end costs constant work.
+For `n` unit packets, production visits `n` slices. Exchange visits
+`n(n + 1)` including emission. Selection checks at most `n` packets and
+`n − 1` adjacent pairs for inversion. A full merge path also scans the
+original, scores the candidate and emits once, each linear. The merge
+copies `n ceil(log2 n)` entries with at most that many class comparisons,
+then commits `n` entries on a win. Each comparison inspects at most
+the state word, flags, payload identity and nine geometry fields.
+
+| Derived work for one free interval | A B A | A B C A |
+|---|---:|---:|
+| Production / exchange slice visits | 3 / 12 | 4 / 20 |
+| Selection visits across four linear scans | 12 | 16 |
+| Inversion / merge / prefix class comparisons | 2 / 3 / 2 | 3 / 5 / 3 |
+| Merge copies / committed entries | 6 / 3 | 8 / 4 |
+| Measured extra requests / peak requested heap B | 1 / 96 | 1 / 128 |
+
+The two existing entry spans cost 32 B per packet before scheduling.
+Production and exchange need no extra heap. Each merge requests another
+32 B per packet in two temporary runs, freed before emission. The sum
+of each worker's largest request bounds concurrent extra heap.
+The [22 phase controls](../vendor/vrx/tests/exchange/packets.c)
+used one 160 B retained output allocation each. Two free triples required
+two scratch requests peaking at 96 B. Even the tied B A C paid 96 B.
+Allocation failure and a one-byte-short table budget failed cleanly
+and retry reused the output. These isolated controls vary one field
+at a time after the validation boundary, including every geometry field,
+state, ID flags and resident identity. They exercise planning only.
+A non-unit interval can still cost
+O(n(n + d)) for up to `d` draws per trial, plus admission. No general
+subquadratic bound follows.
+
+| Matched GCC 15.3 links, GNU C11 `-O2` | Production | Exchange | Selection |
+|---|---:|---:|---:|
+| SDL test executable `.text` B | 193,582 | 194,126 | 195,902 |
+| Vulkan test executable `.text` B | 219,118 | 219,662 | 221,438 |
+| Static `vrx_batch_phase` frame B | 208 | 224 | 352 |
+
+Both private links also have a 112 B batch builder frame. Selection
+has separate 64 B scoring and 8 B comparison frames. These are compiler
+estimates. Relative to `85b9b43`, all files under `vendor/vrx/src` stayed
+at 13,382 lines / 511,329 B. Tests grew from 25,370 lines / 1,057,941 B
+to 25,700 / 1,069,604 B including scripts and patches. Standalone C11
+test text grew from 86,672 to 86,736 B. Consumer text matched byte
+for byte at 14,032 B.
+
+**Architectural limits.** Two identical units with batching disabled
+still need two calls. Strict A B A permits batching but forbids movement.
+In A X A an unbatchable X can move, letting the As join. A common
+state key alone even merges two different meshes incorrectly. The native
+comparison duplicates the batcher's field list and depends on the sort
+key layout. Keep the field controls if either changes. Work's [mixed
+case](../vendor/vrx/WORK.md#selection-comparison) can move a break owner
+and must compare candidates from the same safe order. VRX cuts separate
+sets permanently. Sharing that boundary rule would give an illegal join
+in A \| B A. The private patch also couples trial scoring to the mutable
+batch plan. Preserve native authority over these proofs, costs and
+emission. A reduction in calls alone cannot justify production adoption.
+
+**Reproduce** with the [Work checks](../vendor/vrx/WORK.md#build-and-test)
+and both commands [above](#work-scheduling-on-unordered-draws).
+[SDL report](data/vrx-21/native-equivalence.log.gz) ·
+[Vulkan report](data/vrx-21/native-vulkan.log.gz) ·
+[Build, sizes and sanitizer commands](data/vrx-21/native.txt).
+Direct, isolated and archive results matched the [saved Work controls](data/vrx-21/work.log).
+The compact fixture initially allocated two meshes against the new
+three-mesh declaration. Both targets passed after correcting the allocation.
+These are deterministic host checks without device execution or timings.
+
 ## Vulkan command recording
 
 Run from the repository root with the [compiler test prerequisites](#batch-counts)
 and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
 production, the [Work prefix variants](#work-on-typed-packets),
-the [unordered search](#work-scheduling-on-unordered-draws), early
+the [unordered search](#work-scheduling-on-unordered-draws),
+[native selection](#selection-on-native-packets), early
 grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.
 
 ```sh

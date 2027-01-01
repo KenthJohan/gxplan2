@@ -1,7 +1,16 @@
 #include "check.h"
 #include "../../src/work/internal.h"
-#include "classes.h"
 #include <string.h>
+
+typedef size_t work_class_item;
+typedef size_t work_class_table;
+
+static inline int work_class_compare(const size_t *classes, const size_t *a, const size_t *b)
+{
+	return (classes[*a] > classes[*b]) - (classes[*a] < classes[*b]);
+}
+
+#include "classes.h"
 
 /* In a safe order every incoming predecessor has already been visited.
  * The exhausted heap's pending counts now hold one-based positions.
@@ -55,19 +64,9 @@ static bool choose(work_build *g, work_profile profile, bool compare, size_t *sc
 	return true;
 }
 
-/* Initial scoring proved positive capacity for nonempty work and
- * checked that the sum of all record counts fits. Round up safely. */
-static size_t capacity_bound(size_t records, size_t capacity)
-{
-	return 1 + (records - 1) / capacity;
-}
-
 static bool schedule_classes(work_build *g, work_profile profile, bool select, work_policy_stats *stats)
 {
-	/* Each live step contributes at least one record. After support,
-	 * nonempty work has positive capacity, even for split operations. */
-	if (select && (g->live_count < 2 || profile.capacity == 1 ||
-	               g->plan.batch_count == capacity_bound(g->live_count, profile.capacity)))
+	if (select && work_at_bound(g->live_count, profile.capacity, g->plan.batch_count))
 		return true;
 
 	size_t *scratch    = NULL;
@@ -84,18 +83,17 @@ static bool schedule_classes(work_build *g, work_profile profile, bool select, w
 		free_order    = free_order && movable(g, node, first, stats);
 		if (select && free_order && i > first && !inverted) {
 			++stats->order_checks;
-			inverted = g->queue[g->order[i - 1]] > g->queue[g->order[i]];
+			inverted = work_class_compare(g->queue, g->order + i - 1, g->order + i) > 0;
 		}
 		/* Only a forced gap or the end closes a piece. The piece
 		 * containing the break owner stays fixed, so the gap survives. */
 		if (i + 1 < g->live_count && !node->step.operation->break_after &&
 		    !g->nodes[g->order[i + 1]].step.operation->break_before)
 			continue;
-		size_t n = i + 1 - first;
-		whole    = free_order && n == g->live_count;
-		/* For one or two unit steps every class is contiguous. A
-		 * nondecreasing interval has the same property at any size. */
-		if (free_order && (select ? n > 2 && inverted : n > 1)) {
+		size_t      n      = i + 1 - first;
+		work_method method = work_select_interval(n, free_order, inverted);
+		whole              = method != WORK_TRY_EXCHANGE && n == g->live_count;
+		if (select ? method == WORK_GROUP_INTERVAL : free_order && n > 1) {
 			if (!scratch) {
 				if (g->live_count > SIZE_MAX / sizeof(*scratch) / 2)
 					return exhausted(g);
@@ -118,7 +116,7 @@ static bool schedule_classes(work_build *g, work_profile profile, bool select, w
 		free_order = true;
 		inverted   = false;
 	}
-	bool compare = select && !whole && g->plan.batch_count - stats->saved > capacity_bound(records, profile.capacity);
+	bool compare = select && !whole && !work_at_bound(records, profile.capacity, g->plan.batch_count - stats->saved);
 	bool ok      = choose(g, profile, compare, scratch, stats);
 	free(scratch);
 	return ok;

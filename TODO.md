@@ -10,12 +10,20 @@
 
 ## Where to start
 
-**Next — [Choose algorithms from work properties](#choose-algorithms-from-work-properties) (21).**
-Test the private selector on native packets. Use the result to guide
-[Compiler architecture consolidation](#compiler-architecture-consolidation) (22).
+**Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
+Use the [native selection results](docs/work-equivalence.md#selection-on-native-packets)
+to distinguish shared decisions from renderer proofs.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
+
+<a name="choose-algorithms-from-work-properties"></a>
+
+**Verified — [21 Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties).**
+[Private selection](docs/work-equivalence.md#orders-and-commands) reached three
+draws on free A B C A where one exchange needed four. Strict order kept
+four. Share the decision and merge on certified units. Keep packet
+permissions, native costs and emission in VRX. No new caller hint.
 
 <a name="architectural-consolidation"></a>
 
@@ -28,9 +36,9 @@ class grouping in tests and native packet batching in rendering.
 
 **Verified — [19 Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling).**
 [Stable class grouping](vendor/vrx/WORK.md#scaling-comparison) reached
-6,667 batches in one unordered interval of 10,000 unit inputs. The result
-supports a private transfer test where rendering can prove the same
-permissions and costs. Production scheduling is unchanged.
+6,667 batches in one unordered interval of 10,000 unit inputs.
+[Selection](vendor/vrx/WORK.md#selection-comparison) retained that bound.
+Production scheduling is unchanged.
 
 <a name="test-work-scheduling-on-unordered-draws"></a>
 
@@ -54,49 +62,17 @@ The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 tests. Keep production batching, phase order and reuse proofs in VRX.
 Adopting the shared implementation would require a separate decision.
 
-## Choose algorithms from work properties
-
-**Target design.** Applications describe the work, its permissions and
-the intended outcome. Work selects among legal schedules. Rendering supplies
-native packet facts, device limits and costs. The [public compiler](docs/architecture.md#work-within-vrx)
-still uses one exchange.
-
-**Verified — [Input audit, selection and public hint decision](TODO-DONE.md#21-choose-algorithms-from-work-properties).**
-The [private selector](vendor/vrx/WORK.md#selection-comparison) tied
-exchange on all 2,145 feasible original inputs and reached 6,667 batches with
-O(n log n) scheduling work after the first safe order on 10,000 free unit
-events. Mixed inputs can require both searches. The [existing declarations](vendor/vrx/WORK.md#selection-without-hints)
-suffice for this batch objective. No public hint is proposed.
-
-- [ ] **Assess renderer transfer.** Compare production, [one exchange](docs/work-equivalence.md#work-scheduling-on-unordered-draws)
-  and private selection on the same native packets. Check [permission to reorder](vendor/vrx/README.md#ordering-and-reference-execution)
-  independently of permission to batch. Verify interval boundaries, effects, class equivalence and
-  device capacity before grouping. Account for the cost of those checks.
-  - Keep strict and unordered A B A. Add A B C A with a shared pipeline
-    and material, three geometries, compatible bindings, one batchable
-    instance per packet and capacity two.
-    In one freely reorderable interval, grouping can reach three draws
-    where any one adjacent exchange needs four. Strict order requires four.
-  - Use both [headless command targets](vendor/vrx/README.md#tests)
-    (`--equivalence` and `--vulkan-commands`) to verify decoded selections,
-    moving boundaries, capacity splits, effects, bindings and shader IDs.
-    Compare draw and bind counts separately.
-
-**Done when** the evidence identifies which decisions Work can own, what
-rendering must prove and whether any new caller input is justified. Report
-[costs](#verification-by-change) and the smallest counterexample to any
-rejected rule. Leave public API changes, production adoption and frame
-timings for separate decisions.
-
 ## Compiler architecture consolidation
 
-**After [renderer transfer](#choose-algorithms-from-work-properties) (21).**
-Use the result even if the native comparison rejects grouping. [Milestone 20](docs/benchmarks/consolidation.md#assessment-and-ownership)
-isolated research policies. The new [selector](vendor/vrx/tests/work/policies.c)
-also interprets graph scratch, restores candidate orders and updates
-lifetimes. [Renderer comparisons](vendor/vrx/tests/run.sh) patch the
-batcher to try alternatives. Reduce how much each policy must know about
-its caller before adding more algorithms.
+**After [renderer transfer](TODO-DONE.md#21-choose-algorithms-from-work-properties) (21).**
+[Milestone 20](docs/benchmarks/consolidation.md#assessment-and-ownership)
+isolated research policies. The [shared interval decision](vendor/vrx/tests/work/classes.h)
+now runs on ranks and native entries. The [Work selector](vendor/vrx/tests/work/policies.c)
+still interprets graph scratch, restores candidate orders and updates
+lifetimes. The [native comparison](docs/work-equivalence.md#native-costs-and-limits)
+repeats compatibility fields and patches the mutable batcher to score
+trials. Preserve the distinction between fixed interval cuts and movable
+break owners when reducing these dependencies.
 
 **Major internal refactoring is encouraged.** Change module boundaries,
 layouts and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
@@ -869,7 +845,7 @@ and reports. They do not set the order of work.
 | ID | Name |
 |---|---|
 | 22 | [Compiler architecture consolidation](#compiler-architecture-consolidation) |
-| 21 | [Choose algorithms from work properties](#choose-algorithms-from-work-properties) |
+| 21 | [Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties) |
 | 20 | [Architectural consolidation](TODO-DONE.md#20-architectural-consolidation) |
 | 19 | [Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling) |
 | 18 | [Test Work scheduling on unordered draws](TODO-DONE.md#18-test-work-scheduling-on-unordered-draws) |
