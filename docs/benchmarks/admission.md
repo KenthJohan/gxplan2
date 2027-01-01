@@ -27,7 +27,7 @@ rejects a missing overflow root in *any* choice. Emptying a draw list
 also preserves its [plan reads](../../vendor/vrx/README.md#reusable-execution-plans).
 Counting a whole generation phase per draw would charge required work
 repeatedly. Switching from two to six readers also changes the frustum
-and [submitted instances](bottleneck.md#scene-and-observations).
+and [submitted instances](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/bottleneck.md#scene-and-observations).
 
 The separate trace uses the [application's permission to skip an
 expiring contribution](../architecture.md#target-temporal-scheduling).
@@ -49,7 +49,7 @@ The [benchmark](../../benchmarks/vrx/gpu/admission/profile.h) builds a
 distinct definition for each prefix of the priority list. Every declared
 frustum uploads 112 B, classifies 16,384 candidates, sums preceding
 blocks, scatters one command with a guarded prefix and publishes one
-overflow word. This [single-command strategy](strategy.md#selected-controls)
+overflow word. This [single-command strategy](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/strategy.md#selected-controls)
 has one instance count and one flag per producer. The two counts and
 two flags of compact runs belong to a different workload. Keep each
 command, records, flag, table and camera from the same source. The CPU
@@ -108,7 +108,7 @@ renderer and Vulkan timing layer sources. Linux 7.3.0-27-generic, Ryzen
 One worker and one queue. No isolated desktop or locked clocks. Other
 graphical applications were active. The synthetic fragment shaders,
 resolutions, reader layouts, post settings and dense CPU control are
-from [9A.1](bottleneck.md#timing-boundaries).
+from [9A.1](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/bottleneck.md#timing-boundaries).
 
 - Use four fresh pairs per workload. Traverse the plans ascending,
   descending, descending, ascending. Alternate which process enables
@@ -255,7 +255,7 @@ intervals is the time from the previous bottom stamp to the next top
 stamp. It ranged from 4.8 to 654 µs on SDL and 5.7 to 15.3 µs on native.
 The boundary difference is observable. These timestamps cannot identify
 the cause of a gap. Median spacing minus median duration would lose the
-pairing. This is separate from the [9A.2 retirement bound](strategy.md#implications-for-scheduling).
+pairing. This is separate from the [9A.2 retirement bound](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/strategy.md#implications-for-scheduling).
 
 ### Checking the internal timestamps
 
@@ -399,7 +399,7 @@ decision.
    changes a feasible choice beyond variation at a fixed budget.
    Retaining this trace as a negative control limits extrapolation
    but avoids attributing ordinary variation to scheduling, as in
-   [8C](temporal.md#decision). Do not choose a budget from an observed
+   [8C](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/temporal.md#decision). Do not choose a budget from an observed
    sample or increase the producer's cost to force separation.
 
 ## Reproduction and verification

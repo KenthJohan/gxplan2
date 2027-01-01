@@ -1,16 +1,13 @@
 """Recalculate the 9.6 work and make sure near-miss traces are rejected."""
 import csv
 import gzip
-import hashlib
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import compete
-import runs
 import strategy
 from isolated.compare import validate
-from test_runs import pixels
 
 ROOT = Path(__file__).resolve().parents[4] / "docs/data/vrx-9/integrated"
 
@@ -53,16 +50,6 @@ class Experiments(unittest.TestCase):
             name = file.parent.name
             with self.subTest(series=name):
                 self.assertEqual(signatures(saved(name)), signatures(saved("confirm/"+name)))
-
-    def test_run_controls(self) -> None:
-        original = gzip.decompress((ROOT/"audit/samples.log.gz").read_bytes())
-        self.assertEqual(runs.summarize(original, "audit"), b"")
-        expected = {s: "images=" + hashlib.sha256(pixels(s)).hexdigest() for s in range(3, 14)}
-        for (s, _, _), _, lines in runs.groups(original, "audit"):
-            self.assertIn(expected[s], lines)
-        for kind in ("runs", "runs-light"):
-            samples = gzip.decompress((ROOT/kind/"samples.log.gz").read_bytes())
-            self.assertEqual(runs.summarize(samples, kind), saved(kind))
 
     def test_isolated(self) -> None:
         self.assertEqual(validate(gzip.decompress((ROOT/"grid/samples.log.gz").read_bytes())), saved("grid"))

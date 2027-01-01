@@ -4,7 +4,7 @@ This is a snapshot of `vendor/vrx/include/` and `vendor/vrx/src/` at `24470ed`. 
 
 **Thirteen arrays can share reservation logic.** Each has one owner that can replace the allocation before using it. Other storage has additional constraints such as stable addresses, coupled capacities, ordered publication or GPU completion. Those constraints determine what can be shared.
 
-The [8C selection experiment](benchmarks/temporal.md#decision) left the production trees unchanged. Its [test support](../vendor/vrx/tests/support/temporal.h) compares two requests directly, keeps one pending update and tracks readers and writers in fixed flight slots. It introduced no production queue, heap or retained-version store.
+The [8C selection experiment](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/temporal.md#decision) left the production trees unchanged. Its [test support](../vendor/vrx/tests/support/temporal.h) compares two requests directly, keeps one pending update and tracks readers and writers in fixed flight slots. It introduced no production queue, heap or retained-version store.
 
 ## Array reservations
 
@@ -62,7 +62,7 @@ Plan     header | devices | renders | versions | array pointers | scratch
 
 In the plan path [alias sorting and operand resolution](../vendor/vrx/src/rendering/compiler/instantiate.c) use scratch at different times. Its size is the larger of two `uint32_t` indices per version and the largest single group's operand array. When the schedule has transients, the final column holds one input per version. Measure block growth separately from allocations inside binding.
 
-**8D.3 estimate.** Each declared work group reserves a 160 B render input and an 88 B device input on x86-64, including groups later culled. A union selected by work kind would occupy 160 B at 8 B alignment. That removes 88 B per declared group regardless of draw count, but increases the stride for device-only traversal. Actual retained capacity depends on earlier peaks. See the [measured comparison](benchmarks/payloads.md) for the later layout and the changes to these 8C consumers.
+**8D.3 estimate.** Each declared work group reserves a 160 B render input and an 88 B device input on x86-64, including groups later culled. A union selected by work kind would occupy 160 B at 8 B alignment. That removes 88 B per declared group regardless of draw count, but increases the stride for device-only traversal. Actual retained capacity depends on earlier peaks. See the [measured comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/payloads.md) for the later layout and the changes to these 8C consumers.
 
 | Consumer | Dependency on the layout |
 |---|---|
@@ -78,7 +78,7 @@ In the plan path [alias sorting and operand resolution](../vendor/vrx/src/render
 | [Logical declarations](../vendor/vrx/include/vrx/vrx_logical.h) and [names](../vendor/vrx/src/rendering/recording/logical.c) | Standalone expansion borrows declarations and owns sorted ID indices, groups and access arrays. Keep inputs stable through logical release. Dense lookup and binary search preserve declaration indices. |
 | [Workers and T1](../vendor/vrx/src/rendering/recording/packet.h) | The recording owns a fixed pass lookup, 64 B aligned workers and fixed byte arenas. Packet references point to a 16 B header followed by a 64 B indexed or 120 B array payload. Addresses stay stable through sealed retries. |
 | [Graph logs](../vendor/vrx/src/rendering/recording/declarations.c) | First graph begin allocates a log per worker. Draw selections grow from the front while linked events and variable copies grow from the back. Reset at begin and free with the frame. |
-| [Graph uses](../vendor/vrx/src/rendering/constraints/dependencies.c) | Dense version results link into a fixed use array and individually allocated inherited fragments and roots. Links need stable addresses through analysis. A cleanup chain releases fragments together. The [earlier scratch study](benchmarks/graph.md#scratch-ownership) used whole versions without terminal roots and exercised no inherited fragments. |
+| [Graph uses](../vendor/vrx/src/rendering/constraints/dependencies.c) | Dense version results link into a fixed use array and individually allocated inherited fragments and roots. Links need stable addresses through analysis. A cleanup chain releases fragments together. The [earlier scratch study](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph.md#scratch-ownership) used whole versions without terminal roots and exercised no inherited fragments. |
 | [Graph order](../vendor/vrx/src/rendering/constraints/projection.c) and [lifetimes](../vendor/vrx/src/rendering/constraints/lifetimes.c) | Analysis reuses dense queue storage for traversal, a smallest-ready-ID heap and inverse live steps. The lifetime sweep needs a distinct latest-reader heap. Both reuse existing memory. |
 | [Inspection](../vendor/vrx/include/vrx/vrx_graph.h) and [execution](../vendor/vrx/src/rendering/constraints/projection.h) | Inspection stores ordered group pointers, dependencies and lifetime ranges. Compact execution stores step indices and copy cuts. Plans keep both projections per root choice. |
 | [Execution plans](../vendor/vrx/src/rendering/compiler/execution.c) | Stable linked blocks own copied declarations and strings. Each revision owns schedules, slot representatives and chained read indices. Check role, version and containment even for culled groups. The final reference releases the revision. |
@@ -92,7 +92,7 @@ In the plan path [alias sorting and operand resolution](../vendor/vrx/src/render
 
 ## Type and allocation census
 
-The [type index](data/vrx-8d/types-24470ed.csv) lists definitions by source path and line at `24470ed`. The 86 production files contain 216 named records (98 in public headers and 118 in the implementation), six nested records, 44 enums, four ID aliases and two callback typedefs. Anonymous enums use their first constant as a label. Tests, benchmarks, forward declarations and external types are excluded.
+The [type index](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-8d/types-24470ed.csv) lists definitions by source path and line at `24470ed`. The 86 production files contain 216 named records (98 in public headers and 118 in the implementation), six nested records, 44 enums, four ID aliases and two callback typedefs. Anonymous enums use their first constant as a label. Tests, benchmarks, forward declarations and external types are excluded.
 
 Record sizes and alignments are in bytes from Clang 19 on x86-64 Linux, using GNU C11 and the VRX include directory. Flexible array tails and pointed-to storage are excluded. Sizes describe this build only. Use `sizeof` and `_Alignof` for the target build.
 

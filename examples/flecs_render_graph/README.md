@@ -73,5 +73,5 @@ directly. The output version and draw cover only the current population.
 It adds no graph build, commands or transfers. A skipped presentation executes none of that work. The
 example continues on a skip and exits on a failure.
 
-See the [plan checks](../../docs/benchmarks/dynamic-lists.md), [recording comparison](../../docs/benchmarks/recording.md) and
-[matrix controls](../../docs/benchmarks/compact-asteroids.md) for both backends.
+See the [plan checks](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/dynamic-lists.md), [recording comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/recording.md) and
+[matrix controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/compact-asteroids.md) for both backends.

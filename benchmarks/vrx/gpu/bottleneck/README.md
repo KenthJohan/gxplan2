@@ -107,6 +107,6 @@ Other clocks are frame medians except for the indicated interval mean
 and nearest-rank percentiles. T2 and peak are bytes. In `decision.csv`
 each metric gives the medians of four window values per cost, unchanged
 range and smallest paired change. Keep the two archived raw logs, build
-hashes, both CSVs and [measurement notes](../../../../docs/benchmarks/bottleneck.md)
+hashes, both CSVs and [measurement notes](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/bottleneck.md)
 together. Replaying a digest checks agreement among observations. Full
 buffer and pixel checks require the separate hardware audit.

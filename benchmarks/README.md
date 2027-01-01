@@ -1,5 +1,7 @@
 # VRX benchmarks
 
+Start with the [current renderer baseline](../docs/benchmarks/baseline.md) and its replay commands.
+
 Run commands from the repository root. CPU experiments need a GNU C11 compiler,
 pthreads, SDL3 development files and pkg-config. Python 3 checks the samples.
 Use [library tests](../vendor/vrx/README.md#tests) for correctness in isolation.
@@ -8,37 +10,37 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 | Directory | Contents |
 |---|---|
 | `vrx/cpu/` | Compiler, resource and recording workloads with SDL doubles |
-| `vrx/gpu/` | GPU workloads, graph audits, [draw validation](vrx/gpu/validation/README.md) and the bounded image comparison |
+| `vrx/gpu/` | GPU workloads, graph audits and the bounded image comparison |
 | [flecs](flecs/README.md) | ECS extraction, updates, simulation and replay audits |
-| [external](external/README.md#integrated-controls) | Five-path comparisons, placement, [early grouping](external/README.md#early-draw-grouping), [isolated compact recording](external/README.md#isolated-compact-recording), [whole-frame choice](external/README.md#whole-frame-recording-choice), instance controls and [persistent elements](external/README.md#persistent-elements) |
+| [external](external/README.md#integrated-controls) | Five-path comparisons, placement and [persistent elements](external/README.md#persistent-elements) |
 | `support/` | Vulkan measurement layer, shared grid, simulation and shaders |
 | `tools/` | Sample checks and summaries |
 
 ## Rendering specialization
 
-For the [production batch comparison](../docs/benchmarks/work-batches.md#batch-cpu-time),
+For the [production batch comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md#batch-cpu-time),
 run `bash benchmarks/vrx/cpu/batches.sh "$out/cpu"` with a fresh destination.
 The runner compares `a862ca2` and the working tree for eight alternating
 pairs on logical CPU 4. Set `CPU` to choose another available CPU.
 The probes time prepared Work scoring and emission, renderer phase
 planning and private trials. They check exact outputs outside the clock.
-Use the runner at `a862ca2` for the [earlier comparison](../docs/benchmarks/native-batches.md#reproduction)
+Use the runner at `a862ca2` for the [earlier comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/native-batches.md#reproduction)
 against `e7ac1bd`.
 
-For the [untimed consolidation comparison](../docs/benchmarks/consolidation.md#reproduction),
+For the [untimed consolidation comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/consolidation.md#reproduction),
 run `bash benchmarks/vrx/cpu/consolidation.sh "$out/cost"` with a fresh
 destination. It checks the public Work plans, linked consumers and storage
 against `429fd35`.
 
-For [renderer graph compilation](../docs/benchmarks/renderer-graph.md),
+For [renderer graph compilation](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/renderer-graph.md),
 run `bash benchmarks/vrx/cpu/specialization.sh "$out/cpu"` with a fresh
 destination, full Git history, GNU ld and taskset. Set `CPU` to an available
 logical CPU (default 4). The default control is Step 2 at `6f877ae`.
-For the [cumulative Milestone 23 comparison](../docs/benchmarks/graph-closure.md#reproduction),
+For the [cumulative Milestone 23 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph-closure.md#reproduction),
 set `VRX_GRAPH_CONTROL=ea437e3` on both the regular and `--profile`
 runs. Pass `ea437e3` as the second argument to `consolidation.sh`,
 which forwards it to `selection.sh`.
-For the [Step 1 measurements](../docs/benchmarks/graph-state.md) use the
+For the [Step 1 measurements](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph-state.md) use the
 runner at `5c82eaf`. Both sides use the same
 cell and range cases and the same prepared fixed-order workloads. The
 runner compares projections, command reports, frame allocations and
@@ -51,27 +53,27 @@ the Milestone 23 fixtures from `7d3d8c2`. Only the working-tree build of
 the `74f110c` graph probe uses the current private headers and
 `vrx_build_compact_schedule`.
 
-For [12.4](../docs/benchmarks/specialization.md#reproduction), run both
+For [12.4](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#reproduction), run both
 commands from `cc82332` for the original package layout or `14a38d5`
 for the one-library runner. Those revisions compare against `3584321`
 and include the original private `work_group` measurement.
 
 ## GPU-driven rendering
 
-Use the [matched table controls](../docs/benchmarks/driven.md#reproduction).
+Use the [matched table controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/driven.md#reproduction).
 The [runner](vrx/gpu/driven/run.py) separates image and buffer inspection
-from CPU and GPU timing. Use the [incremental sweep](../docs/benchmarks/driven.md#incremental-updates)
+from CPU and GPU timing. Use the [incremental sweep](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/driven.md#incremental-updates)
 to compare exact, rounded and scatter uploads. Replay its samples with
 [audit_updates.py](vrx/gpu/driven/audit_updates.py) to check transferred
 bytes and copy counts independently.
 The [indexed indirect controls](external/README.md#indexed-indirect-controls)
 keep full uploads and visibility fixed across direct, instanced and
 indirect draws on VRX and the independent Vulkan reference.
-The [two-view comparison](../docs/benchmarks/visibility.md#reproduction)
+The [two-view comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/visibility.md#reproduction)
 adds fixed-count GPU generation, separate post-completion audits, and
 a [runner](vrx/gpu/driven/visibility.py) for both orders and counter settings.
 
-The [multi-draw experiments](../docs/benchmarks/runs.md#reproduction)
+The [multi-draw experiments](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/runs.md#reproduction)
 compare individual, fixed, compacted and device-counted commands. The
 [runner](vrx/gpu/driven/runs.py) audits both views and tests occlusion
 on a separate single-command workload.
@@ -135,21 +137,18 @@ For milestone 8, run the [combined plan and historical comparisons](vrx/gpu/grap
 and the [five-path and graph controls](external/README.md#integrated-controls).
 
 Run these checks with fresh paths on a GPU host with full Git history.
-The [execution guide](vrx/gpu/graph/README.md) covers shader prerequisites,
-current audits and the frozen 7F.2 matrix. Only the first command builds the
-working library. Run the separate [graph-free comparison](external/README.md#graph-free-history)
-on the same device as the five-path suite.
+The [execution guide](vrx/gpu/graph/README.md) covers shader prerequisites
+and the current checks against the frozen images, tables and commands.
 
 ```sh
 out=$(mktemp -d)
 bash benchmarks/vrx/gpu/graph/current.sh "$out/current"
-bash benchmarks/vrx/gpu/graph/run.sh "$out/control" "$out/build" control
 ```
 
 For 8D measure [array reuse](vrx/cpu/arrays.c) and [join growth](vrx/cpu/joins.c)
 separately from [paired recording times](external/paired_graphs.py). The
-[array](../docs/benchmarks/arrays.md#reproduction) and
-[join](../docs/benchmarks/joins.md#reproduction) commands use the same
+[array](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/arrays.md#reproduction) and
+[join](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/joins.md#reproduction) commands use the same
 probes with both source trees and alternate uninstrumented builds within
 each timed case.
 The [payload sweep](vrx/gpu/graph/README.md#joined-payloads) varies
@@ -157,7 +156,7 @@ declaration count at a fixed transfer size and measures traversal
 separately from completed frame time.
 The [owner probe](vrx/cpu/refcount.c) tracks a plan and two older
 element readers through replacement and final release. See the
-[8D.4 commands](../docs/benchmarks/refcount.md#reproduction).
+[8D.4 commands](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/refcount.md#reproduction).
 
 ## Temporal scheduling
 
@@ -179,16 +178,14 @@ latency under burst and sustained demand on SDL GPU and native Vulkan.
 
 The [Flecs render graph probe](vrx/gpu/asteroids/run.sh) compares the
 pinned matrix example and the compact example at three window sizes in
-both modes on both backends. Use the resulting directory with
-[`fresh.sh`](vrx/gpu/asteroids/fresh.sh) to compare the plan with frame-local
-recording at equal resource generations. See the [window checks and commands](../docs/benchmarks/dynamic-lists.md#reproduction).
+both modes on both backends.
 Run the [offscreen measurements](vrx/gpu/asteroids/measure.py)
 with `--run` in its output directory to check final images against the same
 controls. The windows record which application uses the graph recorder.
-For the [paired recording comparison](../docs/benchmarks/recording.md#reproduction),
+For the [paired recording comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/recording.md#reproduction),
 use the 7I checkout at `11be242` and build both compact applications with [paired.sh](vrx/gpu/graph/paired.sh). This compares the
 same shader and layout before and after the API change.
-See the [X11 prerequisites and commands](../docs/benchmarks/compact-asteroids.md#reproduction).
+See the [X11 prerequisites and commands](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/compact-asteroids.md#reproduction).
 
 For full integration run both Bake rebuilds after header changes. The
 GPU option runs the CPU baseline, compares two independent 800 × 600
@@ -246,7 +243,7 @@ before measuring optimized command buffers. Each run includes a clear
 with no copy, 1, 4, 16, 32 and 64 MiB uploads, the three small-write
 patterns and 4,096 unique, batched and four-phase inputs. Keep GPU
 command-buffer times separate from CPU begin-through-submit times.
-See [benchmark history](../docs/benchmarks/controls.md#milestone-6a-controls)
+See [benchmark history](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/controls.md#milestone-6a-controls)
 for sampling, hardware access and interpretation.
 
 ### Flecs extraction experiments
@@ -282,7 +279,7 @@ This includes idle gaps. Keep it separate from per-buffer GPU execution.
 Only Vulkan timestamps measure device time. Count native indexed draws,
 instances and copy regions independently of the compiler. Reject missing
 pairs, inconsistent counts and overlapping CPU stages. Verify centers and
-full reference images outside the timed windows. See the [scaling results](../docs/benchmarks/scaling.md#milestone-6g1-gpu-scaling-and-measurement-boundaries).
+full reference images outside the timed windows. See the [scaling results](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/scaling.md#milestone-6g1-gpu-scaling-and-measurement-boundaries).
 
 ### Upload experiments
 
@@ -321,7 +318,7 @@ move each owner’s request index with its reservation. Keep owner IDs,
 layouts, destination offsets and order within a destination unchanged. These two
 are single-compile benchmark policies only. The worker tests use SDL doubles,
 persistent threads, compiler clocks disabled and thread-local spin counters.
-See the [6B comparison](../docs/benchmarks/allocation.md#milestone-6b-upload-allocation-and-fragmentation)
+See the [6B comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/allocation.md#milestone-6b-upload-allocation-and-fragmentation)
 for the budgets, sampling rules and decisions.
 
 ### Upload strategies and staging budgets
@@ -346,9 +343,9 @@ CPU write addresses together. A shared cursor uses base zero for every arena.
 Count a rejected partition plan separately even if the frame completes
 with shared staging.
 The runner writes `samples.csv.gz`, `percentiles.csv` and `setup.csv`.
-See [upload measurements and limits](../docs/benchmarks/staging.md#milestone-6g2-upload-strategies-and-staging-budgets).
+See [upload measurements and limits](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/staging.md#milestone-6g2-upload-strategies-and-staging-budgets).
 
-For [8.4](../docs/benchmarks/upload-budgets.md) run the
+For [8.4](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/upload-budgets.md) run the
 [scheduled quota comparison](vrx/gpu/graph/README.md#scheduled-uploads)
 and [native placement controls](external/README.md#recorded-and-live-uploads)
 separately. For small writes use GNU ld on x86-64, a checkout containing
@@ -367,9 +364,8 @@ copy for this fixed valid input. Keep all checks enabled in VRX.
 
 ### Instance allocation
 
-The [7H.2 comparison](vrx/cpu/allocation.sh) uses the probe archived at
-`561ae26`. To measure allocation and checked owner lookup in the working
-library for 10k sequential and permuted reads, run the [current probe](vrx/cpu/vrx_allocation.c).
+To measure allocation and checked owner lookup in the working library
+for 10k sequential and permuted reads, run the [current probe](vrx/cpu/vrx_allocation.c).
 It excludes writes, recording and replay.
 
 ```sh
@@ -387,43 +383,6 @@ core, threading and scaling matrix.
 
 ## Historical experiments
 
-Use a detached worktree with full history. For 6C–6G except 6G.3B use `ff6a675`, the
-reorganized SDL runner before native Vulkan. For 7F.1 use `74f110c`, which
-includes the graph tools. Both retain the original data paths. The reports
-identify the specific builds used for measurements. Keep outputs separate.
-
-```sh
-out=$(mktemp -d)
-git worktree add --detach "$out/legacy" ff6a675f477aaab47f3110f05133eda7b23bef9b
-(cd "$out/legacy" && bash benchmarks/run.sh --ordering > "$out/ordering.csv")
-git worktree add --detach "$out/graph" 74f110c95dfa63592681fe383ed6f11fd420aa97
-(cd "$out/graph" && bash benchmarks/run.sh --graph "$out/results")
-# After finishing the experiments
-git worktree remove "$out/legacy"
-git worktree remove "$out/graph"
-```
-
-Unless a different tool is listed, use `bash benchmarks/run.sh` from the pinned root.
-The [6C–6G instructions](https://github.com/KenthJohan/gxplan2/blob/ff6a675f477aaab47f3110f05133eda7b23bef9b/benchmarks/README.md)
-and [7F.1 instructions](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/README.md#graph-construction) cover dependencies and sample checks.
-Set `FLECS_DIR` to the absolute Flecs checkout path for contention runs.
-
-| Report | Options or tools |
-|---|---|
-| [6C validation](../docs/benchmarks/validation.md) | `--efficiency DIR` |
-| [6D ordering](../docs/benchmarks/ordering.md) | `--ordering`, `--overdraw DIR`, `--depth-policies DIR` |
-| [6E parallelism](../docs/benchmarks/parallelism.md) and [6F emission](../docs/benchmarks/emission.md) | `--parallel DIR`, `--emission DIR` |
-| [6G.3A replay](../docs/benchmarks/replay.md) | `--gpu-replay DIR`, repeat with `VRX_REPLAY_AUDIT=1` for the audit |
-| [6G.3B contention](../docs/benchmarks/contention.md#reproducing-the-contention-measurements) | `bash tests/vrx_baseline.sh` at `90840fa` with `--scheduling DIR` or `--gpu-scheduling DIR`. Use the [same checker for restored logs](../docs/benchmarks/contention.md#archived-sweeps). |
-| [6G.4 policies](../docs/benchmarks/policies.md) | `--gpu-policies DIR` |
-| [6G.5 memory](../docs/benchmarks/memory.md) | `--gpu-memory DIR` |
-| [6G.6 regression](../docs/benchmarks/integrated.md) | `benchmarks/tools/vrx_unique.sh`, `benchmarks/tools/vrx_regression.py` |
-| [7F.1 construction](../docs/benchmarks/graph.md#graph-construction-and-storage) | `--graph DIR` at `74f110c` |
-
-The [7F.2 comparison](vrx/gpu/graph/README.md) remains available from the
-current checkout as `--execution DIR`. Its builder extracts both graph
-fixtures and all candidate patches from `74f110c`.
-
-For [plan reuse](vrx/gpu/graph/README.md#plan-reuse), follow the
-[8.1.3 collection and replay commands](../docs/benchmarks/reuse.md#reproduction).
-Run the allocation audit separately from the timed graph and shared-input windows.
+Use the [archive](../docs/benchmarks.md#restore-the-archive) for the frozen
+7F.2 execution sweep, retired recording variants and earlier renderer
+comparisons. The archived reports identify the source revisions and devices.

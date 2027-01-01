@@ -14,10 +14,6 @@ static unsigned sample_count(const SceneInput *s)
 
 static vrx_phase_order_t scene_order(const SceneInput *s)
 {
-#ifdef VRX_BENCH_GROUPING
-	if (s->batch && s->order == ABA)
-		return VRX_PHASE_UNORDERED;
-#endif
 	return s->batch && s->kind != PAINTER ? VRX_PHASE_OPAQUE : VRX_PHASE_STRICT;
 }
 

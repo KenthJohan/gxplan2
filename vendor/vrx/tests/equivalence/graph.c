@@ -274,11 +274,7 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 		replay(&actual, &list, vrx_plan_definition(plan)->choices[frame.recording->plan.choice], buffers);
 		report(answers, &profile, &actual, &list);
 	} else {
-#ifdef VRX_TEST_COMPACT
-		vrx_logical_t *logical = vrx_expand_recording(frame.recording);
-#else
 		vrx_logical_t *logical = vrx_expand_recording(frame.recording->joined);
-#endif
 		CHECK(logical);
 		vrx_graph_t *graph = vrx_graph_build(logical);
 		if (w->reject) {

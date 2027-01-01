@@ -8,13 +8,12 @@ device for both backends. Run from the repository root with full Git history.
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
 out=$(mktemp -d)
 bash benchmarks/vrx/gpu/graph/current.sh "$out/current"
-bash benchmarks/vrx/gpu/graph/run.sh "$out/control" "$out/build" control
 ```
 
 ## Working tree verification
 
 Run `bash benchmarks/vrx/gpu/graph/current.sh OUT` with a fresh directory
-to compare the current library and fixtures with the [frozen control](../../../../docs/benchmarks/command-validation.md#frozen-graph-control).
+to compare the current library and fixtures with the [frozen control](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/command-validation.md#frozen-graph-control).
 This checks portable traces, shader hashes, both backends in both modes,
 upload counters, command and output hashes and retirement. The audit
 reports compiler peak separately from equivalence checks. Historical
@@ -24,11 +23,11 @@ pass boundaries. The original 13 GPU scenes use the default compiler.
 The three additional chains run with both policies and check work order,
 group markers, indexed selections, images, buffers and slot retirement.
 Compare `chains.csv` and `chains.sha256` with the
-[8.2.2 archive](../../../../docs/data/vrx-822/graph/).
+[8.2.2 archive](https://github.com/KenthJohan/gxplan2/tree/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-822/graph).
 
 ## Joined payloads
 
-The [8D.3 comparison](../../../../docs/benchmarks/payloads.md) builds
+The [8D.3 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/payloads.md) builds
 the [same workload](payloads.c) against `ed0a0e5` and the working tree.
 Use x86-64 Linux, a single ICD, and a fresh directory. Leave other
 benchmarks idle during the sweep.
@@ -48,18 +47,11 @@ reads the active member of each joined slot repeatedly. Compare the
 empty graph and fully culled cases by CPU cost, since neither submits.
 
 The [checker](payloads.py) verifies work, image and T2 checksums, active
-bytes and retained high water marks. Reproduce the summary offline with
-the following commands.
-
-```bash
-set -euo pipefail
-data=docs/data/vrx-8d/payloads/groups
-python3 -B benchmarks/vrx/gpu/graph/payloads.py "$data" | cmp - <(gzip -dc "$data/summary.csv.gz")
-```
+bytes and retained high water marks.
 
 ## Scheduled uploads
 
-The [quota experiment](../../../../docs/benchmarks/upload-budgets.md#scheduled-quotas)
+The [quota experiment](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/upload-budgets.md#scheduled-quotas)
 compares shared, fixed and adaptive layouts on one plan. Select an ICD
 and a compatible SDL display for each run. Each output directory must be
 new. Run both backends and both orders without other GPU workloads.
@@ -81,8 +73,8 @@ occupancy, copy counts and slot rotation including fully culled frames.
 
 ## Physical render passes
 
-The [8.2.2 comparison](../../../../docs/benchmarks/passes.md) starts with
-the [7F.2](../../../../docs/benchmarks/execution.md#live-work-and-entry-uploads)
+The [8.2.2 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/passes.md) starts with
+the [7F.2](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/execution.md#live-work-and-entry-uploads)
 scene sequence. Use a fresh directory, a single device and no competing
 GPU jobs. The pilot records both warm-up lengths and 32 more frames.
 Inspect the warm-up and measured intervals in `pilot.csv.gz` for repeated
@@ -113,25 +105,9 @@ cp "$out/paired"/{resident-*,vrx_timing.json,timing.so} "$out/repeat-paired/"
 python3 -B "$graph/passes.py" "$out/repeat-paired" --run > "$out/repeat-paired/summary.csv"
 ```
 
-Recheck saved samples without a GPU. The two collectors compare each
-compressed frame file with its original bytes.
-
-```bash
-set -eo pipefail
-graph=benchmarks/vrx/gpu/graph
-data=docs/data/vrx-822
-for pilot in history confirm overlap; do
-    python3 -B "$graph/views.py" "$data/$pilot" --pilot | cmp - "$data/$pilot/pilot-summary.csv"
-done
-python3 -B "$graph/views.py" "$data/history" | cmp - "$data/history/summary.csv"
-for sweep in paired repeat-paired; do
-    python3 -B "$graph/passes.py" "$data/$sweep" | cmp - "$data/$sweep/summary.csv"
-done
-```
-
 ## Plan reuse
 
-Use the [8.1.3 commands](../../../../docs/benchmarks/reuse.md#reproduction)
+Use the [8.1.3 commands](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/reuse.md#reproduction)
 to collect or recheck the full comparison and compact repeat. Build with
 `paired.sh OUT reuse`. Use `paired.py OUT --reuse --memory` before
 `paired.py OUT --reuse --run`. Omit `--run` for saved frames. Keep
@@ -159,7 +135,7 @@ both against the 7H and 7F.2 controls. The audit reserves frame generations
 before allocating plan revisions so commands can be compared byte for byte.
 Timing builds use ordinary generation order.
 
-For [7H.3](../../../../docs/benchmarks/instance-addressing.md#correctness),
+For [7H.3](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/instance-addressing.md#correctness),
 `current.sh` also compares raw `.records` files between backends and saves
 their hashes. The historical `.bin` comparison requires 64-byte alignment
 and converts only the first word of each generated record into a matrix
@@ -168,7 +144,7 @@ in the indexed vertex shader. The actual shaders have separate hashes.
 
 ## Array transform validation
 
-The [8.2.1 comparison](../../../../docs/benchmarks/transforms.md) measures
+The [8.2.1 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/transforms.md) measures
 the whole submit call and the validation inside it. Use the same device
 for both backends. The builder extracts the 8.1.3 control at `5c2454f`
 and compiles the working tree with the same timing code.
@@ -182,18 +158,11 @@ python3 -B "$graph/transforms.py" "$out/paired" --run > "$out/paired/summary.csv
 ```
 
 The runner reverses the full order on even rounds and verifies the last
-image and generated vertices outside timing. To recheck the archived
-windows, work counts, memory deltas and image hashes without a GPU, run
-
-```bash
-set -eo pipefail
-data=docs/data/vrx-821/paired
-python3 -B benchmarks/vrx/gpu/graph/transforms.py "$data" | cmp - "$data/summary.csv"
-```
+image and generated vertices outside timing.
 
 ## Recording comparison
 
-[7I](../../../../docs/benchmarks/recording.md#reproduction) compares the
+[7I](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/recording.md#reproduction) compares the
 compact example, resident graph and explicit path at `92c15e2` and
 `11be242`. Build with `paired.sh OUT` and run `python3 -B
 benchmarks/vrx/gpu/graph/paired.py OUT --run`. Omit `--run` to check saved
@@ -220,7 +189,7 @@ has no representation in that control and fails the comparison. The
 historical hashes also cover the original matrix units described above.
 All saved T2 and trace files retain their actual bytes. Compare those
 files and the entire output manifests directly between two builds of
-the same format. See [12.4](../../../../docs/benchmarks/specialization.md#renderer-checks).
+the same format. See [12.4](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#renderer-checks).
 
 ## 7H control for 8.1
 
@@ -236,46 +205,16 @@ zero-based indexed draw in the scene, absolute table record, payload
 byte offset, matrix index in the frame, sequence and local ID. The
 [audit](audit.h) decodes the base and count from T2 and checks the
 selected records against the upload requests and scene inputs.
-See the [comparison commands](../../../../docs/benchmarks/compact-asteroids.md#graph-control-for-81).
+See the [comparison commands](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/compact-asteroids.md#graph-control-for-81).
 
-## Frozen matrix control
-
-Run `bash benchmarks/vrx/gpu/graph/run.sh OUT BUILD control` with two fresh
-directories. The builder pins the runner, CPU probes, portable suites,
-support files and shader inputs to 7F.2 (`74f110c`). The 7E control and
-compact publication build must reproduce the archived traces and all
-scene hashes in both modes. Keep BUILD for full images and binary
-schedules, commands and generated tables. The ordinary full sweep uses
-the same frozen inputs.
-
-## Outputs and scope
-
-Reproduce the full [historical matrix](../../../../docs/benchmarks/execution.md)
-with `bash benchmarks/run.sh --execution DIR`. [build.sh](build.sh) extracts
-the 7F.2 experiments, probes and fixtures from `74f110c` and applies them
-to 7E in temporary trees. See the [original variant definitions](https://github.com/KenthJohan/gxplan2/blob/74f110c95dfa63592681fe383ed6f11fd420aa97/benchmarks/vrx/gpu/graph/README.md#outputs-and-scope).
-The current [graph suite](../../../../vendor/vrx/tests/graph.c) checks
-public and compiler schedules independently of those experiments.
-
-Recheck saved results without a GPU.
-
-```sh
-python3 -B benchmarks/vrx/gpu/graph/check.py docs/data/vrx-7f2/frames
-python3 -B benchmarks/vrx/gpu/graph/test_check.py
-```
-
-- `audit.csv` covers both modes, public schedules, T2, tables, copies,
-  images, retirement and [allocation peaks](../../../../docs/benchmarks/graph.md#measurement-boundary).
-- `frames.csv.gz` records 101 optimized frames after five warm-ups. Reverse
-  build and backend order on even rounds. Window totals include the drain.
-  Use the [external controls](../../../external/README.md#integrated-controls)
-  for device intervals and placement.
-- `cpu.csv.gz` replays construction in both orders. Private publication
-  checks the public pair count outside timing.
+The [archived guide](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/benchmarks/vrx/gpu/graph/README.md#frozen-matrix-control)
+covers the frozen execution matrix. In this checkout use
+`python3 -B benchmarks/vrx/gpu/graph/test_check.py` for the memory
+accounting fault checks and `current.sh` for the device comparisons.
 
 ## Integrated verification
 
-The [8.5 comparison](../../../../docs/benchmarks/integration-8.md) uses
+The [8.5 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/integration-8.md) uses
 the shipped 7F.2, 7H and 7I recorders with their own libraries and shaders.
 Build on Linux with full history. Select one Vulkan device and the same
 display for all trials. Use the repository root and a new output directory.
@@ -303,7 +242,7 @@ and [working tree verification](#working-tree-verification) separately.
 
 ## Binding controls
 
-The [8B comparison](../../../../docs/benchmarks/elements.md#binding)
+The [8B comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/elements.md#binding)
 keeps the pass policy and allocator fixed. Use the same environment as
 [integrated verification](#integrated-verification), a full checkout
 including `5a119db`, a Bake Flecs build and fresh directories.

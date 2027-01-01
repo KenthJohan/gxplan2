@@ -34,9 +34,8 @@ static size_t encoded_bytes(const Counts *c)
 
 Counts bounds(const RefOrder *order, int minimum, const Profile *profile)
 {
-	const RefStep *previous             = NULL;
-	unsigned       records[REF_OPS + 1] = {0};
-	Counts         c                    = {0};
+	const RefStep *previous = NULL;
+	Counts         c        = {0};
 	for (int i = 0; i < order->trace.nsteps; ++i) {
 		const RefStep *s = &order->trace.run[i].step;
 		if (s->function == REF_ADD) {
@@ -46,9 +45,9 @@ Counts bounds(const RefOrder *order, int minimum, const Profile *profile)
 			previous = NULL;
 			continue;
 		}
-		unsigned packet = profile->packet[s->name];
-		CHECK(packet && packet <= REF_OPS);
-		records[packet] += s->nrecords;
+		CHECK(s->name > 0 && s->name <= REF_OPS && (profile->draw_sequences & (1u << s->name)));
+		if (profile->mode == VRX_COMPILE_REFERENCE)
+			c.draws += (s->nrecords + DRAW_CAPACITY - 1) / DRAW_CAPACITY;
 		c.instances += s->nrecords;
 		/* The low bit denotes a stored color continuation. Only the
 		 * boundary pair can load here, with neither group observable. */
@@ -65,10 +64,7 @@ Counts bounds(const RefOrder *order, int minimum, const Profile *profile)
 	}
 	c.stores      = c.passes;
 	c.index_binds = c.payload_binds = c.table_binds = c.pipeline_binds;
-	if (profile->mode == VRX_COMPILE_REFERENCE) {
-		for (unsigned i = 1; i <= REF_OPS; ++i)
-			c.draws += (records[i] + DRAW_CAPACITY - 1) / DRAW_CAPACITY;
-	} else {
+	if (profile->mode != VRX_COMPILE_REFERENCE) {
 		c.draws = minimum - c.copies;
 		/* Only a separated repeat in the same interval qualifies. */
 		if (profile->separated_repeat && order->minimum == minimum + 1)
@@ -88,12 +84,12 @@ Counts bounds(const RefOrder *order, int minimum, const Profile *profile)
 
 /* A compiler batch spans at least one packet boundary inside a draw.
  * A capacity split inside a single packet contributes no such boundary. */
-static unsigned combined(const Profile *profile, const Expansion *actual)
+static unsigned combined(const Expansion *actual)
 {
 	unsigned at = 0, prior = 0, joined = 0;
 	for (int i = 0; i < actual->trace.nsteps; ++i) {
 		const RefStep *s      = &actual->trace.run[i].step;
-		unsigned       packet = profile->packet[s->name];
+		unsigned       packet = s->function == REF_ADD ? 0 : s->name;
 		if (prior && packet && prior != packet && !(actual->cuts & (1u << (at - 1)))) {
 			unsigned before = __builtin_popcount(actual->cuts & ((1u << at) - 1));
 			joined |= 1u << before;
@@ -114,7 +110,7 @@ Difference check_counts(const Profile *profile, const Counts *limit, const Expan
 	if (c->field != limit->field) \
 		return (Difference) { #field, limit->field, c->field }
 	if (profile->mode == VRX_COMPILE_REFERENCE) {
-		unsigned joined = combined(profile, actual);
+		unsigned joined = combined(actual);
 		if (joined)
 			return (Difference){"combined packets", 0, joined};
 		EXACT(draws);
@@ -147,22 +143,18 @@ Difference check_counts(const Profile *profile, const Counts *limit, const Expan
 
 Difference check_counters(const Profile *profile, const Expansion *actual, const vrx_compile_stats_t *stats)
 {
-	const Counts *c       = &actual->counts;
-	unsigned      packets = 0;
-	for (int i = 1; i <= REF_OPS; ++i)
-		if (profile->packet[i])
-			packets |= 1u << profile->packet[i];
-	unsigned reservations = packets ? RESERVATIONS : 0;
-	unsigned staging      = c->entry_bytes + c->table_bytes;
+	const Counts *c            = &actual->counts;
+	unsigned      reservations = profile->draw_sequences ? RESERVATIONS : 0;
+	unsigned      staging      = c->entry_bytes + c->table_bytes;
 #define COUNTER(field, value)                                       \
 	do {                                                            \
 		uint64_t expected = (value);                                \
 		if (stats->field != expected)                               \
 			return (Difference) { #field, expected, stats->field }; \
 	} while (0)
-	COUNTER(input_draws, __builtin_popcount(packets));
+	COUNTER(input_draws, __builtin_popcount(profile->draw_sequences));
 	COUNTER(emitted_draws, c->draws);
-	COUNTER(batches, combined(profile, actual));
+	COUNTER(batches, combined(actual));
 	COUNTER(instances, c->instances);
 	COUNTER(pipeline_changes, c->pipeline_binds);
 	COUNTER(material_changes, c->material_binds);

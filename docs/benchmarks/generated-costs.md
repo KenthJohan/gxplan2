@@ -134,11 +134,11 @@ before considering a separate VRX integration study.
 ## Work and correctness
 
 Each frame is one 256 × 256 RGBA8 view of 10,000 resident candidates,
-with 1,248 visible instances. Keep both [step 3 frusta](generated-state.md#matched-groups)
+with 1,248 visible instances. Keep both [step 3 frusta](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated-state.md#matched-groups)
 separate. State 0 holds all bindings, 1 changes pipeline every 256 IDs,
 2 switches vertex and index banks every 512, and 3 uses both periods.
 These give 1, 40, 20 and 40 maximal groups. RADV supports 0 and 2.
-Its [compute-only binding stages](generated.md#stage-and-capacity-limits)
+Its [compute-only binding stages](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated.md#stage-and-capacity-limits)
 exclude 16 graphics selection cases. No software timing.
 
 | Scene and fetch | Command slots | Nonempty | Consumed by each path |
@@ -167,8 +167,8 @@ one. Both paths use the same fixed-offset uniform at base four, dynamic
   visibility producer would change the comparison.
 
 [Before collection](../data/vrx-10/costs/checks/status.txt) the original
-[10.2](generated-state.md#observable-selections) and
-[10.3](generated-execution.md#ordered-effects) logs and compressed captures
+[10.2](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated-state.md#observable-selections) and
+[10.3](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated-execution.md#ordered-effects) logs and compressed captures
 matched byte for byte. The [controls](../data/vrx-10/costs/checks/controls.log)
 include all 64 binding swaps, 12 order reversals and 72 scratch reuses.
 The [new recorder](../../benchmarks/vrx/gpu/generated/cost.c) then ran

@@ -31,13 +31,13 @@ bake rebuild benchmarks/flecs
 bake run benchmarks/flecs
 bake run benchmarks/flecs -- check
 bash benchmarks/flecs/tools/run.sh /tmp/vrx-flecs-new
-python3 -B benchmarks/flecs/tools/samples.py docs/data/vrx-6h
+python3 -B benchmarks/flecs/tools/samples.py /tmp/vrx-flecs-new
 python3 -B benchmarks/flecs/tools/patterns.py 5 10 scattered
 ```
 
 The runner needs Linux, the [GPU scaling prerequisites](../../benchmarks/README.md#gpu-scaling),
 a Flecs distribution at `../flecs/distr` or `$FLECS_DIR/distr`, a fresh
-output directory and the CPU topology in the [report](../../docs/benchmarks/flecs.md).
+output directory and the CPU topology in the [report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/flecs.md).
 The placement control reads the pool from Git revision `09abae0`.
 Use the same compiler, device and driver for repeats. The captured
 fragment shader comes from [the scaling source](../../benchmarks/support/shaders/vrx_gpu_scaling.frag).

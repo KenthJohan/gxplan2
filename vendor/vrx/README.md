@@ -82,11 +82,11 @@ fixed within a run. The [generated-command controls](../../benchmarks/vrx/gpu/ge
 create separate devices and pipelines. The [support and execution probes](../../benchmarks/vrx/gpu/generated/README.md)
 grant no additional capability to VRX on owned or borrowed devices.
 
-Public factories use regular staging for all writes. [Private placement tests](../../docs/benchmarks/upload-budgets.md#native-placement)
+Public factories use regular staging for all writes. [Private placement tests](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/upload-budgets.md#native-placement)
 require mirrored partitions. They vary producer and generated-record routes
 independently. The planner keeps CPU-read inputs and generated records
 in regular staging through validation. It permits local staging or direct
-coherent stores only for write-only producers. The [uncached read controls](../../docs/benchmarks/placement.md#where-the-bytes-go)
+coherent stores only for write-only producers. The [uncached read controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#where-the-bytes-go)
 bypass this choice for generated records. Bulk routes copy validated data
 afterwards. Only whole-frame bulk staging also repacks geometry. Local
 staging needs another full mapping per slot. Unsupported memory types or
@@ -362,7 +362,7 @@ only after a fence or device idle proves completion. Protect storage through
 completion even after partial submission. Pre-submission cancellation needs
 no fence. Transient output keys alone cannot retain a version across frames.
 
-See [deadlines, retries and retirement](../../docs/benchmarks/temporal.md#required-work-and-retirement),
+See [deadlines, retries and retirement](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/temporal.md#required-work-and-retirement),
 the [two-view workload](../../benchmarks/vrx/gpu/temporal/README.md#two-views-sharing-a-deferred-minimap)
 and the [target design](../../docs/architecture.md#target-temporal-scheduling).
 The [bottleneck](../../benchmarks/vrx/gpu/bottleneck/README.md) and
@@ -538,7 +538,7 @@ protections can supply new paths for a pending pair. This scan only adds
 constraints. It never schedules a trial or chooses between unproven
 directions. A dead read of P ordered before Q cannot order P before Q
 unless the path from P to the reader also carries order.
-The [matched projections and costs](../../docs/benchmarks/specialization.md#graph-projections)
+The [matched projections and costs](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#graph-projections)
 explain why the compiler retains range analysis and typed packet storage.
 
 Empty schedules are valid. Analysis allocates CPU scratch and result storage
@@ -1025,7 +1025,7 @@ This removes source fragmentation from alternating usages without any
 second payload copy. Smaller staging budgets use a shared linear source.
 Both layouts have independent destination heads and the same fence owner.
 
-[Private quotas](../../docs/benchmarks/upload-budgets.md#scheduled-quotas)
+[Private quotas](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/upload-budgets.md#scheduled-quotas)
 require aligned producer high-water bounds before the first claim, including gaps
 and transfer tails. Enforce both the source quota and the original destination
 limit without changing slot strides. An infeasible manifest preserves the
@@ -1210,7 +1210,7 @@ can still split validation and table writes. Parallel emission requires at
 least four workers and 16,384 **planned draws** after batching and splitting.
 Smaller lists use one sequential pass with checked incremental growth.
 These are tuning choices for
-the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Pass
+the [phase](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/emission.md#parallel-emission) workloads. Pass
 `NULL` if pool latency or contention makes those choices unsuitable.
 
 ## CPU-generated indexed indirect draws
@@ -1319,7 +1319,7 @@ before recording. Keep a single instanced draw for one contiguous selection
 where possible. A compact prefix with a zero tail can use fixed fetch to
 measure compaction separately from count consumption. The compiler preserves
 the chosen boundaries and mode. It has no scene occupancy threshold.
-The [strategy comparison](../../docs/benchmarks/integrated-9.md#selection-by-workload) and
+The [strategy comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/integrated-9.md#selection-by-workload) and
 [producer dependencies](../../docs/architecture.md#visibility-producers-in-the-application)
 describe the experiments. Both scans are application shaders. Neither
 introduces an allocation or dispatch on the direct path.
@@ -1410,7 +1410,7 @@ runs may select subranges using first index and first instance. Their
 shaders must preserve application IDs across the entire run. The batching
 permission below covers record-preserving splits and combinations only.
 Recorded counts and capacities must be positive. Generated instance
-counts and device draw counts may be zero. Unused run slots are all zero. See the [T2 audit](../../docs/benchmarks/contracts.md#private-t2-decisions).
+counts and device draw counts may be zero. Unused run slots are all zero. See the [T2 audit](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/contracts.md#private-t2-decisions).
 
 Set `instances` to a buffer slice within one current instance reservation.
 Copy its one-based `instance_owner` unchanged even for a subrange.
@@ -1678,7 +1678,7 @@ the occupied graph arena, joined arrays and name indices, live physical declarat
 and the frozen sequence including original copy ranges, dispatch bindings and
 per-draw geometry and array matrices. Setup plan storage is separate.
 Temporary logical and graph analysis allocations are excluded, along with unused capacity, setup descriptors, stack,
-allocator overhead and driver memory. The [graph experiment](../../docs/benchmarks/graph.md#measurement-boundary)
+allocator overhead and driver memory. The [graph experiment](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph.md#measurement-boundary)
 tracks concurrent analysis storage separately, including unused capacity.
 The [execution comparison](../../benchmarks/README.md#integrated-graph-execution)
 measures private schedule publication within partition time and reports
@@ -1763,7 +1763,7 @@ The first command runs with a test device and no native SDKs. Compare the
 [projection traces](tests/support/projection.h) across revisions for
 each root choice. Require identical live work IDs in order, pass, phase,
 declaration index, copy cut and sorted pairs with combined reasons, or
-the exact rejection diagnostic. The [projection controls](../../docs/benchmarks/specialization.md#graph-projections)
+the exact rejection diagnostic. The [projection controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#graph-projections)
 include a cycle whose witness changes if parallel edges are merged early.
 
 | Tests | Checks to preserve |
@@ -1792,7 +1792,7 @@ staged and exercises the previous plan in both compilation modes.
 
 ### Headless command checks
 
-Both targets need SDL3, pkg-config, GNU binutils and `patch`.
+Both targets need SDL3, pkg-config and GNU binutils.
 The second also needs Vulkan headers. Neither requires a GPU, display
 or timing threshold. Vulkan recording uses test doubles without a loader
 or driver and ends before queue submission.
@@ -1813,8 +1813,7 @@ bash vendor/vrx/tests/run.sh --vulkan-commands
    and [counters](#measurements) independently of legality. Count each
    draw fragment and scheduled copy. At capacity two allow one excess
    optimized draw only for a separated repeat in unordered A B A, A B C A,
-   split-middle and moving-cut cases. Check calls per input in reference
-   mode and per header in the grouping variant.
+   split-middle and moving-cut cases. Check reference calls per input sequence at the device capacity.
 3. For [Vulkan recording](../../docs/work-equivalence.md#vulkan-command-recording)
    the [observer](tests/vulkan_commands/observe.c) checks native
    passes, effective bindings, draw arguments, copy ranges and
@@ -1834,7 +1833,7 @@ bash vendor/vrx/tests/run.sh --vulkan-commands
 
 Set `VRX_TEST_REPORTS` to a fresh absolute directory per target. Compare
 each report with its own backend and policy control. For example, to
-recheck the [shared scheduler](../../docs/benchmarks/work-batches.md#matched-outcomes)
+recheck the [shared scheduler](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md#matched-outcomes)
 against the retained reports, run in Bash.
 
 ```bash
@@ -1848,9 +1847,9 @@ for target in equivalence vulkan-commands; do
 done
 ```
 
-Both targets also run [early grouping](../../docs/work-equivalence.md#early-draw-grouping)
-and [whole-frame recording](../../docs/work-equivalence.md#whole-frame-recording-choice)
-in temporary builds. The [span checks](tests/prefix/packets.c) compare
+The private grouping and compact recording builds are in the
+[archive](../../docs/benchmarks.md#restore-the-archive).
+The [span checks](tests/prefix/packets.c) compare
 packet offsets, lengths, exact cuts and retries without instance tables.
 Run them alone with `bash vendor/vrx/tests/run.sh --prefix`. Use
 `bash vendor/vrx/tests/run.sh --models` for CPU-only

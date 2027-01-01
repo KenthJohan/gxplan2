@@ -80,22 +80,14 @@ typedef enum {
 	DUPLICATE,
 	INTERIOR,
 	MIXED_EFFECT,
-	REPEATED,
-	MEMBER_SPLIT,
-	GAPS,
-	SEAM,
-	RUN_CUT,
-	DISTRIBUTION,
 	WRITERS
 } Scenario;
 
-/* Compiler inputs that are outside the work model. A private T1 header
- * can carry several logical sequence IDs. Copies have no draw packet. */
 typedef struct {
 	Scenario           scenario;
 	vrx_compile_mode_t mode;
 	unsigned           declared_groups, copy_size;
-	unsigned           packet[REF_OPS + 1];
+	unsigned           draw_sequences; /* One packet per input sequence. */
 	bool               separated_repeat;
 } Profile;
 

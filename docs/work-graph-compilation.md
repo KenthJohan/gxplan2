@@ -2,7 +2,7 @@
 
 **Authoritative design for [Milestone 23](../TODO-DONE.md#23-work-graph-compilation-consolidation).**
 This document defines the ownership, invariants, required removals
-and exit conditions. The [closure report](benchmarks/graph-closure.md)
+and exit conditions. The [closure report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph-closure.md)
 traces the implemented paths and their cumulative costs. The [current architecture](architecture.md#work-compiler)
 describes implemented behavior. Preserve the [Work](../vendor/vrx/WORK.md#plan-and-rejection)
 and [renderer](../vendor/vrx/README.md#dependencies-and-liveness) contracts.
@@ -104,7 +104,7 @@ need separate checks because several legal schedules can exist.
 | Input | Required consequence |
 |---|---|
 | B → A → C are explicit, A also reads B | Keeping A retains B. With only B and C live, bridge B → C and end the copy interval if B is a copy. If B → A is data only, that bridge is illegal. |
-| Parallel order and data edges on a cycle | Rendering follows the newest blocked predecessor from the first blocked declaration. Early reduction changes the [witness from A/B to A/C](benchmarks/specialization.md#graph-projections). Reduce the publication copy only. Portable Work retains its sorted, combined semantic pairs. |
+| Parallel order and data edges on a cycle | Rendering follows the newest blocked predecessor from the first blocked declaration. Early reduction changes the [witness from A/B to A/C](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#graph-projections). Reduce the publication copy only. Portable Work retains its sorted, combined semantic pairs. |
 | Two live writers share a location and neither direction is proven | [Portable Work](work-model.md#two-writers-sharing-one-location) may try both directions. [Rendering](../vendor/vrx/README.md#dependencies-and-liveness) must reject ambiguity. A stable ID never proves storage ownership. |
 
 ## State and control flow
@@ -276,9 +276,9 @@ migration.
 - Use the [isolated C11 and archive checks](../vendor/vrx/WORK.md#build-and-test).
   Compare public plans and diagnostics with the [existing probe](../benchmarks/vrx/cpu/selection.sh).
   Compare observations and allocation costs separately. If fixtures change,
-  run the [original driver too](benchmarks/work-comparisons.md#matched-outcomes).
+  run the [original driver too](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-comparisons.md#matched-outcomes).
   Keep the exhaustive reference, replay, decoding and faults independent.
-- Compare [graph and plan projections](benchmarks/specialization.md#graph-projections)
+- Compare [graph and plan projections](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#graph-projections)
   with `VRX_TRACE_PROJECTIONS=1`. Run the affected portable, reuse and
   [headless checks](../vendor/vrx/README.md#tests). Match each backend and
   policy to its own control. Explain every added or removed case.

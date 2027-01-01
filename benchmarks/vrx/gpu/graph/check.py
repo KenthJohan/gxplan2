@@ -1,16 +1,11 @@
-"""Reject incomplete or unequal execution runs before comparing elapsed times."""
+"""Check frame allocation bounds against the frozen graph audit."""
 import csv
 import gzip
-import sys
 from pathlib import Path
 from typing import Iterator
 
 ARMS = ("7e", "live", "pair", "pairlive", "reuse", "exact", "split")
-CPU = ("7e", "live", "pair", "pairlive", "split", "exact")
 BACKENDS = ("sdl", "vulkan")
-CONTROLS = ("read1", "read1k", "read10k", "read100k", "groups1", "groups16", "groups256",
-            "match", "fan_in", "fan_out", "separate", "share8", "share64", "chain", "bridge",
-            "dense", "cold_dense", "after_dense", "cold100k", "after100k")
 # Expanded accesses, original arcs, distinct pairs, live pairs, live work,
 # removed work, entry bytes, record bytes, optimized draws, dispatches.
 WORK = {
@@ -111,62 +106,3 @@ def audit_rows(rows: Iterator[Row]) -> None:
                     extra = 4 * (live + removed) if arm == "reuse" else 0
                     require(a["compiler_B"] == control["compiler_B"] + extra, key)
     require(next(rows, None) is None, "extra audit")
-
-
-def audit(root: Path) -> None:
-    audit_rows(read(root, "audit"))
-
-
-def controls(root: Path) -> None:
-    rows = read(root, "cpu")
-    baseline: dict[tuple[str, int], tuple[str, ...]] = {}
-    for run, arms in enumerate((CPU, CPU[::-1]), 1):
-        for arm in arms:
-            for scene in CONTROLS:
-                for i in range(101):
-                    row = next(rows)
-                    key = str(run), arm, scene, str(i)
-                    require(tuple(row[k] for k in ("run", "arm", "case", "trial")) == key, key)
-                    signature = tuple(row[k] for k in ("seed", "accesses", "live", "published"))
-                    require(baseline.setdefault((scene, i), signature) == signature and int(row["wall_ns"]) > 0, key)
-    require(next(rows, None) is None, "extra control")
-
-
-def frames(root: Path) -> None:
-    rows = read(root, "frames")
-    writer = csv.writer(sys.stdout, lineterminator="\n")
-    times = ("frame_ns", "compile_ns", "partition_ns", "publish_ns", "order_ns")
-    writer.writerow(["run", "arm", "backend", "scene", "completed_ns", "process_ns",
-                     *(f"{k}_p{p}" for k in times for p in (50, 95, 99))])
-    for run in range(1, 5):
-        for arm in ARMS if run % 2 else ARMS[::-1]:
-            for backend in BACKENDS if run % 2 else BACKENDS[::-1]:
-                for scene, work in WORK.items():
-                    key = str(run), arm, backend, scene
-                    samples: dict[str, list[int]] = {k: [] for k in times}
-                    elapsed = cpu = 0
-                    for i in range(101):
-                        row = next(rows)
-                        require(tuple(row.pop(k) for k in ("run", "arm", "backend", "scene")) == key, key)
-                        a = {k: int(v) for k, v in row.items()}
-                        require(a["frame"] == i and (a["draws"], a["dispatches"]) == work[-2:] and
-                                a["transfer_B"] == work[6] + work[7], key)
-                        require(a["frame_ns"] >= a["compile_ns"] >= a["partition_ns"] + a["order_ns"] and
-                                a["partition_ns"] >= a["publish_ns"] >= 0 and
-                                (scene != "explicit" or not a["publish_ns"]), key)
-                        if not i:
-                            elapsed, cpu = a["window_ns"], a["cpu_ns"]
-                        require(0 < elapsed == a["window_ns"] and 0 < cpu == a["cpu_ns"], key)
-                        for k in times:
-                            samples[k].append(a[k])
-                    require(elapsed >= sum(samples["frame_ns"]), key)
-                    writer.writerow([*key, round(elapsed / 101), round(cpu / 101),
-                                     *(sorted(v)[i] for v in samples.values() for i in (50, 95, 99))])
-    require(next(rows, None) is None, "extra timing")
-
-
-if __name__ == "__main__":
-    directory = Path(sys.argv[1])
-    audit(directory)
-    controls(directory)
-    frames(directory)

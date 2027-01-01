@@ -2,7 +2,7 @@
 
 These are application experiments. Temporal selection is off. See the
 [renderer contract](../../../../vendor/vrx/README.md#compute-generated-indexed-draws)
-and [reference cases](../../../../docs/benchmarks/runs.md#workloads-and-attribution).
+and [reference cases](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/runs.md#workloads-and-attribution).
 Keep generation, grouping and count consumption independent. Strategy 9
 uses the CPU instanced list on a plan with the same two ordered render
 groups and full uploads as strategy 1. A view with no draws still clears
@@ -35,11 +35,11 @@ packets in four worker arenas separately from worker startup and recording.
 The host probe excludes replay, driver and waits. Only paired end-to-end
 windows can establish a delivery improvement.
 
-Use [9.6 reproduction](../../../../docs/benchmarks/integrated-9.md#reproducing-the-experiments)
-for build variants, external dependencies and collection order. From
-the root, `bash benchmarks/vrx/gpu/driven/replay.sh` checks the archived
-traces and `python3 -B benchmarks/vrx/gpu/driven/test_strategy.py`
-checks parity and malformed samples. The native-only sweep uses a
+Use [9.6 reproduction](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/integrated-9.md#reproducing-the-experiments)
+for the historical build variants and collection order. Run
+`python3 -B benchmarks/vrx/gpu/driven/test_strategy.py` to check
+parity and malformed samples. The [archive](../../../../docs/benchmarks.md#restore-the-archive)
+includes the original full 9.6 replay. The native-only sweep uses a
 second Vulkan adapter. Keep driver, enabled feature bits and physical
 command limits with every comparison. The compiler's direct packet
 stride proof is independent of every visibility and run policy.

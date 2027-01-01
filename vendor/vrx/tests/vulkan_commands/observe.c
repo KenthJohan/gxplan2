@@ -151,13 +151,13 @@ static const char *draw(const Recording *r, const Fixture *f, const Expected *e,
 		return "draw arguments";
 	cut_before(s);
 	unsigned start  = PAYLOAD_BYTES + 16 * s->instances;
-	unsigned packet = f->profile->packet[e->items[s->position].step->name];
+	int      packet = e->items[s->position].step->name;
 	for (unsigned i = 0; i < d.instanceCount; ++i) {
 		Item           item = e->items[s->position];
 		const RefStep *step = item.step;
 		if (step->function != REF_MAXIMUM || d.indexCount != step->parameter[2] || item.pass != s->cost.passes)
 			return "draw order or pass";
-		if (f->profile->mode == VRX_COMPILE_REFERENCE && f->profile->packet[step->name] != packet)
+		if (f->profile->mode == VRX_COMPILE_REFERENCE && step->name != packet)
 			return "reference packet boundary";
 		const RefRecord *record = step->record + item.local;
 		/* The table has a fixed position in this fixture. Match its

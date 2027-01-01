@@ -71,28 +71,6 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
         mkdir "$VRX_TEST_REPORTS"
         cp "$build"/{production,exchange,select}.log "$VRX_TEST_REPORTS/"
     fi
-    echo "Early grouping experiment"
-    bash tests/grouping/variant.sh "$build/group"
-    cp -R tests "$build/group"
-    (
-        cd "$build/group"
-        "$compiler" "${flags[@]}" -DVRX_TEST_GROUPING -Isrc/rendering tests/equivalence/*.c "${reference[@]}" \
-            "${sources[@]}" "${sdl[@]}" -o ../grouping
-        ../grouping
-    )
-    echo "Whole-frame recording choice"
-    bash tests/compact/build.sh "$build/choice"
-    cp -R tests "$build/choice"
-    (
-        cd "$build/choice"
-        "$compiler" "${flags[@]}" -DVRX_TEST_COMPACT -Isrc/rendering tests/equivalence/*.c "${reference[@]}" \
-            "${sources[@]}" src/rendering/compiler/{runs,run_plan}.c "${sdl[@]}" -o ../compact
-    )
-    env -u VRX_TEST_RUNS "$build/compact" > "$build/packets.log"
-    VRX_TEST_RUNS=1 "$build/compact" | tee "$build/runs.log"
-    # Both sides passed the independent oracle and bounds. Compare the
-    # actual order, cuts, counts, bytes and fault outcomes at fixed work.
-    cmp "$build/packets.log" "$build/runs.log"
     exit 0
 fi
 sources+=(tests/support/schedule.c -Wl,--wrap=vrx_lower_graph_schedule)

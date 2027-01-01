@@ -36,7 +36,7 @@ Use Khronos validation throughout.
   the reason. A failed Vulkan call or validation error fails the check.
 * For one draw per sequence query the maximum sequence count. For a count
   token query one sequence of up to 20,000 draws, subject to the separate
-  product limit and count-token support. The [ordinary counted control](../../../../docs/benchmarks/strategy.md#selected-controls)
+  product limit and count-token support. The [ordinary counted control](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/strategy.md#selected-controls)
   has its own enablement. Neither query allocates the stream or proves
   execution, output, resource lifetime or speed.
 
@@ -45,7 +45,7 @@ Use Khronos validation throughout.
 From the repository root use a C11 compiler, Vulkan headers with
 `VK_EXT_device_generated_commands`, the loader, Khronos validation,
 `glslc`, `vulkaninfo` and Python 3.10 or later. Each driver name below
-selects one ICD on the [measurement host](../../../../docs/benchmarks/generated.md#devices-and-enablement).
+selects one ICD on the [measurement host](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated.md#devices-and-enablement).
 To inspect another device, use its own manifest with the built binary.
 Exit 77 indicates an unsupported device profile. Partial support appears
 in the log even on a successful run. Inspect stderr for driver messages.
@@ -96,7 +96,7 @@ The execution experiment is a separate, untimed direct Vulkan binary.
 The original support executable still submits nothing. Neither uses VRX.
 Keep `cc82332` as the external renderer control.
 
-Use [run scenes](../../../../docs/benchmarks/runs.md#workloads-and-attribution)
+Use [run scenes](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/runs.md#workloads-and-attribution)
 3 and 5 (mixed) and 7 (unique), both view frusta at step 3. Check fixed
 fetch on all three and GPU-counted fetch on sparse unique. Retain the
 original classify and stable scatter shaders, preceding block sums, ordered
@@ -125,19 +125,8 @@ decide what the image should contain. No timing, policy or adoption claim.
 ### Capture and replay
 
 Use the 10.1 dependencies plus `spirv-val`, XZ Utils and the Python
-`lzma` module. [capture.sh](capture.sh) targets the archived Linux
-profiles. It builds with GCC-compatible C11 and the loader, validates
-the eight shader variants and checks the object-only probe against all
-three original logs. Only the NVIDIA and Radeon ICDs execute draws.
-Keep the pinned sources and device profiles for exact comparisons.
-The desktop can remain active for these headless checks.
-
-```bash
-s=benchmarks/vrx/gpu/generated
-out=$(mktemp -d)
-bash "$s/capture.sh" "$out/run"
-python3 -B "$s/replay.py" "$out/run/data"
-```
+`lzma` module. The [historical capture procedure](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/benchmarks/vrx/gpu/generated/README.md#capture-and-replay)
+depends on the exact VRX and Work layout of the measured revision.
 
 [execute.sh](execute.sh) can also build just the execution binary into a
 fresh directory. Select one physical ICD per process. Run
@@ -146,7 +135,7 @@ in place of `build`. Capture stdout separately and require empty stderr.
 The executable checks pair equality or a swap difference. Run the
 [independent checker](replay.py) to verify exact results on both profiles.
 
-For the saved [10.2 results](../../../../docs/benchmarks/generated-state.md)
+For the saved [10.2 results](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated-state.md)
 use the following offline checks from the repository root.
 
 ```bash
@@ -174,7 +163,7 @@ sections in log order, without padding between sections.
 | Visibility | Four header words, 79 pairs of block totals, four words per candidate |
 | Output | Two counts, every 20-byte argument slot, both overflow flags and the valid 16-byte record prefix |
 | Counted multi-group only | One count per group, then 10,000 argument slots with zero tails per interval |
-| Generated sequences | One row of `stride` bytes per group, using the [10.1 count layout](../../../../docs/benchmarks/generated.md#what-the-drivers-accepted) |
+| Generated sequences | One row of `stride` bytes per group, using the [10.1 count layout](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated.md#what-the-drivers-accepted) |
 | Images | All 256 × 256 RGBA8 pixels for ordinary indirect, then generated commands |
 
 Device addresses are specific to one submission. Use the logged bases
@@ -211,28 +200,14 @@ for every execution. Never use opaque scratch as readback.
 ### Execution capture and replay
 
 Use the [10.2 prerequisites](#capture-and-replay) and a device with
-shader draw parameters and timeline semaphores. The capture script
-rebuilds the original controls and the separate [verification binary](verify.c).
-It checks the three support profiles and runs the two physical ICDs
-with synchronization validation. Keep the output directory fresh.
-No timed work or display connection is required.
-
-```bash
-s=benchmarks/vrx/gpu/generated
-out=$(mktemp -d)
-bash "$s/capture.sh" "$out/run" --verify
-python3 -B "$s/replay.py" "$out/run/data"
-python3 -B "$s/audit.py" "$out/run/execution"
-```
-
-The script saves status, source hashes and validation output under
-`run/data/checks`. For just the generated-only binary use
-`bash "$s/verify.sh" "$out/build"` and run
+shader draw parameters and timeline semaphores.
+Build the [verification binary](verify.c) in a fresh directory with
+`bash benchmarks/vrx/gpu/generated/verify.sh "$out/build"` and run
 `VK_LAYER_VALIDATE_SYNC=1 "$out/build/verify" "$out/fresh.bin"`
 with one ICD selected as in [Reproduction](#reproduction).
 Capture stdout separately. An empty validation log alone cannot prove
 correctness. Use the independent [scene and trace audit](audit.py).
-Replay the [saved evidence](../../../../docs/benchmarks/generated-execution.md)
+Replay the [saved evidence](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/generated-execution.md)
 and test both checkers without Vulkan from the repository root.
 
 ```bash
@@ -311,29 +286,10 @@ to justify storage, preprocessing and request tails before adoption.
 
 ### Cost capture and replay
 
-Use the [10.3 prerequisites](#execution-capture-and-replay), Linux
-`taskset`, `setsid`, `stdbuf`, `fuser`, NVIDIA SMI and gzip. The scripts
-target the archived drivers, PCI devices, CPU set and DRM mapping. Keep
-one fresh directory for both phases. The [first phase](costs.sh) compares
-the original captures byte for byte, builds [cost.c](cost.c) with the
-same shader headers and checks the new recordings with [costs.py](costs.py).
-The [second phase](time.sh) rechecks inputs, executable hash, validation
-status and the offline audit before reserving the timing directory.
-It runs each device once. Keep the logs and exit status outside the data
-tables. Do not run a second series to resolve an open case.
-
-```bash
-set -eu
-s=benchmarks/vrx/gpu/generated
-out=$(mktemp -d)
-status=0
-bash "$s/costs.sh" audit "$out/run" > "$out/audit.log" 2>&1 || status=$?
-echo "$status" > "$out/audit.status"
-test "$status" = 0
-bash "$s/time.sh" "$out/run" > "$out/time.log" 2>&1 || status=$?
-echo "$status" > "$out/time.status"
-test "$status" = 0
-```
+The [original collection](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/benchmarks/vrx/gpu/generated/README.md#cost-capture-and-replay)
+required fixed driver versions, CPU affinity, device profiles and source
+layout. Its prescribed pairs are exhausted. Keep the [audit](costs.py),
+[probe](cost.c) and decision rule together when reviewing a new workload.
 
 For offline verification use the [saved series](../../../../docs/benchmarks/generated-costs.md).
 The [reducer](results.py) checks schedule order, profile, slot retirement,

@@ -14,13 +14,17 @@ agree with the workload. Keep startup and readbacks outside warmed timing.
 Use three frame slots, one renderer thread and no presentation. Measure
 latency through device idle separately from continuous completion intervals.
 
+For current regression checks use the [renderer baseline](../../docs/benchmarks/baseline.md).
+The [archived guide](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/benchmarks/external/README.md)
+covers the retired graph-free, validator, layout, grouping and compact recording studies.
+
 ## Reproduction
 
 Run from the repository root on Linux x86-64 with GCC and G++, Python 3.10+,
 Bake, SDL3, Vulkan and X11 development files. The loader must support
 `VK_ADD_LAYER_PATH`. Use a timestamp-capable physical device and a display
 for SDL. Use the same GPU for all runs. The following pins the source
-revisions used for the [report](../../docs/benchmarks/external.md).
+revisions used for the [report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/external.md).
 The bgfx API and shader format depend on the revision.
 
 ```sh
@@ -41,7 +45,6 @@ make -C "$BGFX_DIR" -j10 shaderc
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json bash benchmarks/external/run.sh "$deps/results"
 python3 -B benchmarks/external/test_samples.py
 python3 -B benchmarks/external/samples.py docs/data/vrx-6i | cmp - docs/data/vrx-6i/summary.csv
-python3 -B benchmarks/external/samples.py docs/data/vrx-6i/initial --initial | cmp - docs/data/vrx-6i/initial/summary.csv
 ```
 
 Set `VK_DRIVER_FILES` to the target ICD on other systems. An existing sibling
@@ -90,9 +93,7 @@ bash benchmarks/external/ownership.sh "$out/repeat"
 bash benchmarks/external/ownership.sh "$out/rotation" --rotate
 bash benchmarks/external/ownership.sh "$out/paired" --paired
 python3 -B benchmarks/external/paired.py docs/data/vrx-6j/paired | cmp - docs/data/vrx-6j/paired/summary.csv
-python3 -B benchmarks/external/samples.py docs/data/vrx-6j/rotation --ownership --rotate | cmp - docs/data/vrx-6j/rotation/summary.csv
 python3 -B benchmarks/external/samples.py docs/data/vrx-6j --ownership | cmp - docs/data/vrx-6j/summary.csv
-python3 -B benchmarks/external/samples.py docs/data/vrx-6j/repeat --ownership | cmp - docs/data/vrx-6j/repeat/summary.csv
 ```
 
 Each full series runs matched and resident scenes four times. The additional
@@ -114,7 +115,7 @@ GNU linker wrapping counts calls to malloc, calloc, realloc and
 posix_memalign by the linked executable inside setup and rendering.
 Warm-up and steady totals exclude scene preparation, readbacks and dynamic
 libraries. The checker also compares occupied T1, T2 and peak working bytes
-per frame between paths. See the [6J report](../../docs/benchmarks/ownership.md).
+per frame between paths. See the [6J report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/ownership.md).
 
 ## Direct Vulkan reference
 
@@ -168,17 +169,13 @@ The separate `--placement` matrix includes the two local staging cases.
 Each case header gives phase, repeat, scene, API, mode and variant in that
 order. API 5 is direct Vulkan. Image ordinals start at one.
 
-Recheck the [published runs](../../docs/benchmarks/vulkan.md) and shader
-header digests with the same shader compilers and build directory.
+Recheck the retained direct Vulkan and placement fixtures offline.
 
-```sh
+```bash
+set -eo pipefail
 saved=docs/data/vrx-6k1
-for d in "$saved" "$saved/repeat"; do
-    python3 -B benchmarks/external/native.py "$d" | cmp - "$d/summary.csv"
-done
+python3 -B benchmarks/external/native.py "$saved" | cmp - "$saved/summary.csv"
 python3 -B benchmarks/external/native.py "$saved/placement" --placement | cmp - "$saved/placement/summary.csv"
-head -5 "$saved/shaders.sha256" | (cd "$out/build" && sha256sum -c -)
-tail -2 "$saved/shaders.sha256" | sha256sum -c -
 ```
 
 ## Indexed indirect controls
@@ -222,7 +219,7 @@ The [paired runner](paired_tables.py) alternates builds on direct-only
 10k unique resident inputs (explicit and fresh graph) and 50k unique
 dynamic inputs with one worker and competing simulation. Each of four
 rounds measures both counter settings. Compare like trials by run and
-phase. The [report](../../docs/benchmarks/driven.md#cpu-generated-indirect-draws)
+phase. The [report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/driven.md#cpu-generated-indirect-draws)
 distinguishes device completion intervals from host windows through drain.
 
 ## Integrated controls
@@ -236,8 +233,8 @@ distinguishes device completion intervals from host windows through drain.
 | bgfx through Vulkan | How does an independent renderer perform on equivalent output? |
 
 - **Core matrix.** Repeat the five 6I scenes with matched physical work, then allow resident geometry and grouping. Report ordinary and producer-binned materials separately. Keep fixed asteroid bins alongside consecutive runs. Preserve strict UI order. Count logical inputs, native draws, instances, bindings, upload regions and bytes. Check full images against strict VRX and document legal work differences.
-- **Upload placement.** Summarize regions and bytes by audited source and destination memory flag pair for each path. Compare the full breakdown with the selected baseline for that workload, path and device. Report changed or unknown placement separately from matched results. Keep the [6K.1 staging variants](../../docs/benchmarks/vulkan.md#staging-placement) as explicit controls.
-- **Timing.** Reuse the [6I protocol](../../docs/benchmarks/external.md#method-and-limits) with fresh processes, one cold and four warm-up frames, 101 continuous and 101 individually drained frames. Alternate order and repeat small effects. Report P50/P95/P99, aggregate process CPU, preparation, renderer wall through submission, GPU timestamps, completed FPS, latency, setup, RSS and Vulkan allocations. Separate readbacks and validation runs. Flag short-series tails.
+- **Upload placement.** Summarize regions and bytes by audited source and destination memory flag pair for each path. Compare the full breakdown with the selected baseline for that workload, path and device. Report changed or unknown placement separately from matched results. Keep the [6K.1 staging variants](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/vulkan.md#staging-placement) as explicit controls.
+- **Timing.** Reuse the [6I protocol](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/external.md#method-and-limits) with fresh processes, one cold and four warm-up frames, 101 continuous and 101 individually drained frames. Alternate order and repeat small effects. Report P50/P95/P99, aggregate process CPU, preparation, renderer wall through submission, GPU timestamps, completed FPS, latency, setup, RSS and Vulkan allocations. Separate readbacks and validation runs. Flag short-series tails.
 - **Counter overhead.** For small recording or replay differences that could change a T2 or backend decision, repeat the paired comparison in both orders with only the [per-draw counter](../support/gpu/vrx_gpu_time.c) disabled. Keep timestamps and copy counters active. Verify equivalent work in separate audits and report whether the CPU ranking holds.
 - **Threading experiment.** Keep single-thread controls. Compare VRX worker recording and compilation against bgfx encoders and render-thread modes at matched total CPU budgets. Count coordinator and render threads, measure queue waits, drain outstanding work and report aggregate CPU. Repeat with fixed competing simulation and report tick tails. Use the results to select worker policies by workload.
 - **Scaling experiment.** Sweep 1k, 10k, 100k and 1M inputs for repeated, mixed and unique geometry. Record capacity, resolution, visibility and overdraw. Keep useful work matched at each size. Report unsupported points and allocation failures. Identify where preparation, recording, replay or GPU time takes over.
@@ -264,7 +261,7 @@ slots and a million independent draws. The selected RTX control requires
 an 80 MB instance stream per slot. Run groups serially on an idle machine.
 The [integrated runner](integrated.py) writes each group to a fresh path.
 For `core`, `threads`, `scale`, `graphs` and `graph-repeat`, build the current
-renderer and simulation with `--vulkan --controls`. See the [8C run](../../docs/benchmarks/temporal.md#reproduction).
+renderer and simulation with `--vulkan --controls`. See the [8C run](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/temporal.md#reproduction).
 Run the historical 6K.4 patch experiments below from revision `d4e8d1c`.
 The first-index and fused patches depend on that private command layout.
 
@@ -302,7 +299,6 @@ performance observations.
 | bins | Fixed asteroid bins, four runs per counter setting |
 | scale | Three resident geometry distributions from 1k through 1M inputs |
 | threads | Strict 50k scenes, one, two or five application threads with and without competing simulation |
-| history | [Graph-free frames against 6L and 6K](#graph-free-history), matched and resident across five scenes |
 
 The case header lists phase, run, scene, input count, API, mode, binary,
 variant, extra workers, render thread and simulation. Scene 5 is mixed
@@ -322,7 +318,7 @@ device-specific. Select a measured baseline before comparing results on
 another device. Preserve capacity notices in the log and omit those cases
 from timing tables. Other execution or allocation failures stop the run.
 
-For the [milestone 8 comparison](../../docs/benchmarks/integration-8.md),
+For the [milestone 8 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/integration-8.md),
 run `graphs` like `core` with the `--vulkan --controls` build. The variant
 column distinguishes explicit `slices`, `fresh` and `plan`. Use one render
 group, one borrowed color target and one sampled version per possible
@@ -336,18 +332,8 @@ begin command.
 Use `graph-repeat` with that same build to repeat just the producer-binned
 materials and asteroids cases and their resident sequential bgfx controls.
 
-Replay [the saved comparison](../../docs/benchmarks/backends.md) without
-a GPU or dependencies beyond Python. Omit the build argument to print a
-summary without writing to the archive.
-
-```sh
-set -eo pipefail
-python3 -B -m unittest discover -s benchmarks/external
-for group in modes variants core bins scale threads; do
-    saved=docs/data/vrx-6k4/$group
-    gzip -cdf "$saved"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$saved")
-done
-```
+Run `python3 -B -m unittest discover -s benchmarks/external` to replay
+the saved baseline and exercise the sample rejection checks without a GPU.
 
 ## Persistent elements
 
@@ -375,12 +361,12 @@ Page 0 gathers every row. Pages 1, 8 and 64 fetch exact runs or their
 union rounded to page boundaries. All three publish exact changed runs.
 The runner checks every destination, instance address and image on
 untimed frames. The last argument enables collection. Omit it to validate
-the saved [8B runs](../../docs/benchmarks/elements.md) and regenerate CSV.
+the saved [8B runs](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/elements.md) and regenerate CSV.
 
 ## Recorded and live uploads
 
 Use the [integrated dependencies](#integrated-controls) and select the
-display and ICD together. The [fixed-bin controls](../../docs/benchmarks/upload-budgets.md#native-placement)
+display and ICD together. The [fixed-bin controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/upload-budgets.md#native-placement)
 use the RTX as device 0 in `nvidia-smi` and one Radeon clock source in
 DRM sysfs. They require readable CPU frequencies. Keep the driver's name
 as the last component of each fresh results directory.
@@ -407,53 +393,15 @@ images, stream, native work, transfer routes and clock coverage.
 
 Use the [integrated dependencies](#integrated-controls), including the exact
 shader and Flecs inputs. Select one supported ICD per process. The saved
-[6L comparison](../../docs/benchmarks/placement.md) used the RTX 5080
+[6L comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md) used the RTX 5080
 and integrated RADV on the same host. Both exposed coherent mapped local
 memory, cached and uncached host sources and device-local buffers. The
 auditor checks the selected device baseline on both. Reject unsupported
 memory choices at creation and record the failing variant separately.
 Never substitute a different memory type for the requested experiment.
 
-Build the unchanged control from `edb9e76` in a separate checkout.
-Use an absolute path for `FLECS_DIR` if that checkout has no sibling Flecs.
-Use the 6L runner and checker for both builds to classify Radeon core results.
-
-```sh
-out=$(mktemp -d)
-# Use absolute dependency paths in each checkout.
-export FLECS_DIR=$(realpath "${FLECS_DIR:-../flecs}")
-export BGFX_DIR=$(realpath "$BGFX_DIR")
-# In the control checkout
-bash benchmarks/external/build.sh "$out/control" --vulkan
-# In the 6L checkout
-bash benchmarks/external/build.sh "$out/build" --vulkan
-# Reconstruct the original experiment before the CPU regression fix.
-mkdir "$out/sweep"
-tar --exclude=.bake -cf - benchmarks vendor support | tar -xf - -C "$out/sweep"
-patch -s -p1 -d "$out/sweep" < docs/data/vrx-6l/allocator/per-request.patch
-(cd "$out/sweep" && bash benchmarks/external/build.sh "$out/experiment" --vulkan)
-for driver in radeon nvidia; do
-    export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json
-    mkdir "$out/$driver"
-    VK_ADD_LAYER_PATH="$out/control" VK_INSTANCE_LAYERS=VK_LAYER_VRX_timing \
-        "$out/control/compare" 6 3 3 "$out/ref" 0 slices time 50000 0 0 > "$out/$driver/initial.log"
-    python3 -B benchmarks/external/integrated.py core "$out/$driver/core" "$out/control"
-    bash vendor/vrx/tests/run.sh --placement
-done
-for group in fixed resident dynamic; do
-    for driver in nvidia radeon; do
-        VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json \
-            python3 -B benchmarks/external/integrated.py "$group" "$out/$driver/$group" "$out/experiment"
-    done
-done
-VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
-    python3 -B benchmarks/external/integrated.py recheck "$out/radeon/recheck" "$out/experiment"
-for driver in nvidia radeon; do
-    VK_DRIVER_FILES=/usr/share/vulkan/icd.d/${driver}_icd.json \
-        python3 -B benchmarks/external/integrated.py confirm "$out/$driver/confirm" "$out/build"
-    python3 -B benchmarks/external/placement.py "$out/$driver" > "$out/$driver/comparison.csv"
-done
-```
+Use the [original placement procedure](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/benchmarks/external/README.md#gpu-intervals-and-upload-placement)
+for the pinned 6L source, allocator patches and historical samples.
 
 The fixed group uses 1,000 material-ordered asteroid bins. The resident
 group covers the other four scenes. Dynamic uses strict matched draws for
@@ -500,408 +448,3 @@ when no copy touches them. Zeros on other paths mean uninstrumented.
 `vk_peak_B` is the maximum sum of live Vulkan allocation requests,
 including setup. RSS is a post-drain observation. Host writes within
 external libraries and physical bus traffic are outside the counters.
-
-```sh
-set -eo pipefail
-for driver in radeon nvidia; do
-    for group in core fixed resident dynamic confirm; do
-        path=docs/data/vrx-6l/$driver/$group
-        gzip -cdf "$path"/summary.csv* | cmp - <(python3 -B benchmarks/external/integrated.py "$group" "$path")
-    done
-    python3 -B benchmarks/external/placement.py "docs/data/vrx-6l/$driver" | cmp - "docs/data/vrx-6l/$driver/comparison.csv"
-done
-python3 -B benchmarks/external/integrated.py recheck docs/data/vrx-6l/radeon/recheck | cmp - docs/data/vrx-6l/radeon/recheck/summary.csv
-```
-
-## Graph-free history
-
-After building the integrated controls with the same pins, run
-
-```sh
-bash benchmarks/external/history.sh "$out/build"
-python3 -B benchmarks/external/integrated.py history "$out/history" "$out/build"
-```
-
-This adds the archived 6K and 6L executables to the current build. Use
-the same audit, timing and light layers for all three binaries. Require
-the same images, bindings, work and transfer breakdown per backend.
-Check T2 digests within each opcode numbering and sizes across revisions. The 6K program predates peak allocation reporting. Its retained
-Vulkan allocation count is still available. Keep placement variants
-separate in the core comparison.
-
-## Command validation history
-
-Build the five archived VRX programs with
-`bash benchmarks/external/history.sh BUILD validation`. Use a fresh BUILD
-and the pinned Flecs distribution. Only the two VRX paths participate.
-Run `python3 -B benchmarks/external/integrated.py validation OUT BUILD`
-on the selected RTX device. Omit BUILD to recheck saved samples.
-Match the resident 10k unique stream across opcode renumberings by
-command kind and operands. Require identical generated records, strict
-reference pixels, effective mesh addresses, bindings and transfer buckets.
-
-Use the ordinary validator for every submission. The separate stage
-runs repeat validation on the same sealed frame after the first timer
-stops, before unmap and outside replay. No diagnostic result reaches
-replay. Compare the extra walks with the uninstrumented trials in both
-orders and with both draw counter settings.
-
-Use the `layout` argument in place of `validation` for both commands to
-repeat the diagnostic walks at four function entry offsets. This needs
-GNU binutils on x86-64. The main validation and replay remain separate.
-See [7H.1](../../docs/benchmarks/command-validation.md) for timing
-boundaries, pairing and interpretation.
-
-## Frame allocation comparison
-
-Use `bash benchmarks/external/history.sh BUILD allocation` with a fresh
-build directory. This builds pinned 7G and 7H.2, placing
-the two actual validators at four offsets. Run
-`python3 -B benchmarks/external/integrated.py allocation OUT BUILD`
-and `python3 -B benchmarks/external/validation.py --allocation OUT/summary.csv`
-for the paired differences. Both resident scenes keep 10k input packets.
-The shared mesh batches in the compiler. See the [matrix control](../../docs/benchmarks/frame-allocation.md)
-for affinity, flags, CPU probes and graph checks.
-
-## Instance addressing comparison
-
-The [7H.3 controls](../../docs/benchmarks/instance-addressing.md#reproduction)
-keep 10k inputs, matrix bytes and mesh bindings fixed. The [builder](validation.sh)
-uses disposable trees for the historical index and byte encodings, a next-owner
-probe and checked owner IDs with and without independent selection checks.
-Both owner variants use the [7H.3 layout](../../docs/benchmarks/instance-addressing.md#reproduction)
-at `79c87b0` so the patches apply to the headers they were written for.
-The [runner](instances.py) audits both modes before timing optimized frames.
-The [report](instances/report.py) pairs by validator position, counter and run.
-
-The [8.1.3 repeat](../../docs/benchmarks/reuse.md#reproduction) uses
-`validation.sh BUILD reuse`, `instances.py reuse OUT BUILD` and
-`instances/report.py OUT --reuse`. It pins all four historical builds and
-times selection reservation and traversal separately from packet and
-submission validation. Omit BUILD from the Python runner to replay the
-saved evidence. The owner-only build is a measurement control.
-
-## Early draw grouping
-
-The [9B.2 experiment](../../docs/benchmarks/grouping.md) uses a separate
-executable, a private compiler copy and an ID-observing shader. Use the
-pinned dependencies [above](#reproduction), `glslangValidator` and
-`spirv-val`. Keep the background GPU idle. The paths in this example
-are fresh directories under one temporary root. Set the target ICD
-and SDL video driver before collection.
-
-```sh
-set -e
-o=$(mktemp -d)
-export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
-mkdir "$o"/{base,before,disabled,after}
-git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/base"
-cp -R "$o/base/." "$o/disabled/"
-(
-    cd "$o/base"
-    bash vendor/vrx/tests/run.sh --equivalence
-    bash benchmarks/run.sh --gpu
-    bash benchmarks/external/build.sh "$o/old" --vulkan --controls
-    for g in graphs core threads scale; do
-        python3 -B benchmarks/external/integrated.py "$g" "$o/before/$g" "$o/old"
-    done
-)
-bash vendor/vrx/tests/run.sh --equivalence
-bash vendor/vrx/tests/grouping/variant.sh "$o/lib"
-cp -R "$o/lib/src" "$o/disabled/vendor/vrx/"
-(
-    cd "$o/disabled"
-    bash benchmarks/external/build.sh "$o/new" --vulkan --controls
-    for g in graphs core threads scale; do
-        python3 -B benchmarks/external/integrated.py "$g" "$o/after/$g" "$o/new"
-    done
-)
-bash benchmarks/external/grouping.sh "$o/active" "$o/old"
-for g in sweep repeat; do
-    python3 -B benchmarks/external/grouping.py "$g" "$o/$g" "$o/active"
-done
-bash benchmarks/external/grouping.sh "$o/singletons" "$o/old" --singletons
-python3 -B benchmarks/external/grouping.py order "$o/order" "$o/singletons"
-for g in graphs threads; do
-    python3 -B benchmarks/external/paired_graphs.py "$o/pair-$g" "$o/old" "$o/new" \
-        --group "$g" --recheck "docs/data/vrx-9b2/pairs/$g.txt"
-done
-bash benchmarks/external/grouping-stages.sh "$o/stages"
-python3 -B benchmarks/external/paired_graphs.py "$o/pair-stages" "$o/stages/before" "$o/stages/after" \
-    --recheck docs/data/vrx-9b2/pairs/stages.txt
-```
-
-The runner finishes all image, buffer and rejection probes before its
-first timing window. The `audit` group runs just the sweep probes.
-The `repeat` group runs its own probes then removes draw counters for
-four alternating orders. The `order` group requires the singleton build.
-It compares mesh ordering with material ordering in both directions twice
-while holding the packet count and T1 bytes constant. To replay the archived measurements without
-a GPU, run the following from the repository root.
-
-```sh
-d=docs/data/vrx-9b2
-for g in sweep repeat order; do
-    python3 -B benchmarks/external/grouping.py "$g" "$d/$g"
-done
-for g in graphs core threads scale; do
-    python3 -B benchmarks/external/specialization.py "$g" "$d/before/$g" "$d/after/$g" --replay
-    python3 -B benchmarks/external/specialization.py "$g" "docs/data/vrx-12.4/after/$g" "$d/before/$g" --replay
-done
-for g in graphs threads; do
-    python3 -B benchmarks/external/specialization.py "$g" "$d/pairs/$g/before" "$d/pairs/$g/after" \
-        --replay --recheck "$d/pairs/$g.txt"
-done
-python3 -B benchmarks/external/grouping_stages.py "$d/pairs"
-python3 -B -m unittest discover -s benchmarks/external
-```
-
-### Grouping review
-
-The [9B review](../../docs/benchmarks/grouping-review.md#disabled-regression)
-repeats the five disputed inputs on ordinary builds with no extra
-substage clocks. For new measurements use the unchanged and disabled
-builds above, the same device settings and fresh output directories.
-Run the two series separately on an idle machine.
-
-```sh
-cases=docs/data/vrx-9b2/pairs/stages.txt
-python3 -B benchmarks/external/paired_graphs.py "$o/pairs" "$o/old" "$o/new" --recheck "$cases"
-python3 -B benchmarks/external/paired_graphs.py "$o/self" "$o/old" "$o/old" --recheck "$cases"
-```
-
-Replay the saved pairs and independently recompute the review from
-the repository root without a GPU. The final comparison includes the
-standard benchmark, disabled controls, three active series and the
-permutation count. It needs Python 3.10 or later.
-
-```sh
-set -eo pipefail
-d=docs/data/vrx-9b
-for p in pairs self; do
-    python3 -B benchmarks/external/specialization.py graphs "$d/$p/before" "$d/$p/after" \
-        --replay --recheck docs/data/vrx-9b2/pairs/stages.txt
-done
-python3 -B benchmarks/external/grouping_review.py | cmp - <(gzip -dc "$d/checks/recomputed.log.gz")
-```
-
-## Isolate code placement
-
-[14.3 results](../../docs/benchmarks/frame-recording.md#isolate-code-placement) ·
-[Saved samples](../../docs/data/vrx-14.3/)
-
-Use the [pinned dependencies](#reproduction) through building shaderc.
-Keep the absolute dependency paths under `$deps`. The [original build](../../docs/data/vrx-9b2/checks/build-control.log.gz)
-embedded that directory in Flecs and bgfx, and bx embeds its compilation
-time in an assertion message. The following reproduces the release
-manifest in a fresh directory. It maps compiler paths for the dependencies
-only. Keep the historical path as a string, without writing there.
-
-```sh
-set -eo pipefail
-export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
-o=$(mktemp -d)
-old=$o/release
-map="-ffile-prefix-map=$deps=/tmp/grouping.XTPebwjJ"
-SOURCE_DATE_EPOCH=1798721885 make -B -C "$BGFX_DIR/.build/projects/gmake-linux-gcc" \
-    -j10 config=release64 CFLAGS="$map" bgfx bx bimg
-mkdir "$o/control"
-git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/control"
-(cd "$o/control" && sed "s|^cc -std=gnu11|cc $map -std=gnu11|" benchmarks/external/build.sh > mapped.sh &&
-    bash mapped.sh "$old" --vulkan --controls)
-(cd "$old" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
-bash benchmarks/external/compact.sh "$o/pair" "$old" --placement > "$o/build.log" 2>&1
-taskset -c 0-7 python3 -B benchmarks/external/compact_placement.py "$o/bins" "$o/pair" > "$o/run.log" 2>&1
-python3 -B benchmarks/external/compact_placement.py "$o/bins"
-```
-
-The [pair builder](compact.sh)
-pins the packet harness to `cc82332` and the private tree to `9af4e82`.
-Check both rotated release executables against the original hashes before
-using their symbol addresses as layout targets. Keep the two independent
-build orders. Neither stage diagnostics nor compact inputs belong here.
-
-Use only 50k producer-binned asteroids with a fresh graph on native
-Vulkan. Keep the strict image reference untimed. Check both layouts
-and arms before timing, including images, T2 digests, bindings, transfers,
-draws, instances, T1, T2 and peak working bytes. Use the same release
-objects in both placements. Verify shared function offsets in the final
-executables. Stop if placement or physical work differs between arms.
-
-Use four alternating candidate/base pairs interleaved with four
-base/base pairs per layout as in 14.2. Reverse layout order on even
-repeats. Compare within-repeat ratios of continuous compile medians.
-Require the candidate median ratio to fall within the four self
-ratios in **each** layout. Also require a slowdown at the private
-placement with each arm fixed. For each arm, require both build orders
-to have a median ratio above one and the four-pair median to exceed
-the largest self slowdown in either layout. A noisy overlap alone cannot
-clear the ordinary controls. Stop at this limit even if attribution is
-uncertain. Replay the saved samples without a device as follows.
-
-```sh
-d=docs/data/vrx-14.3
-python3 -B benchmarks/external/compact_placement.py "$d" | cmp - "$d/checks/replay.log"
-```
-
-## Whole-frame recording choice
-
-[14.2 comparison](../../docs/benchmarks/frame-recording.md) ·
-[Command checks](../../docs/work-equivalence.md#whole-frame-recording-choice)
-
-Use the [pinned dependencies](#reproduction), GNU binutils, `patch`,
-`glslangValidator` and `spirv-val`. Run from the repository root in Bash.
-Use absolute paths to the dependency trees. Use a fresh output directory.
-The original runs reused an existing manifest-verified `old` directory.
-For a clean dependency build use the [path and timestamp controls](#isolate-code-placement)
-through verification of `$old`, then continue below at the `cba5df1`
-export after creating `$o/start`.
-
-```sh
-set -eo pipefail
-export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
-o=$(mktemp -d)
-old=$o/old
-mkdir "$o/base" "$o/start"
-git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/base"
-(cd "$o/base" && bash benchmarks/external/build.sh "$old" --vulkan --controls)
-(cd "$old" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
-git archive cba5df1 vendor benchmarks support | tar -xf - -C "$o/start"
-(cd "$o/start" && bash benchmarks/external/grouping.sh "$o/pre" "$old" --isolated)
-taskset -c 0-7 python3 -B benchmarks/external/compact.py before "$o/controls" "$old" "$o/pre"
-bash vendor/vrx/tests/run.sh --equivalence
-bash vendor/vrx/tests/run.sh --vulkan-commands
-bash benchmarks/external/compact.sh "$o/pair" "$old"
-bash benchmarks/external/grouping.sh "$o/id" "$old" --isolated
-diff -rq --exclude='*.o' "$o/pair/ab/choice/vendor/vrx/src" "$o/id/tree/vendor/vrx/src"
-for probe in gate stages; do
-    for layout in normal rotated; do
-        d=$probe-$layout
-        taskset -c 0-7 python3 -B benchmarks/external/compact.py "$probe" "$o/$d" "$o/pair"/{ab,ba}/{base,choice}/"$d"
-    done
-done
-taskset -c 0-7 python3 -B benchmarks/external/compact.py choice "$o/choice" "$o/id"
-for layout in normal rotated; do
-    taskset -c 0-7 python3 -B benchmarks/external/compact.py confirm "$o/confirm-$layout" "$o/pair"/{ab,ba}/{base,choice}/"gate-$layout"
-done
-for layout in normal rotated; do
-    taskset -c 0-7 python3 -B benchmarks/external/compact.py resolve "$o/resolve-$layout" "$o/pair"/{ab,ba}/{base,choice}/"stages-$layout"
-done
-python3 -B benchmarks/external/compact_summary.py "$o"
-```
-
-The pair builder verifies the normal release executable and compares the
-independently rebuilt executables byte for byte. The two builds per layout
-supply repeats 1–2 and 3–4 respectively. Keep the four binary arguments in
-the order shown. The ID build exercises both formats on SDL and Vulkan
-with serial compilation. The `--isolated` option builds the experimental
-source tree outside production. Its implementation depends on the revision.
-Recheck only SDL repeated plans and fresh Vulkan asteroid bins using the
-original release executables, then both SDL plans with stage reporting.
-
-The first experiment chose permissions per render group. To reproduce
-that build, use a separate checkout of the 14.2 revision. From its root
-run the following command and repeat the pair build through the ID
-measurements in a new directory. Omit the confirmation runs.
-The delta restores the earlier renderer and build scripts. The final
-headless tests also exercise concurrent writers and missing markers.
-
-```sh
-gzip -dc docs/data/vrx-14.2/shared/per-group.patch.gz | patch --batch --fuzz=0 -p1
-```
-
-For strict replay without a device use the same commands without build
-arguments. Check the summaries and the complete paired statistics.
-
-```sh
-set -eo pipefail
-d=docs/data/vrx-14.2
-python3 -B benchmarks/external/compact.py before "$d/controls"
-for layout in normal rotated; do
-    python3 -B benchmarks/external/compact.py confirm "$d/confirm-$layout"
-    python3 -B benchmarks/external/compact.py resolve "$d/resolve-$layout"
-done
-for src in "$d/shared" "$d"; do
-    for probe in gate stages; do
-        for layout in normal rotated; do
-            python3 -B benchmarks/external/compact.py "$probe" "$src/$probe-$layout"
-        done
-    done
-    python3 -B benchmarks/external/compact.py choice "$src/choice"
-    python3 -B benchmarks/external/compact_summary.py "$src" | cmp - <(gzip -dc "$src/checks/analysis.log.gz")
-done
-```
-
-## Isolated compact recording
-
-Use revision `cba5df1` for the following historical builds and commands.
-
-[14.1 results and boundaries](../../docs/benchmarks/compact-recording.md) ·
-[Command checks](../../docs/work-equivalence.md#isolated-compact-recording)
-
-Use the [pinned dependencies](#reproduction), GNU binutils, `patch`,
-`glslangValidator` and `spirv-val`. Run from the repository root in Bash.
-The ordinary comparison requires the archived `cc82332` release hashes
-and unchanged renderer sources. The original run reused the verified
-`old` directory. To reconstruct the ID control from `4a9059d`, use the
-same shader and harness with the ordinary renderer sources. The script
-below substitutes only the step that normally builds the 9B.2 variant.
-
-```sh
-set -eo pipefail
-export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
-o=$(mktemp -d)
-old=$o/old
-mkdir "$o/base"
-git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/base"
-(cd "$o/base" && bash benchmarks/external/build.sh "$old" --vulkan --controls)
-(cd "$old" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
-mkdir "$o/start"
-git archive 4a9059d vendor benchmarks support | tar -xf - -C "$o/start"
-(
-    cd "$o/start"
-    sed '/^bash vendor\/vrx\/tests\/grouping\/variant.sh/c\mkdir "$out/tree/vendor/vrx"; cp -R vendor/vrx/src "$out/tree/vendor/vrx/"; cp vendor/vrx/tests/grouping/early.h "$out/tree/vendor/vrx/src/"' benchmarks/external/grouping.sh >"$o/pre.sh"
-    bash "$o/pre.sh" "$o/pre" "$old"
-)
-taskset -c 0-7 python3 -B benchmarks/external/compact.py before "$o/controls" "$old" "$o/pre"
-```
-
-Check ordinary execution first. The first pair must recover the original
-executable byte for byte. Each layout uses one set of ordinary objects.
-Only the linked arm adds the private front end. The second layout rotates
-the renderer objects and reverses link order. Keep the uninstrumented
-comparisons ahead of the additional stage reporting. The two self arms
-run the exact same base binary. The two active producers run inside one
-separate executable with logical IDs observable in the shader.
-
-```sh
-bash vendor/vrx/tests/run.sh --equivalence
-bash vendor/vrx/tests/run.sh --vulkan-commands
-bash benchmarks/external/compact.sh "$o/pair" "$old"
-for probe in gate stages; do
-    for layout in normal rotated; do
-        d=$probe-$layout
-        taskset -c 0-7 python3 -B benchmarks/external/compact.py "$probe" "$o/$d" "$o/pair/$d"/{base,linked}
-    done
-done
-bash benchmarks/external/grouping.sh "$o/id" "$old" --isolated
-cmp "$o"/{pair,id}/run/compact.o
-taskset -c 0-7 python3 -B benchmarks/external/compact.py active "$o/active" "$o/id"
-python3 -B benchmarks/external/compact_summary.py "$o"
-```
-
-To check the archived samples without a device, replay all labels, probes,
-orders, frame checks and summaries, then compare the paired report.
-
-```sh
-set -eo pipefail
-d=docs/data/vrx-compact
-python3 -B benchmarks/external/compact.py before "$d/controls"
-for probe in gate stages; do
-    for layout in normal rotated; do
-        python3 -B benchmarks/external/compact.py "$probe" "$d/$probe-$layout"
-    done
-done
-python3 -B benchmarks/external/compact.py active "$d/active"
-python3 -B benchmarks/external/compact_summary.py "$d" | cmp - <(gzip -dc "$d/checks/analysis.log.gz")
-```

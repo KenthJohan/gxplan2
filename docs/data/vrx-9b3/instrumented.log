@@ -1,4 +1,0 @@
-/tmp/tmp.w3L0KyD8Vn
-==150==LeakSanitizer has encountered a fatal error.
-==150==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
-==150==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)

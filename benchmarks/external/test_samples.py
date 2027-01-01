@@ -1,4 +1,4 @@
-"""Negative controls for the archived comparison and checker."""
+"""Check renderer controls and reject corrupt samples before comparing timing."""
 import gzip
 import re
 import unittest
@@ -9,9 +9,11 @@ from integrated import (NATIVE, RADEON, Checks, Trial, check_bindings, check_rou
                         report as integrated_report, transfers)
 from native import RTX, UNIQUE, UNKNOWN, VULKAN, breakdown, placement_status, report
 from paired import summary as paired_summary
+from paired_graphs import trials
 from samples import summary
 
 DATA = Path(__file__).resolve().parents[2] / "docs/data"
+BASELINE = DATA / "baseline-6733fa9/gpu"
 
 
 class Comparison(unittest.TestCase):
@@ -98,37 +100,6 @@ class Comparison(unittest.TestCase):
         self.assertEqual(placement(RTX, trial, mixed), "changed")
         self.assertEqual(placement(RTX, trial, {(14, 7): (3, 1460000)}), "changed")
 
-    def test_validation_history(self) -> None:
-        root = DATA / "vrx-7h1/history"
-        data = gzip.decompress((root / "samples.log.gz").read_bytes())
-        expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
-        self.assertEqual(integrated_report("validation", data), expected)
-        # 7D has its own opcode numbering. A raw digest check cannot
-        # catch the same wrong operand on both backends in that build.
-        for field in (b"decoded", b"records", b"src0", b"addresses", b"vk_vertex"):
-            damaged = data
-            for api in (0, 6):
-                marker = f"case=probe-0-{Trial(UNIQUE, 10000, api, binary='7d').name()}".encode()
-                start = damaged.index(marker)
-                damaged = damaged[:start] + re.sub(field + rb"=\d+", field + b"=0", damaged[start:], count=1)
-            self.assertNotEqual(data, damaged)
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                integrated_report("validation", damaged)
-        for key in (b"probes_ns", b"no_registry_ns", b"full_ns", b"decode_ns", b"no_draw_ns", b"no_mask_ns"):
-            damaged = re.sub(key + rb"=\d+", key + b"=0", data, count=1)
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "probe interval"):
-                integrated_report("validation", damaged)
-        with self.assertRaisesRegex(ValueError, "unexpected stage"):
-            integrated_report("validation", data.replace(b"validation_ns=", b"probes_ns=1 validation_ns=", 1))
-
-    def test_validation_layout(self) -> None:
-        root = DATA / "vrx-7h1/layout"
-        data = gzip.decompress((root / "samples.log.gz").read_bytes())
-        expected = gzip.decompress((root / "summary.csv.gz").read_bytes())
-        self.assertEqual(integrated_report("layout", data), expected)
-        with self.assertRaisesRegex(ValueError, "walk alignment"):
-            integrated_report("layout", data.replace(b"offset=0 ", b"offset=16 ", 1))
-
     def test_integrated(self) -> None:
         root = DATA / "vrx-6k4/variants"
         data = gzip.decompress((root / "samples.log.gz").read_bytes())
@@ -153,9 +124,8 @@ class Comparison(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     Checks().check("audit", 0, first, damaged_block)
 
-    def check_plan(self, directory: str, cases: list[Trial]) -> None:
-        root = DATA / directory
-        with gzip.open(root / "samples.log.gz", "rb") as stream:
+    def check_plan(self, cases: list[Trial]) -> None:
+        with gzip.open(BASELINE / "samples.log.gz", "rb") as stream:
             probes = bytearray()
             for line in stream:
                 if line.startswith(b"case=time-"):
@@ -174,9 +144,6 @@ class Comparison(unittest.TestCase):
                     with self.subTest(field=field), self.assertRaisesRegex(ValueError, "plan changed|T2 mismatch"):
                         checks.check("probe", 0, case, damaged)
             checks.check("probe", 0, case, block)
-
-    def test_backend_work(self) -> None:
-        self.check_plan("vrx-6k4/core", [Trial(1, 10000, api, mode=0) for api in (0, 6)])
 
     def test_indirect_audit(self) -> None:
         log = gzip.decompress((DATA / "vrx-9/indirect/audit/audit.log.gz").read_bytes())
@@ -200,13 +167,26 @@ class Comparison(unittest.TestCase):
             with self.subTest(field=field, replacement=replacement), self.assertRaises(ValueError):
                 indirect_summary(damaged, "audit")
 
-    def test_graph_recorders(self) -> None:
-        self.check_plan("vrx-85/graphs", [Trial(2, 10000, api, variant=path)
-                                          for api in (0, NATIVE) for path in ("fresh", "plan")])
+    def test_baseline(self) -> None:
+        data = gzip.decompress((BASELINE / "samples.log.gz").read_bytes())
+        cases = BASELINE / "cases.txt"
+        self.assertEqual(integrated_report("graphs", data, trials(cases)), (BASELINE / "summary.csv").read_bytes())
+        for field in (b"native_draws", b"native_instances", b"bytes", b"frame", b"vk_index"):
+            damaged, count = re.subn(rb"\b" + field + rb"=\d+", field + b"=0", data, count=1)
+            self.assertEqual(count, 1)
+            self.assertNotEqual(data, damaged)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                integrated_report("graphs", damaged, trials(cases))
+        with self.assertRaisesRegex(ValueError, "unexpected stage"):
+            integrated_report("graphs", data.replace(b"validation_ns=", b"probes_ns=1 validation_ns=", 1),
+                              trials(cases))
 
-    def test_graph_free_history(self) -> None:
-        self.check_plan("vrx-7f2/history", [Trial(0, 10000, 0, mode=0, binary=b)
-                                             for b in ("compare", "6l", "6k")])
+    def test_backend_work(self) -> None:
+        self.check_plan([Trial(UNIQUE, 10000, api) for api in (0, NATIVE)])
+
+    def test_graph_recorders(self) -> None:
+        self.check_plan([Trial(UNIQUE, 10000, api, variant=path)
+                         for api in (0, NATIVE) for path in ("fresh", "plan")])
 
     def test_route_counts(self) -> None:
         case = Trial(3, 50000, NATIVE, 3, variant="matrix-local")

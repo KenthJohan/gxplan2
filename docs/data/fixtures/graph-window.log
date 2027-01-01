@@ -1,0 +1,21 @@
+case=0-sdl-0-combined-plan image=47c7a4ca1a65d98d24bbe4b966ea6afc033c905a695d4b96b4e8613effd58481
+timestamp_device=NVIDIA GeForce RTX 5080
+elapsed_ns=0 process_ns=0 setup_ns=18424
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=16408 retained=16408 hits=2 misses=2 aliases=0 frame=1 build_ns=0 partition_ns=3326 compile_ns=101851 frame_ns=1080652 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=16408 retained=32816 hits=2 misses=2 aliases=0 frame=2 build_ns=0 partition_ns=2225 compile_ns=300452 frame_ns=1210715 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=16408 retained=49224 hits=2 misses=2 aliases=0 frame=3 build_ns=0 partition_ns=2214 compile_ns=298368 frame_ns=1238076 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=0 retained=49224 hits=4 misses=0 aliases=0 frame=4 build_ns=0 partition_ns=2295 compile_ns=5821 frame_ns=440404 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=0 retained=49224 hits=4 misses=0 aliases=0 frame=5 build_ns=0 partition_ns=2164 compile_ns=5460 frame_ns=195556 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=0 retained=49224 hits=4 misses=0 aliases=0 frame=6 build_ns=0 partition_ns=1964 compile_ns=5250 frame_ns=212438 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=0 retained=49224 hits=4 misses=0 aliases=0 frame=7 build_ns=0 partition_ns=1963 compile_ns=5320 frame_ns=230100 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=0 retained=49224 hits=4 misses=0 aliases=0 frame=8 build_ns=0 partition_ns=1864 compile_ns=5110 frame_ns=189164 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+groups=4 passes=2 loads=0 stores=2 peak_live=16408 bound=16408 allocated=0 retained=49224 hits=4 misses=0 aliases=0 frame=9 build_ns=0 partition_ns=1944 compile_ns=5230 frame_ns=416930 latency_ns=0 inputs=4 draws=4 dispatches=0 instances=4 copies=8 transfer_B=432 t1_B=320 t2_B=672 peak_B=9484
+gpu_frame=1 gpu_ns=15744 regions=8 bytes=432 native_passes=2
+gpu_frame=2 gpu_ns=12576 regions=8 bytes=432 native_passes=2
+gpu_frame=3 gpu_ns=15424 regions=8 bytes=432 native_passes=2
+gpu_frame=4 gpu_ns=11648 regions=8 bytes=432 native_passes=2
+gpu_frame=5 gpu_ns=11520 regions=8 bytes=432 native_passes=2
+gpu_frame=6 gpu_ns=11456 regions=8 bytes=432 native_passes=2
+gpu_frame=7 gpu_ns=11296 regions=8 bytes=432 native_passes=2
+gpu_frame=8 gpu_ns=11136 regions=8 bytes=432 native_passes=2
+gpu_frame=9 gpu_ns=11424 regions=8 bytes=432 native_passes=2

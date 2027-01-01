@@ -3,17 +3,13 @@
 set -euo pipefail
 case "${1:-}:$#" in
     :0|--gpu:1|--extended:1|--upload-workers:1) ;;
-    --execution:2|--controls:2|--parallel-controls:2|--gpu-controls:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
+    --controls:2|--parallel-controls:2|--gpu-controls:2|--gpu-staging:2|--gpu-scaling:2|--uploads:2) mkdir -- "$2" ;;
     *)
-        echo "Usage: bash benchmarks/run.sh [--gpu|--extended|--upload-workers|--controls DIR|--parallel-controls DIR|--gpu-controls DIR|--uploads DIR|--gpu-staging DIR|--gpu-scaling DIR|--execution DIR]" >&2
+        echo "Usage: bash benchmarks/run.sh [--gpu|--extended|--upload-workers|--controls DIR|--parallel-controls DIR|--gpu-controls DIR|--uploads DIR|--gpu-staging DIR|--gpu-scaling DIR]" >&2
         exit 2 ;;
 esac
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
-if [[ ${1:-} == --execution ]]; then
-    bash benchmarks/vrx/gpu/graph/run.sh "$2" "$build"
-    exit 0
-fi
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror)
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources=(vendor/vrx/src/rendering/*.c

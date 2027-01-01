@@ -67,7 +67,7 @@ and enabled Vulkan behavior. They are not hardware execution counters.
 
 ## Reproduction
 
-Run at repository root on the [measurement host](../../../../docs/benchmarks/strategy.md#method)
+Run at repository root on the [measurement host](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/strategy.md#method)
 with the [9A.1 dependencies](../bottleneck/README.md#reproduction).
 Both builds export the original renderer and instrumentation from Git.
 Use only one driver. Keep other builds and timings off the host.

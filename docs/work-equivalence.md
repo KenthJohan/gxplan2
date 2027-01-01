@@ -10,7 +10,12 @@ fixtures. Neither target executes commands on a GPU.
 
 Use the [current test commands](../vendor/vrx/README.md#headless-command-checks)
 for the retained cases. Counts below describe the fixtures and builds at
-each revision. Compare each current policy with its own [saved report](benchmarks/work-batches.md#matched-outcomes).
+each revision. Compare each current policy with its own [saved report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md#matched-outcomes).
+
+The current targets cover production packets, exchange and selection.
+The [archived comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/work-equivalence.md)
+also describes the private early grouping and compact recording builds.
+Historical counts below apply to the stated builds.
 
 ## From rendering to work
 
@@ -89,7 +94,7 @@ frozen draw or expected selection to supply a missing observation.
 
 The original comparison below was verified 2026-12-30 on `work-model`
 following `f208eb2`. The [headless targets](../vendor/vrx/README.md#headless-command-checks)
-now run the [shared production scan](benchmarks/work-batches.md) and
+now run the [shared production scan](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md) and
 private exchange and selection. Use the [pinned comparisons](#work-on-typed-packets)
 to reproduce the two earlier prefix variants.
 
@@ -146,7 +151,7 @@ uses two calls and two distinct vertex ranges require at least two. Painter
 order forbids that move. The other reference-mode gaps follow its deliberate
 individual-call policy. No timings were taken. A geometry comparison in the
 ordering pass could itself cost more than a saved call. Keep both A B A
-orders as controls for [early grouping](benchmarks/grouping.md#separating-reordering-from-draw-reduction).
+orders as controls for [early grouping](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/grouping.md#separating-reordering-from-draw-reduction).
 
 ### Storage and rejected inputs
 
@@ -229,7 +234,7 @@ submission, reusable plans or a performance comparison.
 
 ## Reusable plans
 
-The [specialization comparison](benchmarks/specialization.md#graph-projections)
+The [specialization comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#graph-projections)
 ran identical fixtures against `3584321` and the shared traversal. Both
 produced the same **240 legal streams, 88 expected rejections and 180
 detected faults**. The original explicit and fresh graph observations
@@ -247,52 +252,12 @@ on this path.
 
 Across all paths 54 streams exceeded the minimum. The separate cycle
 diagnostic check retries a sealed frame in each mode and contributes no
-stream to these counts. See the [native checks](benchmarks/specialization.md#renderer-checks)
+stream to these counts. See the [native checks](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#renderer-checks)
 for the image, buffer and retirement tests.
-
-## Early draw grouping
-
-The input to the oracle is the **original** list of operations, before
-worker assignment or grouping. Keep the binding, capacity, phase, group,
-export and effect observations above. A producer may factor a shared state
-out of several inputs if expanding the result recovers a permitted trace
-and partition for that same invocation.
-
-1. Establish unique sequences before grouping. Concatenate worker lists
-   only when they cover consecutive ranges in order. Interleaved lists
-   need a merge by sequence. Split at boundaries and isolate effects
-   before applying the phase rule. A stable material bin preserves an
-   equal-depth tie. It cannot move mesh A ahead of B at that tie in
-   an opaque phase. Only the unordered comparison grants that freedom.
-2. Share a header only across compatible direct draws in the same
-   interval, work group and typed source array. Keep a member's original
-   sequence, first element and count. The array provides the owner,
-   generation, version, base and stride. Check each range separately.
-   The bounding interval of two disjoint reads would also read the gap.
-3. Keep the selection of every original input through submission. With
-   capacity two, expanding one instance then three into two calls gives
-   local IDs `0 0 | 1 2`. Neither the header nor a new physical call
-   starts the second input again. Check actual uploads, bindings, bases
-   and cuts with the independent decoder. A correct image alone cannot
-   distinguish the two owners of the value seven.
-
-The [historical producers](benchmarks/external.md#grouping-before-recording)
-can give a combined run one new sequence or scatter the matrices into
-different slots. These controls have a weaker observation contract. Keep
-them separate from a comparison with observable IDs and fixed addresses.
-
-The [private comparison](benchmarks/grouping.md#equivalence-before-measurement)
-checked 330 legal streams, 88 expected rejections and 216 detected
-faults. The production comparison at that revision retained its original
-inputs and counts. In the variant, reference execution emits one call per header
-subject to capacity. The oracle still observes every original input.
-Only unordered A B A may become A A B in the equal-state fixtures.
-The [frame measurements](benchmarks/grouping.md#same-order-same-draws)
-separate that change in order from sharing state at fixed order.
 
 ## Moving interval boundaries
 
-The [9B review](benchmarks/grouping-review.md#a-moving-interval-exposed-a-false-minimum)
+The [9B review](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/grouping-review.md#a-moving-interval-exposed-a-false-minimum)
 adds two explicit cases. At capacity two, unordered materials
 `A1 | B2 A3` permit orders 123 and 132. Both need three calls. Flipping
 the second interval cannot join 1 and 3. With equal state and front-to-back
@@ -302,7 +267,7 @@ both cases. In these all-live phases, sequence precedence fixes the
 expanded record count on each side. The [comparison](../vendor/vrx/tests/equivalence/compiler.c)
 requires the corresponding cut in every legal partition.
 
-The [extended run](data/vrx-9b/checks/equivalence.log.gz) passed 252
+The [extended run](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-9b/checks/equivalence.log.gz) passed 252
 production streams (57 above minimum) and 342 private streams (48
 above minimum), with 88 expected rejections each and 186 / 222 detected
 faults. Each build rejects six extra attempts to remove the moving cut.
@@ -328,7 +293,7 @@ checks each result in three stages.
    when that order itself requires it. The original matrix had just
    [unordered A B A](#batch-counts). Reference mode issues individual
    calls per input packet subject to capacity. The [fixtures](../vendor/vrx/tests/equivalence/compiler.c)
-   identify shared private headers independently of the producer.
+   use the input sequence as the packet identity.
 3. **Accounting.** Compare decoded counts with [compiler statistics](../vendor/vrx/README.md#measurements).
    Count a combined draw once if it spans a T1 packet boundary. Count
    each generated table as a request even when uploads merge. Include
@@ -383,7 +348,7 @@ native call counts, GPU results or timing claims.
 [fixed-order rule](../vendor/vrx/src/work/scheduling/prefix.h) transfers directly.
 The original decision kept production scheduling in VRX. Neither
 tested mapping saved a traversal or allocation, and both increased
-compiled code size. [Milestone 22](benchmarks/work-batches.md)
+compiled code size. [Milestone 22](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md)
 supersedes that decision and retires the patch.
 
 The runner at that revision linked the same renderer, fixtures and
@@ -396,8 +361,8 @@ or new order are needed to plan the batches.
 
 | Work decision | Rendering constraint and result |
 |---|---|
-| [Exchange adjacent operations](benchmarks/work-scheduling.md#scheduling-comparison) | Leave [phase ordering](#draw-order-and-boundaries) intact. Only unordered intervals generally permit an exchange. Strict and unordered A B A distinguish an illegal move from a missed opportunity. No new ordering policy tested. |
-| [Compare bindings](benchmarks/work-scheduling.md#storage-comparison) | Keep the actual storage, generation and [proof of reuse direction](#storage-and-rejected-inputs). The ambiguous writers have two safe general orders. VRX rejected both the fresh graph and plan setup. An old read still precedes an equal-valued overwrite. |
+| [Exchange adjacent operations](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-scheduling.md#scheduling-comparison) | Leave [phase ordering](#draw-order-and-boundaries) intact. Only unordered intervals generally permit an exchange. Strict and unordered A B A distinguish an illegal move from a missed opportunity. No new ordering policy tested. |
+| [Compare bindings](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-scheduling.md#storage-comparison) | Keep the actual storage, generation and [proof of reuse direction](#storage-and-rejected-inputs). The ambiguous writers have two safe general orders. VRX rejected both the fresh graph and plan setup. An old read still precedes an equal-valued overwrite. |
 | Class and breaks | Start a new run at each ordered interval boundary, including the edges of an effect. Within a proven single-instance interval the high key word suffices. Otherwise the renderer compares pipeline, material, payload binding, flags and full geometry with the first packet of the open draw. Supply incompatibility as a required break. Copy adjacency is directional and stays separate. |
 | Units and capacity | The caller supplies the device limit and N width-one units per divisible packet. Reference mode requires a break before every packet. An isolated draw can use one width-N unit with breaks on both sides (`widths`) or stay entirely in VRX (`divisible`). Width alone would let two fixed one-instance draws join at capacity two. |
 
@@ -429,7 +394,7 @@ dependencies and 18 redundant binds that failed only the efficiency check.
 It accepted 18 equivalent orders and 18 alternate cuts.
 
 **Traversal and storage.** The [phase fixture](../vendor/vrx/tests/prefix/packets.c)
-uses the [earlier class lengths](benchmarks/specialization.md#grouping-a-fixed-order)
+uses the [earlier class lengths](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#grouping-a-fixed-order)
 of 128 packets and a large single packet. Both mappings use one prefix
 call per packet slice here. Wrapped `realloc` counts growth of the native
 batch array from empty. All three builds gave these results.
@@ -474,7 +439,7 @@ and inlining. They are separate from retained output.
 Keeping indivisible draws local removed division but grew Clang text
 relative to `widths`. Instruction sites give no execution frequency.
 This comparison initially retained native loops. The later
-[production comparison](benchmarks/work-batches.md#batch-cpu-time)
+[production comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md#batch-cpu-time)
 measures the cost of sharing the implementation.
 
 **Reproduce** from the repository root at `1b19876` with GNU binutils
@@ -508,7 +473,7 @@ of scoring the same moves on realistic intervals.
 **What transfers.** In 18 each caller supplied mutable entry access and
 a scorer. The search swapped and restored each pair and committed the
 first lowest-cost exchange. An equal cost kept the original order.
-[Milestone 22](benchmarks/scheduling-state.md) keeps enumeration and
+[Milestone 22](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/scheduling-state.md) keeps enumeration and
 ties in the search. Each caller scores a position mapping and applies
 only the winner. The swap counts and stack sizes below describe 18.
 
@@ -629,7 +594,7 @@ Share the [closed-interval decision and stable merge](../vendor/vrx/tests/work/c
 and [one exchange](#work-scheduling-on-unordered-draws) in tests. VRX
 can prove the preconditions on its own packets. No caller estimate is
 needed for draw count. Keep both production policies unchanged.
-The [22 comparison](benchmarks/scheduling-state.md) preserves these
+The [22 comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/scheduling-state.md) preserves these
 orders and commands with read-only trial views and separate phase accounting.
 
 The [runner](../vendor/vrx/tests/run.sh) links each of three batch objects
@@ -643,7 +608,7 @@ expands instances for search or allocates a class index.
 |---|---|
 | Permit movement | [VRX ordering](../vendor/vrx/src/rendering/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
 | Certify a class | After [validation](../vendor/vrx/src/rendering/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. Read pipeline and material from the packet. Compare flags including ID mode, [payload binding](../vendor/vrx/src/rendering/resources/upload.h) and all [geometry fields](../vendor/vrx/src/rendering/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. The [native comparison](../vendor/vrx/src/rendering/compiler/class.h) defines both equality and order on these units. The proof expires with the ordered interval and snapshot. |
-| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](benchmarks/work-selection.md#scalable-work-scheduling). For an inversion score the original with the production Work scan. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
+| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-selection.md#scalable-work-scheduling). For an inversion score the original with the production Work scan. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
 | Emit and verify | Run the shared batch scan over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
 
 ### Orders and commands
@@ -708,7 +673,7 @@ the state word, flags, payload identity and nine geometry fields.
 | Production / exchange slice visits | 3 / 12 | 4 / 20 |
 | Selection visits across four linear scans | 12 | 16 |
 | Inversion / merge / prefix class comparisons at 21 | 2 / 3 / 2 | 3 / 5 / 3 |
-| Same comparisons with [production Work scheduling](benchmarks/work-batches.md) | 2 / 3 / 1 | 3 / 5 / 2 |
+| Same comparisons with [production Work scheduling](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md) | 2 / 3 / 1 | 3 / 5 / 2 |
 | Merge copies / committed entries | 6 / 3 | 8 / 4 |
 | Measured extra requests / peak requested heap B | 1 / 96 | 1 / 128 |
 
@@ -750,9 +715,9 @@ still need two calls. Strict A B A permits batching but forbids movement.
 In A X A an unbatchable X can move, letting the As join. A common
 state key alone even merges two different meshes incorrectly. In 21
 the comparator repeated the batcher's field list and read the sort key.
-[Milestone 22](benchmarks/native-batches.md) removed this dependency
+[Milestone 22](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/native-batches.md) removed this dependency
 and the exchange patch while retaining the field controls.
-Work's [mixed case](benchmarks/work-selection.md#selection-comparison) can move a break owner
+Work's [mixed case](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-selection.md#selection-comparison) can move a break owner
 and must compare candidates from the same safe order. VRX cuts separate
 sets permanently. Sharing that boundary rule would give an illegal join
 in A \| B A. Preserve native authority over these proofs, costs and
@@ -760,10 +725,10 @@ emission. A reduction in calls alone cannot justify production adoption.
 
 **Reproduce** at `7f46578` with its exchange patch, the [Work checks](../vendor/vrx/WORK.md#build-and-test)
 and both commands [above](#work-scheduling-on-unordered-draws).
-[SDL report](data/vrx-21/native-equivalence.log.gz) ·
-[Vulkan report](data/vrx-21/native-vulkan.log.gz) ·
-[Build, sizes and sanitizer commands](data/vrx-21/native.txt).
-Direct, isolated and archive results matched the [saved Work controls](data/vrx-21/work.log).
+[SDL report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-21/native-equivalence.log.gz) ·
+[Vulkan report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-21/native-vulkan.log.gz) ·
+[Build, sizes and sanitizer commands](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-21/native.txt).
+Direct, isolated and archive results matched the [saved Work controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/data/vrx-21/work.log).
 The compact fixture initially allocated two meshes against the new
 three-mesh declaration. Both targets passed after correcting the allocation.
 These are deterministic host checks without device execution or timings.
@@ -876,90 +841,6 @@ They make no change to the recording or scheduling contract.
   and addresses. A change to view visibility or depth alone can invalidate
   an ordered list even when the element table has no changes.
 
-See the [three-way graph comparison](benchmarks/contraction.md#three-independent-checks),
-[renderer cases](benchmarks/contraction.md#renderer-counterexamples) and
-[edit results](benchmarks/contraction.md#ordered-views-after-edits).
-
-## Isolated compact recording
-
-Verified 2026-12-31 from `4a9059d`. At `cba5df1` both command targets linked the
-[private run compiler](../vendor/vrx/tests/compact/) beside production.
-The runner executes the extended fixtures twice in that binary. Only
-optimized indexed inputs switch to runs. Both executions use the same
-ordinary reference path. Each must pass the independent observation
-checks, then command bounds and accounting, before the runner compares
-the complete text reports for the same order, cuts, calls and bytes.
-
-The [producer](../vendor/vrx/tests/compact/producer.h) shares only within
-the same binding, slice, depth and interval after the [worker merge](../vendor/vrx/tests/grouping/merge.h).
-At capacity two the extra cases exercise repeated reads, a split inside
-a member, a split spanning two owners, nonadjacent selections, a boundary
-immediately after a run, an eight-instance run and a stable distribution
-of opaque materials. The gap case reads only cells 0 and 3. Fresh graph
-expansion exposes exactly those two reads and the plan rejects a read
-in the gap. Distribution changes the header rank and preserves the
-original IDs. Mesh A B A keeps its original order, including the known
-unordered excess.
-
-The private checks exhaust the payload budget, corrupt the run length,
-a hidden sequence or member range, introduce an effect, and break the
-distribution proof with strict order, depth or a cut. Failed compilation
-leaves no commands and corrected retries succeed. Changing any address,
-sequence, local ID or reserved word in the generated table must fail
-ordinary submission validation independently of T2 accounting.
-
-| Extended fixture reports | Result per execution |
-|---|---|
-| [Compiler](data/vrx-compact/checks/final-equivalence.log.gz) | 456 legal streams including 210 optimized streams with draws, 88 expected rejections, 252 correctness faults and 99 efficiency or accounting faults detected. Nine optimized unordered cases and 126 reference cases exceeded the global minimum. |
-| [Vulkan](data/vrx-compact/checks/final-vulkan-commands.log.gz) | 456 replays, 949 argument or binding faults and 600 dependency faults detected. Eighteen redundant binds failed only efficiency. The separate 12 indexed runs and 12 unsupported requests were unchanged. |
-
-The [sanitized builds](data/vrx-compact/checks/sanitize.log.gz) matched
-the extended reports with address and undefined behavior checks and leak
-detection disabled. The additional private assertions above are outside
-the shared fault totals. See the [separate device comparison](benchmarks/compact-recording.md#fixed-physical-work)
-for image, storage, command digest and performance checks.
-
-## Whole-frame recording choice
-
-Verified 2026-12-31 from `cba5df1`. Use `9af4e82` for these counts.
-The [private format](benchmarks/frame-recording.md#frame-contract) fixes
-one API across all workers, including later arrivals. A failed begin
-cannot replace it. Sealing and retries retain it. Reusable plans select
-their implementation once per plan. Only adjacent compatible selections
-can share state. Effects and indivisible draws keep separate headers.
-Check sequence spans across workers, cuts and ordered groups. See the
-[placement controls](benchmarks/frame-recording.md#isolate-code-placement)
-for the unresolved ordinary-packet cost.
-
-Run
-`bash vendor/vrx/tests/run.sh --equivalence` and
-`bash vendor/vrx/tests/run.sh --vulkan-commands`. Both targets repeat the
-[extended fixtures](#isolated-compact-recording) in one private build
-with the format fixed at begin. Reference compilation uses ordinary packets.
-The [producer](../vendor/vrx/tests/compact/producer.h) attempts incompatible
-writes on each worker. The [reuse checks](../vendor/vrx/tests/compact/choice.h)
-alternate four generations on each explicit, fresh graph and plan path.
-They reject invalid formats, forged run flags, changing the choice during
-recording, stale encoders, writing after sealing and compiling after
-cancellation. A run frame rejects reference and parallel compilation
-before dispatch, including
-a one-worker executor. A failed recompile clears a previously valid list
-and revision. A serial retry and recompilation validate with increasing
-revisions. A missing run marker also fails before decoding.
-
-Six additional explicit recordings use three concurrent writers. Each
-worker in turn tries the wrong representation in each direction. Only
-that worker fails, consumes no bytes or packet slots and can retry after
-the join. All three original IDs and addresses survive the split into
-two draws. These assertions are separate from the fault counts below.
-
-| Private result per execution | Legality | Optimization and accounting |
-|---|---|---|
-| [Compiler](data/vrx-14.2/checks/final-equivalence.log.gz) | 456 legal streams, 88 expected rejections and 252 detected correctness faults | 99 count faults detected. Nine known unordered and 126 reference cases above minimum remain allowed. |
-| [Vulkan](data/vrx-14.2/checks/final-vulkan-commands.log.gz) | 456 fixture replays, 12 supported and 12 unsupported indexed cases, 949 argument or binding and 600 dependency faults detected | 18 redundant binds failed only efficiency. Eighteen alternate orders and 18 alternate cuts passed. |
-
-Each execution checks observations before bounds. Only then does the
-runner require the two reports to match. Both targets and both formats
-also [matched under ASan and UBSan](data/vrx-14.2/checks/sanitize.log.gz)
-with leak detection disabled. See the [device measurements](benchmarks/frame-recording.md)
-for the separate fixed-work comparisons.
+See the [three-way graph comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/contraction.md#three-independent-checks),
+[renderer cases](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/contraction.md#renderer-counterexamples) and
+[edit results](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/contraction.md#ordered-views-after-edits).

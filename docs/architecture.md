@@ -71,7 +71,7 @@ parallel arcs. The ready heap compares sorted ranks or renderer work IDs.
 **One driver.** A storage retry preserves liveness and bridges. A
 new root set restores the structural order, removes the entire suffix
 and starts with fresh live flags. Only a single choice can compact
-the structural arcs in place. The [driver checks](benchmarks/graph-driver.md)
+the structural arcs in place. The [driver checks](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph-driver.md)
 exercise both modes, including cleanup after a later choice fails.
 [`vrx_build_render_projections`](../vendor/vrx/src/rendering/constraints/projection.c)
 supplies the renderer's [driver hooks](work-graph-compilation.md#implemented-private-interface).
@@ -87,7 +87,7 @@ Neither declaration callbacks nor result construction can restart a sort.
 Both callers use the same in-place sort and union of dependency reasons
 on their own pair type. The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
 even for equal live orders. The renderer keeps parallel arcs until publication.
-Changing their order can change the [reported cycle](benchmarks/specialization.md#graph-projections).
+Changing their order can change the [reported cycle](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/specialization.md#graph-projections).
 Rendering also keeps byte ranges and image regions, fixed storage, phase and copy
 permissions, packet runs and step lifetimes. No draw is expanded into a
 work program on the production path.
@@ -162,7 +162,7 @@ Compiling does not execute the program's effects.
 Preparation leaves a safe order, its validated classes and its exact
 batch count. The public compiler always runs one adjacent exchange search.
 The [test driver](../vendor/vrx/tests/work/policies.c) compares that
-entry point, the original order, class grouping and [selection without hints](benchmarks/work-selection.md#selection-without-hints).
+entry point, the original order, class grouping and [selection without hints](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-selection.md#selection-without-hints).
 It shares preparation, scoring, exchange and publication with the library.
 The [Work region proof](../vendor/vrx/tests/work/regions.h) marks membership
 after the final graph sort. The [private merge](../vendor/vrx/tests/work/classes.h)
@@ -179,7 +179,7 @@ Work owns the cursor, joins, partial runs, capacity and batch ends.
 The [portable reader](../vendor/vrx/src/work/compiler/batch.c) translates snapshot
 support and legal gaps into widths. The [packet reader](../vendor/vrx/src/rendering/compiler/batch.h)
 supplies class equality, isolation and splitting permission. Work never
-imports rendering contracts. See the [production traces](benchmarks/work-batches.md#decision-traces).
+imports rendering contracts. See the [production traces](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md#decision-traces).
 
 In [private command tests](work-equivalence.md#selection-on-native-packets),
 VRX supplies closed unordered intervals, a native class comparison and
@@ -189,7 +189,7 @@ the stable merge and the adjacent exchange search.
 use the same packet facts and Work scan.
 Only the latter can grow output or accumulate bytes across intervals.
 Work breaks follow their owners. VRX cuts stay fixed even when the marked
-entry moves. The [order and cut traces](benchmarks/scheduling-state.md#order-and-cut-traces)
+entry moves. The [order and cut traces](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/scheduling-state.md#order-and-cut-traces)
 show where the proof and the score expire.
 The exhaustive reference lives in [Work tests](../vendor/vrx/tests/work/).
 [Renderer fixtures](../vendor/vrx/tests/equivalence/) decode commands
@@ -342,7 +342,7 @@ flowchart TD
 
 ## Target temporal scheduling
 
-[Milestone 8C](../TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) evaluated application priorities for spreading optional work across frames. The [comparison](benchmarks/temporal.md#decision) kept selection experimental. The current renderer executes an explicit sequence or a render graph. Its [phase policies](../vendor/vrx/README.md#ordering-and-reference-execution) only govern ordering within that frame.
+[Milestone 8C](../TODO-DONE.md#8c-evaluate-temporal-scheduling-and-frame-budgets) evaluated application priorities for spreading optional work across frames. The [comparison](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/temporal.md#decision) kept selection experimental. The current renderer executes an explicit sequence or a render graph. Its [phase policies](../vendor/vrx/README.md#ordering-and-reference-execution) only govern ordering within that frame.
 
 | Application permission | When the budget is tight |
 |---|---|
@@ -869,7 +869,7 @@ and retirement. No host count or per-frame readback drives execution.
 
 #### Visibility producers in the application
 
-The [measured producers](benchmarks/integrated-9.md#prefix-scaling)
+The [measured producers](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/integrated-9.md#prefix-scaling)
 use the existing plan contract. Each view has its own versions. Only the
 block-total range gets a successor version in the hierarchical case.
 The map below shows data dependencies for one view. Render groups retain

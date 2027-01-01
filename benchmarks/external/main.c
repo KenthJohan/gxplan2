@@ -42,16 +42,6 @@ static void prepare(SceneInput *s, Frame *f)
 			i->binding  = (Binding){s->kind == UNIQUE_MESH ? j : s->kind == MIXED && j < s->count / 5 ? j + 1 :
 			                                                                                            0,
             s->kind == VARIED ? (j * 2654435761u) >> 24 : 0};
-#ifdef VRX_BENCH_GROUPING
-			if (s->kind == VARIED) {
-				if (s->order == ABA)
-					i->binding = (Binding){2 * (j / 3) + (j % 3 == 1), 0};
-				else
-					i->binding.material = s->order == SORTED ? j * s->materials / s->count :
-					                      s->order == BLOCKS ? (j / 8) % s->materials :
-					                                           i->binding.material * s->materials / MATERIALS;
-			}
-#endif
 			grid_matrix(i->model.m, grid, j % (grid.cols * grid.rows), 0);
 		}
 	}
@@ -276,10 +266,6 @@ int main(int argc, char **argv)
 	bool     timed = false, audit = false;
 	unsigned total = TOTAL;
 #ifdef VRX_DIRECT_VULKAN
-#ifdef VRX_BENCH_GROUPING
-	REQUIRE(argc == 12);
-	const char *profile = argv[--argc];
-#endif
 	bool extended = argc == 12;
 	bool recorded = extended && !strcmp(argv[11], "recorded");
 	REQUIRE(argc == 8 || argc == 11 || recorded || (extended && !strcmp(argv[11], "live")));
@@ -354,9 +340,6 @@ int main(int argc, char **argv)
 	                                          s.kind == MIXED   ? s.count / 5 + 1 :
 	                                                              s.count;
 	s.vertices_B = s.meshes * 60;
-#ifdef VRX_BENCH_GROUPING
-	grouping_init(&s, profile);
-#endif
 	s.indices_B = (s.meshes * 6 + 3) & ~3u;
 	f.instances = s.items = calloc(s.count, sizeof(Instance));
 	s.vertices            = malloc(s.vertices_B);
@@ -467,15 +450,6 @@ int main(int argc, char **argv)
 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
 	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];
-#ifdef VRX_BENCH_GROUPING
-		printf("resolve_ns=%" PRIu64 " gather_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " requests=%u ",
-		o.resolve, o.gather, o.partition, o.sort, o.batch_ns, o.requests);
-#ifdef VRX_BENCH_ISOLATED
-		printf("allocate_ns=%" PRIu64 " copy_ns=%" PRIu64 " ", o.allocate, o.copy);
-#endif
-		printf("count_ns=%" PRIu64 " scatter_ns=%" PRIu64 " packet_check_ns=%" PRIu64 " retained_B=%" PRIu64 " scratch_B=%" PRIu64 " packets=%u selections=%u verified=%u rejects=%u ",
-		o.counting, o.scatter, o.packet_check, o.retained, o.scratch, o.packets, o.selections, o.verified, o.rejects);
-#endif
 #ifdef VRX_DIRECT_VULKAN
 		if (s.controls.indirect)
 			printf("argument_ns=%" PRIu64 " ", o.argument_ns);
@@ -493,11 +467,6 @@ int main(int argc, char **argv)
 		world_fini(f.world);
 #ifdef VRX_DIRECT_VULKAN
 	free(trace);
-#endif
-#ifdef VRX_BENCH_GROUPING
-	free(s.members);
-	free(s.counts);
-	free(s.cursor);
 #endif
 	free(s.items);
 	free(s.vertices);

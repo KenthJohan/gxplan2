@@ -1,6 +1,6 @@
 # Check whether shared costs change admission
 
-Use the [9A.2 six-view strategy](../../../../docs/benchmarks/strategy.md#selected-controls)
+Use the [9A.2 six-view strategy](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/strategy.md#selected-controls)
 on the [9A.1 workloads](../bottleneck/README.md). This is an offline
 price comparison. No policy runs in the renderer.
 

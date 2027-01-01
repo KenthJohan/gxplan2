@@ -6,7 +6,7 @@
  * group the matrices themselves when submitting a single packet per bin. */
 unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatter_matrices)
 {
-#if defined(VRX_BENCH_ELEMENTS) || defined(VRX_BENCH_GROUPING)
+#ifdef VRX_BENCH_ELEMENTS
 	uint64_t start = SDL_GetTicksNS();
 #endif
 	REQUIRE(s->kind == VARIED || s->kind == ROCKS);
@@ -30,9 +30,6 @@ unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatte
 	}
 #ifdef VRX_BENCH_ELEMENTS
 	measuring->group = SDL_GetTicksNS() - start;
-#elif defined(VRX_BENCH_GROUPING)
-	uint64_t counted    = SDL_GetTicksNS();
-	measuring->counting = counted - start;
 #endif
 	for (unsigned j = 0; j < n; j++) {
 		Binding  b    = s->items[j].binding;
@@ -42,9 +39,6 @@ unsigned bin_opaque(const SceneInput *s, Draw *draws, void *storage, bool scatte
 		else
 			memcpy((uint32_t *)storage + 16 * n + 4 * dest, (uint32_t[]){j * 64, 0, 0, 0}, 16);
 	}
-#ifdef VRX_BENCH_GROUPING
-	measuring->scatter = SDL_GetTicksNS() - counted;
-#endif
 	if (s->controls.material_order)
 		REQUIRE(used == MESHES && MESHES % TEXTURES == 0);
 	return used;

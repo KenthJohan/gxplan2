@@ -1,4 +1,4 @@
-"""Reproduce the 9.5 archive and reject changes to workload or measurement."""
+"""Replay the integrated run controls and reject changes to workload or measurement."""
 import csv
 import gzip
 import hashlib
@@ -9,7 +9,7 @@ from unittest.mock import patch
 import runs
 from visibility import POPULATIONS
 
-DATA = Path(__file__).resolve().parents[4] / "docs/data/vrx-9/runs"
+DATA = Path(__file__).resolve().parents[4] / "docs/data/vrx-9/integrated"
 
 
 def camera(s: int, step: int, v: int) -> int:
@@ -71,14 +71,16 @@ def pixels(s: int, stale: bool = False) -> bytes:
     return bytes(result)*3
 
 
-def raw(kind: str, root: Path = DATA) -> bytes:
-    return gzip.decompress((root / (kind + "-data") / "samples.log.gz").read_bytes())
+def raw(kind: str) -> bytes:
+    return gzip.decompress((DATA / kind / "samples.log.gz").read_bytes())
 
 
 class Comparison(unittest.TestCase):
     def test_pixels(self) -> None:
+        audit = raw("audit")
+        self.assertEqual(runs.summarize(audit, "audit"), b"")
         expected = {s: "images=" + hashlib.sha256(pixels(s)).hexdigest() for s in range(3, 14)}
-        for (s, _, _), _, lines in runs.groups(raw("audit"), "audit"):
+        for (s, _, _), _, lines in runs.groups(audit, "audit"):
             self.assertIn(expected[s], lines)
         # Reusing just the previous coverage mask must lose newly exposed pixels.
         for s, missing in enumerate((1006, 2005, 744, 14470), 10):
@@ -86,14 +88,12 @@ class Comparison(unittest.TestCase):
             previous = pixels(s, stale=True)[::4]
             self.assertEqual(sum(a != b for a, b in zip(actual, previous, strict=True)), 3*missing)
 
-    def test_archive(self) -> None:
-        self.assertEqual(runs.summarize(raw("audit"), "audit"), b"")
+    def test_run_controls(self) -> None:
         adapters: set[str] = set()
-        for root in (DATA, DATA / "confirm"):
-            for kind in ("runs", "runs-light"):
-                summary = runs.summarize(raw(kind, root), kind)
-                self.assertEqual(summary, (root / (kind + "-data") / "summary.csv").read_bytes())
-                adapters.update(row["device"] for row in csv.DictReader(summary.decode().splitlines()))
+        for kind in ("runs", "runs-light"):
+            summary = runs.summarize(raw(kind), kind)
+            self.assertEqual(summary, (DATA / kind / "summary.csv").read_bytes())
+            adapters.update(row["device"] for row in csv.DictReader(summary.decode().splitlines()))
         self.assertEqual(len(adapters), 1)
 
     def test_work_and_counters(self) -> None:

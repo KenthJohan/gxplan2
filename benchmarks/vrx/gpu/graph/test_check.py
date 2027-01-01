@@ -1,5 +1,4 @@
 """Both backends can agree on the same incorrect allocation accounting."""
-import gzip
 from pathlib import Path
 import unittest
 
@@ -9,12 +8,13 @@ from integration import cases, window
 
 class MemoryChecks(unittest.TestCase):
     def test_combined_audit(self) -> None:
-        root = Path(__file__).resolve().parents[4] / "docs/data/vrx-85/matrix"
+        root = Path(__file__).resolve().parents[4] / "docs/data/fixtures"
         case = next(cases())
-        with gzip.open(root / "samples.log.gz", "rt") as source:
+        with (root / "graph-window.log").open() as source:
             self.assertTrue(next(source).startswith(f"case={case.name()} "))
             next(source)  # Device
-            audit = "".join(next(source) for _ in range(19))
+            audit = source.read()
+            self.assertEqual(len(audit.splitlines()), 19)
         window(case, iter(audit.splitlines()))
         for field in ("hits=2", "retained=49224", "native_passes=2", "bytes=432", "gpu_frame=9"):
             damaged = audit.replace(field, field + "0", 1)

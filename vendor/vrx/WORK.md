@@ -55,7 +55,7 @@ bash benchmarks/vrx/cpu/selection.sh "$out/links" "$control"
 ```
 
 The probe uses current fixtures on both sides. If the fixtures changed,
-also compare the [original driver](../../docs/benchmarks/work-comparisons.md#reproduction).
+also compare the [original driver](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-comparisons.md#reproduction).
 Compare `before-gcc/costs.log` and `after-gcc/costs.log` separately.
 The script matches plans, diagnostics and retained bytes across revisions
 and all costs across compilers within a revision.
@@ -237,7 +237,7 @@ of width-one units and retain each wider span intact. Only the initial
 pass classifies operations. The winner emits [flat batches](#plan-and-rejection).
 [Rendering](#rendering-specialization) and the [compact test](tests/work/grouping.c)
 consume offsets directly. No step moves during this scan. See the
-[matched traces](../../docs/benchmarks/work-batches.md#decision-traces).
+[matched traces](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-batches.md#decision-traces).
 
 ## Rendering specialization
 
@@ -325,7 +325,7 @@ exhaustive adjacent neighbours. Grouping may move only [certified regions](tests
 and must improve strictly. Selection takes the cheaper result, preferring
 grouping on an improved tie. Check exact orders, cuts, trials, savings and
 committed ranks. Counters never decide a winner. Grouping and selection
-are test-only. See the [policy bounds](../../docs/benchmarks/work-selection.md).
+are test-only. See the [policy bounds](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-selection.md).
 
 **Fixed layouts.** [Grouping tests](tests/work/grouping.c) compare public
 records, indexed records and direct and reverse-indexed runs with the same
@@ -335,8 +335,8 @@ correct offending span. Check irregular gaps and duplicate ordinals.
 [Large cases](tests/work/large.c) outside the oracle use explicit
 expectations for order, cuts and work counts.
 
-See the [matched results and isolation checks](../../docs/benchmarks/work-comparisons.md)
-and [scheduling, storage and layout controls](../../docs/benchmarks/work-scheduling.md).
+See the [matched results and isolation checks](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-comparisons.md)
+and [scheduling, storage and layout controls](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/work-scheduling.md).
 
 ## Independent reference
 
@@ -477,4 +477,4 @@ A witness must expand to a permutation respecting every original edge.
 This imposes no batch cuts or executor capabilities and changes no compiler
 policy. The [standalone test](tests/work/partitions.c) compares a permutation
 search with sparse contraction and Boolean matrix multiplication.
-See the [proof, bounds and results](../../docs/benchmarks/contraction.md#when-blocks-can-stay-together).
+See the [proof, bounds and results](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/contraction.md#when-blocks-can-stay-together).

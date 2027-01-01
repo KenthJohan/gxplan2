@@ -1,4 +1,0 @@
-portable backend passed
-logical declarations passed
-graph dependencies and liveness passed
-Eight Vulkan placements passed in both modes with shader IDs, images, scheduled copies, slot readbacks, corruption and wait failures
