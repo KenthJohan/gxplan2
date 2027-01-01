@@ -10,6 +10,8 @@ cc11() {
 # The oracle and partition checks build independently of the compiler.
 cc11 "$tests/reference.c" "$tests/cases.c" -o "$build/reference"
 "$build/reference"
+cc11 "$tests/driver.c" -o "$build/driver"
+"$build/driver"
 if [ "$#" -eq 0 ]; then
     set -- "$vrx"/src/work/*.c
 fi

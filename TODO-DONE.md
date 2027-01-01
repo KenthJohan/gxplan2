@@ -4,9 +4,33 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 23.2 Make portable Work use the complete driver
+
+Verified 2027-01-01 on `work-model`, working tree against Step 1 at
+`5c82eaf457b49b527e311de99a0d972edfd8fc6d`. Original Milestone 23
+control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
+[Parent](TODO.md#work-graph-compilation-consolidation) ·
+[Step 2 criteria](docs/work-graph-compilation.md#2-make-portable-work-use-the-complete-driver) ·
+[Ownership and costs](docs/benchmarks/graph-driver.md) ·
+[Checks](docs/data/vrx-23/driver/checks.txt)
+
+Required one driver for portable validation, projection, ordering,
+rollback and retry. Removed `work_project`, `work_store` and storage-owned
+checkpoints. Cell rules supply bindings, overlap verdicts and reader
+protections. The accepted graph survives through scheduling and lifetime
+repair. Verified nested recovery and exhaustion, terminal collisions,
+empty results, 57 allocation failures and the independent reference.
+
+Direct and isolated GCC and Clang C11, archive, Bake, sanitizers and reuse
+passed. Matched 19,441 public calls, 990 projections and all six headless
+command reports. Consumer text grew 384 / 208 B. Late staging saved one
+allocation on 1,645 unsafe calls. Largest scratch stayed 880,000 B.
+Small timings varied by run order. No device or FPS measurement.
+Renderer adoption and parent closure remain open.
+
 ## 23.1 Move graph state into Work
 
-Verified 2027-01-01 on `work-model`, working tree based on the unchanged
+Verified 2027-01-01 on `work-model` at `5c82eaf`, based on the unchanged
 Milestone 23 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
 [Parent](TODO.md#work-graph-compilation-consolidation) ·
 [Step 1 criteria](docs/work-graph-compilation.md#1-move-graph-state-into-work) ·

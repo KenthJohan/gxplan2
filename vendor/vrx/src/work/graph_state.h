@@ -32,6 +32,20 @@ typedef struct {
 	size_t      structural;
 } work_graph;
 
+/* Domain identifiers, independent of node indices. A branch supplies
+ * two permitted constraints, a retry just one. Only the driver saves
+ * graph prefixes and decides when to use a remaining alternative. */
+typedef struct {
+	size_t before, after;
+} work_constraint;
+
+typedef enum {
+	WORK_ACCEPT,
+	WORK_REJECT,
+	WORK_RETRY,
+	WORK_BRANCH
+} work_verdict;
+
 /* Start with zeroed storage. Release even a partially initialized graph. */
 static inline bool work_graph_init(work_graph *g, work_index n, bool multiple)
 {

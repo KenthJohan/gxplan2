@@ -86,6 +86,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 22 | [Native packet classes and batch traversal](benchmarks/native-batches.md) | Matched commands by variant, field controls, linked sizes, allocations and CPU batch planning |
 | 22 | [Scheduling state and candidate ownership](benchmarks/scheduling-state.md) | Trial isolation, mixed winners, fixed cuts, matched plans, commands, linked sizes and scratch |
 | 23.1 | [Graph state in Work](benchmarks/graph-state.md) | Typed adjacency and rollback, matched projections, diagnostics, command streams, CPU and scratch costs |
+| 23.2 | [Portable graph driver](benchmarks/graph-driver.md) | Storage trials, nested rollback, fault injection, public results, code size and planner costs |
 
 ## Using saved samples
 

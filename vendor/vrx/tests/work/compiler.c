@@ -1269,6 +1269,8 @@ static void storage(Comparison *c, Counts *s)
 	CHECK(compare(c, s, "unbound entry", &t, 0, NULL) == WORK_UNSAFE);
 	t.binding.cell[1][1] = t.binding.cell[1][0];
 	CHECK(compare(c, s, "equal entry collision", &t, 0, NULL) == WORK_UNSAFE);
+	work_diagnostic collision = c->choice[WORK_STABLE].diagnostic;
+	CHECK(collision.first == 1 && collision.second == 1 && !strcmp(collision.message, "incompatible storage claims"));
 	t.binding.cell[1][1].offset = 1;
 	compare(c, s, "equal entry substitution", &t, 0, substitute);
 
@@ -1317,6 +1319,15 @@ static void combinations(Comparison *c, Counts *s)
 			if (variant & (16u << k))
 				before(&t, pairs[k].first, pairs[k].second);
 		compare(c, s, "three writers", &t, variant, NULL);
+		/* Keep 1 before 2 while reversing the inner 2 before 3 trial.
+		 * Adding 4 -> 3 exhausts both inner directions, then the
+		 * outer alternative and its descendants. Pin the last witness. */
+		if (variant == 14)
+			CHECK(!strcmp(c->choice[WORK_STABLE].partition.names, "13542"));
+		if (variant == (14 | 128)) {
+			work_diagnostic d = c->choice[WORK_STABLE].diagnostic;
+			CHECK(d.status == WORK_UNSAFE && d.first == 3 && d.second == 1 && !strcmp(d.message, "cyclic storage constraints"));
+		}
 	}
 }
 

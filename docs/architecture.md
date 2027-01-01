@@ -47,12 +47,15 @@ is the authoritative design for [Milestone 23](../TODO.md#work-graph-compilation
 It assigns graph state and the full projection lifecycle to Work. The
 following sections describe the current implementation.
 
-**Work module.** The compiler [validates and projects](../vendor/vrx/src/work/graph.c)
-the dependency graph before choosing a storage order. Only explicit order
-crosses omitted steps. For each [overlapping pair](../vendor/vrx/src/work/storage.c)
-try one direction and retain the other for retry. A choice adds temporary
-constraints to the live graph. The public plan preserves the semantic
-pairs separately. The [plan executor](../vendor/vrx/tests/work/replay.c) tests
+**Work module.** The [portable compiler](../vendor/vrx/src/work/graph.c)
+submits one root set to the [Work graph driver](../vendor/vrx/src/work/graph_compile.h).
+The driver builds and validates the full graph before seeding outputs and
+effects. Only data retains producers. Only explicit order crosses omitted
+steps. [Cell storage](../vendor/vrx/src/work/storage.c) binds the survivors
+and identifies the permitted directions for each overlap. The driver
+keeps untried directions and restores their edge prefixes on cycles.
+It stages the semantic pairs only after accepting an order.
+The [plan executor](../vendor/vrx/tests/work/replay.c) tests
 the chosen order, sources, observations and cuts against the independent
 reference.
 
@@ -66,14 +69,13 @@ both previous heads. Undoing a suffix restores them in reverse order.
 Each sort counts incoming arcs between participating nodes, including
 parallel arcs. The ready heap compares sorted ranks or renderer work IDs.
 
-**Current drivers.** [Portable projection](../vendor/vrx/src/work/graph.c)
-validates combined semantic pairs. [Storage search](../vendor/vrx/src/work/storage.c)
-chooses trial prefixes and requests new live orders. [Rendering](../vendor/vrx/src/graph/graph.c)
-chooses when to save and restore the full order for multiple root sets.
-Work propagates liveness through producers, bridges explicit paths to
-the nearest survivors and tests live reachability for hazards. A storage
-retry preserves the projection. Restoring structure clears the live set.
-The [state checks](benchmarks/graph-state.md) cover both operations.
+**Current drivers.** A storage retry preserves liveness and bridges. A
+new root set restores the structural order, removes the entire suffix
+and starts with fresh live flags. Only a single choice can compact
+the structural arcs in place. The [driver checks](benchmarks/graph-driver.md)
+exercise both modes, including cleanup after a later choice fails.
+[Rendering](../vendor/vrx/src/graph/graph.c) still calls the shared state
+and traversal operations directly and drives its own choice loop.
 
 Both callers use the same in-place sort and union of dependency reasons
 on their own pair type. The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
@@ -87,7 +89,9 @@ work program on the production path.
 flowchart TD
     subgraph Library[libvrx.a]
         subgraph Portable[Work · C11]
-            Work[Work compiler] --> Walk[Graph state, traversal and pair reduction]
+            Work[Work compiler] --> Driver[Graph compilation driver]
+            Driver --> Walk[Graph state, traversal and pair reduction]
+            Driver <-->|Constraints and verdicts| Cells[Cell storage]
             Work -->|Score legal pairs| Exchange[Choose one adjacent exchange]
             Work -->|Operation gaps and breaks| Prefix[Schedule fixed-order batches]
         end
@@ -203,7 +207,8 @@ flowchart TD
         Private -->|Emit batches| Batcher[src/compiler/batch.c]
         Batcher --> Native[src/compiler/batch.h]
         Native --> Binding
-        Work[Work compiler] --> Walk
+        Work[Work compiler] --> Driver[src/work/graph_compile.h]
+        Driver --> Walk
         Work --> Exchange[src/work/exchange.h]
         Exchange --> Position[src/work/order.h]
         Work --> Prefix[src/work/prefix.h]
@@ -256,7 +261,7 @@ include/vrx/            public contracts and backend-specific headers
 tests/                  rendering fixtures and integration checks
   work/                 C11 reference, policy comparisons, replay and contiguity tests
 src/
-  work/                 portable compiler, graph state and traversal, exchange and prefix rules
+  work/                 portable compiler, graph driver, state and traversal, exchange and prefix rules
   core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
@@ -363,7 +368,8 @@ flowchart LR
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
     Graph --> Walk[Graph state, traversal and pair reduction in src/work]
-    Work[Work compiler] --> Walk
+    Work[Work compiler] --> Driver[Graph compilation driver in src/work]
+    Driver --> Walk
     Work --> WorkAPI[vrx/vrx_work.h]
     Graph --> Resources
     Graph --> Arrays[core/array.h]

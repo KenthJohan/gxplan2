@@ -1681,6 +1681,7 @@ include a cycle whose witness changes if parallel edges are merged early.
 |---|---|
 | [Logical](tests/logical.c), [graph](tests/graph.c) and [plans](tests/plans.c) | Public headers, coverage through inherited gaps, liveness, storage hazards, shuffled schedules and [consumer-first recording](tests/support/variable_work.h). Match public and compact schedules, including failures. Compare plan choices with fresh builds, lifetimes, dead branches and retained earlier revisions. |
 | [Arrays and joins](tests/arrays.c) | Inject allocation failure during graph growth, bridging, transient binding and draw-list construction. Undo a blocked trial and restore the structural order after parallel edges. Check overflow, preserved data and capacity, rollback, relocation on sealed retry, wrong operation kinds, the 65,536-group limit and reuse for empty frames. |
+| [Work allocation failures](tests/work/allocations.c) | Fail every positive request in a compile with ten storage decisions. Require empty failure results, an intact earlier plan and a successful retry. |
 | [Reference counts](tests/refcount.c) and [temporal selection](tests/temporal.c) | Saturation, rollback, cancelled edits and concurrent destruction. Shuffle requests, exceed independent budgets, enforce deadlines and deliver completions out of order. |
 
 The second command adds the SDL test device and requires SDL3 development

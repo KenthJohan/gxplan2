@@ -26,7 +26,7 @@ static int compare(const void *x, const void *y)
 
 /* Compact the resolved operands once, after culling. Sort the source table
  * by location and stable name so declaration order cannot break a tie. */
-static bool bind_sources(work_build *g, work_binding binding)
+bool work_bind(work_build *g, work_binding binding)
 {
 	work_plan *p = &g->plan;
 	for (size_t i = 0; i < g->graph.count; ++i) {
@@ -95,16 +95,11 @@ void work_lifetimes(work_build *g, size_t right)
 	}
 }
 
-typedef struct {
-	size_t old, next, prefix;
-} direction;
-
 /* A before B iff A's installation and every read of A finish before B's
  * write. A read inside B already precedes that write. */
-static bool constrain(work_build *g, direction d)
+bool work_constrain(work_build *g, work_constraint d)
 {
-	work_graph_undo(&g->graph, d.prefix);
-	work_source a = g->plan.sources[d.old], b = g->plan.sources[d.next];
+	work_source a = g->plan.sources[d.before], b = g->plan.sources[d.after];
 	size_t      dst = work_find(g, b.writer);
 	if (a.writer && !work_graph_link(&g->graph, work_find(g, a.writer), dst, 0))
 		return exhausted(g);
@@ -113,7 +108,7 @@ static bool constrain(work_build *g, direction d)
 			continue;
 		work_step step = g->steps[i];
 		for (size_t r = 0; r < step.read_count; ++r)
-			if (step.reads[r] == d.old) {
+			if (step.reads[r] == d.before) {
 				if (!work_graph_link(&g->graph, i, dst, 0))
 					return exhausted(g);
 				break;
@@ -122,7 +117,7 @@ static bool constrain(work_build *g, direction d)
 	return true;
 }
 
-static bool conflict(const work_plan *p, direction *pair)
+static bool conflict(const work_plan *p, work_constraint *pair)
 {
 	for (size_t i = 0; i < p->source_count; ++i) {
 		const work_source *a = p->sources + i;
@@ -131,8 +126,8 @@ static bool conflict(const work_plan *p, direction *pair)
 			if (!work_same_location(a->location, b->location))
 				break;
 			if (a->last >= b->first && b->last >= a->first) {
-				pair->old  = i;
-				pair->next = j;
+				pair->before = i;
+				pair->after  = j;
 				return true;
 			}
 		}
@@ -143,64 +138,34 @@ static bool conflict(const work_plan *p, direction *pair)
 /* A scheduling trial can only accept or discard this concrete order. */
 bool work_safe_order(work_build *g, size_t right)
 {
-	direction pair;
+	work_constraint pair;
 	work_lifetimes(g, right);
 	return !conflict(&g->plan, &pair);
 }
 
-/* Split only on a witnessed overlap. Every safe extension takes one of
- * these directions. Both exclude this overlap for all descendants, so the
- * finite search needs neither a recursion limit nor an order cutoff. */
-bool work_store(work_build *g, work_binding binding)
+/* Only a witnessed overlap warrants a constraint. A simultaneous
+ * installation or two terminal claims fail under every earlier choice. */
+work_verdict work_assess(work_build *g, work_constraint *first, work_constraint *other)
 {
-	if (!bind_sources(g, binding))
-		return false;
-	direction   *alternatives = NULL;
-	size_t       used = 0, capacity = 0, exit_at = 2 * g->graph.live_count + 1;
-	work_source *sources = g->plan.sources;
-	bool         ok      = false;
-	direction    d       = {0};
-	for (;;) {
-		if (!work_graph_order(&g->graph, g->steps, true)) {
-			if (!used) {
-				fail(g, WORK_UNSAFE, "cyclic storage constraints", sources[d.old].version->id, sources[d.next].version->id);
-				break;
-			}
-			d = alternatives[--used];
-		} else {
-			work_lifetimes(g, 0);
-			if (!conflict(&g->plan, &d)) {
-				ok = true;
-				break;
-			}
-			work_source a = sources[d.old], b = sources[d.next];
-			bool        ab = b.writer && a.last != exit_at;
-			bool        ba = a.writer && b.last != exit_at;
-			/* Same installation instant or two terminal claims cannot
-			 * be repaired by any order, even earlier choices. */
-			if (a.writer == b.writer || (!ab && !ba)) {
-				fail(g, WORK_UNSAFE, "incompatible storage claims", a.version->id, b.version->id);
-				break;
-			}
-			d.prefix          = g->graph.arc_count;
-			direction reverse = {d.next, d.old, d.prefix};
-			if (!ab)
-				d = reverse;
-			else if (ba) {
-				if (used == capacity) {
-					direction *next = work_grow(alternatives, &capacity, sizeof(*next), 8);
-					if (!next) {
-						exhausted(g);
-						break;
-					}
-					alternatives = next;
-				}
-				alternatives[used++] = reverse;
-			}
-		}
-		if (!constrain(g, d))
-			break;
+	work_lifetimes(g, 0);
+	if (!conflict(&g->plan, first))
+		return WORK_ACCEPT;
+	work_source a = g->plan.sources[first->before], b = g->plan.sources[first->after];
+	size_t      exit_at = 2 * g->graph.live_count + 1;
+	bool        ab      = b.writer && a.last != exit_at;
+	bool        ba      = a.writer && b.last != exit_at;
+	if (a.writer == b.writer || (!ab && !ba)) {
+		fail(g, WORK_UNSAFE, "incompatible storage claims", a.version->id, b.version->id);
+		return WORK_REJECT;
 	}
-	free(alternatives);
-	return ok;
+	*other = (work_constraint){first->after, first->before};
+	if (!ab)
+		*first = *other;
+	return ab && ba ? WORK_BRANCH : WORK_RETRY;
+}
+
+bool work_blocked(work_build *g, work_constraint d)
+{
+	const work_source *sources = g->plan.sources;
+	return fail(g, WORK_UNSAFE, "cyclic storage constraints", sources[d.before].version->id, sources[d.after].version->id);
 }

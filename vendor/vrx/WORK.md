@@ -119,20 +119,23 @@ checking storage and rebuilding batches and lifetimes.
 1. [Resolve declarations](src/work/compile.c) by name and cell before culling.
    Index every possible write, even if it supplies no value. Follow parents
    only across untouched cells. A read may select multiple producers.
-2. [Order the full graph](src/work/graph.c) with a ready heap keyed by operation
+2. [Order the full graph](src/work/graph_compile.h) with a ready heap keyed by operation
    name. On failure follow unresolved predecessors to a repeat to identify
-   a cycle edge. Walk the full order backwards from outputs and events,
+   a cycle edge. Seed outputs and events only after validation. Walk the full order backwards,
    following data reasons. For each survivor follow explicit predecessors
    through omitted nodes to the nearest survivors. Keep both reason bits
    when a pair serves both purposes.
-3. [Check storage](src/work/storage.c) on a fresh live order. Compute first and
+3. [Bind live cells](src/work/storage.c) once. On each live order compute first and
    last use of every defining cell. For the first inclusive overlap at a
    location, try ordering one installation and all its readers before the
    other installation. A reader in the replacing step already reads first.
    Entry must be first and exit claims must be last. Simultaneous claims
    cannot share. For two possible directions try the lower version and
-   cell first, save the other direction and retry it if the constraints
-   cycle. Recompute the order and lifetimes after every decision.
+   cell first. The driver saves the other direction with its edge prefix.
+   A blocked trial resumes the most recent remaining direction. A terminal
+   collision or allocation failure aborts all trials. Recompute the order
+   and lifetimes after each new constraint. Stage only the semantic prefix
+   as public dependencies once the order is safe.
 4. [Check executor support](src/work/batch.c) while scoring the first safe order.
    Classify each live operation once. Divide each step into indivisible
    spans at its permitted gaps if the executor can carry a snapshot.
@@ -234,9 +237,11 @@ starts with fresh counts for the selected endpoints, including parallel
 edges. Only after the last sort of a choice may lifetime positions or
 executor classes borrow the queue. A new renderer choice restores the
 full order and starts with fresh roots. A portable storage retry keeps
-the live set and explicit bridges. The [current drivers](../../docs/architecture.md#work-compiler)
-still decide when to project and retry. The [target design](../../docs/work-graph-compilation.md)
-moves those decisions into Work.
+the live set and explicit bridges. The [Work driver](src/work/graph_compile.h)
+owns full validation, root iteration, projection, storage trials and staging.
+Portable Work supplies one root set and retains the accepted graph through
+batch emission. [Rendering](src/graph/graph.c) still controls its own
+projections pending [Step 3](../../docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler).
 
 | Decision | [Portable Work](src/work/graph.c) | [Rendering](src/graph/graph.c) |
 |---|---|---|
@@ -275,6 +280,14 @@ and compact decoder derive their answers independently of the scheduler.
 | Partition | Require the minimum for that order. Among equal minima prefer no cut at the first differing gap. Pass the decoded trace and actual mask to `ref_check`. Report a legal miss of the global minimum separately. |
 | Rejection | Invalid input or a cycle, unsafe storage and unsupported execution must leave empty arrays and zero counts. Compare status, diagnostic witnesses, reasons and message across policies. Check cycle edges and unsupported widths explicitly. |
 | Recovery | Corrupt a private plan on fresh declarations for each policy. Check graph, storage, class and replay faults, including wrong sources with equal values. Accept another legal order with repaired lifetimes. After a lost record require the original records and cuts on retry. Raising only capacity after rejection must clear the diagnostic. |
+
+The [C11 driver test](tests/work/driver.c) uses 32-bit indices and parallel
+arcs. Validate once and project two different root sets, an empty choice
+and the first set again. A blocked last choice or failed stage must
+discard all earlier results. The [allocation test](tests/work/allocations.c)
+fails each positive allocation across ten nested storage decisions and
+checks simultaneous exit claims, empty results and recovery. It uses
+GNU linker wrapping in the [portable runner](README.md#graph-and-plan-checks).
 
 **Scheduling.** The [four policies](tests/work/policies.c) share preparation
 and publication. Compare the first safe order with public `work_compile`,

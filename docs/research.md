@@ -62,7 +62,8 @@ binding before comparing the bindings.
 **Implemented precedent.** [Portable Work](../vendor/vrx/src/work/internal.h) and
 [rendering](../vendor/vrx/src/graph/internal.h) choose the dense index type
 before including [graph state](../vendor/vrx/src/work/graph_state.h).
-Each defines a pair type and a `static inline` function named `work_graph_key`
+The [portable instantiation](../vendor/vrx/src/work/graph.c) and renderer
+define a pair type and a `static inline` function named `work_graph_key`
 before including the [traversal](../vendor/vrx/src/work/graph.h).
 Work uses a sorted rank and the renderer reads a work ID through a declaration
 index. Adjacency, rollback, the heap, graph walks and
@@ -70,6 +71,12 @@ index. Adjacency, rollback, the heap, graph walks and
 have one source. Each translation unit compiles its own
 typed version. [PostgreSQL's sort template](https://raw.githubusercontent.com/postgres/postgres/master/src/include/lib/sort_template.h)
 also parameterizes function names and types when multiple versions are needed.
+
+The [graph driver](../vendor/vrx/src/work/graph_compile.h) uses typed rules
+for whole stages. Portable Work supplies a constant table. Both optimized
+[consumer links](benchmarks/graph-driver.md#source-and-linked-size) resolved
+those calls directly. The [32-bit test](../vendor/vrx/tests/work/driver.c)
+uses the same driver without a storage search.
 
 For example, one translation unit can read `items[i].length` and another
 can read `lengths[i]` through the same accessor name. The shared loop

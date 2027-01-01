@@ -111,6 +111,9 @@ if [[ ${1:-} == --windows ]]; then
     SDL_VIDEO_DRIVER=x11 run_validated "$build/windows"
     exit 0
 fi
+# Keep GNU linker fault injection out of the isolated C11 runner.
+cc "${flags[@]}" tests/work/allocations.c src/work/*.c -Wl,--wrap={calloc,realloc} -o "$build/work-allocations"
+"$build/work-allocations"
 cc "${flags[@]}" tests/portable.c tests/arrays.c "${sources[@]}" -Wl,--wrap=realloc -o "$build/portable"
 "$build/portable"
 echo "portable backend, checked array growth, graph join layouts and sealed retry passed"

@@ -225,6 +225,8 @@ graph use in that phase.
 
 ### 2. Make portable Work use the complete driver
 
+[Verification and implementation record](../TODO-DONE.md#232-make-portable-work-use-the-complete-driver)
+
 Move the full sort, projection, live sort and retry loop from
 [work/graph.c](../vendor/vrx/src/work/graph.c) and
 [work/storage.c](../vendor/vrx/src/work/storage.c) into the shared driver.

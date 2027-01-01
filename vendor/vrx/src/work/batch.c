@@ -93,6 +93,18 @@ bool work_partition(work_build *g, work_profile profile, partition_pass pass, si
 	return true;
 }
 
+/* The accepted graph stays alive through emission. No sort can
+ * overwrite the class table after this point. */
+bool work_score_initial(work_build *g, work_profile profile)
+{
+	if (!profile.binding_supported)
+		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
+	if (g->graph.live_count && !profile.classify)
+		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
+	g->classes = g->graph.queue;
+	return work_partition(g, profile, INITIAL, 0, &g->initial_batches);
+}
+
 /* Swapping neighbours reverses just one pair. A longer path would
  * require an intervening step. Storage search arcs have no semantic
  * reason bits and cannot replace checking the new lifetimes. */

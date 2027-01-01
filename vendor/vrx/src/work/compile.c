@@ -10,21 +10,13 @@ static int compare_steps(const void *x, const void *y)
 static bool index_operations(work_build *g, const work_program *p)
 {
 	size_t n = p->operation_count;
-	if (n > (SIZE_MAX - 1) / 2)
-		return exhausted(g);
-	g->steps = calloc(n, sizeof(*g->steps));
-	if ((n && !g->steps) || !work_graph_init(&g->graph, n, false))
-		return exhausted(g);
 	for (size_t i = 0; i < n; ++i)
 		g->steps[i].operation = p->operations + i;
 	if (n)
 		qsort(g->steps, n, sizeof(*g->steps), compare_steps);
-	for (size_t i = 0; i < n; ++i) {
-		if (g->steps[i].operation->event_count)
-			work_graph_seed(&g->graph, i);
+	for (size_t i = 0; i < n; ++i)
 		if (!name(g, i) || (i && name(g, i) == name(g, i - 1)))
 			return fail(g, WORK_INVALID, "operation name", name(g, i), 0);
-	}
 	for (size_t i = 0; i < p->order_count; ++i) {
 		work_pair pair = p->order[i];
 		size_t    a = work_find(g, pair.before), b = work_find(g, pair.after);
@@ -157,11 +149,7 @@ static bool resolve(work_build *g, const work_program *p, work_read read, size_t
 			return fail(g, WORK_INVALID, "undefined read", owner, read.version);
 		ids[(*used)++] = id;
 		size_t writer  = g->definitions[id].writer;
-		if (writer == SIZE_MAX)
-			continue;
-		if (reader == SIZE_MAX)
-			work_graph_seed(&g->graph, writer);
-		else if (!work_graph_link(&g->graph, writer, reader, WORK_DATA))
+		if (writer != SIZE_MAX && reader != SIZE_MAX && !work_graph_link(&g->graph, writer, reader, WORK_DATA))
 			return exhausted(g);
 	}
 	return true;
@@ -218,11 +206,8 @@ static bool inputs(work_build *g, const work_program *p)
 	return true;
 }
 
-bool work_prepare(work_build *g, const work_program *p, work_binding binding, work_profile profile)
+bool work_declare(work_build *g, const work_program *p)
 {
-	if ((p->version_count && !p->versions) || (p->operation_count && (!p->operations || !p->valid)) ||
-	    (p->order_count && !p->order) || (p->output_count && !p->outputs))
-		return fail(g, WORK_INVALID, "program arrays or domain validator", 0, 0);
 	if (!index_operations(g, p) || !parents(g, p))
 		return false;
 	bool *written = calloc(p->version_count, sizeof(*written));
@@ -230,15 +215,7 @@ bool work_prepare(work_build *g, const work_program *p, work_binding binding, wo
 		return exhausted(g);
 	bool ok = writes(g, p, written);
 	free(written);
-	if (!ok || !inputs(g, p) || !work_project(g) || !work_store(g, binding))
-		return false;
-
-	if (!profile.binding_supported)
-		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
-	if (g->graph.live_count && !profile.classify)
-		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
-	g->classes = g->graph.queue;
-	return work_partition(g, profile, INITIAL, 0, &g->initial_batches);
+	return ok && inputs(g, p);
 }
 
 static bool publish(work_build *g, work_profile profile, work_choice choice)
@@ -292,14 +269,16 @@ void work_free(work_plan *p)
 
 work_diagnostic work_finish(work_build *g, work_profile profile, const work_choice *choice, work_plan *plan)
 {
+	/* Keep the accepted order, adjacency and borrowed classes through
+	 * final lifetime repair. Only a complete plan leaves the build. */
 	if (!choice || !publish(g, profile, *choice))
 		work_free(&g->plan);
+	*plan = g->plan;
 	for (size_t i = 0; i < g->graph.count; ++i)
 		free_step(g->steps[i]);
 	free(g->steps);
 	work_graph_release(&g->graph);
 	free(g->definitions);
-	*plan = g->plan;
 	return g->error;
 }
 

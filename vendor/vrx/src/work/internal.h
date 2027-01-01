@@ -9,18 +9,6 @@
 typedef size_t work_index;
 #include "graph_state.h"
 
-/* Stable name rank is the index in the sorted operation table. */
-typedef work_arc         work_edge;
-typedef const work_step *work_keys;
-
-static inline work_index work_graph_key(work_keys keys, work_index i)
-{
-	(void)keys;
-	return i;
-}
-
-#include "graph.h"
-
 typedef struct {
 	const work_version *version;
 	size_t              cell, writer, index;
@@ -59,12 +47,15 @@ static inline work_id name(const work_build *g, size_t i)
 	return g->steps[i].operation->id;
 }
 
-size_t work_lookup(const work_build *g, const work_version *version, size_t cell);
-size_t work_find(const work_build *g, work_id id);
-bool   work_project(work_build *g);
-bool   work_store(work_build *g, work_binding binding);
-void   work_lifetimes(work_build *g, size_t right);
-bool   work_safe_order(work_build *g, size_t right);
+size_t       work_lookup(const work_build *g, const work_version *version, size_t cell);
+size_t       work_find(const work_build *g, work_id id);
+bool         work_declare(work_build *g, const work_program *program);
+bool         work_bind(work_build *g, work_binding binding);
+work_verdict work_assess(work_build *g, work_constraint *first, work_constraint *other);
+bool         work_constrain(work_build *g, work_constraint direction);
+bool         work_blocked(work_build *g, work_constraint direction);
+void         work_lifetimes(work_build *g, size_t right);
+bool         work_safe_order(work_build *g, size_t right);
 
 /* Preparation fixes order, classes and initial_batches. Trials borrow
  * first/last in sources as scratch. Finish installs the winning exchange,
@@ -76,6 +67,7 @@ typedef enum {
 } partition_pass;
 
 bool            work_prepare(work_build *g, const work_program *program, work_binding binding, work_profile profile);
+bool            work_score_initial(work_build *g, work_profile profile);
 bool            work_partition(work_build *g, work_profile profile, partition_pass pass, size_t right, size_t *batches);
 bool            work_exchange(work_build *g, work_profile profile, work_choice *choice);
 work_diagnostic work_finish(work_build *g, work_profile profile, const work_choice *choice, work_plan *plan);
