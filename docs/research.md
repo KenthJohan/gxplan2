@@ -25,6 +25,79 @@ The [grouping and scheduling review](benchmarks/grouping-review.md#decisions) ap
 
 The [current compiler](architecture.md#current-recording-and-ordering) works at two scales. Between groups, dependencies define a partial order and a schedule is a linear extension of it. Within a group, phase rules determine the order. For example, opaque draws sort lexicographically by pipeline, material, depth and sequence within each interval. Compatible adjacent draws may then batch. A [reusable plan](../vendor/vrx/README.md#reusable-execution-plans) fixes the group schedule for each root choice while leaving each frame's draw lists and bindings dynamic.
 
+### Scheduling with batch limits
+
+Two restricted versions of the [Work objective](work-model.md#three-separate-decisions)
+give useful comparisons. Fix the live dependency graph and resolve storage
+constraints first. Assume no mandatory breaks in either case.
+
+| Restriction | Corresponding scheduling problem |
+|---|---|
+| Capacity covers all records | [Precedence-constrained class sequencing](https://www.sciencedirect.com/science/article/pii/S0305054820301805). For nonempty work, the minimum batch count is one plus the minimum number of class changes. |
+| One class, indivisible operations, finite capacity | [Simple assembly line balancing, type 1](https://assembly-line-balancing.de/salbp/). Each operation's record count is its size. A batch is a station. Order the operations inside each station by their dependencies. |
+
+**Capacity example.** Four independent live operations have stable IDs
+1–4, sizes 1, 1, 2, 2 and one class. Each writes a distinct required
+output. Capacity is three. Each bracket below contains operation IDs.
+
+| Constraints | Stable ID order | Best feasible partition |
+|---|---|---|
+| Indivisible, any order | `[1 2] [3] [4]` | `[1 3] [2 4]` |
+| Indivisible, require 1 → 2 → 3 → 4 | `[1 2] [3] [4]` | Same three batches |
+| Same required order, allow internal cuts and carry the snapshot | `[1 2 3a] [3b 4]` | Same two batches |
+
+Six records require at least two batches. In the fixed indivisible order
+there is no legal cut after the third record. The final row splits
+operation 3 over two batches while preserving one logical execution.
+All rows have zero class changes. This distinguishes ordering, capacity
+and permission to split without any timing measurement.
+
+For storage, [OLLA](https://arxiv.org/abs/2210.12924) studies joint lifetime
+and placement optimization for neural networks. Work can isolate the
+tradeoff on small inputs by comparing feasible orders within each supplied
+binding before comparing the bindings.
+
+### Sharing an algorithm across layouts
+
+**Implemented precedent.** [Work](../vendor/vrx/src/work/graph.c) and
+[rendering](../vendor/vrx/src/graph/graph.c) each define local types and
+`work_graph_key` as a `static inline` function before including the same private
+[traversal](../vendor/vrx/src/work/graph.h). Work uses a sorted rank and
+the renderer reads a work ID through a declaration index. The heap and
+graph walks have one source. Each translation unit compiles its own
+typed version. [PostgreSQL's sort template](https://raw.githubusercontent.com/postgres/postgres/master/src/include/lib/sort_template.h)
+also parameterizes function names and types when multiple versions are needed.
+
+For example, one translation unit can read `items[i].length` and another
+can read `lengths[i]` through the same accessor name. The shared loop
+sees a direct function call in each build. This lets the compiler inline
+the access without a function pointer or a layout switch per item.
+
+**Proposed grouping experiment.** Start with a shared function on counts
+if both callers can use it directly. If that still duplicates the loop
+that chooses cuts, specialize one private C11 loop as above. Each layout
+supplies typed functions to read the next span and emit a slice. Keep
+capacity arithmetic, mandatory breaks and the decision to split in the
+shared code.
+
+| Input layout | Facts supplied to the same loop |
+|---|---|
+| [Work records](../vendor/vrx/src/work/batch.c) | Derive the length of each indivisible span from permitted gaps and snapshot support. |
+| [Renderer packets](../vendor/vrx/src/compiler/batch.c) | For a compatible indexed packet of N instances, expose N units of width one when splittable, or one unit of width N when indivisible. Preserve the packet and starting instance offset. |
+
+For a compatible run of equal positive widths, consume up to
+`min(units, remaining / width)` units at once. If none fit, close a
+nonempty batch and retry on an empty one. Reject a unit wider than
+capacity. Preserve original operation boundaries even when the units
+share a batch. Keep [directional copies and renderer permissions](../vendor/vrx/WORK.md#rendering-specialization)
+outside this rule.
+
+The [fixed-order comparison](benchmarks/specialization.md#grouping-a-fixed-order)
+found matching cuts for 4,096 packets while the packet loop could skip
+whole spans. Retain that ability. A single source can still generate
+multiple machine-code copies. Check code size and scratch use, and keep
+the independent reference free of the shared implementation.
+
 ### What early grouping saved
 
 The [9.6 resident materials comparison](benchmarks/integrated-9.md#permanent-external-comparisons) has [one render group](../benchmarks/external/graph.h). There is only one possible group schedule. [Grouping in the producer](../benchmarks/external/draws.h) reduced 10,000 T1 packets to 256 and 800,000 packet bytes to 20,480. Both paths still processed 10,000 instances, issued 256 draws and uploaded 800,000 bytes.

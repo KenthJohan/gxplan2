@@ -10,30 +10,38 @@
 
 ## Where to start
 
-**Next — [Work compiler research](#work-compiler-research) (16).**
-Start with [choosing a schedule at fixed storage](#choose-a-schedule-at-fixed-storage).
+**Next — [Schedule with batch classes and capacity](#schedule-with-batch-classes-and-capacity) (16.1).**
+Start in the portable Work module. Stop after the scheduling decision.
 [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) (17) is complete.
 [Renderer performance](#renderer-performance-priorities) follows a separate
 track. A named request takes precedence.
 
 ## Work compiler research
 
-Preserve the [observations](docs/work-model.md#observations-and-correctness)
-of each program, including read sources, outputs and ordered effects. Keep
-[legality, executor support and policy](docs/work-model.md#three-separate-decisions)
-separate. Use the [package checks](#package-checks) for the first three steps.
+Decide which scheduling and grouping rules Work can own across data layouts.
+Preserve [read sources, outputs and ordered effects](docs/work-model.md#observations-and-correctness).
+Keep [legality, executor support and policy](docs/work-model.md#three-separate-decisions)
+separate. Use the [isolated C11 checks](vendor/vrx/WORK.md#build-and-test)
+through 16.3 and headless rendering fixtures in 16.4. Keep the exhaustive
+reference independent of the algorithms being tested.
 
-### Choose a schedule at fixed storage
+<a name="choose-a-schedule-at-fixed-storage"></a>
 
-The [existing compiler comparison](vendor/vrx/WORK.md#compiler-verification)
-found 154 extra batches across 2,145 feasible plans, including permutations.
-Every partition was minimal for its chosen order. Can a deterministic
-ordering policy close any of that gap without making other cases worse?
+### Schedule with batch classes and capacity
 
-- [ ] Compare one policy against the current [stable ready order](vendor/vrx/WORK.md#how-a-plan-is-chosen)
-  at identical inputs, storage binding, executor profile and batching rules.
-  Start with [two reads across a replacement](docs/work-model.md#two-reads-across-a-replacement).
-  Keep the exhaustive reference independent of the policy.
+Work [chooses a safe order](vendor/vrx/src/work/compile.c) before
+[classifying operations](vendor/vrx/src/work/batch.c). The [baseline](vendor/vrx/WORK.md#compiler-verification)
+spent one extra batch on 154 of 2,145 feasible plans, including permutations.
+Every partition was minimal for its chosen order.
+
+- [ ] Add the [capacity example and its two controls](docs/research.md#scheduling-with-batch-limits)
+  to the Work tests. Retain [two reads across a replacement](docs/work-model.md#two-reads-across-a-replacement)
+  as the storage control. Record new cases separately from the baseline.
+- [ ] Compare one deterministic policy that considers compatible classes,
+  remaining capacity and legal splits against the [stable ready order](vendor/vrx/WORK.md#how-a-plan-is-chosen).
+  Hold inputs, binding, executor profile and partition rule fixed.
+  Recheck storage safety for each candidate order. A ready operation may
+  still overwrite a live value.
 - [ ] Replay both plans against the [reference](vendor/vrx/WORK.md#independent-reference).
   Check deterministic results under declaration permutations, lifetimes,
   rejections and fault controls. Report gains, ties and regressions by case
@@ -45,7 +53,7 @@ ordering policy close any of that gap without making other cases worse?
 
 ### Compare storage choices
 
-- [ ] With the chosen scheduling policy, compare its batch count to the
+- [ ] With the policy retained in 16.1, compare its batch count to the
   reference minimum **within each** permitted binding before comparing
   across bindings. Use the [two-writer](docs/work-model.md#two-writers-sharing-one-location)
   and [partial replacement](docs/work-model.md#partial-replacement-and-disjoint-reads)
@@ -54,26 +62,41 @@ ordering policy close any of that gap without making other cases worse?
   witnessing order. Explain when changing the binding helps and when
   reordering alone suffices. Keep unsafe bindings out of the minima.
 
-### Generalize grouping and cost
+<a name="generalize-grouping-and-cost"></a>
 
-- [ ] Check whether the preceding cases justify a grouping rule beyond
-  the current equality classes and capacity limit. Compare batch count
-  and storage separately. Check a proposed rule by expanding
-  groups back to the original observations and testing permitted cuts,
-  capacity and [contiguity](vendor/vrx/WORK.md#contiguous-blocks-in-tests).
-  If no case distinguishes the rules, retain the simpler one and stop.
+### Share grouping across data layouts
 
-### Check transfer to rendering
+- [ ] At fixed legal order, test whether the [longest fitting prefix](vendor/vrx/WORK.md#how-a-plan-is-chosen)
+  can use [one C11 implementation](docs/research.md#sharing-an-algorithm-across-layouts)
+  for explicit records and compact runs. Use two portable test layouts.
+  Keep the choice of cuts in Work and the representation of inputs and
+  outputs local. Avoid expanding runs into per-instance storage.
+- [ ] Compare expanded observations, cut positions, minimum counts and
+  rejection results with the reference. Include incompatible classes,
+  required breaks, irregular split permissions and oversized indivisible
+  spans. Check [contiguity](vendor/vrx/WORK.md#contiguous-blocks-in-tests)
+  before joining separated work. Report scratch space and input visits.
+  If a rule differs, record the smallest counterexample and limit sharing
+  to the proven common case.
 
-- [ ] For each surviving rule, identify its assumptions in a rendering
-  fixture. Compare expanded commands and counts with the [GPU-free tests](#deterministic-command-tests).
-  Keep stricter renderer constraints, including [proven reuse directions](docs/work-equivalence.md#storage-and-rejected-inputs).
-  Record where the rule transfers or why it fails. If no rule survives,
-  document that result and stop before renderer experiments.
+<a name="check-transfer-to-rendering"></a>
+
+### Verify the rendering specialization
+
+- [ ] For each surviving rule, identify the matching rendering constraints.
+  Use the shared source directly on typed packets in a test build. Keep
+  phase order, effects, geometry, bindings, device limits and [reuse proofs](docs/work-equivalence.md#storage-and-rejected-inputs)
+  in the renderer. If no rule applies, document why and stop.
+- [ ] Compare against the current renderer with [headless command tests](#deterministic-command-tests).
+  Check legality and command bounds separately, including strict and
+  unordered A B A, capacity splits, selections and logical IDs. For fixed
+  orders require matching cuts. Report any duplicate decision logic,
+  extra copies, allocations and code size changes before recommending adoption.
 
 Close this research milestone with the verified decisions, limitations
 and smallest reproducing examples. Keep a negative result distinct from
-an untested case. A renderer performance claim requires separate evidence.
+an untested case. Only a separate [renderer adoption decision](#verification-by-change)
+calls for performance measurements. Leave production rendering unchanged here.
 
 ## Renderer performance priorities
 
@@ -804,10 +827,10 @@ and reports. They do not set the order of work.
 |---|---|
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
 | 16 | [Work compiler research](#work-compiler-research) |
-| 16.1 | [Choose a schedule at fixed storage](#choose-a-schedule-at-fixed-storage) |
+| 16.1 | [Schedule with batch classes and capacity](#schedule-with-batch-classes-and-capacity) |
 | 16.2 | [Compare storage choices](#compare-storage-choices) |
-| 16.3 | [Generalize grouping and cost](#generalize-grouping-and-cost) |
-| 16.4 | [Check transfer to rendering](#check-transfer-to-rendering) |
+| 16.3 | [Share grouping across data layouts](#share-grouping-across-data-layouts) |
+| 16.4 | [Verify the rendering specialization](#verify-the-rendering-specialization) |
 | 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |
 | 15.1 | [Isolate draw validation](TODO-DONE.md#151-isolate-draw-validation) |
 | 15.2 | [Check compiler packet traversal](#check-compiler-packet-traversal) |
