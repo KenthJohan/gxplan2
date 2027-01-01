@@ -10,8 +10,10 @@
 
 ## Where to start
 
-**Next — [First-index addressing](#first-index-addressing).**
-Follow the [renderer performance priorities](#renderer-performance-priorities).
+**Next — [Scalable work scheduling](#scalable-work-scheduling) (19).**
+Start with the portable Work model and the small scheduling controls.
+[First-index addressing](#first-index-addressing) remains first for
+[renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
 
 <a name="test-work-scheduling-on-unordered-draws"></a>
@@ -35,6 +37,47 @@ The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 [typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
 tests. Keep production batching, phase order and reuse proofs in VRX.
 Adopting the shared implementation would require a separate decision.
+
+## Scalable work scheduling
+
+Can Work combine several legal improvements in one interval while keeping
+total scheduling work below quadratic? [Milestone 18](docs/work-equivalence.md#work-scheduling-on-unordered-draws)
+rescans the interval for every candidate and commits at most one exchange.
+Even constant-time scoring would save only one draw on the
+[repeated A B A input](docs/benchmarks/grouping-review.md#order-and-capacity).
+
+- [ ] **Establish the bounds.** Start with freely reorderable unit records,
+  equality classes, capacity `C > 0` and no internal breaks. Prove when
+  grouping by class attains the sum of `ceil(class size / C)` over classes.
+  At fixed binding, identify which regions can be scheduled independently.
+  Check dependencies, [storage lifetimes](docs/work-model.md#storage-and-lifetimes),
+  ordered effects and batches that can cross a proposed boundary.
+- [ ] **Check interacting moves.** At capacity two, swapping the first or
+  last pair of A B A B saves one batch each. Applying both saves none.
+  Check combined legality and cost against the [independent reference](vendor/vrx/WORK.md#independent-reference).
+  Retain strict order, capacity-one ties, required breaks and
+  [overlapping reads and writes](docs/work-model.md#two-reads-across-a-replacement)
+  as controls. Preserve read sources, outputs, effects and rejections.
+- [ ] **Test one deterministic policy in isolated C11.** Start with stable
+  grouping by class within proven independent regions. Compare with the
+  original order and [one exchange](vendor/vrx/WORK.md#choosing-one-exchange).
+  Keep the original on ties. If scoring moves incrementally, check each
+  predicted change against full rescoring on small cases. Bound total
+  scheduling work including setup, legality checks and updates. Count
+  visits, copies, allocations and peak scratch as input grows.
+- [ ] **Check scaling in one unordered interval.** Use 3, 6, 30, 300 and
+  10,000 single-instance inputs at capacity two. Give each A B A triple
+  its own pair of classes and any trailing input a fresh class. At 10,000
+  reproduce the expected batch counts of 10,000 in original order, 9,999
+  with one exchange and 6,667 with grouping. Give the scheduler no triple
+  boundaries or artificial cuts.
+
+**Decision.** Recommend renderer transfer only if the policy reaches the
+class bound on this family with subquadratic total work and passes the
+[isolated Work checks](vendor/vrx/WORK.md#build-and-test). Limit optimality
+claims to proven cases. If the policy falls short, record the smallest
+counterexample or limiting cost and stop. Leave production and renderer
+integration unchanged. No GPU or FPS tests.
 
 ## Renderer performance priorities
 
@@ -755,6 +798,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 19 | [Scalable work scheduling](#scalable-work-scheduling) |
 | 18 | [Test Work scheduling on unordered draws](TODO-DONE.md#18-test-work-scheduling-on-unordered-draws) |
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
 | 16 | [Work compiler research](TODO-DONE.md#16-work-compiler-research) |
