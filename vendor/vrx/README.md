@@ -534,7 +534,7 @@ projection. The general compiler's search for a safe direction is outside
 VRX admission. A dead read of P ordered before Q cannot order P before Q
 unless the path from P to the reader also carries order.
 The [matched projections and costs](../../docs/benchmarks/specialization.md#graph-projections)
-explain why the compiler retains range analysis and typed packet grouping.
+explain why the compiler retains range analysis and typed packet storage.
 
 Empty schedules are valid. Analysis allocates CPU scratch and result storage
 only. Each build ends the lifetime of its scratch on success or failure.
@@ -1436,8 +1436,15 @@ present.
 A failed proof uses full packet comparisons. Effects stay isolated and no
 batch crosses an interval end. All proofs expire at recompilation.
 
+[Work](WORK.md#fixed-order-grouping) schedules each ordered interval.
+[Rendering](src/compiler/batch.h) supplies the cached state or full
+class comparison, divisibility, isolation and instance limit. Work
+chooses joins and splits, including partial packets, in both modes.
+[Emission](src/compiler/batch.c) preserves packet and local instance
+order, charges only host tables and accumulates the phase byte budget.
+An array or generated draw occupies one isolated batch with no host table.
 The optimized compiler combines adjacent permitted inputs of the same
-class within one interval. It preserves packet and local instance order.
+class within one interval.
 A singleton stays direct. SDL exposes the full uint32
 instance-count domain. A smaller positive `max_instances_per_draw` can be set
 before begin. The compiler splits permitted work at that limit, including
@@ -1699,8 +1706,8 @@ The private grouping build also checks individual calls per input header.
 
 Both command targets also test the [single adjacent exchange](WORK.md#choosing-one-exchange)
 on native entries in [private builds](tests/exchange/trials.c). The same
-[native traversal](src/compiler/batch.h) reads either phase entries or
-trial positions and cuts batches at fixed interval ends and capacity.
+[Work scheduler](WORK.md#fixed-order-grouping) reads phase entries or
+trial positions through the same [packet facts](src/compiler/batch.h).
 The trial receives a local count and byte budget. The production emitter
 alone grows the output and updates cumulative totals. After production sorting,
 only an optimized unordered interval can supply a search range. Interval
@@ -1713,7 +1720,7 @@ and preserve strict A B A. Reference mode retains the production order.
 The [native phase controls](tests/exchange/packets.c) also check capacity
 one, independent field changes, interval proofs, table budgets and retries.
 Set `VRX_TEST_REPORTS` to a new absolute directory per target to retain
-the three decoded reports for [matched comparisons](../../docs/benchmarks/native-batches.md#reproduction).
+the three decoded reports for [matched comparisons](../../docs/benchmarks/work-batches.md#reproduction).
 
 The [private selection build](tests/exchange/select.h) uses these same intervals. Only optimized
 unordered phases permit movement. A side effect is a singleton. The cut
@@ -1728,18 +1735,13 @@ Among production, exchange and selection, require strict A B C A to keep
 four draws and free A B C A to reach three only under selection. Verify
 binds independently of the draw score. See [native results and costs](../../docs/work-equivalence.md#selection-on-native-packets).
 
-Both command targets include the [Work prefix comparison](../../docs/work-equivalence.md#work-on-typed-packets)
-with two [private variants](tests/prefix/batch.patch) of [batch.c](src/compiler/batch.c).
-Run `bash vendor/vrx/tests/run.sh --prefix` for just production and these
-variants with the SDL test device, object sizes and static stack reports.
-Only the private builds use the [Work rule](WORK.md#fixed-order-grouping)
-to choose packet cuts. Both retain the ordered entries, interval proofs,
-full binding comparisons and table budget. Check each build independently
-for legality and command bounds before requiring identical orders and
-exact cut masks for the same policies.
-An equally cheap alternative cut can pass the first two checks.
-Compare [native packet spans](tests/prefix/packets.c) separately without
-generating instance tables.
+Both targets check [native packet spans](tests/prefix/packets.c)
+against independently calculated offsets, lengths and draw counts
+without generating instance tables. Use `bash vendor/vrx/tests/run.sh --prefix`
+to run just those production span and retry checks. Check exact cuts separately from
+legality and command bounds. Two partitions can have the same cost.
+The [original prefix experiment](../../docs/work-equivalence.md#work-on-typed-packets)
+is reproducible at its pinned revision.
 
 Both command targets also [corrupt the live mapping](tests/equivalence/faults.c)
 one record word at a time. Exercise aligned substitutions, other owners,

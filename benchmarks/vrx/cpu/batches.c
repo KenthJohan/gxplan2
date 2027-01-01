@@ -31,17 +31,10 @@ static void measure(const char *label, unsigned width, bool words, bool selected
 	}
 	if (!words)
 		scratch[0].interval = (vrx_interval_t){N, width == 1};
-	vrx_phase_plan_t phase = {.entries = entries, .scratch = scratch, .count = N, .order = VRX_PHASE_UNORDERED};
-#ifdef CONTROL_E7AC1BD
-	const vrx_upload_plan_t uploads  = {.limits.storage_bytes = bytes};
-	const vrx_snapshot_t    snapshot = {.uploads = &uploads, .device.max_instances = limit};
-	const vrx_inputs_t      inputs   = {.snapshot = &snapshot, .mode = VRX_COMPILE_OPTIMIZED};
-	const vrx_inputs_t     *limits   = &inputs;
-#else
-	vrx_batch_limits_t limits = {limit, bytes, true};
-#endif
-	unsigned repeats = words ? 128 : 1024;
-	uint64_t total   = 0;
+	vrx_phase_plan_t   phase   = {.entries = entries, .scratch = scratch, .count = N, .order = VRX_PHASE_UNORDERED};
+	vrx_batch_limits_t limits  = {limit, bytes, true};
+	unsigned           repeats = words ? 128 : 1024;
+	uint64_t           total   = 0;
 	for (int run = -16; run < (int)repeats; ++run) {
 		memcpy(entries, original, sizeof(entries));
 		allocations      = 0;

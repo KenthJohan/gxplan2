@@ -59,6 +59,34 @@ batch slowdown above the review threshold. Exchange remains quadratic
 on unit inputs. The prefix comparison still uses a patch. No new policy,
 GPU execution or frame-time claim.
 
+### Move production batch scheduling into Work
+
+Verified 2027-01-01 on `work-model`, working tree based on `23d6143`
+against `a862ca2`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+[Decisions, traces and costs](docs/benchmarks/work-batches.md) ·
+[Checks and matched reports](docs/data/vrx-22/batching/checks.txt)
+
+Required one [Work algorithm](vendor/vrx/src/work/prefix.h) to decide
+fixed-order joins, capacity, internal splits and mandatory cuts for
+portable operations, state-only and general production draws and private
+trials. Removed both native loops and the prefix patch. Rendering supplies
+intervals, equality, isolation, legal gaps and device limits. It maps
+ranges to packet offsets, charges table bytes and owns emission.
+
+At capacity three, two inputs of four gave ends 3, 6, 8 or 3, 4, 7, 8
+with a forced cut. Independent enumeration, replay, spans and decoded
+controls preserved orders, cuts, shader IDs, bindings, failures and retries.
+All six headless reports and 19,441 public calls matched. Private selection
+retained 36 draw and 45 T2 bind savings. GCC and Clang direct and isolated
+C11, Bake, archive, consumer isolation, affected renderer tests and
+sanitizers passed.
+
+Packing consecutive legal gaps cut prepared 17-record scoring by 61%.
+State-only and split renderer costs rose 7% and 2% in eight CPU pairs.
+Core text grew 832 B without new heap. A [bounded follow-up](docs/benchmarks/work-batches.md#optimization-decisions)
+covers remaining state cost. No new ordering policy, GPU execution or
+frame-time claim.
+
 ## 21 Choose algorithms from work properties
 
 Verified 2027-01-01 on `work-model` using the checklist at `38b6afb`,
@@ -263,7 +291,7 @@ Timing and renderer adoption remain separate.
 Verified 2027-01-01 on `work-model` starting at `deb05ef`.
 [Parent](#16-work-compiler-research) ·
 [Constraints, controls and sizes](docs/work-equivalence.md#work-on-typed-packets) ·
-[Test builds](vendor/vrx/tests/prefix/batch.patch) · [Native spans](vendor/vrx/tests/prefix/packets.c)
+Test builds at `1b19876:vendor/vrx/tests/prefix/batch.patch` · [Native spans](vendor/vrx/tests/prefix/packets.c)
 
 Required direct use of the shared source on typed packets, retaining
 renderer order, effects, geometry, bindings, limits and storage proofs.

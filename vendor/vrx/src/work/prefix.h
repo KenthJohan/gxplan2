@@ -1,47 +1,65 @@
 #ifndef WORK_PREFIX_H
 #define WORK_PREFIX_H
 
-#include <stdbool.h>
-#include <stddef.h>
+#include "runs.h"
 
-/* Private, fixed-order scan. Start at zero. Only the open batch can
- * accept more work. A required break closes it by clearing used. */
+/* A positive width identifies an infeasible unit. Source and sink
+ * failures retain their own diagnostics. */
 typedef struct {
-	size_t batches, used, batch_class;
-} work_prefix;
+	bool   ok;
+	size_t position, width;
+} work_scan_result;
 
-/* Positive units and width. All intermediate unit boundaries permit
- * cuts. The caller guarantees the complete record count fits size_t. */
-typedef struct {
-	size_t units, width, batch_class;
-	bool   before, after;
-} work_run;
-
-/* Consume one maximal slice, returning its record count (zero if
- * infeasible). The caller advances its native cursor by this count.
- * The slice belongs to batch prefix->batches - 1. */
-static inline size_t work_prefix_take(work_prefix *prefix, size_t capacity, work_run *run)
+/* Supply typed work_input, work_key and work_sink, and the functions
+ * below. Each read yields one run at (position, offset). A source may
+ * have side effects such as classifying an operation. Read exactly once
+ * and keep the unconsumed suffix across cuts. Only emit whole batches.
+ * Specialize the loop when the caller can prove a uniform layout. */
+WORK_SCAN_INLINE work_scan_result work_scan(work_input *input, size_t first, size_t end, size_t capacity, work_sink *output)
 {
-	if (run->width > capacity)
-		return 0;
-	if (!prefix->used || run->before || prefix->batch_class != run->batch_class ||
-	    run->width > capacity - prefix->used) {
-		++prefix->batches;
-		prefix->batch_class = run->batch_class;
-		prefix->used        = 0;
+	if (first == end)
+		return (work_scan_result){.ok = true};
+	work_key key;
+	work_run run;
+	if (!work_next(input, first, 0, &key, &run))
+		return (work_scan_result){0};
+	size_t i = first, skip = 0;
+	while (i < end) {
+		work_range batch = {.first = i, .skip = skip};
+		work_key   head  = key;
+		if (run.width > capacity)
+			return (work_scan_result){.position = i, .width = run.width};
+		for (;;) {
+			size_t space = capacity - batch.count;
+			batch.end    = i + 1;
+			/* The first unit fits. Only repeated units can need
+			 * a split. The first test eliminates the entire split
+			 * path for a source of single indivisible spans. */
+			if (run.records > run.width && run.records > space) {
+				size_t count = run.width == 1 ? space : space - space % run.width;
+				batch.count += count;
+				run.records -= count;
+				skip += count;
+				break;
+			}
+			batch.count += run.records;
+			if (run.more) {
+				skip += run.records;
+			} else {
+				skip = 0;
+				if (++i == end)
+					break;
+			}
+			bool closed = run.after;
+			if (!work_next(input, i, skip, &key, &run))
+				return (work_scan_result){0};
+			if (closed || run.before || run.width > capacity - batch.count || !work_equal(input, head, key))
+				break;
+		}
+		if (!work_accept(output, head, batch))
+			return (work_scan_result){0};
 	}
-	/* One unit is known to fit. Only repeated units need division. */
-	size_t units = run->units;
-	if (units > 1) {
-		size_t fit = (capacity - prefix->used) / run->width;
-		if (fit < units)
-			units = fit;
-	}
-	size_t count = units * run->width;
-	run->units -= units;
-	run->before  = false;
-	prefix->used = !run->units && run->after ? 0 : prefix->used + count;
-	return count;
+	return (work_scan_result){.ok = true};
 }
 
 #endif

@@ -1,53 +1,95 @@
 #include "internal.h"
-#include "prefix.h"
+#include "runs.h"
 
-/* Every operation boundary admits a cut. Within an operation the gaps
- * the executor can use delimit indivisible spans. */
-static size_t span_end(const work_operation *op, size_t start, bool carry)
+/* A step ends at an implicit legal gap. Consecutive legal gaps
+ * describe width-one units. Stop before a wider indivisible span,
+ * which needs its own width. Neither case depends on capacity. */
+static work_run record_run(const work_operation *op, size_t start, bool carry)
 {
-	if (!carry)
-		return op->record_count;
-	size_t end = start + 1;
-	while (end < op->record_count && !op->records[end - 1].split_after)
-		++end;
-	return end;
+	size_t n = op->record_count, end = n, width = n - start;
+	if (carry && width > 1) {
+		if (op->records[start].split_after) {
+			width = 1;
+			end   = start + 1;
+			while (end < n && (end == n - 1 || op->records[end].split_after))
+				++end;
+		} else {
+			end = start + 2;
+			while (end < n && !op->records[end - 1].split_after)
+				++end;
+			width = end - start;
+		}
+	}
+	return (work_run){.records = end - start, .width = width, .before = !start && op->break_before, .after = end == n && op->break_after, .more = end < n};
 }
 
-/* Classify while scoring the first safe order. The ready heap is dead
- * after storage search, so its slots can hold classes by node rank for
- * every subsequent scan. Only the winning order needs output storage. */
+typedef size_t work_key;
+typedef struct {
+	work_build  *graph;
+	work_profile profile;
+	size_t       right, records;
+	bool         classify;
+} work_input;
+
+typedef struct {
+	work_batch *batches;
+	size_t      count, records;
+} work_sink;
+
+static inline size_t rank_at(const work_input *input, size_t i)
+{
+	return input->graph->order[work_position(i, input->right)];
+}
+
+/* The ready heap is dead after storage search. Cache one class per
+ * rank on the first scan, including when a step has several gaps. */
+WORK_SCAN_INLINE bool work_next(work_input *input, size_t i, size_t start, work_key *key, work_run *run)
+{
+	work_build           *g  = input->graph;
+	size_t                id = rank_at(input, i);
+	const work_operation *op = g->nodes[id].step.operation;
+	if (!start && input->classify) {
+		work_support support = input->profile.classify(input->profile.context, op);
+		if (!support.supported)
+			return fail(g, WORK_UNSUPPORTED, "operation unsupported", op->id, 0);
+		g->classes[id] = support.batch_class;
+		if (op->record_count > SIZE_MAX - input->records)
+			return exhausted(g);
+		input->records += op->record_count;
+	}
+	*key = g->classes[id];
+	*run = record_run(op, start, input->profile.carry_snapshot);
+	return true;
+}
+
+static inline bool work_equal(const work_input *input, work_key a, work_key b)
+{
+	(void)input;
+	return a == b;
+}
+
+static inline bool work_accept(work_sink *out, work_key key, work_range range)
+{
+	if (out->batches)
+		out->batches[out->count] = (work_batch){out->records, range.count, key};
+	++out->count;
+	out->records += range.count;
+	return true;
+}
+
+#include "prefix.h"
+
 bool work_partition(work_build *g, work_profile profile, partition_pass pass, size_t right, size_t *batches)
 {
-	work_prefix prefix = {0};
-	size_t      first  = 0;
-	for (size_t i = 0; i < g->live_count; ++i) {
-		size_t                id = g->order[work_position(i, right)];
-		const work_operation *op = g->nodes[id].step.operation;
-		if (pass == INITIAL) {
-			work_support support = profile.classify(profile.context, op);
-			if (!support.supported)
-				return fail(g, WORK_UNSUPPORTED, "operation unsupported", op->id, 0);
-			g->classes[id] = support.batch_class;
-			if (op->record_count > SIZE_MAX - first)
-				return exhausted(g);
-		}
-		for (size_t start = 0; start < op->record_count;) {
-			size_t   end = span_end(op, start, profile.carry_snapshot);
-			work_run run = {1, end - start, g->classes[id], !start && op->break_before,
-			end == op->record_count && op->break_after};
-			if (!work_prefix_take(&prefix, profile.capacity, &run))
-				return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity", op->id, run.width);
-			if (pass == EMIT) {
-				work_batch *batch = &g->plan.batches[prefix.batches - 1];
-				if (!batch->count)
-					*batch = (work_batch){first + start, 0, run.batch_class};
-				batch->count += run.width;
-			}
-			start = end;
-		}
-		first += op->record_count;
-	}
-	*batches = prefix.batches;
+	work_input       input  = {g, profile, right, 0, pass == INITIAL};
+	work_sink        out    = {.batches = pass == EMIT ? g->plan.batches : NULL};
+	work_scan_result result = work_scan(&input, 0, g->live_count, profile.capacity, &out);
+	if (result.width)
+		return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity",
+		name(g, rank_at(&input, result.position)), result.width);
+	if (!result.ok)
+		return false;
+	*batches = out.count;
 	return true;
 }
 

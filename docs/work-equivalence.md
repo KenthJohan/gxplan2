@@ -385,13 +385,15 @@ native call counts, GPU results or timing claims.
 
 **Verified 2027-01-01** on `work-model` starting at `deb05ef`. The
 [fixed-order rule](../vendor/vrx/src/work/prefix.h) transfers directly.
-Keep [production batching](../vendor/vrx/src/compiler/batch.c) in VRX.
-Neither tested mapping saved a traversal or allocation, and both
-increased compiled code size.
+The original decision kept production scheduling in VRX. Neither
+tested mapping saved a traversal or allocation, and both increased
+compiled code size. [Milestone 22](benchmarks/work-batches.md)
+supersedes that decision and retires the patch.
 
-For this comparison the [runner](../vendor/vrx/tests/run.sh) links the
-same renderer, fixtures and independent reference with three different
-batch objects, the original and two [private builds](../vendor/vrx/tests/prefix/batch.patch).
+The runner at that revision linked the same renderer, fixtures and
+independent reference with three different
+batch objects, the original and two private builds from
+`1b19876:vendor/vrx/tests/prefix/batch.patch`.
 The patch substitutes the Work prefix rule for the native walk and
 includes the actual Work header. No Work operations, instance expansion
 or new order are needed to plan the batches.
@@ -475,12 +477,12 @@ and inlining. They are separate from retained output.
 
 Keeping indivisible draws local removed division but grew Clang text
 relative to `widths`. Instruction sites give no execution frequency.
-These results support sharing the rule and retaining the native loops.
-Reconsider implementation sharing only with a specific saving and
-separate [adoption evidence](../TODO.md#verification-by-change).
+This comparison initially retained native loops. The later
+[production comparison](benchmarks/work-batches.md#batch-cpu-time)
+measures the cost of sharing the implementation.
 
-**Reproduce** from the repository root with GNU binutils and the
-[compiler test prerequisites](#batch-counts). These runs used SDL 3.5
+**Reproduce** from the repository root at `1b19876` with GNU binutils
+and the [compiler test prerequisites](#batch-counts). These runs used SDL 3.5
 and, for the last command, Vulkan 1.4.357 headers. The first two
 commands also print object, stack and disassembly observations.
 
@@ -517,7 +519,7 @@ only the winner. The swap counts and stack sizes below describe 18.
 | Caller | Entry and permission | Score |
 |---|---|---|
 | [Work](../vendor/vrx/src/work/batch.c) | Node rank in the first safe order. Reject a reversed semantic edge or a new storage conflict. | Count batches with the [fixed-order prefix](../vendor/vrx/WORK.md#fixed-order-grouping). Restore inclusive lifetimes before emission. |
-| [Private VRX build](../vendor/vrx/tests/exchange/trials.c) | Packet pointer and key after [production sorting](../vendor/vrx/src/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Read trial positions with the [native traversal](../vendor/vrx/src/compiler/batch.h) and count locally. [Emit](../vendor/vrx/src/compiler/batch.c) once on the chosen phase. |
+| [Private VRX build](../vendor/vrx/tests/exchange/trials.c) | Packet pointer and key after [production sorting](../vendor/vrx/src/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Read trial positions with the [packet reader](../vendor/vrx/src/compiler/batch.h) and count [Work batches](../vendor/vrx/src/work/prefix.h) locally. [Emit](../vendor/vrx/src/compiler/batch.c) once on the chosen phase. |
 
 VRX stores interval ends and the proof for state-only batching in
 separate scratch. Those stay in place when an entry moves. Cuts at both
@@ -637,8 +639,8 @@ expands instances for search or allocates a class index.
 |---|---|
 | Permit movement | [VRX ordering](../vendor/vrx/src/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
 | Certify a class | After [validation](../vendor/vrx/src/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. Read pipeline and material from the packet. Compare flags including ID mode, [payload binding](../vendor/vrx/src/resources/upload.h) and all [geometry fields](../vendor/vrx/src/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. The [native comparison](../vendor/vrx/src/compiler/class.h) defines both equality and order on these units. The proof expires with the ordered interval and snapshot. |
-| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](../vendor/vrx/WORK.md#scalable-work-scheduling). For an inversion score the original with native batching. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
-| Emit and verify | Run native batching over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
+| Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](../vendor/vrx/WORK.md#scalable-work-scheduling). For an inversion score the original with the production Work scan. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
+| Emit and verify | Run the shared batch scan over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
 
 ### Orders and commands
 
@@ -701,9 +703,14 @@ the state word, flags, payload identity and nine geometry fields.
 |---|---:|---:|
 | Production / exchange slice visits | 3 / 12 | 4 / 20 |
 | Selection visits across four linear scans | 12 | 16 |
-| Inversion / merge / prefix class comparisons | 2 / 3 / 2 | 3 / 5 / 3 |
+| Inversion / merge / prefix class comparisons at 21 | 2 / 3 / 2 | 3 / 5 / 3 |
+| Same comparisons with [production Work scheduling](benchmarks/work-batches.md) | 2 / 3 / 1 | 3 / 5 / 2 |
 | Merge copies / committed entries | 6 / 3 | 8 / 4 |
 | Measured extra requests / peak requested heap B | 1 / 96 | 1 / 128 |
+
+The current scan skips the class comparison immediately after the
+two A units fill a batch. For A A B it compares only A with A.
+For A A B C it also compares B with C.
 
 The two existing entry spans cost 32 B per packet before scheduling.
 Production and exchange need no extra heap. Each merge requests another
@@ -761,7 +768,7 @@ These are deterministic host checks without device execution or timings.
 
 Run from the repository root with the [compiler test prerequisites](#batch-counts)
 and Vulkan headers. The [runner](../vendor/vrx/tests/run.sh) selects
-production, the [Work prefix variants](#work-on-typed-packets),
+production with [Work scheduling](benchmarks/work-batches.md),
 the [unordered search](#work-scheduling-on-unordered-draws),
 [native selection](#selection-on-native-packets), early
 grouping and [whole-frame recording choice](#whole-frame-recording-choice) in turn.

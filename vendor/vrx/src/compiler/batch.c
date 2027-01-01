@@ -32,7 +32,7 @@ static bool build(vrx_phase_plan_t *phase, vrx_batch_limits_t limits)
 	phase->used = phase->generated = phase->combined = phase->tables = phase->table_bytes = 0;
 	for (uint32_t first = 0; first < phase->count;) {
 		vrx_interval_t interval = phase->scratch[first].interval;
-		if (!vrx_walk_batches(limits, phase->entries, first, interval, phase))
+		if (!vrx_batch_interval(limits, phase->entries, first, interval, phase))
 			return false;
 		first = interval.end;
 	}

@@ -74,11 +74,13 @@ flowchart TD
         subgraph Portable[Work · C11]
             Work[Work compiler] --> Walk[Graph traversal and pair reduction]
             Work -->|Score legal pairs| Exchange[Choose one adjacent exchange]
+            Work -->|Operation gaps and breaks| Prefix[Schedule fixed-order batches]
         end
         subgraph Rendering
             Renderer[Rendering compiler] --> Backends[SDL GPU and Vulkan]
         end
         Renderer --> Walk
+        Renderer -->|Packet facts and fixed intervals| Prefix
     end
     Tests[Work tests] --> Reference[Exhaustive test reference]
     Tests --> Policies[Scheduling comparisons]
@@ -87,6 +89,7 @@ flowchart TD
     Integration[Command tests] --> Renderer
     Integration -->|Certified native entries| Selection
     Integration -->|Score unordered pairs| Exchange
+    Integration -->|Price trial orders| Prefix
     Integration --> Reference
     Reference --> Model[Work model and observations]
     Work --> Model
@@ -95,7 +98,7 @@ flowchart TD
 | Owner | Responsibility |
 |---|---|
 | Work module | Implement the [work model](work-model.md). Analyze dependencies, liveness, feasible groups and storage lifetimes. Test with standard C and small data sets. |
-| Renderer | Derive accesses and permissions from draws, copies and dispatches. Apply phase rules, shader contracts and device limits. Keep typed packets, specialized loops, command emission, validation and GPU retirement here. |
+| Renderer | Derive accesses and permissions from draws, copies and dispatches. Apply phase rules, shader contracts and device limits. Supply run widths, class equality and mandatory isolation to Work. Keep typed packets, command emission, validation and GPU retirement here. |
 | Test reference | Enumerate orders and batch cuts for bounded programs with specified storage and capabilities. Compare observations with the work compiler and with expanded VRX commands. Keep the reference out of production builds. |
 
 In the [overwrite example](work-model.md#two-reads-across-a-replacement), explicit
@@ -134,13 +137,20 @@ scores. Both candidates read the original order. Work installs the
 winner and restores source lifetimes before emitting batch slices.
 
 The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
-directly on its graph. It retains its storage admission rules, packet
-grouping and command formats. Work never imports rendering contracts.
+directly on its graph. It retains storage admission and command formats.
+Both compilers instantiate [one fixed-order scheduler](../vendor/vrx/src/work/prefix.h).
+Work owns the cursor, joins, partial runs, capacity and batch ends.
+The [portable reader](../vendor/vrx/src/work/batch.c) translates snapshot
+support and legal gaps into widths. The [packet reader](../vendor/vrx/src/compiler/batch.h)
+supplies class equality, isolation and splitting permission. Work never
+imports rendering contracts. See the [production traces](benchmarks/work-batches.md#decision-traces).
+
 In [private command tests](work-equivalence.md#selection-on-native-packets),
 VRX supplies closed unordered intervals, a native class comparison and
 device capacity. Both tests share the choice for a certified interval,
-the stable merge and the adjacent exchange search. One [native traversal](../vendor/vrx/src/compiler/batch.h)
-reads trial positions into a count or ordered entries into a phase plan.
+the stable merge and the adjacent exchange search.
+[Trial scoring](../vendor/vrx/tests/exchange/score.c) and [production emission](../vendor/vrx/src/compiler/batch.c)
+use the same packet facts and Work scan.
 Only the latter can grow output or accumulate bytes across intervals.
 Work breaks follow their owners. VRX cuts stay fixed even when the marked
 entry moves. The [order and cut traces](benchmarks/scheduling-state.md#order-and-cut-traces)
@@ -179,16 +189,18 @@ flowchart TD
         Work --> Exchange[src/work/exchange.h]
         Exchange --> Position[src/work/order.h]
         Work --> Prefix[src/work/prefix.h]
+        Native --> Prefix
+        Prefix --> Runs[src/work/runs.h]
         Work --> Header[vrx/vrx_work.h]
     end
     Comparison -->|Private unordered builds| Trials[tests/exchange/trials.c]
     Trials --> Exchange
-    Trials -->|Count trials| Native
+    Trials -->|Count trials| Score[tests/exchange/score.c]
+    Score --> Native
     Trials -->|Emit winners| Batcher
     Trials -->|Selection build| Selector[tests/exchange/select.h]
     Selector --> Classes
     Selector --> Binding
-    Comparison -->|Private fixed order builds| Prefix
     Consumer[Work application] --> Header
     Consumer --> Work
     WorkTests[Work tests] --> Blocks[Contiguity tests]
@@ -230,7 +242,7 @@ src/
   core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
-  compiler/             ordering, batching, physical planning and T2 emission
+  compiler/             ordering, packet facts, physical planning and T2 emission
   resources/            identity, allocation, uploads and transient pools
   backend/              common validation, submission and retirement
     sdlgpu/             SDL GPU execution
@@ -530,11 +542,13 @@ flowchart TD
     Depth --> Ordered
     State --> Ordered
     Group --> Ordered
-    Ordered --> Batch{Walk each interval with device limits}
-    Batch -->|Proven unit layout| Runs[Cut adjacent state runs at the instance limit]
-    Batch -->|Otherwise| Full[Check permission and full class for joins and plan splits]
-    Runs --> Output[Charge host tables to the phase budget and append spans]
-    Full --> Output
+    Ordered --> Batch{Packet facts for this interval}
+    Batch -->|Proven unit layout| Runs[Supply cached class and one unit per packet]
+    Batch -->|Otherwise| Full[Supply full class, isolation and legal unit widths]
+    Runs --> PrefixScan[Work chooses joins and splits up to the device limit]
+    Full --> PrefixScan
+    PrefixScan --> Output[Charge host tables to the phase budget and append spans]
+    Output -->|Budget or growth failure| Fail
     Output --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     JoinPlans --> Allocate[Reserve a CPU suffix only for host-generated tables]
     Allocate --> Snapshot[Save indexed selections, emitted geometry, array matrices and group counts]
@@ -569,7 +583,8 @@ flowchart TD
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | [compiler/class.h](../vendor/vrx/src/compiler/class.h) | Compare state, flags, payload binding and geometry on immutable packets. Interval analysis proves the part independent of state. |
-| [compiler/batch.h](../vendor/vrx/src/compiler/batch.h), [compiler/batch.c](../vendor/vrx/src/compiler/batch.c) | Walk native spans with fixed interval ends, device limits and combine permission. The phase owns cumulative table bytes, retained output and counters. |
+| [work/prefix.h](../vendor/vrx/src/work/prefix.h) | Schedule the longest legal batch on a fixed interval. Return the exact input range, skip and count. |
+| [compiler/batch.h](../vendor/vrx/src/compiler/batch.h), [compiler/batch.c](../vendor/vrx/src/compiler/batch.c) | Supply packet facts and instance capacity. Map ranges to draws. The phase owns cumulative table bytes, retained output and counters. |
 | `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per CPU table and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |

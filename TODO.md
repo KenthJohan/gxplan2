@@ -11,10 +11,10 @@
 ## Where to start
 
 **Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Implement **Move production batch scheduling into Work**. Start from
-the [verified native traversal](TODO-DONE.md#share-equivalent-decisions)
-at `a862ca2`. Finish when both compilers use Work to decide fixed-order
-batch cuts and the renderer's duplicate scheduling logic is gone.
+Continue with **Simplify comparisons** after the
+[verified production migration](TODO-DONE.md#move-production-batch-scheduling-into-work).
+Keep the independent reference, decoding, replay and faults separate
+from the shared scheduler.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -61,8 +61,8 @@ build private. Scoring rescans the entire interval for each trial.
 **Verified — [16 Work compiler research](TODO-DONE.md#16-work-compiler-research).**
 The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 [typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
-tests. [Milestone 22](#compiler-architecture-consolidation) now requires
-that rule in production. Rendering retains phase and reuse proofs.
+tests. [Milestone 22](#compiler-architecture-consolidation) moved
+that rule into both production compilers. Rendering retains phase and reuse proofs.
 
 ## Compiler architecture consolidation
 
@@ -75,7 +75,13 @@ the starting order and keeps scores independent of test counters.
 The [native comparison and walk](docs/benchmarks/native-batches.md) keep
 renderer cuts fixed and Work break owners movable. Production emission
 and private trials share one traversal. The exchange patch is gone.
-The separate fixed-order prefix experiment still patches batch planning.
+
+**Verified — [Move production batch scheduling into Work](TODO-DONE.md#move-production-batch-scheduling-into-work).**
+[One scan](docs/benchmarks/work-batches.md) chooses joins and splits
+for both production compilers and private trials. Rendering supplies
+packet facts and emits ranges. The native cut loops and prefix patch
+are gone. Keep the [bounded state-only follow-up](docs/benchmarks/work-batches.md#optimization-decisions)
+for the next change to the shared scan.
 
 **Work must own reusable scheduling algorithms inside VRX.**
 When a decision follows from dependencies, legal cuts, classes, widths and
@@ -90,26 +96,7 @@ and callers together. Preserve [one VRX library](docs/architecture.md#work-withi
 independent C11 Work builds and public behavior. The first migration
 preserves the current order. Experimental reordering stays private.
 
-- [ ] **Move production batch scheduling into Work.** Replace the join,
-  capacity and split decisions in the [native traversal](vendor/vrx/src/compiler/batch.h)
-  with one Work algorithm shared by the [portable compiler](vendor/vrx/src/work/batch.c),
-  production rendering and private trials. Start with the existing
-  [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) and redesign it if needed.
-  - Rendering supplies [class equality](vendor/vrx/src/compiler/class.h),
-    interval ends, mandatory isolation, legal split points and instance
-    limits. Work decides how much fits and where each batch ends, including
-    the state-only and general indexed paths. Rendering maps slices to
-    packet offsets, enforces byte budgets and owns [emission](vendor/vrx/src/compiler/batch.c).
-  - Delete the parallel renderer rules and retire the [prefix patch](vendor/vrx/tests/prefix/batch.patch).
-    A test-only call, a renamed native loop or a wrapper that passes
-    precomputed cuts to Work leaves the item open.
-  - Trace a join, a capacity split within a packet and a mandatory cut
-    through both production callers. Show where Work makes each decision.
-    Verify exact spans, orders, shader IDs, bindings, failures and retries
-    against the [independent reference](vendor/vrx/WORK.md#independent-reference)
-    and each variant's [headless controls](docs/benchmarks/native-batches.md#matched-outcomes).
-    Keep the controls independent of the shared implementation.
-- [ ] **Simplify comparisons.** After the migration, consolidate
+- [ ] **Simplify comparisons.** Consolidate
   [policy test state](vendor/vrx/tests/work/compiler.c) per input. Keep
   independent enumeration, replay, command decoding and fault injection.
 - [ ] **Separate contracts from research history.** Keep current guarantees

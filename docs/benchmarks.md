@@ -75,6 +75,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 15.1 | [Draw validation](benchmarks/draw-validation.md) | Historical controls, sealed and submitting walks, draw and owner costs, mixed producers and rejection of the private validator |
 | 20 | [Architectural consolidation](benchmarks/consolidation.md) | Algorithm ownership, isolated Work policies, matched executable size, plans, commands and scratch |
 | 21 | [Work selection without hints](../vendor/vrx/WORK.md#selection-comparison) and [selection on native packets](work-equivalence.md#selection-on-native-packets) | Independent replay, draw and bind counts, scheduling work, linked sizes and scratch |
+| 22 | [Production batch scheduling in Work](benchmarks/work-batches.md) | Shared fixed-order decisions, independent traces, matched commands, linked sizes, scratch and portable and renderer CPU costs |
 | 22 | [Native packet classes and batch traversal](benchmarks/native-batches.md) | Matched commands by variant, field controls, linked sizes, allocations and CPU batch planning |
 | 22 | [Scheduling state and candidate ownership](benchmarks/scheduling-state.md) | Trial isolation, mixed winners, fixed cuts, matched plans, commands, linked sizes and scratch |
 

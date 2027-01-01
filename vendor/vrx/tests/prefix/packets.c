@@ -47,6 +47,49 @@ static void spans(unsigned classes, unsigned packets, unsigned instances, unsign
 	free(phase.batches);
 }
 
+/* Two four-record inputs at capacity three. The second batch can
+ * cross the packet boundary only when the interval and mode allow it.
+ * Check every field after a one-byte failure and again on retry. */
+static void trace(bool boundary, bool combine)
+{
+	Packet data[]                = {indexed(2, 0, 4), indexed(1, 0, 4)};
+	data[0].header.flags         = boundary ? VRX_BOUNDARY_BEFORE : 0;
+	vrx_entry_t        entries[] = {{.packet = &data[0].header, .key = 2}, {.packet = &data[1].header, .key = 1}};
+	vrx_entry_t        scratch[2];
+	vrx_order_inputs_t inputs   = {.optimized = combine, .has_boundaries = boundary};
+	vrx_phase_plan_t   phase    = {.entries = entries, .scratch = scratch, .count = 2};
+	vrx_batch_limits_t limits   = {3, 8 * sizeof(vrx_instance_record_t), combine};
+	const vrx_batch_t  joined[] = {{0, 1, 0, 3, 0}, {0, 2, 3, 3, 0}, {1, 2, 2, 2, 0}};
+	const vrx_batch_t  split[]  = {{0, 1, 0, 3, 0}, {0, 1, 3, 1, 0}, {1, 2, 0, 3, 0}, {1, 2, 3, 1, 0}};
+	bool               isolated = boundary || !combine;
+	const vrx_batch_t *expected = isolated ? split : joined;
+	unsigned           n        = isolated ? 4 : 3;
+	allocations                 = 0;
+	for (unsigned retry = 0; retry < 2; ++retry) {
+		limits.storage_bytes = 8 * sizeof(vrx_instance_record_t) - !retry;
+		assert(vrx_order_phase(&phase, &inputs));
+		assert(phase.entries[0].packet == &data[1].header && phase.entries[1].packet == &data[0].header);
+		assert(phase.scratch[0].interval.end == (boundary ? 1u : 2u));
+		assert(vrx_batch_phase(&phase, limits) == (bool)retry);
+		assert(phase.used == n - !retry && phase.tables == phase.used && allocations == 1);
+		assert(phase.combined == !isolated && !phase.generated);
+		unsigned records = 0;
+		for (size_t i = 0; i < phase.used; ++i) {
+			vrx_batch_t b = phase.batches[i], e = expected[i];
+			assert(b.first == e.first && b.end == e.end && b.skip == e.skip);
+			assert(b.instances == e.instances && !b.request);
+			records += b.instances;
+		}
+		assert(phase.table_bytes == records * sizeof(vrx_instance_record_t));
+	}
+	printf("fixed packets=12 boundary=%d combine=%d ends=", boundary, combine);
+	unsigned end = 0;
+	for (size_t i = 0; i < phase.used; ++i)
+		printf("%u", end += phase.batches[i].instances);
+	puts(" byte rejection and retry passed");
+	free(phase.batches);
+}
+
 static void mixed(void)
 {
 	/* Two frame owners can join. A change of ID mode or resident
@@ -99,6 +142,9 @@ int main(void)
 	spans(32, 128, 1, 127);
 	spans(32, 128, 17, 127);
 	spans(1, 1, 1u << 27, (1u << 26) - 1);
+	trace(false, true);
+	trace(true, true);
+	trace(false, false);
 	mixed();
 	return 0;
 }

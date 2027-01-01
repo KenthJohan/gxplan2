@@ -13,7 +13,13 @@ if [[ ${1:-} == --models ]]; then
     "$build/views"
     exit 0
 fi
-if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-commands ]]; then
+if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
+    compiler=${CC:-cc}
+    "$compiler" "${flags[@]}" -fstack-usage -c src/compiler/batch.c -o "$build/production.o"
+    "$compiler" "${flags[@]}" tests/prefix/packets.c src/compiler/sort.c "$build/production.o" \
+        -Wl,--wrap=realloc -o "$build/packets"
+    "$build/packets"
+    if [[ $1 == --prefix ]]; then exit 0; fi
     reference=(-I"$PWD/tests/work" "$PWD/tests/work/reference.c")
     read -ra includes <<<"$(pkg-config --cflags sdl3)"
     read -ra sdl <<<"$(pkg-config --libs sdl3)"
@@ -26,48 +32,16 @@ if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-comman
         sources+=(tests/support/test_gpu.c src/backend/sdlgpu/*.c)
     fi
     # Compile the oracle, fixtures and all other renderer sources once.
-    # Prefix tests replace the batcher. Unordered trials link the
-    # production object and supply only a private pre-emission search.
-    compiler=${CC:-cc}
+    # All builds emit with the same production object. Only the private
+    # links add a native trial scorer and a pre-emission search.
     common=()
     for src in "${sources[@]}"; do
         if [[ $src != src/compiler/batch.c ]]; then common+=("$src"); fi
     done
     "$compiler" "${flags[@]}" tests/equivalence/*.c "${reference[@]}" \
         "${common[@]}" -r -o "$build/common.o"
-    patch --batch --fuzz=0 -s -o "$build/batch.c" src/compiler/batch.c < tests/prefix/batch.patch
-    for kind in production widths divisible; do
-        case $kind in
-            production) batch=(src/compiler/batch.c) ;;
-            widths) batch=(-DVRX_TEST_PREFIX_WIDTHS "$build/batch.c") ;;
-            divisible) batch=("$build/batch.c") ;;
-        esac
-        "$compiler" "${flags[@]}" -Isrc/compiler -fstack-usage -c "${batch[@]}" -o "$build/$kind.o"
-        "$compiler" "${flags[@]}" tests/prefix/packets.c "$build/$kind.o" \
-            -Wl,--wrap=realloc -o "$build/packets"
-        "$build/packets" > "$build/$kind.spans"
-        "$compiler" -pthread "$build/common.o" "$build/$kind.o" "${sdl[@]}" -o "$build/equivalence"
-        "$build/equivalence" > "$build/$kind.log"
-        if [[ $kind == production ]]; then
-            cat "$build/$kind.log" "$build/$kind.spans"
-            size -A "$build/equivalence" | awk '$1 == ".text" {print "production linked .text", $2}'
-        else
-            # Each run has already checked legality and command bounds.
-            # The decoded reports include every order and exact cut mask.
-            diff -u "$build/production.log" "$build/$kind.log"
-            diff -u "$build/production.spans" "$build/$kind.spans"
-            echo "Work prefix ($kind) matched production orders, cuts, counts and packet spans"
-        fi
-    done
-    if [[ $1 == --prefix ]]; then
-        for kind in production widths divisible; do
-            echo "$kind object (bytes)"
-            size -A "$build/$kind.o" | awk '$1 ~ /^\.text/ { print $1, $2 }'
-            awk -F '[:\t]' '{ print "stack", $(NF-2), $(NF-1), $NF }' "$build/$kind.su"
-            objdump -d --no-show-raw-insn "$build/$kind.o" | awk '$2 ~ /^div[lq]?$/ { print "divide", $1, $2 }'
-        done
-        exit 0
-    fi
+    "$compiler" "${flags[@]}" -fstack-usage -c tests/exchange/score.c -o "$build/score.o"
+    awk -F '[:\t]' '{ print "stack", $(NF-2), $(NF-1), $NF }' "$build/score.su"
     vulkan=0
     if [[ $1 == --vulkan-commands ]]; then vulkan=1; fi
     for kind in production exchange select; do
@@ -77,10 +51,14 @@ if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-comman
             if [[ $kind == select ]]; then policy=(-DVRX_TEST_SELECT); fi
             "$compiler" "${flags[@]}" "${policy[@]}" -fstack-usage \
                 -c tests/exchange/trials.c -o "$build/$kind.o"
-            batch+=("$build/$kind.o" -Wl,--wrap=vrx_batch_phase)
-            "$compiler" -pthread "$build/common.o" "${batch[@]}" "${sdl[@]}" -o "$build/equivalence"
-            "$build/equivalence" > "$build/$kind.log"
-            size -A "$build/equivalence" | awk -v kind="$kind" '$1 == ".text" {print kind, "linked .text", $2}'
+            batch+=("$build/$kind.o" "$build/score.o" -Wl,--wrap=vrx_batch_phase)
+        fi
+        "$compiler" -pthread "$build/common.o" "${batch[@]}" "${sdl[@]}" -o "$build/equivalence"
+        "$build/equivalence" > "$build/$kind.log"
+        size -A "$build/equivalence" | awk -v kind="$kind" '$1 == ".text" {print kind, "linked .text", $2}'
+        if [[ $kind == production ]]; then
+            cat "$build/production.log"
+        else
             awk -v kind="$kind" -v vulkan="$vulkan" -f tests/exchange/compare.awk \
                 "$build/production.log" "$build/$kind.log"
         fi

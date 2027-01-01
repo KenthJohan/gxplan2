@@ -1,49 +1,10 @@
-#include "../../src/compiler/plan.h"
-#include <stdlib.h>
-
-/* Read one fixed interval, with right zero for the original. The
- * search and walk both use local indices, even after a moving cut. */
-typedef struct {
-	const vrx_entry_t *entries;
-	vrx_batch_limits_t limits;
-	vrx_interval_t     interval;
-} work_exchange_input;
-
+#include "score.h"
 #include "../../src/work/exchange.h"
-
-typedef struct {
-	const vrx_entry_t *entries;
-	size_t             right;
-} batch_order;
-
-typedef struct {
-	size_t   count;
-	uint32_t table_bytes;
-} batch_output;
-
-static inline const vrx_entry_t *batch_entry(const batch_order *order, uint32_t i)
-{
-	return order->entries + work_position(i, order->right);
-}
-
-static inline bool take_batch(batch_output *out, const vrx_packet_t *packet, vrx_batch_t batch)
-{
-	(void)packet;
-	(void)batch;
-	++out->count;
-	return true;
-}
-
-#include "../../src/compiler/batch.h"
+#include <stdlib.h>
 
 static inline work_score work_exchange_score(const work_exchange_input *view, size_t right, size_t *count)
 {
-	batch_order  order = {view->entries, right};
-	batch_output trial = {0};
-	if (!vrx_walk_batches(view->limits, &order, 0, view->interval, &trial))
-		return WORK_SCORE_ERROR;
-	*count = trial.count;
-	return WORK_SCORED;
+	return score_interval(view, right, count) ? WORK_SCORED : WORK_SCORE_ERROR;
 }
 
 static bool exchange_interval(const work_exchange_input *view, vrx_entry_t *order, size_t before)

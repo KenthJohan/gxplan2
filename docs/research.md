@@ -75,31 +75,35 @@ sees a direct function call in each build. This lets the compiler inline
 the access without a function pointer or a layout switch per item.
 
 **Fixed-order grouping.** The [portable comparison](../vendor/vrx/WORK.md#grouping-comparison)
-found that a [function on counts](../vendor/vrx/src/work/prefix.h)
-suffices. Each call consumes a maximal slice. All three layouts can advance
-their own cursors without repeating a cut decision or specializing a
-loop on input types.
+established that widths, permitted gaps, breaks, class equality and a
+count limit suffice. The [production scan](../vendor/vrx/src/work/prefix.h)
+also owns the cursor. A typed reader supplies one run at a time and
+a sink consumes complete batches.
 
-| Input layout | Facts supplied to the prefix rule |
+| Input layout | Facts supplied to Work |
 |---|---|
-| [Work records](../vendor/vrx/src/work/batch.c) | Derive the length of each indivisible span from permitted gaps and snapshot support. |
-| [Compact test runs](../vendor/vrx/tests/work/grouping.c) | Count consecutive equal-width units. Keep the original operation, starting ordinal and offset within the run. |
-| [Renderer packets in tests](work-equivalence.md#work-on-typed-packets) | Supply N width-one units per divisible indexed packet. An indivisible draw requires isolation even if another would fit. Supply both breaks with one width-N unit or keep that call in the renderer. Preserve the packet and starting instance offset. |
+| [Work records](../vendor/vrx/src/work/batch.c) | Operation breaks, class and snapshot support. Consecutive permitted gaps form a run of width-one units. Retain the width of each larger indivisible span. |
+| [Compact test runs](../vendor/vrx/tests/work/grouping.c) | Consecutive equal-width units. Preserve the operation, starting ordinal and offset within a run. |
+| [Production packets](../vendor/vrx/src/compiler/batch.h) | N width-one units for a divisible indexed packet, one isolated width-N unit otherwise. Supply cached state only with a proof. Keep physical offsets, host byte budgets and directional copies local. |
 
-For a compatible run of equal positive widths, consume up to
-`min(units, remaining / width)` units at once. If none fit, close a
-nonempty batch and retry on an empty one. Reject a unit wider than
-capacity. Preserve original operation boundaries even when the units
-share a batch. Keep [directional copies and renderer permissions](../vendor/vrx/WORK.md#rendering-specialization)
-outside this rule.
+For a compatible run of positive width `w`, the maximum fitting part
+in `r` slots is a whole number of units. Only round down if the run
+exceeds the free space. If the first unit cannot fit an empty batch,
+no partition can include it. Preserve all step observations across
+both joins and splits. See the [fixed-order proof](../vendor/vrx/WORK.md#how-a-plan-is-chosen).
 
-The [fixed-order comparison](benchmarks/specialization.md#grouping-a-fixed-order)
-found matching cuts for 4,096 packets while the packet loop could skip
-whole spans. The [shared source](../vendor/vrx/tests/prefix/batch.patch)
-retained that ability in both mappings. Restricting the shared call to
-width one eliminated integer division but increased Clang object text
-relative to the mixed widths. Keep the native loops in production and
-the independent reference free of the shared implementation.
+| Primary evidence | Application and limit |
+|---|---|
+| [Shaikhha, Dashti and Koch, §§5–6](https://arxiv.org/pdf/1610.09166) compared compiled query pipelines with common optimizations. Intermediate step representations and inlining changed the generated loops. Selectivity and early termination affected which implementation performed best. | Keep the cursor in one loop and consume whole batches. Inspect what the C compiler actually inlines. GCC outlined the sink when only the scan was forced inline. The query results motivate the comparison. VRX needs its own CPU measurements. |
+| [Abadi, Madden and Ferreira, §§4.3 and 5](https://www.cs.umd.edu/~abadi/papers/abadisigmod06.pdf) operated directly on run-length encoded columns when operators could process repeated values together. The benefit depends on runs and the operator. | The repeated property here is permission to cut between records in one operation. Read those gaps once along a unit run and pass its length to Work. Payloads and shader IDs may all differ. A closed gap, class change or required break limits this reasoning. |
+
+The [matched CPU results](benchmarks/work-batches.md#optimization-decisions)
+supersede the earlier recommendation to keep native cut loops.
+The [original packet experiment](work-equivalence.md#work-on-typed-packets)
+grew text. The common scan still costs code space. One source preserves
+identical decisions across the layouts, and the portable 17-record probe
+shows the value of representing legal gaps in runs. These results cover
+fixed input orders and warm CPU stages.
 
 #### Intrusive and non-intrusive traversal
 

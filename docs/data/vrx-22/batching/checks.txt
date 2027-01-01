@@ -1,0 +1,234 @@
+22 Move production batch scheduling into Work, verified 2027-01-01.
+Control a862ca2, working tree on 23d6143. Identical VRX and CPU inputs
+at those two commits. See docs/benchmarks/work-batches.md for reproduction.
+Linux 7.3.0-27 x86-64, Ryzen 7 7800X3D, GCC 15.3, Clang 19.1.7,
+SDL 3.5.0 and Vulkan 1.4.357 headers. No device execution.
+Bake installation, LeakSanitizer and the headless diagram browser required
+access outside sandbox tracing or file restrictions. All passed on retry.
+The cursor inlining trial stopped at GCC's maybe-uninitialized diagnostic.
+Only successful, output-checked timing runs supplied samples.
+
+Final exit statuses
+build 0
+archive 0
+gcc-run 0
+gcc-isolate 0
+gcc-prefix 0
+clang-19-run 0
+clang-19-isolate 0
+clang-19-prefix 0
+links 0
+package 0
+renderer 0
+final-equivalence 0
+final-vulkan-commands 0
+integration 0
+san 0
+leaks 0
+diagrams 0
+sizes 0
+controls 0
+repro 0
+format-check 0
+trace-before 0
+first 0
+scan 0
+records 0
+inline 0
+cursor 0
+fused 0
+units 0
+matched 0
+packed 0
+portable-final 0
+complete-work 0
+
+equivalence production matched
+equivalence exchange matched
+equivalence select matched
+equivalence also matched interval, grouping and compact reports
+vulkan-commands production matched
+vulkan-commands exchange matched
+vulkan-commands select matched
+vulkan-commands also matched interval, grouping and compact reports
+compiler passed
+planning passed
+stream passed
+integration passed
+replay passed
+Work and four phase fixtures passed leak checks
+Three diagrams rendered 96 nodes
+
+be85554811b7d1bdcee112daf9ede2d1cd254f517b91f668e0de6dda8e06b612  equivalence-production.log
+384 legal streams (36 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+0bfed8bc8b89f7b9872087861b7d6c1817afe9c36b9b4137269e9f43fc7cf5e2  equivalence-exchange.log
+384 legal streams (9 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+0f4740a6052456b312a6acaf722b11e5976d2706c5b2aa8c7f5cab8c7eeaa15c  equivalence-select.log
+384 legal streams (0 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+base equivalence
+production linked .text 193678
+stack vrx_batch_phase 208 static
+exchange linked .text 195038
+exchange saved 27 draws and 36 T2 buffer binds
+stack vrx_walk_batches.constprop.isra 56 static
+stack __wrap_vrx_batch_phase 192 dynamic,bounded
+select linked .text 197118
+select saved 36 draws and 45 T2 buffer binds
+stack vrx_walk_batches.constprop.isra 56 static
+stack work_class_batches.constprop 56 static
+stack __wrap_vrx_batch_phase 272 dynamic,bounded
+final equivalence
+stack score_interval 56 static
+production linked .text 194526
+stack vrx_batch_phase 256 static
+exchange linked .text 196158
+exchange saved 27 draws and 36 T2 buffer binds
+stack __wrap_vrx_batch_phase 176 static
+select linked .text 198206
+select saved 36 draws and 45 T2 buffer binds
+stack work_class_batches.constprop 64 static
+stack __wrap_vrx_batch_phase 288 static
+
+01e750b56471a244008d032b3b6634982d2370bde9aae231184590556e6d8ac0  vulkan-commands-production.log
+384 legal streams (36 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+Vulkan faults detected: 805 arguments or bindings, 528 dependencies, 18 redundant binds (efficiency only)
+98992e93cbd0ed982e32be10647a0a10818cae07c171e2d153da887a711b8f35  vulkan-commands-exchange.log
+384 legal streams (9 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+Vulkan faults detected: 805 arguments or bindings, 528 dependencies, 18 redundant binds (efficiency only)
+f9b99958dc0c6fd86d758bee8416c51d1172e2810bb5ccbf619706f3820327b7  vulkan-commands-select.log
+384 legal streams (0 known unordered repeats, 99 reference above minimum), 88 expected rejections, 234 correctness faults and 99 count faults detected
+Vulkan faults detected: 805 arguments or bindings, 528 dependencies, 18 redundant binds (efficiency only)
+base vulkan-commands
+production linked .text 219198
+stack vrx_batch_phase 208 static
+exchange linked .text 220574
+exchange saved 27 draws and 36 T2 buffer binds
+Vulkan saved 36 vertex binds and 27 descriptor binds
+stack vrx_walk_batches.constprop.isra 56 static
+stack __wrap_vrx_batch_phase 192 dynamic,bounded
+select linked .text 222654
+select saved 36 draws and 45 T2 buffer binds
+Vulkan saved 45 vertex binds and 36 descriptor binds
+stack vrx_walk_batches.constprop.isra 56 static
+stack work_class_batches.constprop 56 static
+stack __wrap_vrx_batch_phase 272 dynamic,bounded
+final vulkan-commands
+stack score_interval 56 static
+production linked .text 220046
+stack vrx_batch_phase 256 static
+exchange linked .text 221694
+exchange saved 27 draws and 36 T2 buffer binds
+Vulkan saved 36 vertex binds and 27 descriptor binds
+stack __wrap_vrx_batch_phase 176 static
+select linked .text 223806
+select saved 36 draws and 45 T2 buffer binds
+Vulkan saved 45 vertex binds and 36 descriptor binds
+stack work_class_batches.constprop 64 static
+stack __wrap_vrx_batch_phase 288 static
+
+Same final span probe on both revisions
+packets=3 instances/packet=1 limit=2 draws=2 slices=3 allocations=1 retained=160 B
+packets=4096 instances/packet=1 limit=127 draws=64 slices=4096 allocations=4 retained=1280 B
+packets=4096 instances/packet=17 limit=127 draws=576 slices=4608 allocations=8 retained=20480 B
+packets=1 instances/packet=134217728 limit=67108863 draws=3 slices=3 allocations=1 retained=160 B
+fixed packets=12 boundary=0 combine=1 ends=368 byte rejection and retry passed
+fixed packets=12 boundary=1 combine=1 ends=3478 byte rejection and retry passed
+fixed packets=12 boundary=0 combine=0 ends=3478 byte rejection and retry passed
+Mixed ID modes, payload bindings, isolated draws and table ownership passed
+Selected phase allocation and order controls
+production
+ABA limit=2 boundary=0 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABA limit=1 boundary=0 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABCA limit=2 boundary=0 order=1234 ends=1234 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABA limit=2 boundary=2 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAB limit=2 boundary=2 order=1234 ends=1234 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAABA limit=2 boundary=4 order=123456 ends=123456 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAABA limit=4 boundary=0 order=123456 ends=12456 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+exchange
+ABA limit=2 boundary=0 order=213 ends=13 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABA limit=1 boundary=0 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABCA limit=2 boundary=0 order=1234 ends=1234 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABA limit=2 boundary=2 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAB limit=2 boundary=2 order=1324 ends=124 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAABA limit=2 boundary=4 order=213546 ends=1346 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAABA limit=4 boundary=0 order=213456 ends=1456 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+select
+ABA limit=2 boundary=0 order=132 ends=23 allocations=1 retained=160 B scratch_calls=1 peak=96 B
+ABA limit=1 boundary=0 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABCA limit=2 boundary=0 order=1423 ends=234 allocations=1 retained=160 B scratch_calls=1 peak=128 B
+ABA limit=2 boundary=2 order=123 ends=123 allocations=1 retained=160 B scratch_calls=0 peak=0 B
+ABAB limit=2 boundary=2 order=1324 ends=124 allocations=1 retained=160 B scratch_calls=1 peak=96 B
+ABAABA limit=2 boundary=4 order=132465 ends=2356 allocations=1 retained=160 B scratch_calls=2 peak=96 B
+ABAABA limit=4 boundary=0 order=134625 ends=46 allocations=1 retained=160 B scratch_calls=1 peak=192 B
+
+before lines and bytes
+src   13479  514104
+src/work    1071   34752
+src/compiler    2684  103731
+tests   25803 1072091
+tests/work    4942  168494
+tests/exchange     535   18839
+tests/prefix     192    7925
+.text                132614     4672
+0000000000087808 0000000000001347 T vrx_batch_phase
+src/work/batch.c:19:6:work_partition	128	static
+src/work/batch.c:82:6:work_exchange	96	dynamic,bounded
+after lines and bytes
+src   13574  516767
+src/work    1161   37328
+src/compiler    2689  103818
+tests   25844 1073315
+tests/work    5037  171579
+tests/exchange     545   19155
+tests/prefix     150    6992
+.text                133446     4672
+0000000000087808 0000000000002204 T vrx_batch_phase
+src/work/batch.c:7:17:record_run	8	static
+src/work/batch.c:82:6:work_partition	224	static
+src/work/batch.c:124:6:work_exchange	96	dynamic,bounded
+Probe and runner before and after
+    126    4838
+    187    6955
+Work links and public comparison
+before src/work lines / bytes    1071   34752
+before tests/work lines / bytes    4911  167359
+before gcc
+consumer  :
+.text                14022    4352
+.bss                     8   28688
+tests  :
+.text                  87808     4800
+.bss                  855536   127008
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+before clang-19
+consumer  :
+.text                14122    4224
+.bss                     8   28720
+tests  :
+.text                 119191     4448
+.bss                  855376   159904
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after src/work lines / bytes    1161   37328
+after tests/work lines / bytes    5006  170444
+after gcc
+consumer  :
+.text                14726    4352
+.bss                     8   28688
+tests  :
+.text                  89792     4800
+.bss                  855536   131104
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+after clang-19
+consumer  :
+.text                14730    4224
+.bss                     8   28720
+tests  :
+.text                 121447     4448
+.bss                  855376   159904
+19441
+work 10000 0 allocations=5 peak_requested_B=1519976 temporary_B=880000 plan_B=639976
+Matched public plans, diagnostics, replays and allocation reports
+All other Work report lines matched the retained control.

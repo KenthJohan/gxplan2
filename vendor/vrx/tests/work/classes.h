@@ -1,7 +1,8 @@
 #ifndef WORK_CLASSES_H
 #define WORK_CLASSES_H
 
-#include "../../src/work/prefix.h"
+#include "../../src/work/runs.h"
+#include <stdlib.h>
 
 /* Supply work_class_item, work_class_table and work_class_compare.
  * The comparison must order whole batch classes, with zero exactly
@@ -35,20 +36,47 @@ typedef struct {
 	size_t                 scored, comparisons, copies; /* Observations only. */
 } work_class_result;
 
+/* Certified intervals have unit width and no interior breaks.
+ * A permutation leaves support and the total byte charge unchanged. */
+typedef const work_class_item *work_key;
+typedef struct {
+	const work_class_item  *order;
+	const work_class_table *classes;
+} work_input;
+typedef size_t work_sink;
+
+static inline bool work_next(work_input *input, size_t i, size_t offset, work_key *key, work_run *run)
+{
+	(void)offset;
+	*key = input->order + i;
+	*run = (work_run){.records = 1, .width = 1};
+	return true;
+}
+
+static inline bool work_equal(const work_input *input, work_key a, work_key b)
+{
+	return !work_class_compare(input->classes, a, b);
+}
+
+static inline bool work_accept(work_sink *count, work_key key, work_range range)
+{
+	(void)key;
+	(void)range;
+	++*count;
+	return true;
+}
+
+#include "../../src/work/prefix.h"
+
 static size_t work_class_batches(const work_class_item *order, const work_class_table *classes, size_t n, size_t capacity,
 work_class_result *result)
 {
-	work_prefix prefix = {0};
-	size_t      key    = 0;
-	for (size_t i = 0; i < n; ++i) {
-		/* Only equality with the previous unit matters to the prefix. */
-		if (i && work_class_compare(classes, order + i - 1, order + i))
-			key = i;
-		work_run run = {1, 1, key, false, false};
-		work_prefix_take(&prefix, capacity, &run);
-		++result->scored;
-	}
-	return prefix.batches;
+	work_input input = {order, classes};
+	size_t     count = 0;
+	if (!work_scan(&input, 0, n, capacity, &count).ok)
+		abort(); /* A certified, nonempty interval has positive capacity. */
+	result->scored += n;
+	return count;
 }
 
 /* Two n-entry runs. Keep the original until a strict improvement.

@@ -159,6 +159,10 @@ more than three times production for the same input.
 
 ## Reproduction
 
+Use the tree at `a862ca2` for this comparison. The
+[next subsection](work-batches.md) replaced the native loop and updated
+the timing runner to use this result as its baseline.
+
 Run from the root with Bash, GNU binutils, SDL 3.5.0 and Vulkan 1.4.357
 headers for integration. The [retained reports](../data/vrx-22/native/)
 are the individual `e7ac1bd` controls. To recapture them, export

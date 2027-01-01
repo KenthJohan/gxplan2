@@ -171,8 +171,8 @@ A scoring error aborts the search.
 The [position mapping](src/work/order.h) reads each trial from the
 unchanged order. Work checks semantic arcs and recomputes storage
 lifetimes before counting batches. The [private renderer test](README.md#tests)
-scores native entries within a fixed interval using the renderer's
-[batch traversal](src/compiler/batch.h) with local counts. Each domain
+scores native entries within a fixed interval with the same
+[Work prefix](#fixed-order-grouping) and local table accounting. Each domain
 applies its own winner. Neither lends permission to reorder work in the other.
 
 ### Scalable work scheduling
@@ -291,9 +291,10 @@ Each caller supplies a typed comparison whose equality means exactly
 that two admitted units can occupy the same batch, subject to capacity.
 Work compares class IDs through ranks. VRX compares [native bindings](src/compiler/class.h)
 through packet references. Neither algorithm inspects the other's layout.
-Each shared prefix scan of `n` units now compares adjacent classes
-`n − 1` times for nonempty work. The merge comparison counter excludes
-those checks. Work's rank scratch, scans and policy results are unchanged.
+The [prefix scan](#fixed-order-grouping) compares a candidate with
+the head of the open batch only if it can fit. Class equality must be
+transitive. The merge comparison counter excludes these checks.
+Work's rank scratch, scans and policy results are unchanged.
 See the [transfer results and costs](../../docs/work-equivalence.md#selection-on-native-packets).
 
 Work could count distinct classes exactly during the merge. A count alone
@@ -304,30 +305,37 @@ nor a definition lookup. No new caller data enters selection.
 
 ### Fixed-order grouping
 
-The private [prefix rule](src/work/prefix.h) consumes one ordered run
-at a time. Its caller supplies an equality class, required breaks at
-the two ends and a positive number of equal-width indivisible units.
-Widths are positive record counts. The total record count must fit
-`size_t`. Every gap between units admits a cut. The caller has already
-resolved snapshot support and supplies only legal gaps.
+Both production compilers and the private scorers instantiate
+[one C11 scan](src/work/prefix.h). Its typed input reads a [run](src/work/runs.h)
+at a position and record offset and supplies a borrowed class key.
+The record count is a positive multiple of the indivisible unit width.
+All unit boundaries admit cuts. Breaks apply at the two outer edges.
+A further run at the same position can describe irregular permissions.
+Keys and unread inputs must remain valid until the scan returns.
 
-Start with zero state. Each call consumes the longest slice of the
-current run that fits, opening a batch if needed. A zero return rejects
-an oversized unit, including any work at zero capacity. Discard any
-partial result on failure. Otherwise the updated batch number and
-consumed length identify the slice. Continue until the run is exhausted.
-A required break at either outer end never creates an empty batch.
-The caller retains operation boundaries, payloads and offsets even
-when a batch crosses runs. No step can move during this scan.
+Work starts empty at the interval's first position. It consumes the
+longest prefix of whole units in one class without crossing a required
+break or the count limit. A class change or a next unit too wide for
+the remaining space closes the batch. Keep that next run for the next
+batch. Inside a run with `r` slots left and width `w`, use
+`r − r % w` records when splitting. Continue at the first unconsumed
+offset. This reaches the same gap as considering every unit in order,
+so the [fixed-order proof](#how-a-plan-is-chosen) applies.
 
-Work presents one unit per interval between usable gaps. It reuses
-the scheduler's operation order and emits flat [batch slices](#plan-and-rejection).
-The [compact test](#grouping-comparison) keeps runs and emits offsets.
-Neither caller chooses a cut. With `r` slots left and unit width `w`,
-the rule takes up to `r / w` units together. Their intermediate gaps
-have the same class and no required break. Taking them one at a time
-would therefore stop at the same gap. This reduces both layouts to
-the [fixed-order proof](#how-a-plan-is-chosen).
+The sink receives a complete batch with its first key, half-open input
+range, starting offset and record count. Preserve all step observations
+even when batches cross steps. The scan can read one run ahead. It stops
+on a reader or sink error, or reports the position and width of the
+first infeasible unit. Discard partial results on failure. Empty work
+succeeds at zero capacity. A nonempty input then fails on its first unit.
+
+[Portable operations](src/work/batch.c) supply a whole step without
+snapshot carry. With carry, combine consecutive legal gaps into a run
+of width-one units and retain each wider span intact. Only the initial
+pass classifies operations. The winner emits [flat batches](#plan-and-rejection).
+[Rendering](#rendering-specialization) and the [compact test](#grouping-comparison)
+consume offsets directly. No step moves during this scan. See the
+[matched traces](../../docs/benchmarks/work-batches.md#decision-traces).
 
 ## Compiler verification
 
@@ -800,13 +808,10 @@ scheduling optimum or speedup.
 
 ### Grouping comparison
 
-Verified 2027-01-01 on `work-model` starting at `570700d`. Keep the
-[count function](src/work/prefix.h) and traverse each native input
-directly. The function owns every cut, including splits inside a run.
-It needs no input pointers, accessor template, link or order array.
-The [Work caller](src/work/batch.c) also scores the initial order during
-classification, saving one scan of its permitted gaps. The exchange
-policy, storage checks and classification order are unchanged.
+Verified 2027-01-01 on `work-model` starting at `570700d`. The
+original comparison used a function on counts. [Milestone 22](../../docs/benchmarks/work-batches.md)
+replaced it with a typed scan that owns the cursor and all cuts. The
+four input layouts still use independent enumeration and replay.
 
 **Matched inputs.** The [comparison](tests/work/grouping.c) fixes two
 four-record maxima in order 2 → 1 with separate locations. Each reads
@@ -845,15 +850,17 @@ three. All chose lengths `3 + 3 + 2` (mask 36). The equally cheap
 additional order metadata on x86-64 Linux. Allocations exclude input,
 output and the scheduler's existing order and class storage.
 
-| Traversal | Setup | Visits during grouping | Prefix calls | Bytes | Allocations |
+| Traversal | Setup | Visits during grouping | Slices | Bytes | Allocations |
 |---|---|---|---:|---:|---:|
-| Work records, direct | None | 2 operations, 6 internal gaps | 8 | 0 | 0 |
+| Work records, direct | None | 2 operations, 6 internal gaps | 4 | 0 | 0 |
 | Records, indexed | Sum lengths, inspect 6 gaps, write 8 ends | 2 operations, 8 end indices | 8 | 64 | 1 |
 | Compact, direct | None | 2 runs | 4 | 0 | 0 |
 | Compact, indexed | Write 2 indices | 2 indices and 2 runs | 4 | 16 | 1 |
 
 The direct record counts follow from [the loop](src/work/batch.c).
-With carry, it checks each internal gap once per pass. Without carry,
+The original direct scan consumed eight slices. The current reader
+groups the six permitted gaps into two runs here. At a transition from
+unit to wider spans it can inspect a closed gap twice. Without carry
 it visits one span per operation. The other rows use test counters.
 The record index reserves one `size_t` per record and writes one
 exclusive end per span. It could save gap checks over repeated scans
@@ -862,8 +869,8 @@ The compact index selects runs stored in reverse physical order. The
 test constructs both physical layouts before the comparison. Reuse an
 existing order if one is needed to avoid moving inputs.
 
-The prefix state is three `size_t` values (24 B). The current run
-descriptor is 32 B. Local cursors use constant space. Work allocates
+On x86-64 the run is 24 B and the emitted range is 32 B.
+Local cursors use constant space. Work allocates
 the winning batch array once. The compact test stores one slice per
 run crossing a batch, with no array of instance records. Outside the
 oracle, a single run of `SIZE_MAX / 2` width-two units at capacity
@@ -879,7 +886,7 @@ operation arises.
 **Reproduction.** The [direct and isolated C11 checks](#build-and-test)
 with `CC=gcc` and `CC=clang-19` agreed, including the original results.
 The compiler comparison also passed address and undefined behavior
-checks. Compiling `vendor/vrx/src/work/batch.c` with
+checks. In the original comparison, compiling `vendor/vrx/src/work/batch.c` with
 `-std=c11 -O2 -Ivendor/vrx/include -c` and reading `.text` with
 `size -A` gave 1,677 → 1,709 B under GCC 15.3 and 1,794 → 1,659 B
 under Clang 19.1 from the starting revision. Neither object divides
@@ -917,19 +924,19 @@ The two implementations assign different bit values to the same semantic reasons
 | [Full graph validation, deterministic ready order, producer liveness and explicit bridges](src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
 | [Disjoint coverage and gap inheritance](src/graph/dependencies.c), [last use by source](src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
 | Reader protection after a reuse direction is established | [The renderer requires prior proof](../../docs/work-equivalence.md#storage-and-rejected-inputs) for overlapping writers. Accepting a direction found by search would widen its contract. |
-| [Single adjacent exchange](#choosing-one-exchange) in a private build | VRX supplies one optimized unordered interval after sorting and scores it with the original packet batching rules. Group membership, boundaries and reuse proofs stay fixed. |
-| [Fixed-order grouping](#fixed-order-grouping) on [typed packets in tests](README.md#tests) | The renderer establishes order, interval boundaries, geometry, payload and shader compatibility, device limits and split permission. Directional copy adjacency needs a different compatibility test. |
+| [Single adjacent exchange](#choosing-one-exchange) in a private build | VRX supplies one optimized unordered interval after sorting and scores it with the shared fixed-order rule. Group membership, boundaries and reuse proofs stay fixed. |
+| [Fixed-order grouping](#fixed-order-grouping) on [production packets](README.md#draw-contract) | The renderer establishes order, interval boundaries, geometry, payload and shader compatibility, device limits and split permission. Directional copy adjacency needs a different compatibility test. |
 
-For fixed-order grouping the renderer supplies the existing ordered entries.
-One divisible indexed packet of N instances supplies N width-one units.
-An indivisible draw requires isolation. The [packet comparison](../../docs/work-equivalence.md#work-on-typed-packets)
-verified both passing one width-N unit with breaks at each end and
-emitting that validated draw directly.
-Reference mode also isolates each packet but retains permitted internal
-splits. The returned lengths advance a packet-local offset. Only the
-renderer encodes the resulting packet spans and instance tables. Both
-test builds reproduced the exact cuts. Keep [production batching](src/compiler/batch.c)
-local given the larger objects and unchanged allocation counts.
+[Packet facts](src/compiler/batch.h) describe a fixed interval to Work.
+Each divisible indexed packet of N instances supplies N width-one units.
+Reference mode forbids joining packets while preserving legal internal
+splits. Arrays, generated draws and other indivisible packets supply
+one width-N unit with breaks at both ends. Only proven unit intervals
+can use cached state for class equality. Every other join requires the
+full packet class. Work chooses the longest prefix in either layout.
+[Emission](src/compiler/batch.c) maps slices back to packet positions,
+checks host table bytes and retains the phase output. Trials charge
+only their own interval. No Work program or instance list is constructed.
 
 **Scheduling on unordered draws (18).** The [portable controls](tests/work/compiler.c)
 use three events reading separate cells, with classes A B A. At capacity

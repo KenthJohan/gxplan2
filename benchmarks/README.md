@@ -16,10 +16,14 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 
 ## Rendering specialization
 
-For the [native batch stage comparison](../docs/benchmarks/native-batches.md#batch-cpu-time),
+For the [production batch comparison](../docs/benchmarks/work-batches.md#batch-cpu-time),
 run `bash benchmarks/vrx/cpu/batches.sh "$out/cpu"` with a fresh destination.
-The runner compares `e7ac1bd` and the working tree for eight alternating
+The runner compares `a862ca2` and the working tree for eight alternating
 pairs on logical CPU 4. Set `CPU` to choose another available CPU.
+The probes time prepared Work scoring and emission, renderer phase
+planning and private trials. They check exact outputs outside the clock.
+Use the runner at `a862ca2` for the [earlier comparison](../docs/benchmarks/native-batches.md#reproduction)
+against `e7ac1bd`.
 
 For the [untimed consolidation comparison](../docs/benchmarks/consolidation.md#reproduction),
 run `bash benchmarks/vrx/cpu/consolidation.sh "$out/cost"` with a fresh
