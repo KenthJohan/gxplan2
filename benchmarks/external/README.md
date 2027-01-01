@@ -683,6 +683,65 @@ done
 python3 -B benchmarks/external/grouping_review.py | cmp - <(gzip -dc "$d/checks/recomputed.log.gz")
 ```
 
+## Isolate code placement
+
+[14.3 results](../../docs/benchmarks/frame-recording.md#isolate-code-placement) ·
+[Saved samples](../../docs/data/vrx-14.3/)
+
+Use the [pinned dependencies](#reproduction) through building shaderc.
+Keep the absolute dependency paths under `$deps`. The [original build](../../docs/data/vrx-9b2/checks/build-control.log.gz)
+embedded that directory in Flecs and bgfx, and bx embeds its compilation
+time in an assertion message. The following reproduces the release
+manifest in a fresh directory. It maps compiler paths for the dependencies
+only. Keep the historical path as a string, without writing there.
+
+```sh
+set -eo pipefail
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json SDL_VIDEO_DRIVER=x11
+o=$(mktemp -d)
+old=$o/release
+map="-ffile-prefix-map=$deps=/tmp/grouping.XTPebwjJ"
+SOURCE_DATE_EPOCH=1798721885 make -B -C "$BGFX_DIR/.build/projects/gmake-linux-gcc" \
+    -j10 config=release64 CFLAGS="$map" bgfx bx bimg
+mkdir "$o/control"
+git archive cc82332 vendor benchmarks support | tar -xf - -C "$o/control"
+(cd "$o/control" && sed "s|^cc -std=gnu11|cc $map -std=gnu11|" benchmarks/external/build.sh > mapped.sh &&
+    bash mapped.sh "$old" --vulkan --controls)
+(cd "$old" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
+bash benchmarks/external/compact.sh "$o/pair" "$old" --placement > "$o/build.log" 2>&1
+taskset -c 0-7 python3 -B benchmarks/external/compact_placement.py "$o/bins" "$o/pair" > "$o/run.log" 2>&1
+python3 -B benchmarks/external/compact_placement.py "$o/bins"
+```
+
+The [pair builder](compact.sh)
+pins the packet harness to `cc82332` and the private tree to `9af4e82`.
+Check both rotated release executables against the original hashes before
+using their symbol addresses as layout targets. Keep the two independent
+build orders. Neither stage diagnostics nor compact inputs belong here.
+
+Use only 50k producer-binned asteroids with a fresh graph on native
+Vulkan. Keep the strict image reference untimed. Check both layouts
+and arms before timing, including images, T2 digests, bindings, transfers,
+draws, instances, T1, T2 and peak working bytes. Use the same release
+objects in both placements. Verify shared function offsets in the final
+executables. Stop if placement or physical work differs between arms.
+
+Use four alternating candidate/base pairs interleaved with four
+base/base pairs per layout as in 14.2. Reverse layout order on even
+repeats. Compare within-repeat ratios of continuous compile medians.
+Require the candidate median ratio to fall within the four self
+ratios in **each** layout. Also require a slowdown at the private
+placement with each arm fixed. For each arm, require both build orders
+to have a median ratio above one and the four-pair median to exceed
+the largest self slowdown in either layout. A noisy overlap alone cannot
+clear the ordinary controls. Stop at this limit even if attribution is
+uncertain. Replay the saved samples without a device as follows.
+
+```sh
+d=docs/data/vrx-14.3
+python3 -B benchmarks/external/compact_placement.py "$d" | cmp - "$d/checks/replay.log"
+```
+
 ## Whole-frame recording choice
 
 [14.2 comparison](../../docs/benchmarks/frame-recording.md) ·
@@ -692,6 +751,9 @@ Use the [pinned dependencies](#reproduction), GNU binutils, `patch`,
 `glslangValidator` and `spirv-val`. Run from the repository root in Bash.
 Use absolute paths to the dependency trees. Use a fresh output directory.
 The original runs reused an existing manifest-verified `old` directory.
+For a clean dependency build use the [path and timestamp controls](#isolate-code-placement)
+through verification of `$old`, then continue below at the `cba5df1`
+export after creating `$o/start`.
 
 ```sh
 set -eo pipefail

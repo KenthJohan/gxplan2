@@ -10,7 +10,7 @@
 
 ## Where to start
 
-**Next — [Isolate code placement](#compact-recording-adoption).**
+**Next — [First-index addressing](#first-index-addressing).**
 This is the first ready [renderer study](#renderer-performance-priorities).
 A named request takes precedence.
 
@@ -36,12 +36,12 @@ remain independent of Work compiler research.
 
 | Priority | Work | Decision |
 |---|---|---|
-| 1 | [Isolate code placement](#compact-recording-adoption) | Check the one ordinary Vulkan input that regressed. Compact recording adoption stays on hold. |
-| 2 | [First-index addressing](#first-index-addressing) | [First index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
-| 3 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
-| 4 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching upload placement](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
+| 1 | [First-index addressing](#first-index-addressing) | [First index](docs/benchmarks/backends.md#addressing-and-t2) cut 10k index binds to one and saved 104–106 µs in Vulkan replay. Asteroid frame costs varied. |
+| 2 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan compilation](docs/benchmarks/integrated-9.md#permanent-external-comparisons) took 304 µs explicit, 965 µs with a fresh graph and 879 µs with a reused plan. |
+| 3 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching upload placement](docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
 
-[Packet traversal](#check-compiler-packet-traversal), [GPU-generated commands](#gpu-generated-commands),
+[Compact recording adoption](#compact-recording-adoption),
+[packet traversal](#check-compiler-packet-traversal), [GPU-generated commands](#gpu-generated-commands),
 [frame scheduling](#gpu-bound-frame-scheduling) and [dynamic work expansion](#dynamic-work-expansion)
 require their stated triggers before resuming. Keep ordinary packets, full
 submission validation and grouped indirect draws in production.
@@ -348,25 +348,17 @@ the same entry point. Production packets remain unchanged.
 
 ##### Compact recording adoption
 
-**Only the placement check is ready.** [Preparation through compilation](docs/benchmarks/frame-recording.md#fixed-physical-work)
-improved in 72/72 eligible pairs. With ordinary packets, [fresh Vulkan asteroid bins](docs/benchmarks/frame-recording.md#targeted-repeats)
-compiled slower in 8/8 rotated release pairs and 3/8 normal pairs.
+**Deferred.** [14.3 Isolate code placement](TODO-DONE.md#143-isolate-code-placement)
+matched the ordinary compile path's function entries for fresh Vulkan
+asteroid bins. Both median ratios fell within identical-run ranges,
+but the [rotated loss did not follow placement](docs/benchmarks/frame-recording.md#matched-entries-and-fixed-compilers).
+Keep ordinary packets despite the [72/72 eligible gains](docs/benchmarks/frame-recording.md#fixed-physical-work).
 
-- [ ] **Isolate code placement.** Does the regression follow code placement
-  or the recording choice? Use only that fresh, producer-binned input.
-  Compare `cc82332` and the private 14.2 build (`9af4e82`) selecting ordinary packets.
-  Match placement of the ordinary compile path across builds, then vary
-  placement with the choice fixed. Verify symbol offsets and equivalent
-  work before timing. Use the [14.2 release controls](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332)
-  with four alternating pairs and four interleaved identical pairs per
-  layout. Stop after this comparison and update the [priority list](#renderer-performance-priorities).
-  - If the loss follows placement and ordinary compilation recovers within
-    identical-run variation in both layouts, the five ordinary controls
-    become the next step.
-  - If placement cannot be matched, a loss persists or results are
-    inconclusive, keep ordinary packets and defer adoption until a specific
-    change can distinguish the causes. Move [first-index addressing](#first-index-addressing)
-    to the front of the renderer track.
+Reopen only for a change that can separate selection from the ordinary
+code it executes. For example, route both entry points to one unchanged
+ordinary compiler object, verify loop bytes and offsets, and reproduce
+the unforced regression alongside. Establish recovery before widening.
+
 - [ ] **Before adoption**, repeat the five ordinary controls against
   `cc82332` without forced placement. Require recovery and repeatable material and asteroid gains
   in the [whole-frame comparison](docs/benchmarks/frame-recording.md#ordinary-packets-against-cc82332),
@@ -768,6 +760,7 @@ and reports. They do not set the order of work.
 | 14 | [Compact recording](#compact-recording) |
 | 14.1 | [Isolated compact recording](TODO-DONE.md#141-isolated-compact-recording) |
 | 14.2 | [Whole-frame recording choice](TODO-DONE.md#142-whole-frame-recording-choice) |
+| 14.3 | [Isolate code placement](TODO-DONE.md#143-isolate-code-placement) |
 | 13 | [Deterministic command tests](TODO-DONE.md#13-deterministic-command-tests) |
 | 13.1 | [Compiler command counts](TODO-DONE.md#131-compiler-command-counts) |
 | 13.2 | [Vulkan command recording](TODO-DONE.md#132-vulkan-command-recording) |

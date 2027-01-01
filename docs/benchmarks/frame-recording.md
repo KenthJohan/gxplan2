@@ -10,7 +10,8 @@ The frame owns the choice and the per-plan implementation recovered
 ordinary plan compilation. At fixed physical work, runs reduced preparation
 through compilation in all 72 eligible pairs. Fresh Vulkan asteroid bins
 still compiled more slowly in eight of eight rotated release pairs.
-That layout-specific result keeps the ordinary cost question open.
+The [placement follow-up](#isolate-code-placement) matched ordinary
+function entries but could not attribute the loss. Adoption stays deferred.
 
 ## Frame contract
 
@@ -364,12 +365,9 @@ justifies holding the [wider comparisons](../../TODO.md#compact-recording-adopti
 despite the gains at fixed work. It does not justify attributing the
 loss to the selection check.
 
-For reconsideration, first isolate the same fresh Vulkan input. Match
-ordinary code placement between the two release executables, then vary
-placement with the choice held fixed. Repeat the interleaved controls.
-If the loss tracks placement and both ordinary layouts recover within
-self variation, repeat the five controls before widening. Require the
-full adoption checks even then. The targeted comparison leaves arbitrary
+14.2 required [isolation of code placement](#isolate-code-placement)
+on the same fresh Vulkan input before repeating the five controls.
+The targeted comparison leaves arbitrary
 lane ownership, run performance with fresh graphs, parallel run
 compilation and other devices unmeasured. Caller knowledge of eligibility
 is assumed. The timed choice includes no speculative search for runs.
@@ -379,3 +377,129 @@ passed. The [VRX library rebuild](../data/vrx-14.2/checks/library.log.gz),
 [type, size and source checks](../data/vrx-14.2/checks/verify.log.gz) and
 [sample replay](../data/vrx-14.2/checks/replay.log.gz) cover this private
 comparison. No renderer milestone or production change is accepted here.
+
+## Isolate code placement
+
+14.3 on `work-model`, verified 2027-01-01 from `1b19876`.
+[Reproduction](../../benchmarks/external/README.md#isolate-code-placement) ·
+[Builds and offsets](../data/vrx-14.3/checks/build.log.gz) ·
+[Probes and samples](../data/vrx-14.3/samples.log.gz) ·
+[Process summaries](../data/vrx-14.3/summary.csv) ·
+[Paired results](../data/vrx-14.3/checks/replay.log)
+
+**Inconclusive. Keep ordinary packets and defer adoption.**
+The [8/8 rotated loss](#targeted-repeats) did not follow the private
+build's function offsets when the compiler was held fixed. Nor did
+selecting ordinary packets in the private build cause a consistent loss
+at matched offsets. Neither result clears the five unforced controls.
+
+### Placement and work checks
+
+Only the fresh graph with 50,000 producer-binned asteroids on native
+Vulkan was timed. One producer, serial optimized compilation, no competing
+simulation. Same [machine and measurement boundaries](#measurement-boundaries)
+as 14.2, including GCC 15.3 release flags, X11, RTX 5080 driver 620.85.02
+and CPUs 0–7. The host clock surrounds `vrx_frame_compile` from the end
+of recording to its return, before submission. No extra stage reporting.
+
+The [builder](../../benchmarks/external/compact.sh) exported the
+`cc82332` harness for both arms. Only the private arm used the `9af4e82`
+compiler patch and begin call selecting `VRX_PACKETS`. Initial clean
+builds missed the [release manifest](../data/vrx-9b2/checks/old.sha256)
+because the dependencies embed paths and a compilation timestamp.
+Mapping the paths and fixing the bx timestamp reproduced every hash,
+including both original rotated executables in the [14.2 log](../data/vrx-14.2/checks/pair.log.gz).
+Both build orders and a [fresh rebuild](../data/vrx-14.3/checks/rebuild.log.gz)
+matched byte for byte. [Check statuses](../data/vrx-14.3/checks/status.txt)
+
+The two layouts use the **two sides of the rotated comparison**.
+The [layout tool](../../benchmarks/external/compact_layout.py) groups
+adjacent functions while their relative offsets agree. Where they
+diverge, it splits GCC's emitted assembly at function boundaries and
+preserves internal alignment. Both links reuse the same assembled
+objects per arm. The linker reserves the larger extent across arms
+and moves conflicting blocks by whole 4 KiB pages.
+
+Before timing, the [linked checks](../data/vrx-14.3/checks/timing.log.gz)
+matched the executable-relative addresses of **250 shared entries**
+in each layout, including local helpers in recording, graph, compiler
+and resources. 247 moved between layouts. All kept the target's page
+offset, and 209 / 223 kept the exact historical address in the base /
+private layouts. For each arm, symbol sizes and instruction bytes outside
+four-byte linker relocations matched its own rotated release across 251 /
+265 functions. Offsets below are hexadecimal relative to the image base.
+
+| Shared function | Original base | Original private | Both at base placement | Both at private placement |
+|---|---:|---:|---:|---:|
+| `vrx_frame_compile` | 3ddd0 | 3de00 | 43dd0 | 43e00 |
+| `vrx_compile` | 3ce30 | 3ce00 | 3ce30 | 3ce00 |
+| `vrx_graph_join` | 5ae90 | 5e410 | 5ae90 | 5e410 |
+| `vrx_schedule_gather` | 45930 | 47670 | 46930 | 47670 |
+| `vrx_validate_packets` | 46890 | 48990 | 48890 | 48990 |
+| `vrx_schedule_graph` | 42600 | 42640 | 42600 | 42640 |
+| `vrx_allocate_tables` | 432c0 | 43380 | 472c0 | 43380 |
+| `vrx_emit` | 3ffe0 | 40020 | 3ffe0 | 40020 |
+
+One untimed strict asteroid reference supplied full images for frames
+1 and 4. All four Vulkan probes passed before timing and matched the
+[historical probe](../data/vrx-14.2/confirm-rotated/ordinary.log.gz),
+including image CRCs and four T2 digests. One pass, 1,000 indexed draws,
+50,000 instances, one pipeline bind, 1,011 set binds, 1,000 vertex and
+1,000 index binds. One 4,000,000 B transfer from memory flags 14 to 1.
+Every timed frame retained the draw, instance and transfer counts,
+80,000 B T1, 68,360 B T2 and 4,414,288 B peak working estimate.
+
+### Matched entries and fixed compilers
+
+Four repeats per layout interleaved the private/base pair with a
+base/base pair. The identical pair went first on repeats 2 and 3.
+Even repeats reversed both arm and layout order. Repeats 1–2 used
+the base-first build, 3–4 the private-first rebuild. Each of the 32
+processes discarded five frames and measured 101 continuous and 101
+drained frames. [Sample checks](../data/vrx-14.3/checks/verify.log)
+confirmed the order and all 32 compile medians. Entries are medians
+of four continuous compile medians in µs and medians [ranges] of
+four within-repeat time ratios.
+
+| Matched placement | Base → private (µs) | Private / base | Private slower | Identical base / base | Second arm slower |
+|---|---:|---:|---:|---:|---:|
+| Base | 141.64 → 146.51 | 1.0379 [0.9733, 1.0978] | 3/4 | 1.0053 [0.9552, 1.0413] | 2/4 |
+| Private | 143.06 → 135.98 | 0.9573 [0.9211, 0.9764] | 0/4 | 0.9755 [0.9297, 1.0131] | 1/4 |
+
+Both paired medians fell inside their layout's identical-run range.
+This is a weak recovery test. At base offsets the last two ratios
+were 1.0743 and 1.0978, both above the largest identical increase.
+The first two were 1.0014 and 0.9733. The binaries were identical
+across rebuilds, so this split also coincides with elapsed run order.
+The private build exceeded the corresponding identical ratio in 2/4
+and 1/4 pairs respectively.
+
+| Fixed executable, private / base placement | First build order | Reverse build order | All four [range] | Slower |
+|---|---:|---:|---:|---:|
+| `cc82332` | 0.9715 | 1.0464 | 0.9917 [0.9522, 1.1001] | 1/4 |
+| `9af4e82`, packets | 0.9331 | 0.9212 | 0.9331 [0.9017, 0.9407] | 0/4 |
+
+Neither fixed executable slowed at private offsets in both orders or
+exceeded the largest identical slowdown (1.0413) on the four-pair
+median. The two identical-control positions also favored private offsets
+on median (0.9866 and 0.9395). These comparisons reuse the same repeats
+across layouts. They are less closely paired in time than adjacent
+within-layout arms. Host rate ratios at matched base / private offsets
+were 0.9990 / 1.0028 and drained P99 ratios were 0.9922 / 1.1367.
+This establishes no repeatable completed-frame advantage.
+
+**Limit and reopening condition.** Entry placement leaves internal
+loop locations and instructions free to differ between compilers.
+For example, gather grew from 0x4cb to 0x824 bytes. Padding also
+changes page distances and moves surrounding host and backend code
+relative to the historical releases. The study does not control load
+addresses across processes, clocks or desktop activity. Four identical
+pairs cannot establish equivalence.
+
+Reconsider only with a way to isolate selection itself. One option
+is a private build that routes both entry points into the same ordinary
+compiler object, verifying the hot loops' bytes and offsets, with the
+unforced rotated pair alongside to establish that the loss still
+reproduces. Separate run code may cost text space. Until a cause is
+distinguishable and recovery holds, keep the [adoption checks](../../TODO.md#compact-recording-adoption)
+deferred. No additional inputs or repeats were run.

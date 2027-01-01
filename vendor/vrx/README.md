@@ -1771,6 +1771,11 @@ use GNU `patch` in a temporary directory. They compare
 the same fixtures with ordinary packets and runs after checking legality,
 efficiency and accounting separately. The [cost comparison](../../docs/benchmarks/frame-recording.md)
 keeps unique geometry and strict UI as negative controls.
+With ordinary packets on fresh Vulkan asteroid bins, the
+[placement comparison](../../docs/benchmarks/frame-recording.md#isolate-code-placement)
+matched compiler function entries and physical work. It could not
+isolate the cause of the earlier slowdown. The placement controls
+apply only to the benchmark executables.
 
 The GPU suite also checks resident tables against frame repacking, swaps
 pinned payload bindings, and exercises failed waits and skipped writes.

@@ -4,6 +4,34 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 14.3 Isolate code placement
+
+Verified 2027-01-01 on `work-model` starting at `1b19876`.
+[Active parent](TODO.md#compact-recording-adoption) ·
+[Measurements and limits](docs/benchmarks/frame-recording.md#isolate-code-placement) ·
+[Reproduction](benchmarks/external/README.md#isolate-code-placement) ·
+[Builds, probes and repeats](docs/data/vrx-14.3/)
+
+Required the fresh producer-binned Vulkan asteroid input alone. Match
+ordinary compilation offsets across `cc82332` and private `9af4e82`
+selecting packets, then vary placement at fixed choice. Verify symbols
+and equivalent work before timing. Use the 14.2 release controls and
+stop at four alternating pairs and four interleaved identical pairs per
+layout. Only a loss following placement with recovery inside identical
+variation in both layouts would permit the five unforced controls.
+
+Both orders reproduced the rotated releases. The two forced layouts
+matched 250 shared function entries, instruction bytes per arm outside
+relocations, images, T2 digests, bindings, transfers and physical counts.
+[Replay](docs/data/vrx-14.3/checks/replay.log) verified all 32 processes.
+Private/base compile ratios of 1.0379 and 0.9573 fell within identical
+ranges, but moving to the private offsets gave 0.9917 at fixed base
+and 0.9331 at fixed private build. Internal loops still differ and
+some blocks moved by whole pages. Attribution remains inconclusive.
+Keep ordinary packets and defer adoption until the causes can be
+separated. [First-index addressing](TODO.md#first-index-addressing)
+is next. Only the placement comparison closes.
+
 ## 16 Work compiler research
 
 Verified 2027-01-01 on `work-model` with 16.4 based on `deb05ef`.

@@ -1,0 +1,8 @@
+Success: no issues found in 2 source files
+Both symbol reports match timing checks
+32 continuous compile medians, both layout, build and arm orders, 6624 frame records confirmed
+correctly rejected extra extra records
+correctly rejected missing out of order b'base-ba-self1-4-time-3-50000-6-3-compare-fresh-0-0-0\n'
+correctly rejected order out of order b'base-ab-before-1-time-3-50000-6-3-compare-fresh-0-0-0\n'
+correctly rejected work 14.2 packet, command or peak bytes changed
+correctly rejected digest T2 mismatch (3, 50000, 3, 'graph', 1)

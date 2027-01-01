@@ -1,8 +1,9 @@
 # VRX engineering findings
 
-Evidence through **16 [Work compiler research](../TODO-DONE.md#16-work-compiler-research)**,
-including **16.4 [Verify the rendering specialization](work-equivalence.md#work-on-typed-packets)**,
-reviewed 2027-01-01. Four RTX cost comparisons remain open in
+Evidence through **14.3 [Isolate code placement](benchmarks/frame-recording.md#isolate-code-placement)**,
+reviewed 2027-01-01, including **16 [Work compiler research](../TODO-DONE.md#16-work-compiler-research)**
+and **16.4 [Verify the rendering specialization](work-equivalence.md#work-on-typed-packets)**.
+Four RTX cost comparisons remain open in
 **10.4 [Measure end-to-end costs](benchmarks/generated-costs.md)**.
 Four mandatory margins remain open in
 **9A.3 [Check whether shared costs change admission](benchmarks/admission.md)**
@@ -349,7 +350,13 @@ used RTX 5080 and integrated Radeon. Numbers below refer to RTX unless specified
   brought plan compile increases to 12/24 against 14/24 for self. Keep
   the choice private. [Fresh Vulkan bins](benchmarks/frame-recording.md#targeted-repeats)
   still compiled slower in 8/8 rotated release pairs, 3/8 normal.
-  Isolate layout before widening the comparison.
+  At [250 matched function entries](benchmarks/frame-recording.md#matched-entries-and-fixed-compilers)
+  the private/base compile ratios were 1.0379 and 0.9573, both within
+  their four identical-run ranges. Moving each fixed build to the private
+  offsets gave 0.9917 and 0.9331. The loss did not follow those offsets.
+  Entry alignment leaves different instructions and internal loop positions.
+  Keep adoption deferred until selection can be varied with the ordinary
+  code held fixed and the original loss reproduced alongside.
   [Matrix bins](benchmarks/external.md#grouping-before-recording)
   require permission to renumber. They can lose to existing runs on clustered asteroids. [Retaining simple keys](benchmarks/elements.md#holding-the-plan-fixed)
   cost 646 kB and 5.4% completed FPS in binned 10k materials on both
