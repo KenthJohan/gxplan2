@@ -37,4 +37,17 @@ Replay execute(const work_plan *plan);
 bool   matches_storage(const work_plan *plan, const RefBinding *binding, const RefOrder *order);
 void   check_large(void);
 
+/* The fixed-order comparison borrows this compiler input and result
+ * until the next compilation. The reference owns all cut masks. */
+typedef struct {
+	const work_program *program;
+	const work_plan    *plan;
+	const RefAnswers   *answers;
+	work_diagnostic     diagnostic;
+} Fixed;
+
+Fixed    compile_fixed(const Case *test, unsigned number);
+unsigned latest_cuts(const RefOrder *order);
+void     check_grouping(void);
+
 #endif

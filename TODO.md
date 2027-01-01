@@ -10,15 +10,15 @@
 
 ## Where to start
 
-**Next — [Share grouping across data layouts](#share-grouping-across-data-layouts) (16.3).**
-Hold the legal order fixed in portable Work.
+**Next — [Verify the rendering specialization](#verify-the-rendering-specialization) (16.4).**
+Test the [fixed-order prefix rule](vendor/vrx/WORK.md#fixed-order-grouping) on typed packets.
 [Renderer performance](#renderer-performance-priorities) follows a separate
 track. A named request takes precedence.
 
 ## Work compiler research
 
 Decide which scheduling and grouping rules Work can own across data layouts
-and what traversal state [shared grouping](#share-grouping-across-data-layouts) needs.
+and which [portable results](#share-grouping-across-data-layouts) transfer to rendering.
 Preserve [read sources, outputs and ordered effects](docs/work-model.md#observations-and-correctness).
 Keep [legality, executor support and policy](docs/work-model.md#three-separate-decisions)
 separate. Use the [isolated C11 checks](vendor/vrx/WORK.md#build-and-test)
@@ -40,26 +40,12 @@ One extra location enabled two batches in both worked cases. With the
 update named last, the policy missed that saving in partial replacement.
 
 <a name="generalize-grouping-and-cost"></a>
+<a name="share-grouping-across-data-layouts"></a>
 
-### Share grouping across data layouts
-
-- [ ] At fixed legal order, test whether the [longest fitting prefix](vendor/vrx/WORK.md#how-a-plan-is-chosen)
-  can use [one C11 implementation](docs/research.md#sharing-an-algorithm-across-layouts)
-  for explicit records and compact runs. Use two portable test layouts.
-  Keep the choice of cuts in Work and the representation of inputs and
-  outputs local. Avoid expanding runs into per-instance storage.
-- [ ] Compare direct traversal with a non-intrusive array of span indices
-  for the same order. Assess [embedded links](docs/research.md#intrusive-and-non-intrusive-traversal)
-  only in compiler-owned records. Prototype links only if a concrete
-  operation can avoid copying or rebuilding the order. Count setup
-  work, metadata bytes and allocations for each traversal.
-- [ ] Compare expanded observations, cut positions, minimum counts and
-  rejection results with the reference. Include incompatible classes,
-  required breaks, irregular split permissions and oversized indivisible
-  spans. Check [contiguity](vendor/vrx/WORK.md#contiguous-blocks-in-tests)
-  before joining separated work. Report scratch space and input visits.
-  If a rule differs, record the smallest counterexample and limit sharing
-  to the proven common case.
+[Share grouping across data layouts](TODO-DONE.md#163-share-grouping-across-data-layouts)
+(16.3) verified [one C11 count rule](vendor/vrx/WORK.md#grouping-comparison)
+on explicit records and compact runs. Keep input traversal and output
+encoding local. A forward scan of the existing order suffices.
 
 <a name="check-transfer-to-rendering"></a>
 
@@ -811,7 +797,7 @@ and reports. They do not set the order of work.
 | 16 | [Work compiler research](#work-compiler-research) |
 | 16.1 | [Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity) |
 | 16.2 | [Compare storage choices](TODO-DONE.md#162-compare-storage-choices) |
-| 16.3 | [Share grouping across data layouts](#share-grouping-across-data-layouts) |
+| 16.3 | [Share grouping across data layouts](TODO-DONE.md#163-share-grouping-across-data-layouts) |
 | 16.4 | [Verify the rendering specialization](#verify-the-rendering-specialization) |
 | 15 | [Draw validation and packet traversal](#draw-validation-and-packet-traversal) |
 | 15.1 | [Isolate draw validation](TODO-DONE.md#151-isolate-draw-validation) |

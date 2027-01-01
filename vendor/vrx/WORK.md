@@ -113,13 +113,13 @@ checking storage and rebuilding batches and lifetimes.
    cannot share. For two possible directions try the lower version and
    cell first, save the other direction and retry it if the constraints
    cycle. Recompute the order and lifetimes after every decision.
-4. [Check executor support](src/work/batch.c) in the first safe order.
+4. [Check executor support](src/work/batch.c) while scoring the first safe order.
    Classify each live operation once. Divide each step into indivisible
    spans at its permitted gaps if the executor can carry a snapshot.
    A span larger than capacity cannot fit in any order. Otherwise each
    span could run alone, so feasibility under this profile is independent
    of the chosen safe order.
-5. Score the first safe order and each [single adjacent exchange](#scheduling-comparison)
+5. Also score each [single adjacent exchange](#scheduling-comparison)
    that respects semantic dependencies and passes a fresh storage check.
    For each order join as many consecutive spans as fit in one class,
    stopping at required breaks. Choose the fewest batches, preferring
@@ -139,6 +139,33 @@ count. It covers at least as many records as any first batch. Removing that
 prefix from another partition leaves a feasible suffix with at least one
 fewer batch. Repeat for the suffix. This proof assumes equality classes,
 a count limit and allowed gaps. It gives no global ordering optimum.
+
+### Fixed-order grouping
+
+The private [prefix rule](src/work/prefix.h) consumes one ordered run
+at a time. Its caller supplies an equality class, required breaks at
+the two ends and a positive number of equal-width indivisible units.
+Widths are positive record counts. The total record count must fit
+`size_t`. Every gap between units admits a cut. The caller has already
+resolved snapshot support and supplies only legal gaps.
+
+Start with zero state. Each call consumes the longest slice of the
+current run that fits, opening a batch if needed. A zero return rejects
+an oversized unit, including any work at zero capacity. Discard any
+partial result on failure. Otherwise the updated batch number and
+consumed length identify the slice. Continue until the run is exhausted.
+A required break at either outer end never creates an empty batch.
+The caller retains operation boundaries, payloads and offsets even
+when a batch crosses runs. No step can move during this scan.
+
+Work presents one unit per interval between usable gaps. It reuses
+the scheduler's operation order and emits flat [batch slices](#plan-and-rejection).
+The [compact test](#grouping-comparison) keeps runs and emits offsets.
+Neither caller chooses a cut. With `r` slots left and unit width `w`,
+the rule takes up to `r / w` units together. Their intermediate gaps
+have the same class and no required break. Taking them one at a time
+would therefore stop at the same gap. This reduces both layouts to
+the [fixed-order proof](#how-a-plan-is-chosen).
 
 ## Compiler verification
 
@@ -383,6 +410,95 @@ Verified 2027-01-01 on `work-model` starting at `125b8c6`. The
 comparison passed address and undefined behavior checks. These bounds
 apply to the stated bindings and executor. They imply no general
 scheduling optimum or speedup.
+
+### Grouping comparison
+
+Verified 2027-01-01 on `work-model` starting at `570700d`. Keep the
+[count function](src/work/prefix.h) and traverse each native input
+directly. The function owns every cut, including splits inside a run.
+It needs no input pointers, accessor template, link or order array.
+The [Work caller](src/work/batch.c) also scores the initial order during
+classification, saving one scan of its permitted gaps. The exchange
+policy, storage checks and classification order are unchanged.
+
+**Matched inputs.** The [comparison](tests/work/grouping.c) fixes two
+four-record maxima in order 2 → 1 with separate locations. Each reads
+cells 0, 0, 1, 1 of the same import, writes a named result and emits
+one event. Cross both sets of eight split masks, four combinations of
+the two breaks at the join, equal or different classes, snapshot carry
+on or off and capacities 0–8. Required breaks also bracket the sequence.
+
+All four traversals below accepted **5,720** profiles and rejected
+**3,496** with no fitting partition. The [independent reference](#independent-reference)
+enumerated every mask. Among its minima, prefer no cut at the first
+differing gap. This checks exact cuts without using the prefix rule to
+derive expected positions. The [compiler comparison](tests/work/compiler.c)
+also checks that tie rule on each previously tested order.
+
+The [plan executor](tests/work/replay.c) reads the actual flat batches.
+The compact decoder uses only emitted runs, offsets, counts and batch
+numbers. It recovers the original ordinals, labels, constants, selections,
+sources and values, commits each maximum once and checks ordered effects
+and exits. Only the bounded comparison expands the observations. At
+capacity one, restarting the second slice at ordinal zero kept the same
+cell, maximum, effects and cuts. The reference rejected its trace.
+
+**Small controls.** Three records are the smallest input with unequal
+internal gap permissions. At capacity two with snapshot carry, allowing
+only the first gap requires `1 + 2`. A single flag for all gaps would
+choose `2 + 1` or reject the operation. Supply widths 1 then 2 instead.
+In the required chain A → B → A the [block check](#contiguous-blocks-in-tests)
+finds one order and no contiguous A block. All four scans keep three
+batches at capacity three. Empty work costs zero at capacity zero.
+
+**Traversal costs.** One successful partition pass on eight records
+in one class, all gaps usable, no break between operations and capacity
+three. All chose lengths `3 + 3 + 2` (mask 36). The equally cheap
+`2 + 3 + 3` (mask 18) would fail the cut comparison. Bytes count
+additional order metadata on x86-64 Linux. Allocations exclude input,
+output and the scheduler's existing order and class storage.
+
+| Traversal | Setup | Visits during grouping | Prefix calls | Bytes | Allocations |
+|---|---|---|---:|---:|---:|
+| Work records, direct | None | 2 operations, 6 internal gaps | 8 | 0 | 0 |
+| Records, indexed | Sum lengths, inspect 6 gaps, write 8 ends | 2 operations, 8 end indices | 8 | 64 | 1 |
+| Compact, direct | None | 2 runs | 4 | 0 | 0 |
+| Compact, indexed | Write 2 indices | 2 indices and 2 runs | 4 | 16 | 1 |
+
+The direct record counts follow from [the loop](src/work/batch.c).
+With carry, it checks each internal gap once per pass. Without carry,
+it visits one span per operation. The other rows use test counters.
+The record index reserves one `size_t` per record and writes one
+exclusive end per span. It could save gap checks over repeated scans
+of the same order, but a change of order invalidates those flat ends.
+The compact index selects runs stored in reverse physical order. The
+test constructs both physical layouts before the comparison. Reuse an
+existing order if one is needed to avoid moving inputs.
+
+The prefix state is three `size_t` values (24 B). The current run
+descriptor is 32 B. Local cursors use constant space. Work allocates
+the winning batch array once. The compact test stores one slice per
+run crossing a batch, with no array of instance records. Outside the
+oracle, a single run of `SIZE_MAX / 2` width-two units at capacity
+`SIZE_MAX / 2` took one visit and three slices in both traversals.
+The last slice contains two records. No expansion or replay for this case.
+
+No operation splices a span or rebuilds an order during grouping.
+Embedded links in compiler-owned records would need initialization
+without eliminating a copy. This ruled out a link prototype here.
+Compare links with an external next-index array if an actual relinking
+operation arises.
+
+**Reproduction.** The [direct and isolated C11 checks](#build-and-test)
+with `CC=gcc` and `CC=clang-19` agreed, including the original results.
+The compiler comparison also passed address and undefined behavior
+checks. Compiling `vendor/vrx/src/work/batch.c` with
+`-std=c11 -O2 -Ivendor/vrx/include -c` and reading `.text` with
+`size -A` gave 1,677 → 1,709 B under GCC 15.3 and 1,794 → 1,659 B
+under Clang 19.1 from the starting revision. Neither object divides
+for single units. These are object sizes and traversal counts. Timing,
+arbitrary compatibility predicates and renderer applicability remain
+outside this result.
 
 ### Rendering specialization
 

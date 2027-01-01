@@ -73,17 +73,17 @@ can read `lengths[i]` through the same accessor name. The shared loop
 sees a direct function call in each build. This lets the compiler inline
 the access without a function pointer or a layout switch per item.
 
-**Proposed grouping experiment.** Start with a shared function on counts
-if both callers can use it directly. If that still duplicates the loop
-that chooses cuts, specialize one private C11 loop as above. Each layout
-supplies typed functions to read the next span and emit a slice. Keep
-capacity arithmetic, mandatory breaks and the decision to split in the
-shared code.
+**Fixed-order grouping.** The [portable comparison](../vendor/vrx/WORK.md#grouping-comparison)
+found that a [function on counts](../vendor/vrx/src/work/prefix.h)
+suffices. Each call consumes a maximal slice. Both layouts can advance
+their own cursors without repeating a cut decision or specializing a
+loop on input types.
 
-| Input layout | Facts supplied to the same loop |
+| Input layout | Facts supplied to the prefix rule |
 |---|---|
 | [Work records](../vendor/vrx/src/work/batch.c) | Derive the length of each indivisible span from permitted gaps and snapshot support. |
-| [Renderer packets](../vendor/vrx/src/compiler/batch.c) | For a compatible indexed packet of N instances, expose N units of width one when splittable, or one unit of width N when indivisible. Preserve the packet and starting instance offset. |
+| [Compact test runs](../vendor/vrx/tests/work/grouping.c) | Count consecutive equal-width units. Keep the original operation, starting ordinal and offset within the run. |
+| [Renderer packets](../vendor/vrx/src/compiler/batch.c), proposed | For a compatible indexed packet of N instances, expose N units of width one when splittable, or one unit of width N when indivisible. Preserve the packet and starting instance offset. |
 
 For a compatible run of equal positive widths, consume up to
 `min(units, remaining / width)` units at once. If none fit, close a
@@ -107,15 +107,17 @@ can also be indices. Both [Work](../vendor/vrx/src/work/internal.h) and
 indices in private graph records. Compile-time specialization can work
 with either embedded or external state.
 
-For [16.3](../TODO.md#share-grouping-across-data-layouts), keep the cut
-rule and logical span order fixed. A direct scan reads `spans[k]`.
-An external `order[k]` can select `spans[order[k]]` without rearranging
-the inputs. Count any work needed to build that array and distinguish
-it from reusing an order the scheduler already produced.
+In [16.3](../vendor/vrx/WORK.md#grouping-comparison) the scan needed
+only the next span in an existing order. An external `order[k]` selected
+`spans[order[k]]` without moving the inputs. Building it solely for
+grouping added a write and a read per run. Indexing the ends of explicit
+record spans can avoid rediscovering gaps on another pass over the
+same order. Work already has an operation order and can scan records
+directly within each operation.
 
-If a fixture needs relinking, compare an external `next[i]` with an
+If a future operation needs relinking, compare an external `next[i]` with an
 embedded `spans[i].next` of the same index width. Keep [borrowed inputs](../vendor/vrx/WORK.md#input-and-ownership)
-immutable. If a single forward scan suffices, record why and stop there.
+immutable.
 
 ### What early grouping saved
 

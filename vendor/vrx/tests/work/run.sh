@@ -13,7 +13,8 @@ cc11 "$tests/reference.c" "$tests/cases.c" -o "$build/reference"
 if [ "$#" -eq 0 ]; then
     set -- "$vrx"/src/work/*.c
 fi
-cc11 -I"$vrx/include" "$tests/reference.c" "$tests/compiler.c" "$tests/replay.c" "$tests/large.c" "$@" -o "$build/compiler"
+cc11 -I"$vrx/include" "$tests/reference.c" "$tests/compiler.c" "$tests/replay.c" "$tests/large.c" \
+    "$tests/grouping.c" "$tests/blocks.c" "$@" -o "$build/compiler"
 "$build/compiler"
 cc11 "$tests/blocks.c" "$tests/partitions.c" -o "$build/partitions"
 "$build/partitions"

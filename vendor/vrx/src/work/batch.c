@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "prefix.h"
 
 /* Every operation boundary admits a cut. Within an operation the gaps
  * the executor can use delimit indivisible spans. */
@@ -12,63 +13,49 @@ static size_t span_end(const work_operation *op, size_t start, bool carry)
 	return end;
 }
 
-/* Each span can run alone. Check feasibility once in the stable order,
- * before moving any step or counting batches. */
-static bool classify(work_build *g, work_profile profile, size_t *classes)
-{
-	if (!profile.binding_supported)
-		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
-	if (g->live_count && !profile.classify)
-		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
-	size_t total = 0;
-	for (size_t i = 0; i < g->live_count; ++i) {
-		size_t                id      = g->order[i];
-		const work_operation *op      = g->nodes[id].step.operation;
-		work_support          support = profile.classify(profile.context, op);
-		if (!support.supported)
-			return fail(g, WORK_UNSUPPORTED, "operation unsupported", op->id, 0);
-		classes[id] = support.batch_class;
-		if (op->record_count > SIZE_MAX - total)
-			return exhausted(g);
-		total += op->record_count;
-		for (size_t start = 0; start < op->record_count;) {
-			size_t end = span_end(op, start, profile.carry_snapshot);
-			if (end - start > profile.capacity)
-				return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity", op->id, end - start);
-			start = end;
-		}
-	}
-	return true;
-}
+typedef enum {
+	INITIAL,
+	TRIAL,
+	EMIT
+} partition_pass;
 
-/* Score and emit with the same longest fitting prefix. A zero count
- * closes the current batch without ever emitting an empty one. */
-static size_t partition(const work_build *g, work_profile profile, const size_t *classes, work_batch *out)
+/* Classify while scoring the first safe order. The ready heap is dead
+ * after storage search, so its slots can hold classes by node rank for
+ * every subsequent scan. Only the winning order needs output storage. */
+static bool partition(work_build *g, work_profile profile, partition_pass pass, size_t *batches)
 {
-	size_t     batches = 0, first = 0;
-	work_batch current = {0};
+	size_t     *classes = g->queue;
+	work_prefix prefix  = {0};
+	size_t      first   = 0;
 	for (size_t i = 0; i < g->live_count; ++i) {
 		size_t                id = g->order[i];
 		const work_operation *op = g->nodes[id].step.operation;
-		if (op->break_before)
-			current.count = 0;
+		if (pass == INITIAL) {
+			work_support support = profile.classify(profile.context, op);
+			if (!support.supported)
+				return fail(g, WORK_UNSUPPORTED, "operation unsupported", op->id, 0);
+			classes[id] = support.batch_class;
+			if (op->record_count > SIZE_MAX - first)
+				return exhausted(g);
+		}
 		for (size_t start = 0; start < op->record_count;) {
-			size_t end   = span_end(op, start, profile.carry_snapshot);
-			size_t count = end - start;
-			if (!current.count || current.batch_class != classes[id] || count > profile.capacity - current.count) {
-				current = (work_batch){first, 0, classes[id]};
-				++batches;
+			size_t   end = span_end(op, start, profile.carry_snapshot);
+			work_run run = {1, end - start, classes[id], !start && op->break_before,
+			end == op->record_count && op->break_after};
+			if (!work_prefix_take(&prefix, profile.capacity, &run))
+				return fail(g, WORK_UNSUPPORTED, "indivisible record span exceeds capacity", op->id, run.width);
+			if (pass == EMIT) {
+				work_batch *batch = &g->plan.batches[prefix.batches - 1];
+				if (!batch->count)
+					*batch = (work_batch){first + start, 0, run.batch_class};
+				batch->count += run.width;
 			}
-			current.count += count;
-			if (out)
-				out[batches - 1] = current;
-			first += count;
 			start = end;
 		}
-		if (op->break_after)
-			current.count = 0;
+		first += op->record_count;
 	}
-	return batches;
+	*batches = prefix.batches;
+	return true;
 }
 
 /* Swapping neighbours reverses just one pair. A longer path would
@@ -93,12 +80,13 @@ static void exchange(size_t *order, size_t i)
 
 bool work_group(work_build *g, work_profile profile, work_policy policy)
 {
-	/* The ready heap is dead after storage search. Reuse its slots by
-	 * node rank, so no trial allocates or calls the classifier. */
-	size_t *classes = g->queue;
-	if (!classify(g, profile, classes))
+	if (!profile.binding_supported)
+		return fail(g, WORK_UNSUPPORTED, "binding unsupported", 0, 0);
+	if (g->live_count && !profile.classify)
+		return fail(g, WORK_INVALID, "missing operation classifier", 0, 0);
+	size_t best;
+	if (!partition(g, profile, INITIAL, &best))
 		return false;
-	size_t best = partition(g, profile, classes, NULL);
 	if (policy == WORK_ADJACENT) {
 		size_t winner = 0;
 		for (size_t i = 1; i < g->live_count; ++i) {
@@ -106,7 +94,9 @@ bool work_group(work_build *g, work_profile profile, work_policy policy)
 				continue;
 			exchange(g->order, i);
 			if (work_safe_order(g)) {
-				size_t count = partition(g, profile, classes, NULL);
+				size_t count;
+				if (!partition(g, profile, TRIAL, &count))
+					return false;
 				if (count < best) {
 					best   = count;
 					winner = i;
@@ -123,6 +113,5 @@ bool work_group(work_build *g, work_profile profile, work_policy policy)
 	p->batches   = calloc(best, sizeof(*p->batches));
 	if (best && !p->batches)
 		return exhausted(g);
-	p->batch_count = partition(g, profile, classes, p->batches);
-	return true;
+	return partition(g, profile, EMIT, &p->batch_count);
 }

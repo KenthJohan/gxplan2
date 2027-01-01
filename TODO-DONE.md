@@ -4,6 +4,36 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 16.3 Share grouping across data layouts
+
+Verified 2027-01-01 on `work-model` starting at `570700d`.
+[Work compiler research](TODO.md#work-compiler-research) ·
+[Prefix contract](vendor/vrx/WORK.md#fixed-order-grouping) ·
+[Traversal costs and controls](vendor/vrx/WORK.md#grouping-comparison) ·
+[C11 comparison](vendor/vrx/tests/work/grouping.c)
+
+Required one cut rule at fixed legal order and storage, native explicit
+records and compact runs, direct and indexed traversal, and independent
+checks of expanded observations, exact cuts, minima and rejections.
+Account for setup, visits, scratch and allocations. Check contiguity
+and prototype compiler-owned links only if relinking saves an order
+copy or rebuild.
+
+Retained a [C11 function on counts](vendor/vrx/src/work/prefix.h).
+All four traversals agreed on 5,720 feasible and 3,496 unsupported
+profiles across classes, breaks, gaps, snapshot support and capacity.
+Three records suffice to require unequal widths. The A steps in a
+required A → B → A chain cannot join. One near-`SIZE_MAX` run took
+one visit and three slices without expansion.
+
+Direct grouping uses constant scratch. Reuse an existing order.
+Building indices for two four-record runs added one allocation and
+16 B on x86-64. No splice justified links. Direct and isolated GCC
+and Clang checks agreed. Address and undefined behavior checks passed.
+Policy, binding, public API and exhaustive reference are unchanged.
+The result covers equality classes and permitted cuts under a count
+limit. Renderer transfer and speed remain open.
+
 ## 16.2 Compare storage choices
 
 Verified 2027-01-01 on `work-model` starting at `125b8c6`.

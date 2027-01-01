@@ -272,8 +272,7 @@ static bool matches_classes(void)
 	return b == plan.batch_count;
 }
 
-/* An order and a cut mask identify a partition, independently of cost. */
-static unsigned long compare(const char *title, const Case *test)
+static void compile_case(const char *title, const Case *test)
 {
 	label = title;
 	work_free(&plan);
@@ -287,6 +286,29 @@ static unsigned long compare(const char *title, const Case *test)
 		diagnostic = work_compile_policy(&input.program, binding, profile, WORK_STABLE, &plan);
 	else
 		diagnostic = work_compile(&input.program, binding, profile, &plan);
+}
+
+Fixed compile_fixed(const Case *test, unsigned number)
+{
+	policy  = WORK_ADJACENT;
+	variant = number;
+	compile_case("fixed order grouping", test);
+	CHECK(answers.logical == 1 && answers.safe == 1);
+	if (answers.verdict == REF_OK) {
+		CHECK(diagnostic.status == WORK_OK && matches_classes());
+		CHECK(matches_storage(&plan, &test->binding, answers.order));
+		CHECK(matches_dependencies());
+	} else {
+		CHECK(answers.verdict == REF_UNSUPPORTED && diagnostic.status == WORK_UNSUPPORTED);
+		CHECK(!plan.steps && !plan.sources && !plan.batches && !plan.outputs && !plan.dependencies);
+	}
+	return (Fixed){&input.program, &plan, &answers, diagnostic};
+}
+
+/* An order and a cut mask identify a partition, independently of cost. */
+static unsigned long compare(const char *title, const Case *test)
+{
+	compile_case(title, test);
 	CHECK(index_in_family < sizeof(controls) / sizeof(*controls));
 	Control *control = controls + index_in_family++;
 	if (policy == WORK_STABLE)
@@ -323,6 +345,7 @@ static unsigned long compare(const char *title, const Case *test)
 	CHECK(order && matches_storage(&plan, &test->binding, order));
 	CHECK(matches_dependencies());
 	CHECK(order->minimum >= 0 && plan.batch_count == (size_t)order->minimum);
+	CHECK(actual.cuts == latest_cuts(order));
 	CHECK(verdict == (order->minimum == answers.minimum ? REF_OK : REF_NONMINIMAL));
 	if (policy == WORK_STABLE) {
 		for (size_t i = 0; i < plan.step_count; ++i)
@@ -1282,6 +1305,7 @@ int main(void)
 	family("storage choices", storage_choices);
 	CHECK(counts.unsafe - prior.unsafe == 24 && counts.gain - prior.gain == 2 && counts.tie - prior.tie == 6);
 	CHECK(counts.adjacent - prior.adjacent == 23 && counts.minimum - prior.minimum == 22);
+	check_grouping();
 	work_free(&plan);
 	label = "outside oracle bounds";
 	check_large();
