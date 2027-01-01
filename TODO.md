@@ -10,6 +10,11 @@
 
 ## Where to start
 
+**Next — [24 VRX source layout and APIs](#vrx-source-layout-and-apis).**
+Start with the module moves, then migrate the private and public interfaces.
+Follow a named request first. [First-index addressing](#first-index-addressing)
+remains first for [renderer performance](#renderer-performance-priorities) requests.
+
 <a name="work-graph-compilation-consolidation"></a>
 
 **Verified — [23 Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation).**
@@ -21,10 +26,92 @@ The [closure report](docs/benchmarks/graph-closure.md) compares both paths with 
 [Milestone 22](TODO-DONE.md#22-compiler-architecture-consolidation)
 established the [shared fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-order-grouping).
 
-Follow a named request first. For general continuation, review the
-[independent follow-ups](#independent-follow-ups) and their prerequisites.
-[First-index addressing](#first-index-addressing) remains first for
-[renderer performance](#renderer-performance-priorities) requests.
+## VRX source layout and APIs
+
+**Milestone 24.** Make [Milestone 23's ownership](docs/work-graph-compilation.md#target-ownership)
+visible in paths and calls. Four files named `graph.c` still obscure who prepares
+inputs, compiles the graph and consumes the order. Work owns the graph lifecycle
+and reusable scheduling algorithms. Rendering supplies constraints and turns the
+result into commands. Keep [one VRX library and independent C11 Work](docs/architecture.md#work-within-vrx).
+
+### 24.1 Organize sources by responsibility
+
+Move the [current modules](docs/architecture.md#package-layout) into this layout under `vendor/vrx/src/`.
+
+```text
+work/
+  graph/         shared state, traversal and compilation driver
+  scheduling/    order, exchange, runs and fixed-order grouping
+  compiler/      portable program preparation, storage, batching and plan emission
+rendering/
+  recording/     declarations, worker packets and join
+  constraints/   render dependencies, hazards, lifetimes and result construction
+  compiler/      schedule lowering, physical planning and T2 emission
+  resources/     handles, allocation, uploads and retirement
+  backend/       validation, submission, sdlgpu/ and vulkan/
+  renderer.c     managed frame lifecycle
+core/            array.h, layout.h and refcount.h
+```
+
+- [ ] Separate reusable Work headers from the portable compiler that uses them.
+  Limit rendering's private Work includes to `work/graph/` and `work/scheduling/`.
+  Keep Work independent of `rendering/` and `core/`.
+  Move the renderer's loose private headers and T2 files under `rendering/`
+  and `src/graph/` to `rendering/constraints/`. Apply the file moves in
+  [24.2](#242-name-functions-for-the-work-they-perform) with their private headers.
+- [ ] Migrate includes, source lists, shell globs and current documentation with
+  the moves. Verify the [isolated build and archive](#package-checks) and both
+  [headless backends](vendor/vrx/README.md#headless-command-checks) from clean builds.
+
+### 24.2 Name functions for the work they perform
+
+| File before 24.1 | File after 24.1 | Private function changes |
+|---|---|---|
+| `work/graph.c` | `work/compiler/prepare.c` | `work_prepare` → `work_prepare_schedule`, `work_find` → `work_find_operation_rank` |
+| `recording/graph.c` | `rendering/recording/declarations.c` | `vrx_graph_join` → `vrx_recording_join_inputs` |
+| `graph/graph.c` | `rendering/constraints/projection.c` | `vrx_graph_project` → `vrx_build_render_projections`, `vrx_execution_build` → `vrx_build_compact_schedule` |
+| `compiler/graph.c` | `rendering/compiler/lower.c` | `vrx_schedule_graph` → `vrx_lower_graph_schedule` |
+
+- [ ] Apply the renames through declarations, definitions, callers and tests.
+  Name local callbacks for their actions, such as `seed_roots` and `stage_projection`.
+  Keep `work_graph_compile` as the single driver for portable Work, inspection,
+  fresh frames and all reusable plan choices.
+- [ ] Update linker wrappers, counters and benchmark scripts with each symbol.
+  Confirm [reuse checks](vendor/vrx/tests/reuse.c) still observe one declaration
+  pass per plan, one projection per choice and no graph rebuild per reused frame.
+  Keep historical controls reproducible at their pinned revisions.
+
+### 24.3 Simplify the public API
+
+**Breaking public API changes are authorized for this milestone.** Change the
+[Work](vendor/vrx/WORK.md) and [renderer](vendor/vrx/README.md) contracts and public
+headers first. Improve related types and signatures wherever a real caller shows
+unclear ownership or duplicated decisions. Document each break and its replacement.
+
+- [ ] Rename `work_free` to `work_plan_fini`. It releases the arrays and clears
+  the caller's plan, as `vrx_frame_fini` does for caller-owned frames. Rename
+  `vrx_plan_acquire` to `vrx_plan_frame_acquire` to match `vrx_plan_frame_release`.
+  Keep releasing the plan revision distinct from releasing a frame selection.
+- [ ] Align managed recording with `vrx_frame_begin_graph` and `vrx_frame_begin_plan`.
+  Replace `vrx_graph_begin` and `vrx_plan_begin` with `vrx_renderer_begin_graph`
+  and `vrx_renderer_begin_plan`. Show the complete begin, record, submit and
+  cancel paths in the [renderer guide](vendor/vrx/README.md#graph-compilation).
+- [ ] Fold `vrx_frame_compile_parallel` into `vrx_frame_compile(frame, list, mode, executor)`.
+  Remove the matching branch in `vrx_renderer_compile`. Follow the managed renderer's
+  optional executor contract. `NULL` requests inline execution. Reject invalid
+  supplied executors. Test identical command and instance bytes, dispatch failure,
+  rollback and retry against the [parallel compilation contract](vendor/vrx/README.md#parallel-compilation).
+- [ ] Migrate all live consumers in the same change, including examples, tests,
+  benchmarks, symbol checks and API documentation. Delete superseded exports
+  and wrappers. Run `bake rebuild` to refresh installed headers and verify
+  consumers against them. Update the [architecture and diagrams](docs/architecture.md).
+
+**Done when** the new paths and APIs are in use with no compatibility aliases,
+the [Milestone 23 controls](docs/benchmarks/graph-closure.md#caller-verification)
+still agree on reads, outputs, effects, lifetimes, diagnostics and commands,
+and the [package](#package-checks) and [shared renderer checks](#shared-renderer-checks)
+pass. Reuse existing checks. Keep scheduling policy and new performance studies
+outside this refactor.
 
 ## Renderer performance priorities
 
@@ -694,8 +781,9 @@ measurement boundaries and missing data.
 For Work, follow the [model](docs/work-model.md) and [module contract](vendor/vrx/WORK.md).
 For rendering, follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering)
 and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets
-in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler,
-allocation and retirement in resources, validation and execution in backend.
+in recording, rendering dependencies and lifetimes in graph analysis, physical plans
+and T2 in compiler, allocation and retirement in resources, validation and execution
+in backend.
 
 Use the [agent workflow](AGENTS.md#vrx-roadmap-workflow) and [verification scope](AGENTS.md#verification-scope)
 to select applicable checks.
@@ -787,6 +875,10 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 24 | [VRX source layout and APIs](#vrx-source-layout-and-apis) |
+| 24.1 | [Organize sources by responsibility](#241-organize-sources-by-responsibility) |
+| 24.2 | [Name functions for the work they perform](#242-name-functions-for-the-work-they-perform) |
+| 24.3 | [Simplify the public API](#243-simplify-the-public-api) |
 | 23 | [Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation) |
 | 22 | [Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation) |
 | 21 | [Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties) |
