@@ -7,7 +7,8 @@
 
 /* Observe the real setup and frame paths independently. A stable revision
  * alone cannot exclude a second dependency pass or a rescheduled choice. */
-static unsigned definitions, dependencies, schedules, instances;
+static unsigned definitions, declarations, roots, hazards, schedules, instances;
+static bool     fail_last, fail_compact;
 
 extern __typeof__(vrx_plan_compile) __real_vrx_plan_compile;
 vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_definition_t *d)
@@ -16,18 +17,51 @@ vrx_execution_plan_t               *__wrap_vrx_plan_compile(const vrx_graph_defi
 	return __real_vrx_plan_compile(d);
 }
 
-extern __typeof__(vrx_graph_dependencies) __real_vrx_graph_dependencies;
-bool                                      __wrap_vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t count)
+extern __typeof__(vrx_graph_declare) __real_vrx_graph_declare;
+bool                                 __wrap_vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
 {
-	++dependencies;
-	return __real_vrx_graph_dependencies(g, choices, count);
+	++declarations;
+	return __real_vrx_graph_declare(g, choices);
 }
 
-extern __typeof__(vrx_graph_select) __real_vrx_graph_select;
-bool                                __wrap_vrx_graph_select(vrx_analysis_t *g)
+extern __typeof__(vrx_graph_roots) __real_vrx_graph_roots;
+bool                               __wrap_vrx_graph_roots(vrx_analysis_t *g, size_t choice)
+{
+	assert(choice == roots % 2);
+	++roots;
+	return __real_vrx_graph_roots(g, choice);
+}
+
+extern __typeof__(vrx_graph_hazards) __real_vrx_graph_hazards;
+bool                                 __wrap_vrx_graph_hazards(vrx_analysis_t *g, uint32_t count)
+{
+	++hazards;
+	return __real_vrx_graph_hazards(g, count);
+}
+
+/* Fail the second compact allocation after its public graph is complete.
+ * Both that graph and the first pair must be released on this path. */
+extern __typeof__(vrx_graph_lifetimes) __real_vrx_graph_lifetimes;
+bool                                   __wrap_vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 {
 	++schedules;
-	return __real_vrx_graph_select(g);
+	bool ok = __real_vrx_graph_lifetimes(g, graph);
+	if (fail_last && g->choice == 1) {
+		assert(ok && graph->live_count == 1);
+		fail_compact = true;
+	}
+	return ok;
+}
+
+extern __typeof__(malloc) __real_malloc;
+void                     *__wrap_malloc(size_t size)
+{
+	if (fail_compact) {
+		assert(size == sizeof(vrx_execution_t) + sizeof(vrx_step_t));
+		fail_compact = false;
+		return NULL;
+	}
+	return __real_malloc(size);
 }
 
 extern __typeof__(vrx_instantiate) __real_vrx_instantiate;
@@ -39,8 +73,8 @@ bool                               __wrap_vrx_instantiate(const vrx_recording_t 
 
 static void counts(unsigned builds, unsigned frames)
 {
-	assert(definitions == builds && dependencies == builds);
-	assert(schedules == 2 * builds && instances == frames);
+	assert(definitions == builds && declarations == builds);
+	assert(roots == 2 * builds && hazards == roots && schedules == roots && instances == frames);
 }
 
 static void reuse(vrx_compile_mode_t mode)
@@ -53,11 +87,16 @@ static void reuse(vrx_compile_mode_t mode)
 	vrx_t2cmd_list_t    list   = {0};
 	vrx_texture_view_t  target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	vrx_buffer_handle_t mesh   = test_buffer(&b, VRX_BUFFER_VERTEX, 36);
-	definitions = dependencies = schedules = instances = 0;
+	definitions = declarations = roots = hazards = schedules = instances = 0;
 
 	vrx_execution_plan_t *plan = plan_boundary(false);
 	assert(plan);
 	counts(1, 0);
+	fail_last = true;
+	assert(!vrx_plan_compile(vrx_plan_definition(plan)));
+	assert(!fail_compact && !strcmp(vrx_logical_error(), "graph allocation failed"));
+	fail_last = false;
+	counts(2, 0);
 	enum { NORMAL,
 		GROW_BUFFER,
 		REJECT,
@@ -85,7 +124,7 @@ static void reuse(vrx_compile_mode_t mode)
 			plan = next;
 			++builds;
 		}
-		counts(builds, j);
+		counts(builds + 1, j);
 		assert(vrx_backend_begin(&b) && vrx_frame_begin_plan(&f, b.resources, &b.ring, plan, 0, target));
 		const vrx_plan_frame_t *view = &f.recording->plan;
 		if (!j || frames[j].action == REPLACE)
@@ -113,7 +152,7 @@ static void reuse(vrx_compile_mode_t mode)
 			assert(!vrx_validate_commands(&b, &list, &checked));
 		}
 		assert(vrx_backend_cancel(&b));
-		counts(builds, j + 1);
+		counts(builds + 1, j + 1);
 	}
 	vrx_plan_release(plan);
 	vrx_t2cmd_list_free(&list);

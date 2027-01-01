@@ -88,7 +88,7 @@ static Live project(const vrx_graph_t *g)
  * target and at most one copy. Keep each work ID and its copy cut. */
 static unsigned passes(const vrx_execution_plan_t *plan, unsigned choice, const Live *l, const unsigned order[])
 {
-	const vrx_graph_t *g     = plan->graphs[choice];
+	const vrx_graph_t *g     = plan->schedules[choice].graph;
 	vrx_execution_t   *steps = malloc(sizeof(*steps) + g->live_count * sizeof(*steps->steps));
 	assert(steps);
 	steps->count = g->live_count;
@@ -272,7 +272,7 @@ int main(void)
 	inspect(chain, 0, (Case){"adjacent", {32, 20, 4}, 1, 1, 1, 1, false});
 	inspect(chain, 1, (Case){"red clear", {17}, 1, 1, 1, 1, false});
 	inspect(chain, 2, (Case){"empty", {0}, 1, 1, 0, 0, false});
-	assert(chain->graphs[0]->dependency_count == 3);
+	assert(chain->schedules[0].graph->dependency_count == 3);
 	expect(chain->schedules, 32, 4, VRX_DEP_ORDER | VRX_DEP_WAW, COLOR, COLOR);
 	expect(chain->schedules, 32, 20, LOAD, COLOR, INPUT | VERTEX | SAMPLE | COLOR);
 	expect(chain->schedules, 20, 4, LOAD | VRX_DEP_WAR, INPUT | VERTEX | SAMPLE | COLOR, INPUT | SAMPLE | COLOR);
@@ -281,14 +281,14 @@ int main(void)
 		vrx_execution_plan_t *p = array_overwrite_plan(copy);
 		inspect(p, 0, (Case){copy ? "vertex copy" : "vertex dispatch", {8, 1, 12}, 1, 0, 2, 0, false});
 		unsigned device = copy ? TRANSFER : COMPUTE;
-		assert(p->graphs[0]->dependency_count == 3);
+		assert(p->schedules[0].graph->dependency_count == 3);
 		expect(p->schedules, 8, 1, VRX_DEP_WAR, INPUT | SAMPLE, device);
 		expect(p->schedules, 1, 12, VRX_DEP_RAW, device, INPUT | SAMPLE | COLOR);
 		expect(p->schedules, 8, 12, LOAD | VRX_DEP_ORDER, COLOR, INPUT | SAMPLE | COLOR);
 		vrx_plan_release(p);
 		p = overwrite_plan(copy);
 		inspect(p, 0, (Case){copy ? "matrix copy" : "matrix dispatch", {11, 9, 4, 8, 1, 12}, 1, 0, 2, 0, false});
-		assert(p->graphs[0]->dependency_count == 7);
+		assert(p->schedules[0].graph->dependency_count == 7);
 		expect(p->schedules, 11, 9, VRX_DEP_WAW, COMPUTE, COMPUTE);
 		expect(p->schedules, 9, 4, VRX_DEP_RAW, COMPUTE, COMPUTE);
 		expect(p->schedules, 4, 8, VRX_DEP_RAW, COMPUTE, INPUT | VERTEX | SAMPLE);

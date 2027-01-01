@@ -27,10 +27,9 @@ struct vrx_execution_plan {
 	vrx_logical_desc_t       desc;
 	vrx_logical_t           *logical;
 	vrx_plan_buffer_t       *rules; /* Indexed by declaration, including fixed raw inputs. */
-	vrx_execution_t        **executions;
-	vrx_graph_t            **graphs;
+	vrx_projection_t        *projections;
 	vrx_plan_schedule_t     *schedules;
-	uint32_t                 published, max_operands;
+	uint32_t                 max_operands;
 };
 
 /* Track one stored version per attachment across physical passes. */

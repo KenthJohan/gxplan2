@@ -41,7 +41,9 @@ build_version() (
     common=(-Wl,--wrap={vrx_frame_compile,vrx_backend_begin,vrx_validate_commands,vrx_execution_build,"$expand"})
     if [[ ${2:-} == passes ]]; then flags+=(-DVRX_REUSE -DVRX_BENCH_PASSES); fi
     if [[ $version != 7i && ${2:-} == binding || $version == current || $version == control || ${2:-} == passes ]]; then
-        common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,vrx_logical_build,vrx_instantiate})
+        plan_expand=vrx_expand_plan
+        if [[ -n $revision ]]; then plan_expand=vrx_logical_build; fi
+        common+=(-Wl,--wrap={vrx_plan_compile,vrx_graph_project,vrx_graph_lifetimes,"$plan_expand",vrx_instantiate})
     fi
     sources=("$lib"/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c})
     if [[ ${2:-} == binding && $version != 7i ]]; then

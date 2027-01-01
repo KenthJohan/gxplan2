@@ -41,7 +41,7 @@ static void compare(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 		vrx_graph_t       *fresh  = vrx_graph_build(l);
 		vrx_execution_t   *steps  = vrx_execution_build(l);
 		const vrx_graph_t *actual = frame.schedule->graph;
-		assert(fresh && steps && actual->live_count == fresh->live_count && steps->count == p->executions[c]->count);
+		assert(fresh && steps && actual->live_count == fresh->live_count && steps->count == p->projections[c].execution->count);
 		assert(actual->dependency_count == fresh->dependency_count && actual->lifetime_count == fresh->lifetime_count);
 		for (uint32_t i = 0; i < fresh->live_count; ++i) {
 			const vrx_work_group_t *a = actual->schedule[i], *b = fresh->schedule[i];
@@ -52,8 +52,8 @@ static void compare(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 				assert(x.version == y.version && x.intent == y.intent && x.role == y.role && x.stage == y.stage);
 				same_region(x.range, y.range);
 			}
-			assert(p->executions[c]->steps[i].group == steps->steps[i].group);
-			assert(p->executions[c]->steps[i].order_after == steps->steps[i].order_after);
+			assert(p->projections[c].execution->steps[i].group == steps->steps[i].group);
+			assert(p->projections[c].execution->steps[i].order_after == steps->steps[i].order_after);
 		}
 		for (size_t i = 0; i < fresh->dependency_count; ++i) {
 			vrx_dependency_t a = actual->dependencies[i], b = fresh->dependencies[i];
@@ -64,7 +64,7 @@ static void compare(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 			assert(a.version == b.version && a.first == b.first && a.last == b.last);
 			same_region(a.range, b.range);
 		}
-		projection("plan", c, actual, p->executions[c]);
+		projection("plan", c, actual, p->projections[c].execution);
 		free(steps);
 		vrx_graph_free(fresh);
 		vrx_logical_free(l);
@@ -129,12 +129,24 @@ static vrx_execution_plan_t *scene(void)
 	vrx_logical_pass_t     pass     = {13, &phase, 1};
 	vrx_plan_buffer_t      rules[]  = {{5, {0, 20, 4}, 42}, {4, {0, 8, 8}, 9}};
 	vrx_root_t             roots[]  = {{VRX_ROOT_PRESENT, 6}, {VRX_ROOT_PRESENT, 7}};
-	vrx_root_set_t         sets[]   = {{roots, 1}, {roots + 1, 1}, {0}};
+	vrx_root_set_t         sets[]   = {{roots, 1}, {roots + 1, 1}, {0}, {roots, 1}};
 	vrx_graph_definition_t d        = {.versions = versions, .version_count = COUNT(versions), .passes = &pass, .pass_count = 1, .work = work, .work_count = COUNT(work), .buffers = rules, .buffer_count = COUNT(rules), .choices = sets, .choice_count = COUNT(sets)};
 	vrx_execution_plan_t  *p        = vrx_plan_compile(&d);
 	assert(p);
 	compare(p, &d);
-	/* Invalid later choice, then a completely dead invalid branch. */
+	/* The repeated choice owns distinct results. Fail after A, B and
+	 * empty have all staged, then read the original revision again. */
+	assert(p->schedules[3].graph != p->schedules[0].graph);
+	assert(p->projections[3].execution != p->projections[0].execution);
+	sets[3] = (vrx_root_set_t){roots, 2};
+	rejected(&d, 3, "ambiguous writes");
+	sets[3]                = sets[0];
+	vrx_plan_frame_t again = vrx_plan_acquire(p, 3);
+	assert(again.plan == p && again.schedule->graph->live_count == 1);
+	assert(again.schedule->graph->schedule[0]->work->id == 2);
+	check_use(again.schedule->graph, 6, 0, 0, VRX_ASPECT_COLOR, 1, 2);
+	vrx_plan_frame_release(&again);
+	/* Invalid second choice, then a completely dead invalid branch. */
 	sets[1] = (vrx_root_set_t){roots, 2};
 	rejected(&d, 1, "ambiguous writes");
 	sets[1]          = (vrx_root_set_t){roots + 1, 1};
@@ -183,7 +195,7 @@ static vrx_execution_plan_t *scene(void)
 static void revisions(void)
 {
 	vrx_execution_plan_t *p = scene();
-	assert(!vrx_plan_acquire(p, 3).plan);
+	assert(!vrx_plan_acquire(p, 4).plan);
 	vrx_plan_frame_t a = vrx_plan_acquire(p, 0), b = vrx_plan_acquire(p, 1), empty = vrx_plan_acquire(p, 2);
 	assert(a.revision == b.revision && b.revision == empty.revision);
 	assert(!empty.schedule->graph->live_count && !empty.schedule->graph->lifetime_count && !empty.schedule->pass_count);
@@ -256,10 +268,10 @@ static void copies(void)
 	vrx_execution_plan_t  *p         = vrx_plan_compile(&d);
 	assert(p);
 	compare(p, &d);
-	assert(p->executions[0]->steps[0].order_after && p->executions[0]->count == 2);
-	assert(p->graphs[0]->dependencies[0].after == 7 && !p->schedules[0].sync[0].source);
-	assert(p->graphs[1]->live_count == 3 && p->graphs[1]->dependency_count == 2);
-	assert(p->graphs[2]->live_count == 1 && p->graphs[2]->schedule[0]->work->id == 7);
+	assert(p->projections[0].execution->steps[0].order_after && p->projections[0].execution->count == 2);
+	assert(p->schedules[0].graph->dependencies[0].after == 7 && !p->schedules[0].sync[0].source);
+	assert(p->schedules[1].graph->live_count == 3 && p->schedules[1].graph->dependency_count == 2);
+	assert(p->schedules[2].graph->live_count == 1 && p->schedules[2].graph->schedule[0]->work->id == 7);
 	vrx_plan_release(p);
 
 	/* B writes the input of A. With A culled, B -> A -> C still
@@ -269,17 +281,17 @@ static void copies(void)
 	p               = vrx_plan_compile(&d);
 	assert(p);
 	compare(p, &d);
-	const vrx_graph_t *dead = p->graphs[0], *live = p->graphs[1];
+	const vrx_graph_t *dead = p->schedules[0].graph, *live = p->schedules[1].graph;
 	assert(dead->live_count == 2 && dead->dependency_count == 1);
 	assert(dead->schedule[0]->work->id == 9 && dead->schedule[1]->work->id == 7);
 	assert(dead->dependencies[0].before == 9 && dead->dependencies[0].after == 7 &&
 	       dead->dependencies[0].reasons == VRX_DEP_ORDER);
-	assert(p->executions[0]->steps[0].order_after && !p->executions[0]->steps[1].order_after);
+	assert(p->projections[0].execution->steps[0].order_after && !p->projections[0].execution->steps[1].order_after);
 	assert(live->live_count == 3 && live->dependency_count == 2);
 	assert(live->dependencies[1].before == 9 && live->dependencies[1].after == 8 &&
 	       live->dependencies[1].reasons == (VRX_DEP_ORDER | VRX_DEP_RAW));
-	assert(p->executions[1]->steps[0].order_after && p->executions[1]->steps[1].order_after);
-	assert(p->graphs[2]->live_count == 1 && !p->executions[2]->steps[0].order_after);
+	assert(p->projections[1].execution->steps[0].order_after && p->projections[1].execution->steps[1].order_after);
+	assert(p->schedules[2].graph->live_count == 1 && !p->projections[2].execution->steps[0].order_after);
 	vrx_plan_release(p);
 
 	/* A, B, C in declaration order. The later B -> A data arc must
@@ -324,7 +336,7 @@ static void partial(void)
 	vrx_execution_plan_t  *p         = vrx_plan_compile(&d);
 	assert(p);
 	compare(p, &d);
-	const vrx_graph_t *g = p->graphs[0];
+	const vrx_graph_t *g = p->schedules[0].graph;
 	assert(g->live_count == 5 && g->schedule[3]->work->id == 10 && g->schedule[4]->work->id == 1);
 	check_bytes(g, 2, 0, 4, 1, 1);
 	check_bytes(g, 2, 4, 4, 1, 4);
@@ -335,8 +347,8 @@ static void partial(void)
 	check_bytes(g, 3, 12, 4, 3, 6);
 	check_bytes(g, 4, 4, 4, 5, 6);
 	check_bytes(g, 5, 0, 16, 4, 4);
-	check_bytes(p->graphs[1], 2, 4, 8, 1, 5);
-	check_bytes(p->graphs[2], 2, 4, 8, 1, 4);
+	check_bytes(p->schedules[1].graph, 2, 4, 8, 1, 5);
+	check_bytes(p->schedules[2].graph, 2, 4, 8, 1, 4);
 	vrx_plan_release(p);
 	choices[0].count = 2;
 	rejected(&d, 0, "ambiguous writes to shared storage");
@@ -386,12 +398,12 @@ static void interleaved(void)
 	vrx_execution_plan_t *p = vrx_plan_compile(&d);
 	assert(p);
 	compare(p, &d);
-	check_views(p->graphs[0]);
+	check_views(p->schedules[0].graph);
 	assert(p->schedules->pass_count == (MERGE_PASSES ? 1u : 3u));
 	assert(p->schedules->passes[0].group_count == (MERGE_PASSES ? 3u : 1u));
 	assert(p->schedules->passes[0].step == 1 && p->schedules->passes[0].color.load == VRX_CLEAR);
 	for (uint32_t i = 0; i < 3; ++i)
-		assert(p->graphs[0]->schedule[i]->work->id == ids[i]);
+		assert(p->schedules[0].graph->schedule[i]->work->id == ids[i]);
 	vrx_plan_release(p);
 
 	/* An observable middle group cuts both sides, even with no packets.
@@ -450,7 +462,7 @@ static void texture_reads(void)
 	vrx_execution_plan_t *p = vrx_plan_compile(&d);
 	assert(p);
 	compare(p, &d);
-	const vrx_graph_t *g = p->graphs[0];
+	const vrx_graph_t *g = p->schedules[0].graph;
 	for (unsigned mip = 3; mip < 7; ++mip)
 		for (unsigned layer = 10; layer < 16; ++layer) {
 			check_use(g, 3, mip, layer, VRX_ASPECT_DEPTH, 0, 1);

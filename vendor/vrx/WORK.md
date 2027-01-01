@@ -240,8 +240,11 @@ full order and starts with fresh roots. A portable storage retry keeps
 the live set and explicit bridges. The [Work driver](src/work/graph_compile.h)
 owns full validation, root iteration, projection, storage trials and staging.
 Portable Work supplies one root set and retains the accepted graph through
-batch emission. [Rendering](src/graph/graph.c) still controls its own
-projections pending [Step 3](../../docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler).
+batch emission. [Rendering](src/graph/graph.c) submits one or more
+root sets with fixed storage constraints and no search. It stages
+public pairs and region lifetimes for inspection, compact steps for
+frame execution and both together for each reusable plan choice.
+Work discards earlier stages if a later choice fails.
 
 | Decision | [Portable Work](src/work/graph.c) | [Rendering](src/graph/graph.c) |
 |---|---|---|

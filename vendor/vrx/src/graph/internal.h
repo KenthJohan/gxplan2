@@ -15,11 +15,6 @@ static inline vrx_work_id_t work_graph_key(work_keys keys, work_index i)
 
 #include "../work/graph.h"
 
-static inline bool vrx_graph_exhausted(void)
-{
-	return vrx_logical_fail("graph allocation failed", NULL, 0, NULL, 0);
-}
-
 typedef struct use {
 	const vrx_access_t *access;
 	uint32_t            node, choice;
@@ -41,10 +36,18 @@ typedef struct {
 	vrx_use_t           *items;
 	struct fragment     *fragments;
 	uint32_t             choice;
+	vrx_graph_output_t   output;
+	vrx_projection_t    *projections;
 } vrx_analysis_t;
 
-bool vrx_graph_cull(vrx_analysis_t *g);
-bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t count);
+static inline bool vrx_graph_exhausted(vrx_analysis_t *g)
+{
+	(void)g;
+	return vrx_logical_fail("graph allocation failed", NULL, 0, NULL, 0);
+}
+
+bool vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices);
+bool vrx_graph_roots(vrx_analysis_t *g, size_t choice);
+bool vrx_graph_hazards(vrx_analysis_t *g, uint32_t version_count);
 void vrx_graph_free_uses(vrx_analysis_t *g);
-bool vrx_graph_select(vrx_analysis_t *g);
 bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph);

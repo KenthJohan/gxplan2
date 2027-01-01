@@ -24,6 +24,30 @@ static uint64_t now(void)
 #define SAMPLE_TIMER(i) ((void)0)
 #endif
 
+static bool sequence(vrx_analysis_t *g)
+{
+	const vrx_logical_desc_t *d = g->logical->desc;
+	for (uint32_t i = 0; i < d->edge_count; ++i) {
+		vrx_edge_t e = d->edges[i];
+		if (!work_graph_link(&g->graph, vrx_work_index(g->logical, e.before), vrx_work_index(g->logical, e.after), VRX_DEP_ORDER))
+			return vrx_graph_exhausted(g);
+	}
+	for (uint32_t i = 0; i < d->pass_count; ++i) {
+		const vrx_logical_pass_t *p        = d->passes + i;
+		uint32_t                  previous = UINT32_MAX;
+		for (uint32_t j = 0; j < p->phase_count; ++j) {
+			const vrx_logical_phase_t *phase = p->phases + j;
+			for (uint32_t k = 0; k < phase->group_count; ++k) {
+				uint32_t id = vrx_work_index(g->logical, phase->groups[k]);
+				if (previous != UINT32_MAX && !work_graph_link(&g->graph, previous, id, VRX_DEP_ORDER))
+					return vrx_graph_exhausted(g);
+				previous = id;
+			}
+		}
+	}
+	return true;
+}
+
 /* Only terminal uses and the inherited fragments of partial buffer reads
  * need their own range. Ordinary uses borrow the expanded declarations. */
 typedef struct fragment {
@@ -85,7 +109,7 @@ static vrx_use_t *order_updates(vrx_use_t *items)
 	return head;
 }
 
-static bool index_uses(vrx_analysis_t *g, vrx_result_t *results, vrx_use_t *items, const vrx_root_set_t *choices, uint32_t count)
+static bool index_uses(vrx_analysis_t *g, vrx_result_t *results, vrx_use_t *items, vrx_choices_t choices)
 {
 	const vrx_logical_desc_t *d = g->logical->desc;
 	for (uint32_t i = 0; i < d->version_count; ++i) {
@@ -98,8 +122,8 @@ static bool index_uses(vrx_analysis_t *g, vrx_result_t *results, vrx_use_t *item
 			old->only_child   = ++old->children == 1 ? v->id : 0;
 		}
 	}
-	for (uint32_t c = 0; c < count; ++c) {
-		const vrx_root_set_t *set  = choices + c;
+	for (uint32_t c = 0; c < choices.count; ++c) {
+		const vrx_root_set_t *set  = choices.sets + c;
 		vrx_use_t             root = {.node = UINT32_MAX, .choice = c};
 		for (uint32_t i = 0; i < set->count; ++i) {
 			vrx_result_t *v = results + vrx_version_index(g->logical, set->roots[i].version);
@@ -178,7 +202,7 @@ static bool cover(vrx_analysis_t *g, const vrx_result_t *v, const vrx_use_t *use
 		missing.main -= supplied.main;
 		missing.stencil -= supplied.stencil;
 		if (reader && !work_graph_link(&g->graph, w->node, reader->node, VRX_DEP_RAW))
-			return vrx_graph_exhausted();
+			return vrx_graph_exhausted(g);
 	}
 	if (old) {
 		uint32_t end = range.buffer.byte_offset + range.buffer.byte_size;
@@ -249,7 +273,7 @@ static bool protect(vrx_analysis_t *g, const vrx_result_t *old, const vrx_use_t 
 		if (g->graph.nodes[r->node].live && r->node != writer->node &&
 		    vrx_region_intersection(r->access->range, overlap).kind &&
 		    !work_graph_link(&g->graph, r->node, writer->node, VRX_DEP_WAR))
-			return vrx_graph_exhausted();
+			return vrx_graph_exhausted(g);
 	}
 	return true;
 }
@@ -348,7 +372,7 @@ static bool resolve(vrx_analysis_t *g, conflicts_t *c)
 				continue;
 			}
 			if (!work_graph_link(&g->graph, old.writer->node, next.writer->node, VRX_DEP_WAW))
-				return vrx_graph_exhausted();
+				return vrx_graph_exhausted(g);
 			if (!protect(g, old.result, next.writer, p.overlap))
 				return false;
 		}
@@ -382,9 +406,9 @@ static int compare(const void *x, const void *y)
 
 /* The logical name index is no longer needed here. Visit only versions
  * of the same allocation whose byte or mip intervals can intersect. */
-static bool storage(vrx_analysis_t *g, vrx_result_t *results, conflicts_t *c)
+static bool storage(vrx_analysis_t *g, uint32_t n, conflicts_t *c)
 {
-	uint32_t n = g->logical->desc->version_count;
+	const vrx_result_t *results = g->results;
 	for (uint32_t i = 0; i < n; ++i) {
 		vrx_region_t a = results[i].version->extent;
 		if (!results[i].version->slot && !vrx_region_backing(a))
@@ -401,8 +425,12 @@ static bool storage(vrx_analysis_t *g, vrx_result_t *results, conflicts_t *c)
 	return resolve(g, c);
 }
 
-bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t choice_count)
+/* Insert phase and explicit edges first. The cycle walk must see
+ * later producer arcs first, even on a pair with both reasons. */
+bool vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
 {
+	if (!sequence(g))
+		return false;
 	const vrx_logical_desc_t *d     = g->logical->desc;
 	size_t                    count = 0;
 	for (uint32_t i = 0; i < d->work_count; ++i) {
@@ -416,7 +444,7 @@ bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, ui
 	if ((d->version_count && !g->results) || (count && !g->items))
 		return vrx_logical_fail("access index allocation failed", NULL, 0, NULL, 0);
 	START_TIMER;
-	if (!index_uses(g, g->results, g->items, choices, choice_count))
+	if (!index_uses(g, g->results, g->items, choices))
 		return false;
 	SAMPLE_TIMER(0);
 	if (!coverage(g, g->results, &g->fragments))
@@ -434,10 +462,10 @@ bool vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, ui
 	return true;
 }
 
-/* Data flow and inherited reads are shared. Terminal ownership, live
- * producers, bridges and storage constraints depend on the root set. */
-bool vrx_graph_select(vrx_analysis_t *g)
+/* Terminal fragments were resolved with the reads for all choices. */
+bool vrx_graph_roots(vrx_analysis_t *g, size_t choice)
 {
+	g->choice                   = (uint32_t)choice;
 	const vrx_logical_desc_t *d = g->logical->desc;
 	for (uint32_t i = 0; i < d->work_count; ++i)
 		if (g->logical->groups[i].observable)
@@ -449,11 +477,15 @@ bool vrx_graph_select(vrx_analysis_t *g)
 				if (terminal(g, v, w->access->range))
 					work_graph_seed(&g->graph, w->node);
 	}
+	return true;
+}
+
+/* Fixed bindings admit only proven directions on the live projection. */
+bool vrx_graph_hazards(vrx_analysis_t *g, uint32_t version_count)
+{
 	conflicts_t conflicts = {0};
-	if (!vrx_graph_cull(g))
-		return false;
 	START_TIMER;
-	bool ok = storage(g, g->results, &conflicts);
+	bool ok = storage(g, version_count, &conflicts);
 	SAMPLE_TIMER(2);
 	free(conflicts.pairs);
 	return ok;

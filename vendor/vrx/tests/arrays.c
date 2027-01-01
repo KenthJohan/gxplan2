@@ -13,6 +13,7 @@
  * after optimization, including calls inlined into this translation
  * unit. Reload the observations written by the replacement. */
 static void *volatile reject;
+static volatile bool     reject_bridge;
 static size_t            rejected_bytes;
 static vrx_recording_t  *relocate;
 static volatile unsigned calls;
@@ -29,6 +30,10 @@ void *__wrap_realloc(void *old, size_t bytes)
 {
 	++calls;
 	assert(bytes);
+	if (reject_bridge && old && bytes == 32 * sizeof(work_arc)) {
+		reject_bridge = false;
+		return NULL;
+	}
 	if (reject && old == reject) {
 		rejected_bytes = bytes;
 		reject         = NULL;
@@ -368,8 +373,7 @@ static void links(void)
  * bridge must grow the array while walking incoming links. */
 static void bridges(bool fail)
 {
-	vrx_analysis_t analysis = {0};
-	work_graph    *g        = &analysis.graph;
+	work_graph state = {0}, *g = &state;
 	assert(work_graph_init(g, 3, true));
 	vrx_work_t       ops[]    = {{.id = 3}, {.id = 2}, {.id = 1}};
 	vrx_work_group_t groups[] = {{.work = ops}, {.work = ops + 1}, {.work = ops + 2}};
@@ -380,13 +384,13 @@ static void bridges(bool fail)
 	work_graph_save(g);
 	work_graph_seed(g, 0);
 	work_graph_seed(g, 2);
+	work_graph_live(g, VRX_DEP_RAW);
 	if (fail) {
 		reject = g->arcs;
-		assert(!vrx_graph_cull(&analysis) && !reject);
-		assert(!strcmp(vrx_logical_error(), "graph allocation failed"));
+		assert(!work_graph_bridge(g, VRX_DEP_ORDER) && !reject);
 		assert(g->arc_count == 16 && g->arc_capacity == 16);
 	} else {
-		assert(vrx_graph_cull(&analysis));
+		assert(work_graph_bridge(g, VRX_DEP_ORDER));
 		assert(g->arc_count == 31 && g->live_count == 2);
 		assert(work_graph_reaches(g, 0, 2) && !work_graph_reaches(g, 2, 0));
 		size_t trial = g->arc_count;
@@ -404,6 +408,30 @@ static void bridges(bool fail)
 		assert(g->nodes[0].outgoing == 15 && g->nodes[2].incoming == 16);
 	}
 	work_graph_release(g);
+}
+
+/* Exercise the same growth failure through Work's renderer rules. */
+static void bridge_failure(void)
+{
+	vrx_work_t ops[] = {
+	{.id = 3, .kind = VRX_WORK_COMPUTE, .observable = true},
+	{.id = 2, .kind = VRX_WORK_COMPUTE},
+	{.id = 1, .kind = VRX_WORK_COMPUTE, .observable = true}};
+	vrx_edge_t edges[16];
+	for (unsigned i = 0; i < 15; ++i)
+		edges[i] = (vrx_edge_t){3, 2};
+	edges[15]               = (vrx_edge_t){2, 1};
+	vrx_logical_desc_t desc = {.work = ops, .work_count = 3, .edges = edges, .edge_count = 16};
+	vrx_logical_t     *l    = vrx_logical_build(&desc);
+	assert(l);
+	reject_bridge = true;
+	assert(!vrx_graph_build(l) && !reject_bridge);
+	assert(!strcmp(vrx_logical_error(), "graph allocation failed"));
+	vrx_graph_t *result = vrx_graph_build(l);
+	assert(result && result->live_count == 2 && result->dependency_count == 1);
+	assert(result->dependencies[0].before == 3 && result->dependencies[0].after == 1);
+	vrx_graph_free(result);
+	vrx_logical_free(l);
 }
 
 static void bindings(vrx_backend_t *b)
@@ -490,6 +518,7 @@ void test_arrays(vrx_backend_t *b)
 	links();
 	bridges(true);
 	bridges(false);
+	bridge_failure();
 	bindings(b);
 	snapshots(b, VRX_COMPILE_OPTIMIZED);
 	snapshots(b, VRX_COMPILE_REFERENCE);

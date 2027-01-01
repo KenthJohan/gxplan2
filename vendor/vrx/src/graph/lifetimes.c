@@ -12,6 +12,7 @@ typedef struct {
 } span_t;
 
 typedef struct {
+	const uint32_t *positions;
 	span_t         *spans;
 	size_t          used, capacity;
 	vrx_lifetime_t *items;
@@ -124,7 +125,7 @@ vrx_region_t range, uint32_t first, uint32_t exit_step)
 			for (const vrx_use_t *r = lists[k]; r; r = r->next) {
 				if (k ? r->choice != g->choice : !g->graph.nodes[r->node].live)
 					continue;
-				uint32_t     last = k ? exit_step : g->graph.queue[r->node];
+				uint32_t     last = k ? exit_step : s->positions[r->node];
 				vrx_region_t x    = vrx_region_intersection(range, r->access->range);
 				if (x.kind == VRX_TEXTURE_RANGE) {
 					vrx_texture_view_t t    = x.texture;
@@ -171,10 +172,7 @@ vrx_region_t range, uint32_t first, uint32_t exit_step)
 
 bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 {
-	/* The ready queue is idle until the next root choice. */
-	for (uint32_t i = 0; i < graph->live_count; ++i)
-		g->graph.queue[g->graph.order[i]] = i + 1;
-	sweep_t s  = {0};
+	sweep_t s  = {.positions = work_graph_positions(&g->graph)};
 	bool    ok = true;
 	for (uint32_t i = 0; ok && i < g->logical->desc->version_count; ++i) {
 		const vrx_result_t *v = g->results + i;
@@ -182,7 +180,7 @@ bool vrx_graph_lifetimes(vrx_analysis_t *g, vrx_graph_t *graph)
 			ok = intervals(&s, g, v, v->version->extent, 0, graph->live_count + 1);
 		for (const vrx_use_t *w = v->writers; ok && w; w = w->next)
 			if (g->graph.nodes[w->node].live)
-				ok = intervals(&s, g, v, w->access->range, g->graph.queue[w->node], graph->live_count + 1);
+				ok = intervals(&s, g, v, w->access->range, s.positions[w->node], graph->live_count + 1);
 	}
 	free(s.spans);
 	graph->lifetimes      = s.items;

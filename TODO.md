@@ -11,8 +11,8 @@
 ## Where to start
 
 **Next — [Work graph compilation consolidation](#work-graph-compilation-consolidation) (23).**
-Continue with [Replace the renderer graph compiler](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler).
-Use the [verified Work driver](TODO-DONE.md#232-make-portable-work-use-the-complete-driver).
+Continue with [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)
+after [renderer adoption](TODO-DONE.md#233-replace-the-renderer-graph-compiler).
 
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
@@ -34,14 +34,16 @@ Preserve the [shared scheduler from Milestone 22](TODO-DONE.md#move-production-b
 and the independent [Work](vendor/vrx/WORK.md#compiler-verification) and
 [renderer checks](vendor/vrx/README.md#tests). Verify each step before moving on.
 
-**Checkpoint — [23.2 Make portable Work use the complete driver](TODO-DONE.md#232-make-portable-work-use-the-complete-driver) verified.**
-Use `6f877ae` as the immediate Step 3 control. Keep
-`ea437e334429be8ad7091dcfe276a11300f74ffb` as the original Milestone 23
-control through closure. The [verified driver](docs/benchmarks/graph-driver.md)
-builds on [Step 1](TODO-DONE.md#231-move-graph-state-into-work) at `5c82eaf`.
-Rendering still controls projection for inspection, compact frames and plan choices.
+**Checkpoint — [23.3 Replace the renderer graph compiler](TODO-DONE.md#233-replace-the-renderer-graph-compiler) verified.**
+Both production callers use the [Work driver](vendor/vrx/src/work/graph_compile.h).
+The [Step 3 results](docs/benchmarks/renderer-graph.md) compare against
+[Step 2](TODO-DONE.md#232-make-portable-work-use-the-complete-driver) at `6f877ae`.
+For Step 4 compare against the [original Milestone 23 baseline](TODO-DONE.md#231-move-graph-state-into-work)
+`ea437e334429be8ad7091dcfe276a11300f74ffb`. Set `VRX_GRAPH_CONTROL=ea437e3`
+for the [graph runner](benchmarks/README.md#rendering-specialization) and pass
+`ea437e3` explicitly to the [Work comparison](vendor/vrx/WORK.md#build-and-test).
+The final caller audit and [renderer closure checks](#shared-renderer-checks) remain open.
 
-- [ ] [Replace the renderer graph compiler](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler)
 - [ ] [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)
 
 **Done when** Work alone controls graph state, projection, ordering,

@@ -87,6 +87,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 22 | [Scheduling state and candidate ownership](benchmarks/scheduling-state.md) | Trial isolation, mixed winners, fixed cuts, matched plans, commands, linked sizes and scratch |
 | 23.1 | [Graph state in Work](benchmarks/graph-state.md) | Typed adjacency and rollback, matched projections, diagnostics, command streams, CPU and scratch costs |
 | 23.2 | [Portable graph driver](benchmarks/graph-driver.md) | Storage trials, nested rollback, fault injection, public results, code size and planner costs |
+| 23.3 | [Renderer graph compilation in Work](benchmarks/renderer-graph.md) | Inspection, compact execution and plan choices, late failures, matched command reports, CPU and scratch costs |
 
 ## Using saved samples
 

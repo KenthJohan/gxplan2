@@ -11,8 +11,13 @@ trap 'rm -rf -- "$tmp"' EXIT
 bench=$PWD/benchmarks/vrx/cpu
 graph=$tmp/benchmarks/vrx/cpu/graph
 git archive 74f110c benchmarks/vrx/cpu/graph/{run.c,workspace.c,probe.h} | tar -xf - -C "$tmp"
-git archive ea437e3 vendor/vrx | tar -xf - -C "$tmp"
-cp -R vendor/vrx/tests/{graph.c,plans.c,equivalence} "$tmp/vendor/vrx/tests/"
+control=${VRX_GRAPH_CONTROL:-6f877ae}
+git archive "$control" vendor/vrx benchmarks/vrx/cpu/projection-times.c | tar -xf - -C "$tmp"
+cp -R vendor/vrx/tests/{graph.c,equivalence} "$tmp/vendor/vrx/tests/"
+# Both Milestone 23 controls kept compact results in a separate array.
+# Use the current cases and assertions with the historical field spelling.
+sed -E 's/->projections\[([[:alnum:]]+)\]\.execution/->executions[\1]/g' \
+    vendor/vrx/tests/plans.c > "$tmp/vendor/vrx/tests/plans.c"
 cp vendor/vrx/tests/support/projection.h "$tmp/vendor/vrx/tests/support/"
 read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 build() (
@@ -25,8 +30,13 @@ build() (
     flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support")
     src=("$lib"/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c})
     if [[ $profile ]]; then
-        cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c "$bench/projection-times.c" "${src[@]}" \
-            -Wl,--wrap={vrx_graph_dependencies,vrx_graph_select,vrx_graph_lifetimes} -o "$prefix-profile"
+        # Each revision clocks declaration return through storage preparation.
+        hooks=(-Wl,--wrap={vrx_graph_declare,vrx_graph_hazards,vrx_graph_lifetimes})
+        if [[ $name == before ]]; then
+            hooks=(-Wl,--wrap={vrx_graph_dependencies,vrx_graph_select,vrx_graph_lifetimes})
+        fi
+        cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c benchmarks/vrx/cpu/projection-times.c "${src[@]}" \
+            "${hooks[@]}" -o "$prefix-profile"
         return
     fi
     cc "${flags[@]}" -r "${src[@]}" -o "$prefix.o"

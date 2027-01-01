@@ -230,9 +230,9 @@ static void lifetimes(const vrx_execution_plan_t *p, const vrx_plan_schedule_t *
 
 static bool physical(vrx_execution_plan_t *p, uint32_t choice, const vrx_transient_use_t *contracts)
 {
-	const vrx_execution_t *execution = p->executions[choice];
+	const vrx_execution_t *execution = p->projections[choice].execution;
 	vrx_plan_schedule_t   *s         = p->schedules + choice;
-	s->graph                         = p->graphs[choice];
+	s->graph                         = p->projections[choice].graph;
 	s->transient_count               = p->definition.transient_count;
 	s->disable_pooling               = p->definition.disable_pooling;
 	vrx_transient_use_t *uses        = copy(p, contracts, s->transient_count, sizeof(*uses));
@@ -355,15 +355,21 @@ static bool compile(vrx_execution_plan_t *p, const vrx_graph_definition_t *d, vr
 		return false;
 	if (!binding_classes(p) || !index_reads(p))
 		return false;
-	uint32_t n    = d->choice_count;
-	p->graphs     = calloc(n, sizeof(*p->graphs));
-	p->executions = calloc(n, sizeof(*p->executions));
-	p->schedules  = calloc(n, sizeof(*p->schedules));
-	if (!p->graphs || !p->executions || !p->schedules)
+	uint32_t n                    = d->choice_count;
+	p->schedules                  = calloc(n, sizeof(*p->schedules));
+	vrx_projection_t *projections = calloc(n, sizeof(*projections));
+	if (!p->schedules || !projections) {
+		free(projections);
 		return exhausted();
-	if (!vrx_graph_project(p->logical, p->definition.choices, n, p->graphs, p->executions))
+	}
+	vrx_choices_t choices = {p->definition.choices, n};
+	if (!vrx_graph_project(p->logical, choices, VRX_PLAN, projections)) {
+		free(projections);
 		return false;
-	p->published = n;
+	}
+	/* All graph choices now belong to the plan, even if a later
+	 * physical pass or synchronization scope cannot be constructed. */
+	p->projections = projections;
 	for (uint32_t i = 0; i < n; ++i)
 		if (!physical(p, i, contracts))
 			return false;
@@ -422,11 +428,13 @@ void vrx_plan_release(vrx_execution_plan_t *p)
 {
 	if (!p || !vrx_refcount_release(&p->references))
 		return;
-	for (uint32_t i = 0; i < p->published; ++i) {
-		vrx_graph_free(p->graphs[i]);
-		free(p->executions[i]);
-		free((void *)p->schedules[i].passes);
-		free((void *)p->schedules[i].sync);
+	if (p->projections) {
+		for (uint32_t i = 0; i < p->definition.choice_count; ++i) {
+			vrx_projection_free(p->projections[i]);
+			free((void *)p->schedules[i].passes);
+			free((void *)p->schedules[i].sync);
+		}
+		free(p->projections);
 	}
 	if (p->reads)
 		for (uint32_t i = 0; i < p->desc.work_count; ++i)
@@ -435,8 +443,6 @@ void vrx_plan_release(vrx_execution_plan_t *p)
 	free(p->classes);
 	free(p->rules);
 	free(p->schedules);
-	free(p->graphs);
-	free(p->executions);
 	vrx_logical_free(p->logical);
 	while (p->storage) {
 		block_t *next = p->storage->next;

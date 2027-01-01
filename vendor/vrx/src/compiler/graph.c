@@ -176,7 +176,7 @@ bool vrx_schedule_graph(vrx_schedule_t *s, const vrx_recording_t *r, const vrx_s
 	const vrx_execution_t *graph = NULL;
 	if ((p ? vrx_instantiate(r, snapshot) : check_groups(logical, r, snapshot)) && sequences(s, logical)) {
 		if (p)
-			graph = p->executions[r->plan.choice];
+			graph = p->projections[r->plan.choice].execution;
 		else
 			graph = built = vrx_execution_build(logical);
 	}

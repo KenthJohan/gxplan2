@@ -73,10 +73,11 @@ typed version. [PostgreSQL's sort template](https://raw.githubusercontent.com/po
 also parameterizes function names and types when multiple versions are needed.
 
 The [graph driver](../vendor/vrx/src/work/graph_compile.h) uses typed rules
-for whole stages. Portable Work supplies a constant table. Both optimized
+for whole stages. Both production callers supply constant tables. Both optimized
 [consumer links](benchmarks/graph-driver.md#source-and-linked-size) resolved
-those calls directly. The [32-bit test](../vendor/vrx/tests/work/driver.c)
-uses the same driver without a storage search.
+those calls directly, as did the [renderer graph object](benchmarks/renderer-graph.md#source-and-linked-size)
+with GCC. The [32-bit test](../vendor/vrx/tests/work/driver.c) and
+[renderer](../vendor/vrx/src/graph/graph.c) use the driver without a storage search.
 
 For example, one translation unit can read `items[i].length` and another
 can read `lengths[i]` through the same accessor name. The shared loop

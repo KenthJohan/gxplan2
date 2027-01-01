@@ -4,6 +4,30 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 23.3 Replace the renderer graph compiler
+
+Verified 2027-01-01 on `work-model` in the working tree above `b586c30`.
+Immediate control `6f877ae5f44adfc50000f4ff2bcf77b41ea602e8`. Original
+Milestone 23 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
+[Parent](TODO.md#work-graph-compilation-consolidation) ·
+[Step 3 criteria](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler) ·
+[Caller audit and costs](docs/benchmarks/renderer-graph.md) ·
+[Checks](docs/data/vrx-23/renderer/checks.txt)
+
+Required one Work driver for inspection, compact frames and plan setup.
+Removed renderer control of sorting, culling, choice iteration and rollback.
+Renderer facts, phase order, hazard proofs, copy cuts and region lifetimes
+remain specialized. Verified A, B, empty, A against fresh builds, exact
+cycle and ambiguity diagnostics, late rejection, failed compact staging
+and earlier-plan reuse with no frame-time graph compilation.
+
+Matched all 994 projections, 19,441 public Work calls and six headless
+command reports. GCC and Clang C11, archive, Bake, non-device suite,
+models and sanitizers passed. Renderer core text grew 512 B. Successful
+plans saved one allocation and 8 B retained, with unchanged peak scratch.
+Compact preparation for 64 separate writers rose 2.76%. No device or
+frame performance comparison. Parent closure remains open.
+
 ## 23.2 Make portable Work use the complete driver
 
 Verified 2027-01-01 on `work-model` at `6f877ae`, against Step 1 at

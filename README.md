@@ -9,8 +9,9 @@ declared order and submits them through SDL GPU or native Vulkan.
 **A domain-independent theory of work compilation, with a domain-specific implementation optimized for rendering.**
 
 The [Work compiler](vendor/vrx/WORK.md) lets us test which operations
-can move or combine without graphics hardware. The renderer specializes
-Work's graph state and traversal for its own data. Both modules ship in `libvrx.a`.
+can move or combine without graphics hardware. The renderer uses
+[Work's graph compiler](docs/architecture.md#work-compiler) with its own
+group indices, ranges and storage rules. Both modules ship in `libvrx.a`.
 Work also [builds independently in C11](docs/architecture.md#work-within-vrx).
 
 ## Run an example

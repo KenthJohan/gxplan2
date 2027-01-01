@@ -3,7 +3,7 @@
 One [Bake project](project.json) builds `libvrx.a` with two modules.
 [Work](WORK.md) compiles finite programs against caller-supplied storage and
 capabilities. Rendering compiles typed packets for SDL GPU and Vulkan.
-It specializes Work's private [graph state](src/work/graph_state.h) and [traversal](src/work/graph.h).
+It supplies rendering rules to Work's private [graph compiler](src/work/graph_compile.h).
 Include `<vrx/vrx_work.h>` for Work alone or `<vrx.h>` for both interfaces.
 
 [Graph rules](#dependencies-and-liveness) · [Reusable plans](#reusable-execution-plans) ·
@@ -497,13 +497,14 @@ order and a producer read retains the producer when its reader is live.
 If the reader is culled, the order still connects surviving groups across
 it. Combining reasons never replaces the ranges or stages of the accesses.
 
-The [graph implementation](src/graph/graph.c) instantiates the
-[Work graph state](src/work/graph_state.h) and [traversal](src/work/graph.h)
-on dense 32-bit group indices. Work maintains adjacency and pending
-counts, tests live reachability and restores the structural prefix.
-The renderer supplies group IDs, roots and hazard rules. It borrows
-the queue for lifetime positions after the live sort and releases it
-before the next choice. Reduce pairs only on public dependencies.
+Inspection, frame compilation and plan setup instantiate the same
+[Work driver](src/work/graph_compile.h) on dense 32-bit group indices.
+Work validates the structure once, restores it between choices and orders
+each live projection once. [Renderer rules](src/graph/dependencies.c)
+supply phase and producer edges, seed effects and output writers and
+require proven hazards. A blocked live order rejects the build.
+Inspection borrows the queue for lifetime positions after acceptance
+and releases it before the next choice. Reduce pairs only on public dependencies.
 Keep parallel arcs in insertion order for diagnostics and root rollback.
 Each choice starts with the full graph's order and its own roots.
 Only producer edges propagate liveness. Only explicit order, including
@@ -535,6 +536,13 @@ each live dependency with conservative source and destination stage masks.
 Each hazard includes all reads or writes on its corresponding side.
 Order-only edges carry zero masks. Native synchronization remains on the
 shared execution path for both recording modes.
+
+Work stages inspection and compact steps together for each plan choice.
+Failure discards the partial choice and all earlier staged choices.
+The [plan compiler](src/compiler/execution.c) takes ownership only after
+all choices succeed, then derives synchronization and physical passes.
+Frames borrow retained steps. A fresh frame builds only compact steps,
+skipping public pairs and region lifetimes.
 
 Use the logical work, phase, pass and edge contracts. Each version names
 a nonzero abstract storage slot. Clear all handles and frame-write fields.
@@ -1679,7 +1687,7 @@ include a cycle whose witness changes if parallel edges are merged early.
 
 | Tests | Checks to preserve |
 |---|---|
-| [Logical](tests/logical.c), [graph](tests/graph.c) and [plans](tests/plans.c) | Public headers, coverage through inherited gaps, liveness, storage hazards, shuffled schedules and [consumer-first recording](tests/support/variable_work.h). Match public and compact schedules, including failures. Compare plan choices with fresh builds, lifetimes, dead branches and retained earlier revisions. |
+| [Logical](tests/logical.c), [graph](tests/graph.c) and [plans](tests/plans.c) | Public headers, coverage through inherited gaps, liveness, storage hazards, shuffled schedules and [consumer-first recording](tests/support/variable_work.h). Match public and compact schedules, including failures. Compare A, B, empty, A with fresh builds. Reject conflicting fourth roots and reacquire the saved revision. |
 | [Arrays and joins](tests/arrays.c) | Inject allocation failure during graph growth, bridging, transient binding and draw-list construction. Undo a blocked trial and restore the structural order after parallel edges. Check overflow, preserved data and capacity, rollback, relocation on sealed retry, wrong operation kinds, the 65,536-group limit and reuse for empty frames. |
 | [Work allocation failures](tests/work/allocations.c) | Fail every positive request in a compile with ten storage decisions. Require empty failure results, an intact earlier plan and a successful retry. |
 | [Reference counts](tests/refcount.c) and [temporal selection](tests/temporal.c) | Saturation, rollback, cancelled edits and concurrent destruction. Shuffle requests, exceed independent budgets, enforce deadlines and deliver completions out of order. |
@@ -1689,7 +1697,9 @@ files and pkg-config. It runs without a display, GPU or Flecs. The
 [reuse test](tests/reuse.c) counts plan builds, structural analysis,
 projections and instantiations through 10k draws, including changed instance
 counts and a read across an overwrite. Check one structural build, one
-projection per choice and no graph rebuild on frame reuse.
+projection per choice and no graph rebuild on frame reuse. Fail the
+second compact allocation after its inspection graph has staged and
+exercise the previous plan in both compilation modes.
 
 | Additional suites | Checks to preserve |
 |---|---|

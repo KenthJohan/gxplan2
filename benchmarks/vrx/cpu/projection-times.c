@@ -3,20 +3,20 @@
 #include "probe.h"
 #include "graph/internal.h"
 
-extern __typeof__(vrx_graph_dependencies) __real_vrx_graph_dependencies;
-extern __typeof__(vrx_graph_select)       __real_vrx_graph_select;
-extern __typeof__(vrx_graph_lifetimes)    __real_vrx_graph_lifetimes;
+extern __typeof__(vrx_graph_declare)   __real_vrx_graph_declare;
+extern __typeof__(vrx_graph_hazards)   __real_vrx_graph_hazards;
+extern __typeof__(vrx_graph_lifetimes) __real_vrx_graph_lifetimes;
 
-bool __wrap_vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t count)
+bool __wrap_vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
 {
-	bool ok = __real_vrx_graph_dependencies(g, choices, count);
+	bool ok = __real_vrx_graph_declare(g, choices);
 	mark_stage(CULL); /* Full sort through root selection and storage. */
 	return ok;
 }
 
-bool __wrap_vrx_graph_select(vrx_analysis_t *g)
+bool __wrap_vrx_graph_hazards(vrx_analysis_t *g, uint32_t count)
 {
-	bool ok = __real_vrx_graph_select(g);
+	bool ok = __real_vrx_graph_hazards(g, count);
 	mark_stage(SCHEDULE); /* Live sort and publication of sorted pairs. */
 	return ok;
 }

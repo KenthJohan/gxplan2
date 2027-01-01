@@ -17,12 +17,12 @@ static test_images_t images;
 #include "id_pipeline.h"
 #include "temporal_scene.h"
 
-static unsigned                           builds;
-extern __typeof__(vrx_graph_dependencies) __real_vrx_graph_dependencies;
-bool                                      __wrap_vrx_graph_dependencies(vrx_analysis_t *g, const vrx_root_set_t *choices, uint32_t count)
+static unsigned                      builds;
+extern __typeof__(vrx_graph_declare) __real_vrx_graph_declare;
+bool                                 __wrap_vrx_graph_declare(vrx_analysis_t *g, vrx_choices_t choices)
 {
 	builds++;
-	return __real_vrx_graph_dependencies(g, choices, count);
+	return __real_vrx_graph_declare(g, choices);
 }
 
 static SDL_GPUDevice         *device;

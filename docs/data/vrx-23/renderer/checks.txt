@@ -1,0 +1,138 @@
+Milestone 23.3 verified 2027-01-01 on work-model
+Working tree above b586c30, immediate control 6f877ae5f44adfc50000f4ff2bcf77b41ea602e8
+Original milestone control ea437e334429be8ad7091dcfe276a11300f74ffb
+See docs/benchmarks/renderer-graph.md for boundaries and reproduction.
+Linux 7.3.0-27 x86-64, Ryzen 7 7800X3D, GCC 15.3, Clang 19.1.7,
+SDL 3.5.0 and Vulkan 1.4.357 headers. No GPU execution.
+
+Resolved attempts
+Bake compiled inside the sandbox. Its installation under ~/bake3 required
+write access and passed on retry. LeakSanitizer required thread inspection
+outside the sandbox. The interrupted build had yet to link reuse.
+The first reuse link combined the renderer objects before applying test
+wrappers, bypassing declaration counters. Direct linking with the runner's
+wrappers passed under address, undefined behavior and leak sanitizers.
+The current paired benchmark and temporal replay both linked. A separate
+CPU setup check initially omitted the other frame wrappers required by
+the paired object. The direct link and the complete paired link with all
+wrappers both passed on plan_boundary(true).
+
+Matched results
+Original driver and tests at 6f877ae compared separately.
+The original 990 projection lines remain byte-identical.
+With current plan assertions on both sides, the traces match without filtering.
+Graph 932 live, 23 rejected. Plan 19 live, 20 rejected.
+Repeated A after empty and rejected fourth roots on two revisions.
+Exact cycle witness follows.
+plan 0 reject dependency cycle [A #8] [B #9]
+plan 3 reject ambiguous writes to shared storage [Overlay #1] version 7 [work #2] version 6
+The six command reports match the control and docs/data/vrx-22/native.
+Each backend and policy passed 384 legal streams, 88 expected rejections,
+234 correctness faults and 99 count faults. The runner logs differ only
+in linked .text sizes. The reference, replay, decoding and policy inputs
+are unchanged. The C11 tests include 54,253 graph and partition pairs.
+Public Work observations, 19,441 allocation rows and 955 graph costs
+match the retained observations, driver costs and state graph log.
+Array, join and planner space tables match the Step 1 results.
+The public, compact and profile clocks cover 48,480 samples in 24 files.
+Decompression and removal of the three run labels restored every file.
+All 43 plan and 955 compact allocation rows per side were reproduced
+by the commands in the report. Source and heap counts follow.
+
+before src   13763  523376
+before src/work    1416   46146
+before src/graph    1180   43718
+before tests   26058 1083350
+before tests/work    5194  179150
+before probes     492   22698
+before-g.su:src/graph/graph.c:129:6:vrx_graph_project	256	static
+before-d.su:src/graph/dependencies.c:404:6:vrx_graph_dependencies	256	dynamic,bounded
+before-d.su:src/graph/dependencies.c:439:6:vrx_graph_select	800	dynamic,bounded
+before production
+.text                134854     4672
+before graph test
+.text                164486     4928
+before graph process
+allocations=33015 zero=782 peak_requested_B=1900672 final_B=0
+before plans test
+.text                154118     4928
+before plans process
+allocations=2487 zero=101 peak_requested_B=15364 final_B=0
+Work comparison process
+allocations=848547 zero=238926 peak_requested_B=2320000 final_B=0
+after src   13804  524805
+after src/work    1465   47649
+after src/graph    1167   43432
+after tests   26138 1086698
+after tests/work    5194  179150
+after probes     504   23342
+after-g.su:src/graph/../work/graph.h:114:20:work_graph_order	56	static
+after-g.su:src/graph/graph.c:80:6:vrx_graph_project	320	static
+after-d.su:src/graph/dependencies.c:430:6:vrx_graph_declare	256	dynamic,bounded
+after-d.su:src/graph/dependencies.c:466:6:vrx_graph_roots	256	dynamic,bounded
+after-d.su:src/graph/dependencies.c:484:6:vrx_graph_hazards	752	dynamic,bounded
+after production
+.text                135366     4672
+after graph test
+.text                164998     4928
+after graph process
+allocations=33015 zero=782 peak_requested_B=1900672 final_B=0
+after plans test
+.text                154630     4928
+after plans process
+allocations=2461 zero=101 peak_requested_B=15340 final_B=0
+Work comparison process
+allocations=848547 zero=238926 peak_requested_B=2320000 final_B=0
+Paired setup with plan_boundary(true)
+allocations=49 peak_requested_B=4600 temporary_B=1216 plan_B=3440
+plan_boundary setup builds=1 schedules=2 expansion and publication clocks passed
+base-equivalence
+production linked .text 195934
+exchange linked .text 197566
+select linked .text 199614
+equivalence
+production linked .text 196446
+exchange linked .text 198078
+select linked .text 200126
+base-vulkan-commands
+production linked .text 221518
+exchange linked .text 223166
+select linked .text 225214
+vulkan-commands
+production linked .text 221966
+exchange linked .text 223614
+select linked .text 225726
+
+Exit statuses of completed checks
+base-portable 0
+base-equivalence 0
+base-vulkan-commands 0
+initial-portable 0
+initial-reuse 0
+models 0
+gcc-run 0
+gcc-isolate 0
+clang-19-run 0
+clang-19-isolate 0
+bake-installed 0
+archive 0
+suite 0
+equivalence 0
+vulkan-commands 0
+links 0
+leak-work 0
+leak-portable 0
+leak-graph 0
+leak-plans 0
+leak-reuse-direct 0
+matched 0
+profile 0
+stats 0
+measure 0
+retain 0
+reproduce 0
+driven 0
+setup-direct 0
+setup-full 0
+chrome 0
+audit 0

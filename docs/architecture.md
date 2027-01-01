@@ -42,10 +42,9 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 ## Work compiler
 
-**Target for graph compilation.** [One graph compiler in Work](work-graph-compilation.md)
-is the authoritative design for [Milestone 23](../TODO.md#work-graph-compilation-consolidation).
-It assigns graph state and the full projection lifecycle to Work. The
-following sections describe the current implementation.
+**Implemented graph compilation.** Portable Work and rendering use the
+same private C11 driver. [One graph compiler in Work](work-graph-compilation.md)
+defines its ownership and invariants for [Milestone 23](../TODO.md#work-graph-compilation-consolidation).
 
 **Work module.** The [portable compiler](../vendor/vrx/src/work/graph.c)
 submits one root set to the [Work graph driver](../vendor/vrx/src/work/graph_compile.h).
@@ -69,13 +68,17 @@ both previous heads. Undoing a suffix restores them in reverse order.
 Each sort counts incoming arcs between participating nodes, including
 parallel arcs. The ready heap compares sorted ranks or renderer work IDs.
 
-**Current drivers.** A storage retry preserves liveness and bridges. A
+**One driver.** A storage retry preserves liveness and bridges. A
 new root set restores the structural order, removes the entire suffix
 and starts with fresh live flags. Only a single choice can compact
 the structural arcs in place. The [driver checks](benchmarks/graph-driver.md)
 exercise both modes, including cleanup after a later choice fails.
-[Rendering](../vendor/vrx/src/graph/graph.c) still calls the shared state
-and traversal operations directly and drives its own choice loop.
+[Rendering](../vendor/vrx/src/graph/graph.c) supplies declaration, root,
+hazard and publication rules. Inspection and fresh frame compilation
+each submit one choice. Plan setup submits all choices in one call.
+Work stages each accepted order before restoring scratch. The plan takes
+ownership of every result together, then builds physical passes and
+synchronization scopes. A frame using that plan bypasses graph compilation.
 
 Both callers use the same in-place sort and union of dependency reasons
 on their own pair type. The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
@@ -97,8 +100,10 @@ flowchart TD
         end
         subgraph Rendering
             Renderer[Rendering compiler] --> Backends[SDL GPU and Vulkan]
+            Hazards[Renderer storage rules]
         end
-        Renderer --> Walk
+        Renderer -->|Group facts and root sets| Driver
+        Driver <-->|Live projection and proven hazards| Hazards
         Renderer -->|Packet facts and fixed intervals| Prefix
     end
     Tests[Work tests] --> Reference[Exhaustive test reference]
@@ -200,7 +205,8 @@ flowchart TD
     Comparison --> API
     Comparison --> Private
     subgraph Library[VRX archive]
-        Private -->|Graph analysis| Walk[src/work/graph.h]
+        Private -->|Renderer graph rules| Driver
+        Private -->|Edge and storage facts| Walk[src/work/graph.h]
         Private --> State[src/work/graph_state.h]
         Work --> State
         Private -->|Order intervals| Binding[src/compiler/class.h]
@@ -264,7 +270,7 @@ src/
   work/                 portable compiler, graph driver, state and traversal, exchange and prefix rules
   core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
-  graph/                dependencies, live order and single-queue lifetime analysis
+  graph/                dependency and hazard rules, execution views and single-queue lifetimes
   compiler/             ordering, packet facts, physical planning and T2 emission
   resources/            identity, allocation, uploads and transient pools
   backend/              common validation, submission and retirement
@@ -367,9 +373,9 @@ flowchart LR
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
-    Graph --> Walk[Graph state, traversal and pair reduction in src/work]
+    Graph --> Driver
     Work[Work compiler] --> Driver[Graph compilation driver in src/work]
-    Driver --> Walk
+    Driver --> Walk[Graph state, traversal and pair reduction in src/work]
     Work --> WorkAPI[vrx/vrx_work.h]
     Graph --> Resources
     Graph --> Arrays[core/array.h]
@@ -451,13 +457,16 @@ flowchart TD
     Uses --> Result[Logical groups, edges and roots]
     Result --> Gaps[Project preserved buffer ranges onto previous versions]
     Gaps --> Coverage[Check disjoint producers and exact read coverage]
-    Coverage --> Data[Add producer edges and required order]
-    Data --> Validate[Check the entire logical graph for cycles]
-    Validate -->|Per root choice| Roots[Start with structural edges and full order]
-    Roots --> Live[Follow producer edges backwards from outputs and effects]
-    Live --> Sequence[Preserve order across culled groups]
-    Sequence --> Storage[Constrain live writers and readers of shared storage]
-    Storage --> Schedule[Schedule the smallest ready work ID or report a cycle]
+    Coverage --> Data[Supply explicit and phase edges before producer edges]
+    Data --> Validate
+    subgraph Driver[Work graph compiler]
+        Validate[Order the entire graph or report a cycle] -->|Per root choice| Roots[Start with structural edges and full order]
+        Roots --> Live[Follow producer edges backwards from outputs and effects]
+        Live --> Sequence[Preserve order across culled groups]
+        Schedule[Schedule the smallest ready work ID or report a cycle]
+    end
+    Sequence --> Storage[Prove renderer storage hazards or reject]
+    Storage --> Schedule
     Schedule -->|Inspection and plans| Pairs[Live groups and sorted pairs with combined reasons]
     Pairs --> UsesBySource[Split source regions by first and last live step]
     Schedule -->|Compilation| Steps[Live group indices and copy merge boundaries]
@@ -471,9 +480,10 @@ flowchart TD
 |---|---|
 | [recording/elements.c](../vendor/vrx/src/recording/elements.c) | Publish immutable descriptions, generation-checked occupants and changed destination runs |
 | [recording/logical.c](../vendor/vrx/src/recording/logical.c) | Index names before expanding accesses, require explicit load inputs, isolate effects and check bounded reads |
-| [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Trace inherited byte ranges, prove coverage per version, identify roots and order overlapping uses of a backing allocation |
+| [graph/dependencies.c](../vendor/vrx/src/graph/dependencies.c) | Supply phase and explicit order, trace inherited byte ranges, prove coverage per version, seed roots and constrain overlapping uses of a backing allocation |
+| [work/graph_compile.h](../vendor/vrx/src/work/graph_compile.h) | Validate once, iterate root choices, project and order live work, manage storage trials and discard staged results on failure |
 | [work/graph_state.h](../vendor/vrx/src/work/graph_state.h) and [work/graph.h](../vendor/vrx/src/work/graph.h) | Maintain topology and checkpoints, count pending edges, order, diagnose cycles, project live paths and test reachability |
-| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Supply phase edges, drive validation and root choices, label errors and publish inspection and execution results |
+| [graph/graph.c](../vendor/vrx/src/graph/graph.c) | Instantiate the Work driver, label errors and stage inspection and compact results from its accepted order |
 | [graph/definition.c](../vendor/vrx/src/graph/definition.c) | Check supported operations, typed buffers, access bounds and root sets |
 | [graph/lifetimes.c](../vendor/vrx/src/graph/lifetimes.c) | Sweep source bytes and texture subresources for first and last live use |
 | [graph/execution.h](../vendor/vrx/src/graph/execution.h) | Publish compact group indices and copy boundaries independently of inspection data |

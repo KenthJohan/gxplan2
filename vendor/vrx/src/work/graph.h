@@ -2,8 +2,8 @@
 #define WORK_GRAPH_H
 
 /* Include graph_state.h and define work_edge, work_keys and
- * work_graph_key(keys, index). Only the ready heap compares keys.
- * The domain reduces either dense arcs or a copy of public pairs. */
+ * work_graph_key(keys, index). Keys rank ready nodes and identify
+ * endpoints when publishing a copy of the active pairs. */
 
 static inline int work_compare_edges(const void *x, const void *y)
 {
@@ -28,6 +28,55 @@ static inline size_t work_combine_edges(work_edge *edges, size_t count)
 			edges[used++] = edges[i];
 	}
 	return used;
+}
+
+/* Materialize an accepted prefix without changing the links needed
+ * for subsequent choices. Parallel arcs survive up to this copy. */
+static inline bool work_graph_pairs(const work_graph *g, work_keys keys, size_t prefix, work_edge **pairs, size_t *count)
+{
+	size_t n = 0;
+	for (size_t i = 0; i < prefix; ++i)
+		n += work_graph_active(g, g->arcs[i]);
+	work_edge *edges = calloc(n, sizeof(*edges));
+	if (n && !edges)
+		return false;
+	n = 0;
+	for (size_t i = 0; i < prefix; ++i) {
+		work_arc a = g->arcs[i];
+		if (work_graph_active(g, a))
+			edges[n++] = (work_edge){.before = work_graph_key(keys, a.before), .after = work_graph_key(keys, a.after), .reasons = a.reasons};
+	}
+	size_t used = work_combine_edges(edges, n);
+	if (used < n) {
+		work_edge *smaller = realloc(edges, used * sizeof(*edges));
+		if (!smaller) {
+			free(edges);
+			return false;
+		}
+		edges = smaller;
+	}
+	*pairs = edges;
+	*count = used;
+	return true;
+}
+
+static inline bool work_graph_outgoing(const work_graph *g, work_index node, unsigned reasons)
+{
+	for (size_t k = g->nodes[node].outgoing; k; k = g->arcs[k - 1].outgoing) {
+		work_arc a = g->arcs[k - 1];
+		if ((a.reasons & reasons) && g->nodes[a.after].live)
+			return true;
+	}
+	return false;
+}
+
+/* At staging only. One-based positions for live nodes remain valid
+ * until the next traversal borrows the queue. */
+static inline const work_index *work_graph_positions(work_graph *g)
+{
+	for (work_index i = 0; i < g->live_count; ++i)
+		g->queue[g->order[i]] = i + 1;
+	return g->queue;
 }
 
 static inline void work_ready_push(work_graph *g, work_keys keys, size_t i, work_index node)

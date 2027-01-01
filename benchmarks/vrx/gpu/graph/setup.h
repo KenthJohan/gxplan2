@@ -9,21 +9,21 @@ static struct {
 	unsigned builds, schedules;
 } setup;
 
-extern __typeof__(vrx_logical_build) __real_vrx_logical_build;
-vrx_logical_t                       *__wrap_vrx_logical_build(const vrx_logical_desc_t *d)
+extern __typeof__(vrx_expand_plan) __real_vrx_expand_plan;
+vrx_logical_t                     *__wrap_vrx_expand_plan(const vrx_logical_desc_t *d, const vrx_root_set_t *sets, uint32_t count)
 {
 	uint64_t       start = SDL_GetTicksNS();
-	vrx_logical_t *l     = __real_vrx_logical_build(d);
+	vrx_logical_t *l     = __real_vrx_expand_plan(d, sets, count);
 	setup.expand         = SDL_GetTicksNS() - start;
 	return l;
 }
 
 extern __typeof__(vrx_graph_project) __real_vrx_graph_project;
-bool                                 __wrap_vrx_graph_project(const vrx_logical_t *l, const vrx_root_set_t *choices, uint32_t count,
-                                vrx_graph_t **graphs, vrx_execution_t **executions)
+bool                                 __wrap_vrx_graph_project(const vrx_logical_t *l, vrx_choices_t choices,
+                                vrx_graph_output_t output, vrx_projection_t *projections)
 {
 	uint64_t start = SDL_GetTicksNS();
-	bool     ok    = __real_vrx_graph_project(l, choices, count, graphs, executions);
+	bool     ok    = __real_vrx_graph_project(l, choices, output, projections);
 	setup.project  = SDL_GetTicksNS() - start;
 	return ok;
 }

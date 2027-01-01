@@ -242,6 +242,8 @@ public results against the independent reference.
 
 ### 3. Replace the renderer graph compiler
 
+[Verification and implementation record](../TODO-DONE.md#233-replace-the-renderer-graph-compiler)
+
 Route fresh inspection, compact frame compilation and every plan choice
 through the same driver. Split [dependency analysis](../vendor/vrx/src/graph/dependencies.c)
 into input facts, root selection and hazard rules. Remove the choice loop
