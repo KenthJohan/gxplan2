@@ -6,7 +6,7 @@ Each entry below records a verified scope. To audit the original tasks, verifica
 
 ## 23.2 Make portable Work use the complete driver
 
-Verified 2027-01-01 on `work-model`, working tree against Step 1 at
+Verified 2027-01-01 on `work-model` at `6f877ae`, against Step 1 at
 `5c82eaf457b49b527e311de99a0d972edfd8fc6d`. Original Milestone 23
 control `ea437e334429be8ad7091dcfe276a11300f74ffb`.
 [Parent](TODO.md#work-graph-compilation-consolidation) ·

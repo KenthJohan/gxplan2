@@ -35,11 +35,11 @@ and the independent [Work](vendor/vrx/WORK.md#compiler-verification) and
 [renderer checks](vendor/vrx/README.md#tests). Verify each step before moving on.
 
 **Checkpoint — [23.2 Make portable Work use the complete driver](TODO-DONE.md#232-make-portable-work-use-the-complete-driver) verified.**
-Keep `ea437e334429be8ad7091dcfe276a11300f74ffb` as the unchanged
-control through closure. The [Step 2 comparison](docs/benchmarks/graph-driver.md)
-used [Step 1](TODO-DONE.md#231-move-graph-state-into-work) at `5c82eaf`.
-Portable Work uses the driver through acceptance. Rendering still
-controls projection for inspection, compact frames and plan choices.
+Use `6f877ae` as the immediate Step 3 control. Keep
+`ea437e334429be8ad7091dcfe276a11300f74ffb` as the original Milestone 23
+control through closure. The [verified driver](docs/benchmarks/graph-driver.md)
+builds on [Step 1](TODO-DONE.md#231-move-graph-state-into-work) at `5c82eaf`.
+Rendering still controls projection for inspection, compact frames and plan choices.
 
 - [ ] [Replace the renderer graph compiler](docs/work-graph-compilation.md#3-replace-the-renderer-graph-compiler)
 - [ ] [Close the migration](docs/work-graph-compilation.md#4-close-the-migration)
