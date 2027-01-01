@@ -10,8 +10,10 @@
 
 ## Where to start
 
-**Next — [First-index addressing](#first-index-addressing).**
-Follow the [renderer performance priorities](#renderer-performance-priorities).
+**Next — [Choose algorithms from work properties](#choose-algorithms-from-work-properties) (21).**
+Start with the inputs VRX already has. Establish what the compiler can
+choose without new API fields. [First-index addressing](#first-index-addressing)
+remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
 
 <a name="architectural-consolidation"></a>
@@ -50,6 +52,62 @@ The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 [typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
 tests. Keep production batching, phase order and reuse proofs in VRX.
 Adopting the shared implementation would require a separate decision.
+
+## Choose algorithms from work properties
+
+**Target design.** Applications describe the work, its permissions and
+the intended outcome. Work selects among legal schedules. Rendering supplies
+native packet facts, device limits and costs. [Milestone 19](vendor/vrx/WORK.md#scaling-comparison)
+shows why the choice matters. Class grouping took 6,667 batches versus
+9,999 for one exchange on 10,000 independent unit inputs. Across the
+original 2,145 feasible inputs, grouping improved one and exchange improved
+154. The [public compiler](docs/architecture.md#work-within-vrx) still uses
+one exchange.
+
+**Major internal refactoring is encouraged.** Redesign module boundaries,
+data layouts and callers together when that removes duplicated decisions.
+Share algorithms across native layouts using [dense indices and typed accessors](docs/research.md#sharing-an-algorithm-across-layouts)
+where the rules agree. Keep Work independently buildable in C11 within
+VRX and preserve the
+[separation of research code from shipped code](docs/benchmarks/consolidation.md#source-and-linked-size).
+
+| Input to the decision | What VRX can do with it |
+|---|---|
+| [Program, binding and executor profile](vendor/vrx/include/vrx/vrx_work.h) | Establish dependencies, effects, lifetimes, compatible classes, legal splits and capacity. |
+| [Rendering permissions](vendor/vrx/README.md#ordering-and-reference-execution) | Respect strict order, interval boundaries and side effects. Check batching permission independently of reordering. |
+| Derived facts | Reuse [ordering and density checks](vendor/vrx/src/compiler/sort.c) to skip sorting or index directly. Prove the properties each algorithm requires. |
+| Sparse lookup costs | Consider a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c) show many expensive misses and an exact index is too costly. Verify every possible hit exactly. |
+| Optional application estimates | Expected class count or future reuse may guide which optimization to try. A hint cannot authorize a move, suppress validation or prove a binding safe. |
+| Optimization objective | Rank feasible plans by a stated cost. Fewer batches, less compilation work and lower scratch use can favor different choices. |
+
+- [ ] **Identify the missing information.** For each candidate path, name
+  its preconditions, who can establish them, when they expire and the cost
+  of checking them. Reuse facts collected during validation. Distinguish
+  [legality, executor support and policy](docs/work-model.md#three-separate-decisions).
+- [ ] **Test selection without hints.** In [isolated Work tests](vendor/vrx/WORK.md#build-and-test),
+  choose deterministically among the original order, one exchange and
+  grouping in [certified regions](vendor/vrx/WORK.md#scalable-work-scheduling).
+  Run each policy separately as a control. Target 6,667 batches on the
+  10,000-input family with subquadratic scheduling work including selection.
+  Report gains, ties and losses against exchange on the original cases.
+  On small inputs check read sources, lifetimes, outputs, effects, cuts and rejections
+  against the [independent reference](vendor/vrx/WORK.md#independent-reference).
+- [ ] **Decide whether to propose a public hint.** Skip the prototype if
+  existing facts suffice. Otherwise test one estimate privately with
+  absent, accurate, stale and incorrect values. Require unchanged legality
+  and rejection checks. Propose a field only if it improves the stated
+  objective after counting the cost of supplying and checking it.
+- [ ] **Assess renderer transfer.** If the portable rule meets its target,
+  test it privately on native packets where VRX can prove its preconditions.
+  Use both [headless command targets](vendor/vrx/README.md#tests)
+  to check strict and unordered A B A, moving boundaries, capacity splits,
+  bindings and shader IDs. Compare draw and bind counts separately.
+
+**Done when** the evidence identifies which decisions Work can own, what
+rendering must prove and whether any new caller input is justified. Report
+[costs](#verification-by-change) and the smallest counterexample to any
+rejected rule. Leave public API changes, production adoption and frame
+timings for separate decisions.
 
 ## Renderer performance priorities
 
@@ -775,6 +833,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 21 | [Choose algorithms from work properties](#choose-algorithms-from-work-properties) |
 | 20 | [Architectural consolidation](TODO-DONE.md#20-architectural-consolidation) |
 | 19 | [Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling) |
 | 18 | [Test Work scheduling on unordered draws](TODO-DONE.md#18-test-work-scheduling-on-unordered-draws) |
