@@ -15,7 +15,7 @@ so compiling another input implicitly freed the previous plan and
 overwrote the data behind the last comparison. Some hand checks after
 a permutation loop therefore inspected only the final permutation.
 The [driver](../../vendor/vrx/tests/work/compiler.c) now checks each
-plan while its declarations are alive, then calls `work_free` before
+plan while its declarations are alive, then calls `work_plan_fini` before
 reusing them. A [comparison](../../vendor/vrx/tests/work/check.h)
 owns the translated input, exhaustive answers and policy observations.
 Its order pointers stay within its own answer table. Each suite counts

@@ -261,7 +261,7 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 		CHECK(vrx_graph_buffer(plan ? worker(&frame, layout, v - 1, UNUSED) : vrx_frame_encoder(&frame, 0), v, (vrx_buffer_slice_t){handles[v], 0, v == SEED ? 8 : 4},
 		v == SEED ? VRX_IMPORTED_INITIALIZED : VRX_PRODUCED));
 	vrx_t2cmd_list_t list     = {0};
-	bool             compiled = vrx_frame_compile(&frame, &list, mode);
+	bool             compiled = vrx_frame_compile(&frame, &list, mode, NULL);
 	Profile          profile  = {.scenario = WRITERS, .mode = mode, .declared_groups = sizeof(copies) / sizeof(*copies), .copy_size = copies[0].read.size};
 	CHECK(compiled == !w->reject);
 	if (!compiled)
@@ -300,7 +300,7 @@ static void run(const Writers *w, Layout layout, vrx_compile_mode_t mode, const 
 	if (compiled)
 		check_vulkan_copies(&b, &list, buffers, answers, &profile);
 #endif
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_cancel(&b));
 	CHECK(vrx_backend_fini(&b));
@@ -327,10 +327,10 @@ static void cycle_diagnostic(void)
 	vrx_t2cmd_list_t list = {0};
 	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 		describe("combined-cycle", GRAPH, CONTIGUOUS, mode);
-		CHECK(!vrx_frame_compile(&frame, &list, mode) && !list.head);
+		CHECK(!vrx_frame_compile(&frame, &list, mode, NULL) && !list.head);
 		CHECK(!strcmp(vrx_logical_error(), "dependency cycle [A #8] [B #9]"));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_cancel(&b));
 	CHECK(vrx_backend_fini(&b));

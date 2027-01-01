@@ -156,7 +156,7 @@ static void reuse(vrx_compile_mode_t mode)
 		assert(vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){mesh, offset + 24, 12}, VRX_IMPORTED_INITIALIZED));
 		for (unsigned i = 0; i < frames[j].draws; i++)
 			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 9, .bindings = {.slots.pipeline = TEST_ARRAY_PIPELINE, .sequence = i}, .vertices = 1, .vertex_range.count = frames[j].vertices, .instance_count = frames[j].instances}));
-		bool ok = vrx_frame_compile(&f, &list, mode);
+		bool ok = vrx_frame_compile(&f, &list, mode, NULL);
 		if (frames[j].action == REJECT) {
 			assert(!ok && gpu.mapped && !list.head && strstr(vrx_logical_error(), "undeclared plan draw read"));
 		} else {
@@ -170,7 +170,7 @@ static void reuse(vrx_compile_mode_t mode)
 		check_counts(builds + 1, j + 1);
 	}
 	vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }

@@ -23,6 +23,9 @@ int main(void)
 	work_diagnostic result = work_compile(&program, (work_binding){0}, profile, &plan);
 	bool            ok     = result.status == WORK_OK && plan.step_count == 1 && plan.steps[0].operation == &op &&
 	          plan.batch_count == 1 && plan.batches[0].batch_class == op.id;
-	work_free(&plan);
-	return ok ? 0 : 1;
+	work_plan_fini(&plan);
+	bool cleared = !plan.steps && !plan.step_count && !plan.outputs && !plan.output_count &&
+	               !plan.sources && !plan.source_count && !plan.dependencies && !plan.dependency_count &&
+	               !plan.batches && !plan.batch_count;
+	return ok && cleared ? 0 : 1;
 }

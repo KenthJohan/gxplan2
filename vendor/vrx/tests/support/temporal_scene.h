@@ -140,8 +140,8 @@ static view_result_t record_views(temporal_scene_t *scene, selection_t s, bool r
 {
 	bool            write = s.refresh && !reference;
 	vrx_renderer_t *r     = scene->renderer;
-	vrx_encoder_t   e     = vrx_plan_begin(r, scene->plan[write], s.effect, (vrx_texture_view_t){0});
-	assert(e.worker);
+	assert(vrx_renderer_begin_plan(r, scene->plan[write], s.effect, (vrx_texture_view_t){0}));
+	vrx_encoder_t e      = vrx_renderer_encoder(r, 0);
 	float         x      = ((int)(s.frame % 7) - 3) * .03125f;
 	view_result_t result = {.side = side, .marker = scene->markers[r->backend.ring.frame_index], .points = {x - .17f, -.15f, x + .17f, -.15f, x, .18f}};
 	float        *v      = vrx_graph_alloc(e, SCENE, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});

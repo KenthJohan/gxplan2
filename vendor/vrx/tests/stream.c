@@ -102,7 +102,7 @@ static void test_recording(void)
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){2, 2, 2 * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_gcmd_array_t draw = array_draw(&backend);
 	vrx_draw_t       meta = {.pipeline = UINT16_MAX, .material = UINT16_MAX, .sequence = UINT32_MAX};
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(!vrx_encoder_array(vrx_frame_encoder(&frame, 0), meta, &draw));
 	test_begin(&backend, &frame);
 	vrx_encoder_t worker = vrx_frame_encoder(&frame, 0);
@@ -126,7 +126,7 @@ static void test_recording(void)
 	assert(!vrx_encoder_indexed(other, meta, &indexed));
 	draw.geometry.count    = 0;
 	indexed.instance_count = 0;
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(list.stats.input_draws == 3);
 	assert(list.stats.t1_bytes == 3 * 16 + sizeof(draw) + 2 * 64);
 	assert(!vrx_encoder_array(worker, meta, &draw));
@@ -137,7 +137,7 @@ static void test_recording(void)
 	draw.geometry.count = 3;
 	assert(!vrx_encoder_array(worker, meta, &draw)); /* stale encoder */
 	worker = vrx_frame_encoder(&frame, 0);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(!list.stats.input_draws && !list.stats.t1_bytes);
 	assert(!vrx_encoder_array(worker, meta, &draw)); /* unused capacity after sealing */
 	assert(vrx_backend_cancel(&backend));
@@ -145,10 +145,10 @@ static void test_recording(void)
 	worker = vrx_frame_encoder(&frame, 0);
 	assert(vrx_encoder_array(worker, meta, &draw));
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 1), meta, &draw));
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE) && !list.head);
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.stats.input_draws);
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE, NULL) && !list.head);
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL) && !list.stats.input_draws);
 	assert(!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}, &matrices));
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -349,7 +349,7 @@ static void test_relative_records(void)
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = i / 2, .sequence = i}, &cmd));
 		}
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-			assert(vrx_frame_compile(&frame, &list, mode) == (bad == 4));
+			assert(vrx_frame_compile(&frame, &list, mode, NULL) == (bad == 4));
 			if (bad != 4)
 				continue;
 			vrx_version_t table;
@@ -367,7 +367,7 @@ static void test_relative_records(void)
 		}
 		assert(vrx_backend_cancel(&b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&b));
 }
@@ -406,7 +406,7 @@ static void test_layout_identity(void)
 		memset(data, 0, 64);
 		assert(vrx_graph_draw_indexed(e, &(vrx_graph_indexed_t){.id = 1, .mesh = {1, 2}, .instances = 3, .flags = cmd.flags, .color.output = 4}));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-			assert(vrx_frame_compile(&frame, &list, mode) == (i == 0));
+			assert(vrx_frame_compile(&frame, &list, mode, NULL) == (i == 0));
 			assert(!list.head);
 			if (i)
 				assert(strstr(vrx_logical_error(), "pipeline layout") && strstr(vrx_logical_error(), "version 3"));
@@ -424,7 +424,7 @@ static void test_layout_identity(void)
 		assert(vrx_encoder_indexed(e, (vrx_draw_t){0}, &cmd));
 		assert(vrx_encoder_indexed(e, (vrx_draw_t){.pipeline = p, .sequence = 1}, &cmd));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)
-			assert(!vrx_frame_compile(&frame, &list, mode));
+			assert(!vrx_frame_compile(&frame, &list, mode, NULL));
 		assert(vrx_backend_cancel(&b));
 	}
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
@@ -439,7 +439,7 @@ static void test_layout_identity(void)
 			cmd.instance_owner = s[i].instance_owner;
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = i, .sequence = i}, &cmd));
 		}
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &list, mode, NULL));
 		if (mode == VRX_COMPILE_OPTIMIZED)
 			assert(list.stats.emitted_copies == 1);
 		vrx_version_t table;
@@ -454,7 +454,7 @@ static void test_layout_identity(void)
 		record->byte_offset = original;
 		assert(vrx_backend_cancel(&b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&b));
 }
@@ -479,12 +479,12 @@ static void test_indexed_batch_compile(void)
 	vrx_gcmd_indexed_t draw = indexed_draw(&backend, transform_a);
 	draw.flags              = VRX_GCMD_INDEXED_BATCHABLE;
 	draw.geometry.count     = 6;
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
+	vrx_t2cmd_list_t list   = {0};
+
 	draw.instances      = gap.destination;
 	draw.instance_owner = gap.instance_owner;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.instances           = transform_a.destination;
@@ -492,7 +492,7 @@ static void test_indexed_batch_compile(void)
 	draw.instance_count      = 3;
 	draw.instances.byte_size = 3 * sizeof(float[16]);
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(vrx_backend_cancel(&backend));
 	begin_gapped(&backend, &frame, &transform_a, &gap, &transform_b);
 	draw.instance_count    = 1;
@@ -503,7 +503,7 @@ static void test_indexed_batch_compile(void)
 	draw.instances      = transform_b.destination;
 	draw.instance_owner = transform_b.instance_owner;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 2}, &draw));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	unsigned draw_count = 0, storage_bind_count = 0;
 	uint32_t instance_count = 0, index_list_base = UINT32_MAX;
 	for (size_t cursor = 0; cursor < list.head;) {
@@ -544,7 +544,7 @@ static void test_indexed_batch_compile(void)
 	draw.instances      = transform_b.destination;
 	draw.instance_owner = transform_b.instance_owner;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 0, .sequence = 2}, &draw));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	draw_count = 0;
 	for (size_t cursor = 0; cursor < list.head;) {
 		vrx_t2cmd_op_t op;
@@ -571,10 +571,10 @@ static void test_indexed_batch_compile(void)
 	draw.geometry.index_format = VRX_INDEX_U32;
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 3}, &draw));
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &list, mode, NULL));
 		assert(list.stats.emitted_draws == 4 && !list.stats.batches && list.stats.buffer_changes == 7);
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -613,7 +613,7 @@ static void test_dense_ranges(void)
 		draw.instance_count        = cases[i].count;
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 1), (vrx_draw_t){0}, &draw));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-			assert(vrx_frame_compile(&frame, &list, mode) == cases[i].valid);
+			assert(vrx_frame_compile(&frame, &list, mode, NULL) == cases[i].valid);
 			if (cases[i].valid)
 				assert(list.stats.instances == 1 + cases[i].count);
 			else
@@ -621,7 +621,7 @@ static void test_dense_ranges(void)
 		}
 		assert(vrx_backend_cancel(&backend));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -639,8 +639,8 @@ static void test_validation(void)
 {
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
+	vrx_t2cmd_list_t list = {0};
+
 	vrx_backend_t backend;
 	test_backend_init(&backend, 512);
 	vrx_gring_slice_t  transform = {0}, gap;
@@ -656,7 +656,7 @@ static void test_validation(void)
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 1}, &valid)); \
 		assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));              \
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)                                       \
-			assert(!vrx_frame_compile(&frame, &list, mode) && !list.head);                              \
+			assert(!vrx_frame_compile(&frame, &list, mode, NULL) && !list.head);                        \
 		assert(vrx_backend_cancel(&backend));                                                           \
 	} while (0)
 	REJECT(geometry.index_format, 3);
@@ -712,19 +712,19 @@ static void test_validation(void)
 	array.geometry.vertices             = v.destination;
 	array.geometry.vertices.byte_offset = 132; /* Past the used partition, within physical capacity. */
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.vertices = vertices;
 	array.geometry.count    = UINT32_MAX;
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.count   = 3;
 	array.geometry.indices = valid.geometry.indices;
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
-	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 
 	/* Replay validates the snapshot independently of T1, before unmapping. */
@@ -732,7 +732,7 @@ static void test_validation(void)
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	array.geometry.indices = (vrx_buffer_slice_t){0};
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &array));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	--list.head;
 	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
 	++list.head;
@@ -743,7 +743,7 @@ static void test_validation(void)
 	assert(vrx_backend_cancel(&backend));
 	begin_validation(&backend, &frame, &valid, &transform, &gap);
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &valid));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	vrx_instance_record_t *indices = NULL;
 	for (size_t cursor = 0; cursor < list.head;) {
 		uint8_t       *data = (uint8_t *)list.buffer + cursor;
@@ -810,7 +810,7 @@ static void test_validation(void)
 	indices[0].byte_offset = 64;
 	assert(!vrx_backend_submit(&backend, &list));
 	assert(gpu.mapped && strstr(SDL_GetError(), "instance ownership or layout"));
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }

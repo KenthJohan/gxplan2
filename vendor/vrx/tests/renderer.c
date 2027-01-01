@@ -221,9 +221,13 @@ static bool dispatch(void *user, uint32_t count, vrx_compile_job_t job, void *co
 static void test_reference_executor(void)
 {
 	enum { N = 16384 };
-	unsigned        calls = 0;
-	vrx_executor_t  pool  = {2, &calls, dispatch};
-	vrx_renderer_t *r     = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .device = device, .renderer.mode = VRX_COMPILE_REFERENCE, .renderer.executor = &pool, .renderer.encoders = {2, N / 2, N / 2 * sizeof(vrx_gcmd_indexed_t)}, .renderer.limits.max_uploads = N + 1});
+	unsigned             calls     = 0;
+	const vrx_executor_t invalid[] = {{0, &calls, dispatch}, {.workers = 1}};
+	for (unsigned i = 0; i < 2; ++i)
+		assert(!vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .device = device, .renderer.executor = invalid + i}));
+	assert(!calls);
+	vrx_executor_t  pool = {2, &calls, dispatch};
+	vrx_renderer_t *r    = vrx_sdlgpu_create(&(vrx_sdlgpu_desc_t){.window = window, .device = device, .renderer.mode = VRX_COMPILE_REFERENCE, .renderer.executor = &pool, .renderer.encoders = {2, N / 2, N / 2 * sizeof(vrx_gcmd_indexed_t)}, .renderer.limits.max_uploads = N + 1});
 	assert(r);
 	outcome                 = PRESENT;
 	vrx_render_draw_t  draw = register_draw(r, 2, (vrx_layout_t){1, 64, 64});
@@ -281,31 +285,36 @@ static void graph_pins(void)
 		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){12, VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL}, NULL, &mesh.vertices.buffer));
 		vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 		vrx_graph_array_t  d      = {.id = 1, .bindings = {.pipeline = draw.pipeline, .material = draw.material, .samples = &(vrx_version_id_t){2}, .sample_count = 1}, .vertices = 1, .color.output = 3};
-		vrx_encoder_t      failed = vrx_graph_begin(r, target);
-		assert(failed.worker && vrx_graph_present(failed, 99) == VRX_FRAME_FAILED && !gpu.mapped);
+		assert(vrx_renderer_begin_graph(r, target));
+		vrx_encoder_t failed = vrx_renderer_encoder(r, 0);
+		assert(vrx_graph_root(failed, VRX_ROOT_PRESENT, 99));
+		assert(!vrx_renderer_end(r) && vrx_renderer_stats(r).outcome == VRX_FRAME_FAILED && !gpu.mapped);
 		assert(!vrx_renderer_stats(r).compile.declared_groups && !vrx_renderer_stats(r).compile.live_groups);
 		assert(strstr(vrx_logical_error(), "version 99"));
-		failed = vrx_graph_begin(r, target);
+		assert(vrx_renderer_begin_graph(r, target));
+		failed = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_vertices(failed, 1, &(vrx_vertex_range_t){.buffer = mesh.vertices.buffer, .count = 3, .stride = 4}));
 		assert(vrx_graph_texture(failed, 2, view) && vrx_graph_draw_array(failed, &d));
 		assert(!vrx_renderer_compile(r) && gpu.mapped);
 		assert(strstr(vrx_logical_error(), "#1") && strstr(vrx_logical_error(), "version 1"));
-		assert(vrx_graph_cancel(failed) && !gpu.mapped);
+		assert(vrx_renderer_cancel(r) && !gpu.mapped);
 		vrx_encoder_t expired = {0};
 		for (unsigned stale = 0; stale < 2; stale++) {
-			vrx_encoder_t e = vrx_graph_begin(r, target);
-			assert(e.worker);
+			assert(vrx_renderer_begin_graph(r, target));
+			vrx_encoder_t     e   = vrx_renderer_encoder(r, 0);
 			vrx_graph_array_t bad = d;
 			if (stale)
 				bad.bindings.material = old.material;
 			else
 				bad.bindings.pipeline = old.pipeline;
 			assert(!vrx_graph_draw_array(e, &bad));
-			assert(vrx_graph_cancel(e) && !gpu.mapped);
+			assert(vrx_renderer_cancel(r) && !gpu.mapped);
 			expired = e;
 		}
-		vrx_encoder_t e = vrx_graph_begin(r, target);
-		assert(e.worker && !vrx_graph_cancel(expired) && vrx_graph_present(expired, 3) == VRX_FRAME_FAILED);
+		assert(vrx_renderer_begin_graph(r, target));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+		assert(!vrx_renderer_begin_graph(r, target) && gpu.mapped);
+		assert(!vrx_graph_root(expired, VRX_ROOT_PRESENT, 3) && gpu.mapped);
 		assert(!vrx_graph_draw_array(expired, &d));
 		assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = mesh.vertices.buffer, .count = 3, .stride = 4, .origin = VRX_IMPORTED_INITIALIZED}));
 		assert(vrx_graph_texture(e, 2, view));
@@ -352,7 +361,7 @@ static void plan_pins(vrx_compile_mode_t mode)
 	vrx_execution_plan_t *plan = draw_plan();
 	assert(r && plan);
 	vrx_texture_view_t target = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	assert(!vrx_plan_begin(r, plan, 2, target).worker && !gpu.mapped);
+	assert(!vrx_renderer_begin_plan(r, plan, 2, target) && !gpu.mapped);
 	vrx_encoder_t          expired = {0};
 	vrx_graph_array_t      last    = {0};
 	vrx_vertex_range_t     old     = {0};
@@ -382,13 +391,15 @@ static void plan_pins(vrx_compile_mode_t mode)
 			 * that image is still forbidden on the single-target path. */
 			vrx_texture_view_t alias = target;
 			alias.texture            = view.texture;
-			vrx_encoder_t dead       = vrx_plan_begin(r, plan, 1, alias);
+			assert(vrx_renderer_begin_plan(r, plan, 1, alias));
+			vrx_encoder_t dead = vrx_renderer_encoder(r, 0);
 			assert(vrx_graph_draw_array(dead, &d) && vrx_graph_texture(dead, 2, view) && vrx_graph_vertices(dead, 1, &v));
 			assert(!vrx_renderer_compile(r) && gpu.mapped && strstr(vrx_logical_error(), "sampling frame color"));
-			assert(vrx_graph_cancel(dead));
+			assert(vrx_renderer_cancel(r));
 		}
-		vrx_encoder_t e = vrx_plan_begin(r, plan, i == EMPTY || i == BAD_SAMPLE, target);
-		assert(e.worker && e.generation != expired.generation && !vrx_graph_cancel(expired));
+		assert(vrx_renderer_begin_plan(r, plan, i == EMPTY || i == BAD_SAMPLE, target));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+		assert(e.generation != expired.generation && gpu.mapped);
 		if (i) {
 			assert(!vrx_graph_vertices(e, 1, &old));
 			assert(!vrx_graph_draw_array(e, &last));
@@ -402,10 +413,10 @@ static void plan_pins(vrx_compile_mode_t mode)
 		last    = d;
 		old     = v;
 		if (i == CANCEL)
-			assert(vrx_graph_cancel(e));
+			assert(vrx_renderer_cancel(r));
 		else if (i == BAD_SAMPLE) {
 			assert(!vrx_renderer_compile(r) && gpu.mapped && strstr(vrx_logical_error(), "version 2"));
-			assert(vrx_graph_cancel(e));
+			assert(vrx_renderer_cancel(r));
 		} else {
 			outcome = i == SKIPPED ? SKIP : i == FAILED ? ACQUIRE_FAILED :
 			                                              PRESENT;
@@ -430,7 +441,7 @@ static void plan_pins(vrx_compile_mode_t mode)
 	}
 	for (unsigned i = 0; i < 3; ++i) {
 		gpu.fail_wait = true;
-		assert(!vrx_plan_begin(r, plan, 0, target).worker && !gpu.mapped);
+		assert(!vrx_renderer_begin_plan(r, plan, 0, target) && !gpu.mapped);
 		for (unsigned j = i; j < 3; ++j)
 			assert(!freed[pipes[j]] && !gpu.buffers[buffers[j]].released);
 		gpu.fail_wait = false;

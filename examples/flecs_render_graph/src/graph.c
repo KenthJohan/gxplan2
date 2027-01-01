@@ -85,16 +85,16 @@ vrx_execution_plan_t *scene_plan(const Scene *scene)
 vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool show_arrows)
 {
 	const uint32_t count = field->count;
-	vrx_encoder_t  frame = vrx_plan_begin(scene->renderer, scene->plan, show_arrows, scene->target);
-	if (!frame.worker)
+	if (!vrx_renderer_begin_plan(scene->renderer, scene->plan, show_arrows, scene->target))
 		return VRX_FRAME_FAILED;
+	vrx_encoder_t encoder = vrx_renderer_encoder(scene->renderer, 0);
 
 	const vrx_allocation_t instances = {VRX_ALLOC_INSTANCE, count, asteroid_layout};
-	Asteroid              *bodies    = vrx_graph_alloc(frame, BODIES, &instances);
+	Asteroid              *bodies    = vrx_graph_alloc(encoder, BODIES, &instances);
 	if (!bodies)
 		goto cancel;
 	const vrx_allocation_t velocities = {VRX_ALLOC_STORAGE, count + 1, {.stride = sizeof(Vec2), .alignment = 8}};
-	Vec2                  *motion     = vrx_graph_alloc(frame, MOTION, &velocities);
+	Vec2                  *motion     = vrx_graph_alloc(encoder, MOTION, &velocities);
 	if (!motion)
 		goto cancel;
 
@@ -102,7 +102,7 @@ vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool sh
 	field_extract(field, bodies, motion + 1);
 
 	const vrx_mesh_t mesh = {MESH_VERTICES, MESH_INDICES};
-	if (!vrx_graph_mesh(frame, mesh, &scene->mesh))
+	if (!vrx_graph_mesh(encoder, mesh, &scene->mesh))
 		goto cancel;
 
 	// Only the active prefix of the resident buffer is produced this frame.
@@ -112,7 +112,7 @@ vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool sh
 	.stride = sizeof(vertex_t),
 	.origin = VRX_PRODUCED,
 	};
-	if (!vrx_graph_vertices(frame, ARROWS, &arrows))
+	if (!vrx_graph_vertices(encoder, ARROWS, &arrows))
 		goto cancel;
 
 	// Both draws are checked even when the scene alone is selected.
@@ -122,7 +122,7 @@ vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool sh
 	.vertices = ARROWS,
 	.model    = VRX_IDENTITY_MATRIX,
 	};
-	if (!vrx_graph_draw_array(frame, &overlay))
+	if (!vrx_graph_draw_array(encoder, &overlay))
 		goto cancel;
 
 	const vrx_graph_indexed_t asteroids = {
@@ -131,19 +131,19 @@ vrx_frame_outcome_t render_frame(const Scene *scene, const Field *field, bool sh
 	.mesh      = mesh,
 	.instances = BODIES,
 	};
-	if (!vrx_graph_draw_indexed(frame, &asteroids))
+	if (!vrx_graph_draw_indexed(encoder, &asteroids))
 		goto cancel;
 
 	const vrx_dispatch_t generate = {
 	.pipeline = scene->generate,
 	.groups   = {(count + ARROW_THREADS - 1) / ARROW_THREADS, 1, 1},
 	};
-	if (!vrx_plan_dispatch(frame, GENERATE, generate))
+	if (!vrx_plan_dispatch(encoder, GENERATE, generate))
 		goto cancel;
 	vrx_renderer_end(scene->renderer);
 	return vrx_renderer_stats(scene->renderer).outcome;
 cancel:
-	if (vrx_graph_cancel(frame))
+	if (vrx_renderer_cancel(scene->renderer))
 		SDL_SetError("Cannot record asteroid frame: %s", vrx_encoder_error());
 	return VRX_FRAME_FAILED;
 }

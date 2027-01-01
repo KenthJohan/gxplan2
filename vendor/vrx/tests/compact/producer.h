@@ -92,50 +92,50 @@ static void check_runs(const Case *c, Path path, Layout layout, vrx_frame_t *fra
 		vrx_packet_t *p   = (void *)worker(frame, layout, 0, c->n).worker->arena;
 		Run          *run = (void *)run_of(p);
 		p->flags &= ~RUN_PACKET;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		p->flags |= RUN_PACKET;
 		CHECK(run->length == 2);
 		Member saved = run->members[1];
 		run->length  = 0;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		run->length = UINT32_MAX;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		run->length = 2;
 		/* Keep the two headers distinct. Duplicate an ID hidden in
 		 * another header, or a duplicate inside the only header. */
 		run->members[1].sequence = c->scenario == GAPS ? 1 : (c->scenario == DISTRIBUTION ? 2 : 3);
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		run->members[1]       = saved;
 		run->members[1].count = 0;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		run->members[1].count = UINT32_MAX;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		run->members[1]       = saved;
 		run->members[1].first = REF_CELLS;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		run->members[1] = saved;
 		p->flags |= VRX_SIDE_EFFECT;
-		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+		CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 		p->flags &= ~VRX_SIDE_EFFECT;
 		if (c->scenario == GAPS) {
 			p->flags |= DISTRIBUTED;
-			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 			p->flags &= ~DISTRIBUTED;
 		}
 		if (c->scenario == GAPS && path == PLAN) {
 			run->members[1].first = 1;
-			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head && strstr(vrx_logical_error(), "undeclared plan draw read"));
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head && strstr(vrx_logical_error(), "undeclared plan draw read"));
 			run->members[1] = saved;
 		}
 		if (c->scenario == DISTRIBUTION) {
 			p->depth = 1;
-			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 			p->depth = 0;
 			p->flags |= VRX_BOUNDARY_BEFORE;
-			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !list->head);
+			CHECK(!vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !list->head);
 			p->flags &= ~VRX_BOUNDARY_BEFORE;
 		}
-		CHECK(vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED) && !vrx_validate_commands(b, list, &checked));
+		CHECK(vrx_frame_compile(frame, list, VRX_COMPILE_OPTIMIZED, NULL) && !vrx_validate_commands(b, list, &checked));
 	}
 	if (c->scenario == GAPS && path == GRAPH) {
 		vrx_logical_t *expanded = vrx_expand_recording(frame->recording);

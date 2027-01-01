@@ -59,9 +59,10 @@ static vrx_execution_plan_t *definition(scene_t s, unsigned n)
 static void frame(scene_t s, unsigned n, vrx_execution_plan_t *plan)
 {
 	vrx_texture_view_t target_view = s.render ? view : (vrx_texture_view_t){0};
-	vrx_encoder_t      e           = plan ? vrx_plan_begin(r, plan, 0, target_view) : vrx_graph_begin(r, target_view);
-	vrx_encoder_t      peer        = vrx_renderer_encoder(r, 1);
-	assert(e.worker && peer.worker);
+	assert(plan ? vrx_renderer_begin_plan(r, plan, 0, target_view) : vrx_renderer_begin_graph(r, target_view));
+	vrx_encoder_t e    = vrx_renderer_encoder(r, 0);
+	vrx_encoder_t peer = vrx_renderer_encoder(r, 1);
+	assert(peer.worker);
 	if (s.render) {
 		for (unsigned k = 0; k < s.draws; ++k)
 			assert(vrx_graph_draw_array(k & 1 ? peer : e, &(vrx_graph_array_t){.id = n + 1, .bindings = {.pipeline = array, .material = materials[0], .sequence = s.draws - k}, .vertices = MESH, .model = {1}}));

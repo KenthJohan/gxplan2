@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keep each historical workload with its own library. In the reuse sweep
-# also run the unchanged 7I compact recorder with today's library.
+# also run the same 7I compact workload with today's recording API.
 set -euo pipefail
 out=$(realpath "${1:?Supply a fresh build directory}")
 mkdir "$out"
@@ -46,7 +46,9 @@ build_version() (
         git archive 7d3d8c2 "$graph"/{timing.c,intervals.h,space.h,setup.h} benchmarks/vrx/gpu/asteroids/timing.c |
             tar -xf - -C "$out/$version/probes"
         probe=$out/$version/probes/benchmarks/vrx/gpu
-        if [[ $version == previous ]]; then cp "$graph"/{run.c,definition.h} "$out/$version/$graph/"; fi
+        if [[ $version == previous ]]; then
+            git archive 7d3d8c2 "$graph"/{run.c,definition.h} | tar -xf - -C "$out/$version"
+        fi
         cd "$out/$version"
     fi
     # Link probes require separate caller and callee objects.
@@ -105,6 +107,13 @@ build_version() (
             -L"$HOME/bake3/x64-Linux/debug/lib" -lflecs "${common[@]}" \
             -Wl,--wrap={vrx_sdlgpu_create,vrx_vulkan_create,SDL_PollEvent,vrx_renderer_destroy,render_frame,field_extract} -o "$out/asteroids-$name"
     }
+    if [[ $version == current ]]; then
+        # The 7I library still builds its own original application. Port just
+        # the frame boundary in a separate copy for today's fresh-graph arm.
+        mkdir -p "$out/fresh"
+        cp -R "$out/7i"/{examples,support} "$out/fresh/"
+        patch -s -F0 -d "$out/fresh" -p1 < "$graph/fresh.patch"
+    fi
     for suffix in '' -space; do
         if [[ $suffix ]]; then
             flags+=(-DVRX_SPACE)
@@ -112,7 +121,7 @@ build_version() (
         fi
         cc "${flags[@]}" -I"$build" -I"$probe/graph" "$build/timing.c" "${common[@]}" -o "$out/resident-$version$suffix"
         build_compact "$app" "$version$suffix"
-        if [[ $version == current ]]; then build_compact "$out/7i/$app" "fresh$suffix"; fi
+        if [[ $version == current ]]; then build_compact "$out/fresh/$app" "fresh$suffix"; fi
         if [[ ${2:-} != reuse && ${2:-} != binding ]]; then break; fi
     done
 )

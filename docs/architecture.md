@@ -152,6 +152,13 @@ The [isolated tests](../vendor/vrx/tests/work/isolate.sh) take just this
 header, these sources and the Work tests. They need no Bake installation,
 renderer, SDL, Vulkan, GPU or ECS.
 
+At the [public boundary](../vendor/vrx/WORK.md#input-and-ownership),
+`work_compile` takes a program, fixed storage binding and executor profile.
+The caller owns the `work_plan` object. The plan owns the arrays describing
+steps, reads, outputs, dependencies, source lifetimes and batches. It borrows
+declarations until `work_plan_fini` releases those arrays and clears the plan.
+Compiling does not execute the program's effects.
+
 Preparation leaves a safe order, its validated classes and its exact
 batch count. The public compiler always runs one adjacent exchange search.
 The [test driver](../vendor/vrx/tests/work/policies.c) compares that
@@ -544,13 +551,14 @@ The [ordering contract](../vendor/vrx/README.md#ordering-and-reference-execution
 
 ```mermaid
 flowchart TD
-    Begin[Claim generation and copy passes, open a graph or retain a plan choice] --> Workers[Exclusive workers pin resources and write typed packets]
-    Workers -->|Frame-local graph| Names[Record named arrays, draws, color actions, copies and dispatches]
+    Begin[Owner claims generation and copies passes, opens graph or retains plan choice] --> Workers[Owner selects encoders by worker index]
+    Workers --> Pins[Exclusive workers pin resources and write typed packets]
+    Pins -->|Frame-local graph| Names[Record arrays, draws, color actions, copies, dispatches and roots]
     Names --> Join[Application joins producers]
-    Workers -->|Plan| Inputs[Bind versions and supply draw lists and dispatch dimensions]
+    Pins -->|Plan| Inputs[Bind versions and supply draw lists and dispatch dimensions]
     Inputs --> Join
-    Workers -->|Explicit| Join
-    Join --> Seal[Seal reservations and snapshot resources and device limits]
+    Pins -->|Explicit| Join
+    Join -->|vrx_frame_compile with optional executor| Seal[Seal reservations and snapshot resources and device limits]
     Seal -->|Owned plan slots| Bind[Match active sizes to disjoint storage in this frame slot]
     Bind --> Resolve
     Seal -->|Pinned GPU tables| Occupants[Verify occupant generations and freeze typed payload owners]
@@ -632,6 +640,7 @@ flowchart TD
 | [rendering/compiler/instantiate.c](../vendor/vrx/src/rendering/compiler/instantiate.c) | Check bindings, common slot translations and lengths, physical aliases, device operands and exact per-group read permissions before lowering |
 | [rendering/compiler/lower.c](../vendor/vrx/src/rendering/compiler/lower.c) | `vrx_lower_graph_schedule` checks group sequences and device operands, then lowers retained steps or the result of `vrx_build_compact_schedule` into live operations, passes and phases. |
 | `rendering/compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
+| [rendering/compiler/frame.h](../vendor/vrx/src/rendering/compiler/frame.h) | Share compile option validation and command list reset with the renderer |
 | `rendering/compiler/compile.c`, `rendering/compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `rendering/compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
 | [rendering/compiler/class.h](../vendor/vrx/src/rendering/compiler/class.h) | Compare state, flags, payload binding and geometry on immutable packets. Interval analysis proves the part independent of state. |
@@ -898,6 +907,29 @@ asynchronous compute queues remain future work.
 
 The [managed renderer](../vendor/vrx/README.md#managed-renderer) owns a stable frame, reusable T2 list and selected backend. The application chooses SDL GPU or native Vulkan and supplies the target settings, explicit order or recorded graph operations, shaders, layouts, material descriptions and optional executor. The [examples](../examples/) use this path. Low-level controls own the same components separately.
 
+| Action | Managed renderer | Caller-owned frame |
+|---|---|---|
+| Begin explicit passes | `vrx_renderer_begin` | `vrx_frame_begin` |
+| Begin fresh graph | `vrx_renderer_begin_graph` | `vrx_frame_begin_graph` |
+| Begin retained choice | `vrx_renderer_begin_plan` | `vrx_frame_begin_plan` |
+| Select recording worker | `vrx_renderer_encoder` | `vrx_frame_encoder` |
+| Compile joined inputs | `vrx_renderer_compile` uses configured mode and executor | `vrx_frame_compile(frame, list, mode, executor)` |
+| Submit or cancel | `vrx_renderer_submit` or `vrx_renderer_cancel` | `vrx_backend_submit` or `vrx_backend_cancel` |
+
+Low-level begin follows `vrx_backend_begin`. Managed begin owns that step.
+Encoders can declare roots and record commands. The renderer owns the
+decision to finish or cancel the frame. Both paths use the same compiler.
+A null executor runs inline. A supplied executor must have positive worker
+count and a dispatch function. [Dispatch failure](../vendor/vrx/README.md#parallel-compilation)
+joins outstanding jobs before rollback.
+
+A [plan revision](../vendor/vrx/README.md#reusable-execution-plans) owns all
+choices. Inspection pairs `vrx_plan_frame_acquire` with `vrx_plan_frame_release`.
+Begin retains its own choice through sealed retries until the next successful
+begin or teardown. The application can drop its revision reference with
+`vrx_plan_release` after begin. The submitted bindings have their own
+fence lifetime.
+
 ```mermaid
 flowchart TD
     Setup[SDL GPU or Vulkan factory] --> Device{Supplied device?}
@@ -914,15 +946,15 @@ flowchart TD
     Copy -->|Setup fence completes| Ready
     Copy -->|Submit or wait failed| Idle[Retain upload and destination until idle]
     Ready --> Begin[Retire previous slot bindings and open a frame with optional plan choice]
-    Begin --> Record[Record and join workers]
-    Record -->|Frame-local present| Root[Select a stored color version]
-    Root --> Compile[Compile into owned list]
-    Record -->|End or explicit compile| Compile
-    Compile -->|End or explicit submit| Validate[Shared T2 validation]
+    Begin --> Record[Select encoders and record passes, graph roots or plan inputs]
+    Record --> Join[Join all producers]
+    Join -->|End or compile| Compile[vrx_frame_compile into owned list]
+    Compile -->|End or submit| Validate[Shared T2 validation]
     Validate -->|Commands| Submit[Native replay and submission]
     Validate -->|Empty graph, release pins| Ready
     Submit -->|Submitted or skipped| Ready
-    Record -->|Cancel and keep slot| Ready
+    Join -->|Cancel and keep slot| Ready
+    Compile -->|Cancel after failure| Ready
     Compile -->|Sealed retry| Compile
     Ready --> Drain[Cancel recording, drain presentation and wait for fences]
     Idle --> Drain
@@ -1018,6 +1050,7 @@ stateDiagram-v2
     Mapped --> Recording : Claim generation and establish declarations or plan choice
     Mapped --> Available : Cancel
     Recording --> Available : Join and cancel
+    Recording --> Recording : Reject invalid compile options before sealing
     Recording --> Sealed : Join and start compilation
     Sealed --> Sealed : Join jobs and roll back on failure
     Sealed --> Available : Cancel

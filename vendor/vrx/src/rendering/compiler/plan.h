@@ -48,7 +48,6 @@ enum { VRX_MAX_JOBS = 8 };
 typedef struct {
 	uint32_t validate, order, batch, instances, emit, emit_workers;
 } vrx_thresholds_t;
-extern const vrx_thresholds_t vrx_parallel_thresholds;
 
 bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode,
 const vrx_executor_t *executor, vrx_thresholds_t thresholds);

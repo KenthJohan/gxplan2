@@ -110,7 +110,7 @@ static void run(unsigned workers, unsigned origin)
 			sync_pool(&pool);
 			sync_pool(&pool);
 			uint64_t joined = SDL_GetTicksNS();
-			assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+			assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			uint64_t end     = SDL_GetTicksNS();
 			uint64_t retries = 0;
 			for (unsigned i = 0; i < workers; ++i) {
@@ -154,7 +154,7 @@ static void run(unsigned workers, unsigned origin)
 		assert(!pthread_join(threads[i], NULL));
 	assert(!pthread_barrier_destroy(&pool.barrier));
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 }
 

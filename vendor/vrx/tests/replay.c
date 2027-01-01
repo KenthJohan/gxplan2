@@ -17,7 +17,7 @@ int main(void)
 			targets_t targets = produce(scene, &ctx.frame, &ctx.backend.ring, ctx.buffers, &pool, persistent);
 			if (persistent)
 				pool_fini(&pool.pool);
-			assert(vrx_frame_compile(&ctx.frame, &ctx.list, modes[j]));
+			assert(vrx_frame_compile(&ctx.frame, &ctx.list, modes[j], NULL));
 			verify(scene, &ctx.list, ctx.order, ctx.expected, ctx.storage, modes[j] == VRX_COMPILE_REFERENCE, ctx.buffers, targets);
 			assert(vrx_backend_cancel(&ctx.backend));
 		}

@@ -82,7 +82,7 @@ static void lists(void)
 	const vrx_root_set_t      set        = {&root, 1};
 	vrx_execution_plan_t     *plan       = vrx_plan_compile(&(vrx_graph_definition_t){.versions = versions, .version_count = 2, .work = &work, .work_count = 1, .passes = &pass, .pass_count = 1, .buffers = &rule, .buffer_count = 1, .choices = &set, .choice_count = 1});
 	assert(plan);
-	vrx_plan_frame_t view = vrx_plan_acquire(plan, 0);
+	vrx_plan_frame_t view = vrx_plan_frame_acquire(plan, 0);
 	test_pool_t      pool = {.delay = true};
 	pool_init(&pool, WORKERS);
 	vrx_t2cmd_list_t   fresh = {0}, reused = {0};
@@ -111,7 +111,7 @@ static void lists(void)
 				assert(vrx_graph_vertices(vrx_frame_encoder(&l.frame, 1), 90, &input));
 				vrx_t2cmd_list_t *list  = reusable ? &reused : &fresh;
 				unsigned          calls = pool.calls;
-				assert(reusable ? vrx_frame_compile_parallel(&l.frame, list, mode, &pool.executor) : vrx_frame_compile(&l.frame, list, mode));
+				assert(vrx_frame_compile(&l.frame, list, mode, reusable ? &pool.executor : NULL));
 				assert(list->stats.input_draws == l.count && list->stats.emitted_draws == l.count && list->stats.live_groups == 1);
 				assert(b.ring.uploads->draw_count == l.count && b.ring.uploads->model_count == l.count);
 				if (l.count == 1)
@@ -131,8 +131,8 @@ static void lists(void)
 	pool_fini(&pool);
 	vrx_plan_release(plan);
 	vrx_plan_frame_release(&view);
-	vrx_t2cmd_list_free(&fresh);
-	vrx_t2cmd_list_free(&reused);
+	vrx_t2cmd_list_fini(&fresh);
+	vrx_t2cmd_list_fini(&reused);
 	vrx_frame_fini(&l.frame);
 	assert(vrx_backend_fini(&b));
 }
@@ -186,7 +186,7 @@ static void hazards(void)
 					assert(vrx_graph_vertices(peer, 1, &v));
 				assert(vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){mesh, test == ALIAS ? 20 : 32, 12}, VRX_IMPORTED_INITIALIZED));
 				bool ok = test == SMALL || (grow && whole) || test >= EMPTY;
-				assert(vrx_frame_compile(&f, &list, mode) == ok);
+				assert(vrx_frame_compile(&f, &list, mode, NULL) == ok);
 				if (ok) {
 					vrx_upload_plan_t *p = b.ring.uploads;
 					assert(p->operation_count == (dead ? 1u : 2u));
@@ -206,7 +206,7 @@ static void hazards(void)
 			}
 		vrx_plan_release(plan);
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }
@@ -247,7 +247,7 @@ static void parameters(void)
 		if (i != MISSING)
 			assert(vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){src, i == MOVED ? 44 : 40, 16}, VRX_IMPORTED_INITIALIZED));
 		bool ok = i == SHORT || i == FULL;
-		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) == ok);
+		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL) == ok);
 		if (ok) {
 			assert(b.ring.uploads->operation_count == 1);
 			const vrx_scheduled_copy_t *op = &b.ring.uploads->operations[0].copy;
@@ -257,7 +257,7 @@ static void parameters(void)
 		assert(vrx_backend_cancel(&b));
 	}
 	vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }
@@ -293,13 +293,13 @@ static void reservations(void)
 		 * with layer 0 when both resolve to the same physical image. */
 		assert(vrx_graph_texture(e, 6, (vrx_texture_view_t){i == 48 ? texture : other, 0, 1, 0, 1, VRX_ASPECT_COLOR}));
 		bool ok = i == 0 || i == 40 || i == 44;
-		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) == ok);
+		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL) == ok);
 		if (!ok)
 			assert(gpu.mapped && strstr(vrx_logical_error(), i == 52 ? "subresources" : "alias"));
 		assert(vrx_backend_cancel(&b));
 	}
 	vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }
@@ -357,13 +357,13 @@ static void sampled(void)
 			assert(vrx_graph_texture(e, 3, texture));
 			vrx_version_id_t id = test == ROLE ? 1 : 3;
 			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 9, .vertices = 1, .bindings = {.slots.pipeline = TEST_ARRAY_PIPELINE, .samples = &id, .sample_count = 1}}));
-			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) == (test <= SECOND));
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL) == (test <= SECOND));
 			if (test > SECOND)
 				assert(gpu.mapped && strstr(vrx_logical_error(), "undeclared plan draw read"));
 			assert(vrx_backend_cancel(&b));
 		}
 	vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }

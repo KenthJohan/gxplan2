@@ -56,7 +56,7 @@ static void limits(void)
 	vrx_execution_plan_t *p = plan_boundary(true);
 	assert(p && p->references == 1);
 	p->references          = UINT32_MAX;
-	vrx_plan_frame_t frame = vrx_plan_acquire(p, 1);
+	vrx_plan_frame_t frame = vrx_plan_frame_acquire(p, 1);
 	assert(!frame.plan && !frame.schedule && !frame.revision && !frame.choice);
 	assert(!strcmp(vrx_logical_error(), "plan reference limit") && p->references == UINT32_MAX);
 	p->references = 1;
@@ -113,13 +113,13 @@ static void revisions(void)
 	for (unsigned i = 0; i < 2; ++i) {
 		assert(vrx_elements_retain(old));
 		readers[i].table = old;
-		readers[i].frame = vrx_plan_acquire(plan, i);
+		readers[i].frame = vrx_plan_frame_acquire(plan, i);
 		assert(readers[i].frame.plan);
 	}
 	edit = vrx_elements_edit(old);
 	assert(edit && vrx_element_remove(edit, h) && vrx_elements_publish(edit));
 	readers[2].table = edit;
-	readers[2].frame = vrx_plan_acquire(plan, 0);
+	readers[2].frame = vrx_plan_frame_acquire(plan, 0);
 	assert(readers[2].frame.plan && !vrx_element_get(edit, h));
 	watch(old);
 	watch(edit);

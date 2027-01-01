@@ -57,8 +57,8 @@ static void record(scene_t s, float camera)
 		assert(vrx_renderer_alloc(r, &array_desc, &models));
 		m = models.cpu_ptr;
 	} else {
-		e = selected ? vrx_plan_begin(r, selected, 0, target_view) : vrx_graph_begin(r, target_view);
-		assert(e.worker);
+		assert(selected ? vrx_renderer_begin_plan(r, selected, 0, target_view) : vrx_renderer_begin_graph(r, target_view));
+		e = vrx_renderer_encoder(r, 0);
 		if (s.indexed) {
 			m = vrx_graph_alloc(e, MODELS, &array_desc);
 			assert(m);

@@ -75,16 +75,16 @@ static void run(bool reader, enum ordering ordering)
 			assert(vrx_graph_edge(e, 3, 2));
 		if (cycle) {
 			assert(vrx_graph_edge(e, 3, 1));
-			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			assert(strstr(vrx_logical_error(), "cycle") && strstr(vrx_logical_error(), "dead"));
 			assert(vrx_backend_cancel(&b));
 		}
 	}
-	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE));
+	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE, NULL));
 	assert(list.stats.declared_groups == 3 && list.stats.live_groups == 2 + (unsigned)reader);
 	assert(list.stats.emitted_copies == 2 && list.stats.requested_copies == 2 && list.stats.transferred_bytes == 64);
 	assert(vrx_buffer_release(b.resources, src) && vrx_buffer_release(b.resources, dst) && !gpu.released);
-	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(list.stats.declared_groups == 3 && list.stats.live_groups == 2 + (unsigned)reader);
 	assert(list.stats.emitted_copies == (reader || boundary ? 2u : 1u) && list.stats.useful_bytes == 64);
 	unsigned calls = 0;
@@ -137,15 +137,15 @@ static void run(bool reader, enum ordering ordering)
 	outcome = PRESENT;
 	for (unsigned i = 1; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		test_begin(&b, &f);
-		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE) && vrx_backend_submit(&b, &list));
+		assert(vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE, NULL) && vrx_backend_submit(&b, &list));
 	}
 	gpu.fail_wait = true;
 	assert(!vrx_backend_begin(&b) && !gpu.released);
 	gpu.fail_wait = false;
 	assert(vrx_backend_begin(&b) && gpu.released == 2);
 	assert(vrx_backend_cancel(&b));
-	vrx_t2cmd_list_free(&list);
-	vrx_t2cmd_list_free(&parallel);
+	vrx_t2cmd_list_fini(&list);
+	vrx_t2cmd_list_fini(&parallel);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }
@@ -184,11 +184,11 @@ static void invalid_ranges(void)
 			                                                 4;
 			assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 2, .read.size = size, .write.size = size}));
 			assert(vrx_graph_root(e, VRX_ROOT_READBACK, 2));
-			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head && *vrx_logical_error());
+			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL) && !list.head && *vrx_logical_error());
 		}
 		assert(vrx_backend_cancel(&b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }

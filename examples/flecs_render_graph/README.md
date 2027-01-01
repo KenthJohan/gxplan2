@@ -50,7 +50,9 @@ paused. The bodies should retain their shape and the arrows their alignment.
 
 At setup, [`scene_plan`](src/graph.c) compiles one plan with two presentation
 choices. It declares the mesh, arrays, maximum sizes and allowed reads.
-Each frame, `vrx_plan_begin` selects the choice and opens a new mapping.
+Each frame, `vrx_renderer_begin_plan` selects the choice and opens a new mapping.
+After success the example takes worker zero with `vrx_renderer_encoder`.
+It calls `vrx_renderer_end` after recording or `vrx_renderer_cancel` on error.
 Workers can fill the groups in any order. Here the overlay draw precedes
 the [compute dispatch](../../support/rendering/shaders/arrows.comp) in recording order.
 The scene clears and stores the first color. The overlay selects that

@@ -12,8 +12,9 @@ static void copy_only(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferB
 	vrx_backend_state_t *state  = r->backend.state;
 	vrx_buffer_slice_t   source = {buffers[0], 0, 16}, patched = {buffers[1], 0, 16}, captured = {buffers[2], 0, 4};
 	for (unsigned dead = 0; dead < 2; dead++) {
-		unsigned      slot = state->slot;
-		vrx_encoder_t e    = vrx_graph_begin(r, (vrx_texture_view_t){0});
+		unsigned slot = state->slot;
+		assert(vrx_renderer_begin_graph(r, (vrx_texture_view_t){0}));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_buffer(e, 1, source, VRX_IMPORTED_INITIALIZED));
 		assert(vrx_graph_buffer(e, 2, patched, VRX_PRODUCED) && vrx_graph_buffer(e, 3, captured, VRX_PRODUCED));
 		assert(vrx_graph_replace(e, 4, 2));
@@ -35,7 +36,8 @@ static void copy_only(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTransferB
 		}
 	}
 	// The second move must read the first replacement before copying it.
-	vrx_encoder_t e = vrx_graph_begin(r, (vrx_texture_view_t){0});
+	assert(vrx_renderer_begin_graph(r, (vrx_texture_view_t){0}));
+	vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 	assert(vrx_graph_buffer(e, 1, source, VRX_IMPORTED_INITIALIZED));
 	assert(vrx_graph_replace(e, 2, 1) && vrx_graph_replace(e, 3, 2));
 	assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 2, .destination = 3, .read = {4, 4}, .write = {8, 4}}));
@@ -56,8 +58,9 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 	assert(vrx_renderer_material_views(r, draw.material, &red_pair));
 	for (unsigned between = 0; between <= 1; ++between) {
 		vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-		vrx_encoder_t      e     = vrx_graph_begin(r, color);
-		void              *input[6];
+		assert(vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+		void         *input[6];
 		for (unsigned i = 0; i < 3; i++)
 			input[i] = vrx_graph_alloc(e, i + 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, i == 2 ? 4 : 64, 4}});
 		input[3] = vrx_graph_alloc(e, 4, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});

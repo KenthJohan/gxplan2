@@ -278,18 +278,20 @@ static void transient_recovery(void)
 		vrx_transient_frame_t *held = vrx_registry_transients(r->backend.resources, slot);
 		if (i == 3) {
 			fault = WAIT_FAIL;
-			assert(!vrx_plan_begin(r, plan, 0, view).worker && held->count == 2 && s->base.pending[slot]);
+			assert(!vrx_renderer_begin_plan(r, plan, 0, view) && held->count == 2 && s->base.pending[slot]);
 		}
-		fault           = NORMAL;
-		vrx_encoder_t e = vrx_plan_begin(r, plan, i == 0, view);
-		assert(e.worker && !held->count);
+		fault = NORMAL;
+		assert(vrx_renderer_begin_plan(r, plan, i == 0, view));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+		assert(!held->count);
 		keys[i] = vrx_plan_output(e, 2);
 		assert(vrx_plan_resize(e, 1, 32, 32) && vrx_plan_resize(e, 2, 32, 32));
 		assert(vrx_renderer_compile(r) && r->commands.stats.transient.aliases == 1);
 		if (!i) {
 			assert(vrx_renderer_cancel(r) && !held->count);
-			e = vrx_plan_begin(r, plan, 1, view);
-			assert(e.worker && !vrx_vulkan_output(keys[i]).image);
+			assert(vrx_renderer_begin_plan(r, plan, 1, view));
+			e = vrx_renderer_encoder(r, 0);
+			assert(!vrx_vulkan_output(keys[i]).image);
 			keys[i] = vrx_plan_output(e, 2);
 			assert(vrx_renderer_compile(r));
 		}
@@ -329,7 +331,7 @@ static void explicit_frames(vrx_renderer_t *owner)
 		assert(vrx_backend_begin(&b) && vrx_frame_begin(&f, b.resources, &b.ring, &frame));
 		vrx_gcmd_array_t cmd = array(imported);
 		assert(vrx_encoder_array(vrx_frame_encoder(&f, 0), (vrx_draw_t){0}, &cmd));
-		assert(vrx_frame_compile(&f, &list, i % 2 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+		assert(vrx_frame_compile(&f, &list, i % 2 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED, NULL));
 		if (!i) {
 			/* Test native input checks while retaining the frozen plan for retry. */
 			p.stride = 12;
@@ -342,7 +344,7 @@ static void explicit_frames(vrx_renderer_t *owner)
 			assert(!vrx_backend_submit(&b, &list) && b.ring.mapped_base);
 			p.samplers             = 0;
 			vrx_t2cmd_list_t stale = list;
-			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			assert(!vrx_backend_submit(&b, &stale));
 		}
 		if (i == 5)
@@ -355,7 +357,7 @@ static void explicit_frames(vrx_renderer_t *owner)
 	assert(vrx_backend_fini(&b));
 	vkDestroyPipeline(d.context.gpu.device, p.pipeline, NULL);
 	vrx_frame_fini(&f);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	/* Re-import after the first registry and all its submissions are gone. */
 	assert(vrx_vulkan_import_buffer(owner, v->handle, &desc, &imported));
 	assert(vrx_renderer_release_buffer(owner, imported));

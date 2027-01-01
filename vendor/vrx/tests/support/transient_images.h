@@ -65,7 +65,7 @@ static vrx_execution_plan_t *transient_plan(bool independent)
 	if (!p)
 		fprintf(stderr, "transient plan failed %s\n", vrx_logical_error());
 	assert(p);
-	vrx_plan_frame_t           f = vrx_plan_acquire(p, 0);
+	vrx_plan_frame_t           f = vrx_plan_frame_acquire(p, 0);
 	const vrx_transient_use_t *u = f.schedule->transients;
 	assert(u[0].first == 1 && u[0].last == 3 && u[1].last == 15 && u[3].first == 4);
 	assert(u[6].last == (MERGE_PASSES ? 14u : 13u));
@@ -196,8 +196,9 @@ static void transient_images(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTr
 		unsigned              capacity[3] = {0}, previous_side[3] = {0}, bound[3] = {0};
 		for (unsigned i = 0; i < SDL_arraysize(sizes); i++) {
 			transient_result_t *result = results + i % 3;
-			vrx_encoder_t       e      = vrx_plan_begin(r, plan, 0, (vrx_texture_view_t){0});
-			assert(e.worker && !vrx_transient_output(result->images[0]));
+			assert(vrx_renderer_begin_plan(r, plan, 0, (vrx_texture_view_t){0}));
+			vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+			assert(!vrx_transient_output(result->images[0]));
 			unsigned n = sizes[i], side = i == 3 ? 32 : 16;
 			result->bytes = n;
 			for (unsigned j = 0; j < n / 4; j++) {
@@ -269,7 +270,8 @@ static void transient_images(vrx_renderer_t *r, SDL_GPUDevice *device, SDL_GPUTr
 			/* Retire all three controls before measuring the pool's first allocation. */
 			for (unsigned j = 0; j < VRX_FRAMES_IN_FLIGHT; j++) {
 				vrx_texture_view_t view = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-				vrx_encoder_t      e    = vrx_graph_begin(r, view);
+				assert(vrx_renderer_begin_graph(r, view));
+				vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 				assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 1, .color.output = 1, .observable = true}));
 				assert(vrx_renderer_end(r) && !vrx_transient_output(results[j].images[0]));
 			}

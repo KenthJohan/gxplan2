@@ -27,14 +27,14 @@ vrx_buffer_handle_t mesh, unsigned camera)
 			draw.model[12]         = (float)i - camera;
 			assert(vrx_graph_draw_array(e, &draw));
 		}
-		assert(vrx_frame_compile(frame, lists + path, VRX_COMPILE_OPTIMIZED));
+		assert(vrx_frame_compile(frame, lists + path, VRX_COMPILE_OPTIMIZED, NULL));
 		vrx_validated_frame_t checked;
 		assert(!vrx_validate_commands(b, lists + path, &checked));
 		assert(vrx_backend_cancel(b));
 	}
 	assert(lists[0].head == lists[1].head && !memcmp(lists[0].buffer, lists[1].buffer, lists[0].head));
 	for (unsigned i = 0; i < 2; ++i)
-		vrx_t2cmd_list_free(lists + i);
+		vrx_t2cmd_list_fini(lists + i);
 }
 
 int main(void)

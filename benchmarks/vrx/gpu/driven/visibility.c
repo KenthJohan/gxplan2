@@ -438,12 +438,12 @@ static Frame frame(unsigned step, FILE *file, bool drained)
 	uint64_t prepared = SDL_GetTicksNS();
 	if (raw)
 		return direct_frame(f, views, start, prepared, file, drained);
-	slot_wait       = 0;
-	vrx_encoder_t e = visibility.plan ? vrx_plan_begin(r, visibility.plan, 0, color) : vrx_graph_begin(r, color);
-	assert(e.worker);
-	unsigned slot = r->backend.ring.frame_index;
-	f.slot        = slot;
-	f.wait        = slot_wait;
+	slot_wait = 0;
+	assert(visibility.plan ? vrx_renderer_begin_plan(r, visibility.plan, 0, color) : vrx_renderer_begin_graph(r, color));
+	vrx_encoder_t e    = vrx_renderer_encoder(r, 0);
+	unsigned      slot = r->backend.ring.frame_index;
+	f.slot             = slot;
+	f.wait             = slot_wait;
 	assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = vertices, .count = 3 * meshes, .stride = 8, .origin = VRX_IMPORTED_INITIALIZED}));
 	assert(vrx_graph_indices(e, 2, (vrx_buffer_slice_t){indices, 0, 6 * meshes}, VRX_INDEX_U16, VRX_IMPORTED_INITIALIZED));
 	assert(vrx_graph_texture(e, 3, sample));

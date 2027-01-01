@@ -62,8 +62,8 @@ typedef struct {
 
 static void record_combined(vrx_execution_plan_t *plan, unsigned scene, bool adaptive, unsigned frame, output_t *out, bool audit)
 {
-	vrx_encoder_t e = vrx_plan_begin(r, plan, scene != ALL, (vrx_texture_view_t){0});
-	assert(e.worker);
+	assert(vrx_renderer_begin_plan(r, plan, scene != ALL, (vrx_texture_view_t){0}));
+	vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 	if (audit && frame >= 3)
 		assert(!vrx_transient_output(out->image) && !vrx_transient_output(out->buffer));
 	if (adaptive)

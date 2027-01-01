@@ -253,7 +253,7 @@ static void free_step(work_step step)
 	free(step.writes);
 }
 
-void work_free(work_plan *p)
+void work_plan_fini(work_plan *p)
 {
 	for (size_t i = 0; i < p->step_count; ++i)
 		free_step(p->steps[i]);
@@ -272,7 +272,7 @@ work_diagnostic work_finish(work_build *g, work_profile profile, const work_choi
 	/* Keep the accepted order, adjacency and borrowed classes through
 	 * final lifetime repair. Only a complete plan leaves the build. */
 	if (!choice || !publish(g, profile, *choice))
-		work_free(&g->plan);
+		work_plan_fini(&g->plan);
 	*plan = g->plan;
 	for (size_t i = 0; i < g->graph.count; ++i)
 		free_step(g->steps[i]);

@@ -46,19 +46,20 @@ static void update_window(vrx_renderer_t *r, vrx_texture_view_t color, SDL_GPUDe
 	vrx_backend_ops_t partial = *table_ops;
 	partial.submit            = report_partial;
 	for (unsigned step = 1; step <= 10; ++step) {
-		unsigned i      = (step * 3) % 7;
-		stamps[i]       = step;
-		values[i]       = step * 11;
-		vrx_encoder_t e = vrx_graph_begin(r, color);
-		assert(e.worker);
+		unsigned i = (step * 3) % 7;
+		stamps[i]  = step;
+		values[i]  = step * 11;
+		assert(vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t      e    = vrx_renderer_encoder(r, 0);
 		unsigned           slot = s->slot;
 		vrx_table_update_t u    = {.table = tables[slot], .output = 1, .prior = 2, .staging = 3, .first = 2, .count = 7, .page = step == 8 ? 4 : 1, .revision = step, .edited = stamps, .records = values};
 		if (step == 2) {
 			vrx_table_update_t busy = u;
 			busy.table              = tables[0];
 			assert(slot == 1 && s->pending[0] && !vrx_graph_update_table(e, &busy));
-			assert(vrx_graph_cancel(e));
-			e = vrx_graph_begin(r, color);
+			assert(vrx_renderer_cancel(r));
+			assert(vrx_renderer_begin_graph(r, color));
+			e = vrx_renderer_encoder(r, 0);
 		}
 		uint64_t baseline;
 		assert(vrx_registry_baseline(r->backend.resources, u.table, &baseline));
@@ -79,7 +80,7 @@ static void update_window(vrx_renderer_t *r, vrx_texture_view_t color, SDL_GPUDe
 		}
 		if (step == 3) {
 			assert(vrx_renderer_compile(r));
-			assert(vrx_graph_cancel(e));
+			assert(vrx_renderer_cancel(r));
 			continue;
 		}
 		assert(vrx_renderer_compile(r) && vrx_renderer_compile(r));
@@ -118,9 +119,10 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 	update_window(r, color, device, download);
 	for (unsigned i = 0; i < 8; ++i) {
 		bool compute_only = i % 4 == 2, copy_only = i % 4 == 3, windowed = !compute_only && !copy_only;
-		no_image           = i % 4 != 1;
-		unsigned      slot = state->slot, before = acquisitions;
-		vrx_encoder_t e = vrx_graph_begin(r, color);
+		no_image      = i % 4 != 1;
+		unsigned slot = state->slot, before = acquisitions;
+		assert(vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		if (!compute_only) {
 			assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){src, 0, sizeof(seed)}, VRX_IMPORTED_INITIALIZED));
 			assert(vrx_graph_table(e, 2, dst, VRX_PRODUCED));
@@ -171,10 +173,11 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 	         .versions = versions, .version_count = 3, .work = work, .work_count = 2, .passes = &pass, .pass_count = 1, .choices = choices, .choice_count = 2});
 	assert(plan);
 	for (unsigned i = 0; i < 8; ++i) {
-		bool windowed      = i % 4 != 2;
-		no_image           = !(i % 4);
-		unsigned      slot = state->slot, before = acquisitions;
-		vrx_encoder_t e = vrx_plan_begin(r, plan, !windowed, color);
+		bool windowed = i % 4 != 2;
+		no_image      = !(i % 4);
+		unsigned slot = state->slot, before = acquisitions;
+		assert(vrx_renderer_begin_plan(r, plan, !windowed, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_buffer(e, 3, counter_bytes, VRX_IMPORTED_INITIALIZED));
 		assert(vrx_plan_dispatch(e, 2, (vrx_dispatch_t){h, {1, 1, 1}}));
 		assert(vrx_renderer_end(r) == !no_image);
@@ -203,7 +206,8 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 	for (unsigned i = 0; i <= STALE; ++i) {
 		if (i == STALE)
 			assert(vrx_renderer_release_compute(r, h));
-		vrx_encoder_t e = vrx_plan_begin(r, plan, 0, (vrx_texture_view_t){0});
+		assert(vrx_renderer_begin_plan(r, plan, 0, (vrx_texture_view_t){0}));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_buffer(e, 3, counter_bytes, VRX_IMPORTED_INITIALIZED));
 		vrx_dispatch_t d = {h, {1, i != BAD_SIZE, 1}};
 		if (i != MISSING)
@@ -211,7 +215,7 @@ static void compute_window(SDL_GPUDevice *device, SDL_Window *window, SDL_GPUTra
 		if (i == DUPLICATE)
 			assert(vrx_plan_dispatch(e, 2, d));
 		assert(vrx_renderer_compile(r) == (i == VALID));
-		assert(vrx_graph_cancel(e));
+		assert(vrx_renderer_cancel(r));
 	}
 	vrx_plan_release(plan);
 	if (!device)

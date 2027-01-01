@@ -4,10 +4,52 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 24 VRX source layout and APIs
+
+Verified 2027-01-01 on `work-model` from `7d3d8c2` through the working tree above `038d028`.
+[Source layout](#241-organize-sources-by-responsibility) ·
+[Private names](#242-name-functions-for-the-work-they-perform) ·
+[Public API](#243-simplify-the-public-api) ·
+[Closure report](docs/benchmarks/public-api.md)
+
+The [package layout](docs/architecture.md#package-layout) and calls now
+express [Milestone 23 ownership](docs/work-graph-compilation.md#target-ownership).
+One VRX archive includes independently compilable C11 Work. Work owns the
+graph lifecycle and fixed-order scheduler. Rendering supplies constraints
+and lowers the schedule to commands. Frames borrow the selected schedule
+from a retained plan revision.
+No forwarding interfaces, scheduling changes or new performance study.
+
+All [package](TODO.md#package-checks) and [renderer checks](TODO.md#shared-renderer-checks)
+passed. The [standard smoke](docs/benchmarks/public-api.md#standard-smoke-comparison)
+matched all 32 previous CPU cases on outputs and memory. Short timings
+cannot resolve the [earlier throughput losses](docs/benchmarks/graph-closure.md#limits-and-repeated-losses).
+
+## 24.3 Simplify the public API
+
+Verified 2027-01-01 on `work-model` with local changes above `038d028c8d03e7b3a4b41a91f56a008ed845ba69`.
+[Parent](#24-vrx-source-layout-and-apis) · [Work ownership](vendor/vrx/WORK.md#input-and-ownership) ·
+[Renderer migration](vendor/vrx/README.md#public-api-migration) ·
+[Checks and controls](docs/data/vrx-24/api/checks.txt)
+
+`work_plan_fini` clears the caller's plan. `vrx_plan_frame_acquire` pairs
+with frame release independently of revision release. The renderer begins
+graphs and plan choices, submits and cancels. Workers record roots and draws.
+One four-argument `vrx_frame_compile` accepts a borrowed executor or `NULL`.
+Command lists start zeroed and reuse capacity until `vrx_t2cmd_list_fini`.
+Updated all live callers, installed headers, probes, guides and diagrams.
+Replaced ten public functions with five. No aliases. Rebuild all callers.
+
+GCC and Clang isolation and the archive passed. [Controls](docs/benchmarks/public-api.md#caller-audit)
+matched 19,441 Work calls, 994 projections, six command reports and both
+device audit paths. Checked executor rejection, rollback and byte-identical
+retry. SDL GPU and Vulkan, both placement devices, examples, Flecs, lint
+and standard smoke passed. Historical controls retain their pinned APIs.
+
 ## 24.2 Name functions for the work they perform
 
 Verified 2027-01-01 on `work-model` against `6897fb1351f0e0e75cbf2badd0411f1499067bb0`.
-[Parent](TODO.md#vrx-source-layout-and-apis) · [Caller audit](docs/benchmarks/graph-closure.md#ownership-and-deletions) ·
+[Parent](#24-vrx-source-layout-and-apis) · [Caller audit](docs/benchmarks/graph-closure.md#ownership-and-deletions) ·
 [Driver hooks](docs/work-graph-compilation.md#implemented-private-interface) ·
 [Checks and controls](docs/data/vrx-24/names/checks.txt)
 
@@ -25,13 +67,13 @@ Portable Work, inspection, fresh frames and all plan choices use one
 declaration pass per plan, one projection per choice and no graph rebuild
 on reused frames. GCC and Clang C11 isolation, the single archive, non-device
 suite and models passed. Matched 19,441 Work calls, 994 projections and all
-six headless reports. No device or timing study. [24.3](TODO.md#243-simplify-the-public-api)
-remains open.
+six headless reports. No device or timing study. At this step
+[24.3](#243-simplify-the-public-api) remained open.
 
 ## 24.1 Organize sources by responsibility
 
 Verified 2027-01-01 on `work-model` against `7d3d8c255c6072f8ac1ff3dba352bd5cc7c5e308`.
-[Parent](TODO.md#vrx-source-layout-and-apis) · [Package layout](docs/architecture.md#package-layout) ·
+[Parent](#24-vrx-source-layout-and-apis) · [Package layout](docs/architecture.md#package-layout) ·
 [Work](vendor/vrx/WORK.md#build-and-test) · [Rendering](vendor/vrx/README.md) ·
 [Checks and controls](docs/data/vrx-24/layout/checks.txt)
 

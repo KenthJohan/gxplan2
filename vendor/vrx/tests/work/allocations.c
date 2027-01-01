@@ -95,6 +95,6 @@ int main(void)
 	assert(saved.step_count == 2 * N && p.step_count == 2 * N && p.dependency_count == N && saved.dependency_count == N);
 	for (size_t i = 0; i < 2 * N; ++i)
 		assert(p.steps[i].operation == saved.steps[i].operation);
-	work_free(&p);
-	work_free(&saved);
+	work_plan_fini(&p);
+	work_plan_fini(&saved);
 }

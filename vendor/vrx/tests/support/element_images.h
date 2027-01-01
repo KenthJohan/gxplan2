@@ -56,8 +56,9 @@ vrx_material_handle_t plain, vrx_material_handle_t alternate, vrx_pipeline_handl
 			unsigned             camera      = frame % 2;
 			bool                 replacement = frame == 2;
 			vrx_element_table_t *view        = replacement ? current : old;
-			vrx_encoder_t        e           = vrx_plan_begin(r, plan, 0, (vrx_texture_view_t){0});
-			assert(e.worker && !vrx_transient_output(keys[frame]));
+			assert(vrx_renderer_begin_plan(r, plan, 0, (vrx_texture_view_t){0}));
+			vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+			assert(!vrx_transient_output(keys[frame]));
 			if (persistent)
 				for (unsigned j = frame + 1; j < 3; j++)
 					assert(vrx_transient_output(keys[j]));
@@ -106,9 +107,10 @@ vrx_material_handle_t plain, vrx_material_handle_t alternate, vrx_pipeline_handl
 		}
 	}
 	assert(memcmp(reference[0], reference[1], BYTES) && memcmp(reference[0], reference[2], BYTES));
-	vrx_encoder_t e         = vrx_plan_begin(r, plan, 0, (vrx_texture_view_t){0});
+	assert(vrx_renderer_begin_plan(r, plan, 0, (vrx_texture_view_t){0}));
+	vrx_encoder_t e         = vrx_renderer_encoder(r, 0);
 	vrx_output_t  cancelled = vrx_plan_output(e, 4);
-	assert(e.worker && vrx_graph_cancel(e) && !vrx_transient_output(cancelled));
+	assert(vrx_renderer_cancel(r) && !vrx_transient_output(cancelled));
 	assert(!vrx_transient_output(keys[0]) && vrx_transient_output(keys[1]) && vrx_transient_output(keys[2]));
 	vrx_plan_release(plan);
 	assert(vrx_renderer_release_pipeline(r, replacement_pipe));
@@ -149,7 +151,8 @@ vrx_material_handle_t plain, vrx_material_handle_t alternate)
 			unsigned compatible = i == 2;
 			unsigned initial    = persistent ? 0 : compatible;
 			for (unsigned plan = initial; plan <= compatible; plan++) {
-				vrx_encoder_t e = vrx_plan_begin(r, plans[plan], 0, (vrx_texture_view_t){0});
+				assert(vrx_renderer_begin_plan(r, plans[plan], 0, (vrx_texture_view_t){0}));
+				vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 				assert(vrx_graph_texture(e, 2, pair.views[0]) && vrx_graph_texture(e, 3, pair.views[1]));
 				float    *v     = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 9, {0, 8, 4}});
 				uint16_t *idx   = vrx_graph_alloc(e, 5, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}});

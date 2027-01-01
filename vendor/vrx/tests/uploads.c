@@ -36,14 +36,14 @@ static void test_ranges(void)
 			draw.geometry.vertices.byte_size = 12;
 			draw.geometry.count              = 3;
 			assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
-			assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+			assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			break;
 		}
 		draw.geometry.vertices             = a.destination;
 		draw.geometry.vertices.byte_offset = invalid[trial][0];
 		draw.geometry.vertices.byte_size   = invalid[trial][1];
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &draw));
-		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 		assert(vrx_backend_cancel(&backend));
 	}
 	assert(list.stats.emitted_copies == 2 && list.stats.requested_copies == 3);
@@ -68,7 +68,7 @@ static void test_ranges(void)
 		cursor += vrx_t2_op_size(op);
 	}
 	assert(rejected);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -105,12 +105,12 @@ static void test_compiler_reservations(void)
 
 	/* Reference needs three requests. A failure on the second table
 	 * must return the first table's capacity for the optimized retry. */
-	assert(!vrx_frame_compile(&frame, &first, VRX_COMPILE_REFERENCE));
+	assert(!vrx_frame_compile(&frame, &first, VRX_COMPILE_REFERENCE, NULL));
 	uint32_t count;
 	uint64_t bytes;
 	vrx_gring_get_usage(&backend.ring, &count, &bytes);
 	assert(count == 1 && bytes == 128 && !first.head);
-	assert(vrx_frame_compile(&frame, &first, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &first, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(first.staging_size == 160 && first.stats.requested_copies == 2 && first.stats.emitted_copies == 1);
 	vrx_version_t writes[2];
 	assert(vrx_upload_version(&first, 0, 7, writes) && writes[0].origin == VRX_HOST_WRITE);
@@ -120,7 +120,7 @@ static void test_compiler_reservations(void)
 	vrx_logical_t     *logical = vrx_logical_build(&desc);
 	assert(logical && writes[1].extent.buffer.byte_offset == 128 && writes[1].write.initialized_bytes == 32);
 	vrx_logical_free(logical);
-	assert(vrx_frame_compile(&frame, &second, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &second, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(!vrx_upload_version(&first, 1, 3, writes + 1) && !vrx_logical_build(&desc));
 	assert(second.staging_size == first.staging_size && second.plan_revision != first.plan_revision);
 	assert(!vrx_backend_submit(&backend, &first) && gpu.mapped && strstr(SDL_GetError(), "Stale"));
@@ -134,8 +134,8 @@ static void test_compiler_reservations(void)
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 4, 4}}, &storage));
 	assert(storage.cpu_ptr == backend.ring.mapped_base + 256);
 	assert(!vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 4}}, &storage));
-	vrx_t2cmd_list_free(&first);
-	vrx_t2cmd_list_free(&second);
+	vrx_t2cmd_list_fini(&first);
+	vrx_t2cmd_list_fini(&second);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -181,7 +181,7 @@ static void test_joined_writes(void)
 		assert(!pthread_join(workers[i], NULL));
 
 	for (int mode = VRX_COMPILE_OPTIMIZED; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &list, mode, NULL));
 		assert(list.stats.requested_copies == WORKERS * EACH && list.stats.transferred_bytes == 12 * WORDS);
 		assert(list.stats.emitted_copies == (mode == VRX_COMPILE_REFERENCE ? WORKERS * EACH : 3));
 		uint32_t replay[3][WORDS] = {0};
@@ -204,7 +204,7 @@ static void test_joined_writes(void)
 			for (unsigned i = 0; i < EACH; ++i)
 				assert(replay[i % 3][producers[w].slices[i].byte_offset / 4] == w * EACH + i + 1);
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -247,7 +247,7 @@ static void test_blocks(void)
 	assert(vrx_gring_alloc(r, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 232, 4}}, &last));
 	assert(last.cpu_ptr == base + 536 && last.destination.byte_offset == 24);
 	memset(last.cpu_ptr, 3, 232);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(!vrx_gring_alloc_block(r, 1, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 4, 4}}, &block));
 	assert(list.staging_size == 768 && list.stats.emitted_copies == 3 && list.stats.requested_copies == 6);
 	assert(list.stats.useful_bytes == 245 && list.stats.transferred_bytes == 260);
@@ -261,11 +261,11 @@ static void test_blocks(void)
 	copies[1].destination.byte_size = 16;
 	memcpy(data, copies, sizeof(copies));
 	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE, NULL));
 	assert(list.stats.emitted_copies == 6);
 	memcpy(copies, list.buffer + sizeof(vrx_t2cmd_op_t), sizeof(copies));
 	assert(copies[0].source_offset == 512 && copies[1].source_offset == 528 && copies[2].source_offset == 0);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }

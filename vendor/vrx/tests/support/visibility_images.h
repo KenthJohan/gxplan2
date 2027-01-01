@@ -30,7 +30,7 @@ static void check_visibility_schedule(Visibility *s)
 {
 	for (unsigned invalid = 1; invalid <= 10; invalid++)
 		assert(!visibility_plan(s, invalid));
-	vrx_plan_frame_t   frame = vrx_plan_acquire(s->plan, 0);
+	vrx_plan_frame_t   frame = vrx_plan_frame_acquire(s->plan, 0);
 	const vrx_graph_t *g     = frame.schedule->graph;
 	assert(g->live_count == 6u + 2 * s->hierarchical);
 	uint32_t readers = (1u << VRX_STAGE_INDIRECT) | (1u << VRX_STAGE_VERTEX);
@@ -152,8 +152,8 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 			uint32_t limit  = r->backend.max_instances_per_draw;
 			if (step == -2)
 				r->backend.max_instances_per_draw = LIMIT - 1;
-			vrx_encoder_t e = gpu ? vrx_plan_begin(r, s.plan, 0, color) : vrx_graph_begin(r, color);
-			assert(e.worker);
+			assert(gpu ? vrx_renderer_begin_plan(r, s.plan, 0, color) : vrx_renderer_begin_graph(r, color));
+			vrx_encoder_t e      = vrx_renderer_encoder(r, 0);
 			recording_visibility = true;
 			unsigned  slot       = r->backend.ring.frame_index;
 			float    *vertices   = vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 3, {0, 8, 4}});
@@ -220,7 +220,7 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 			recording_visibility              = false;
 			r->backend.max_instances_per_draw = limit;
 			if (step < 0) {
-				assert(!vrx_renderer_compile(r) && !vrx_renderer_compile(r) && vrx_graph_cancel(e));
+				assert(!vrx_renderer_compile(r) && !vrx_renderer_compile(r) && vrx_renderer_cancel(r));
 				continue;
 			}
 			if (!vrx_renderer_compile(r)) {
@@ -283,13 +283,14 @@ static void visibility_images(vrx_renderer_t *r, vrx_material_handle_t paint, SD
 	vrx_backend_ops_t        failure = *ops;
 	failure.wait                     = table_wait_failed;
 	state->ops                       = &failure;
-	assert(!vrx_graph_begin(r, color).worker && state->pending[slot] && state->compute.pool.counts[slot] == 2u + hierarchical);
+	assert(!vrx_renderer_begin_graph(r, color) && state->pending[slot] && state->compute.pool.counts[slot] == 2u + hierarchical);
 	state->ops = ops;
 	for (unsigned i = 0; i < 3; i++) {
 		slot = state->slot;
 		assert(state->pending[slot] && state->compute.pool.counts[slot] == 2u + hierarchical);
-		vrx_encoder_t e = vrx_graph_begin(r, color);
-		assert(e.worker && !state->pending[slot] && !state->compute.pool.counts[slot]);
+		assert(vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+		assert(!state->pending[slot] && !state->compute.pool.counts[slot]);
 		assert(!vrx_graph_buffer(e, 1, output_range(&s, slot, 0, COMMAND), VRX_PRODUCED));
 		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 1, .observable = true, .color.output = 2}));
 		assert(vrx_renderer_end(r));

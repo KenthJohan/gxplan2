@@ -215,7 +215,7 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 			CHECK(vrx_sdlgpu_material(renderer, materials + j, managed_materials + j));
 	} else {
 		CHECK(vrx_frame_init(&frame, &encoders));
-		vrx_t2cmd_list_init(&list);
+
 #ifdef VRX_DIRECT_VULKAN
 		if (native) {
 			native_setup(s, &backend, limits, geometry);
@@ -406,14 +406,13 @@ static void render_vrx(const SceneInput *s, Observation *o)
 		stats                         = measured.compile;
 		o->t2                         = measured.command_bytes;
 	} else {
-		vrx_compile_mode_t mode = s->controls.reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
-		/* Match serial compile across producer counts. */
+		vrx_compile_mode_t    mode = s->controls.reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
+		const vrx_executor_t *pool = NULL;
 #ifndef VRX_BENCH_ISOLATED
 		if (s->pool)
-			CHECK(vrx_frame_compile_parallel(&frame, &list, mode, executor(s->pool)));
-		else
+			pool = executor(s->pool);
 #endif
-			CHECK(vrx_frame_compile(&frame, &list, mode));
+		CHECK(vrx_frame_compile(&frame, &list, mode, pool));
 #ifndef VRX_OWNERSHIP
 		o->compile = SDL_GetTicksNS() - recorded;
 #endif
@@ -472,7 +471,7 @@ static void fini_vrx(void)
 				CHECK(vrx_buffer_release(backend.resources, geometry[a].buffer));
 		CHECK(vrx_backend_fini(&backend));
 		vrx_frame_fini(&frame);
-		vrx_t2cmd_list_free(&list);
+		vrx_t2cmd_list_fini(&list);
 	}
 	teardown();
 }
@@ -485,7 +484,7 @@ static void fini_native(void)
 	native_close();
 	CHECK(vrx_backend_fini(&backend));
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 }
 const Renderer native_renderer = {init_native, render_vrx, native_read, fini_native};
 #endif

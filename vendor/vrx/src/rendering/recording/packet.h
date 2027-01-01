@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vrx/vrx_record.h"
+#include "vrx/vrx_frame.h"
 #include "../resources/bindings.h"
 #include "../logical.h"
 
@@ -94,7 +95,6 @@ typedef struct vrx_recording {
 	vrx_encoder_desc_t     limits;
 	vrx_worker_t          *workers;
 	bool                   graph;
-	vrx_renderer_t        *renderer;
 	vrx_texture_view_t     target;
 	vrx_plan_frame_t       plan;
 	struct vrx_joined     *joined;

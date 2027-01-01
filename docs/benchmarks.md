@@ -89,6 +89,7 @@ Use the [engineering findings](engineering-findings.md) for decisions and limits
 | 23.2 | [Portable graph driver](benchmarks/graph-driver.md) | Storage trials, nested rollback, fault injection, public results, code size and planner costs |
 | 23.3 | [Renderer graph compilation in Work](benchmarks/renderer-graph.md) | Inspection, compact execution and plan choices, late failures, matched command reports, CPU and scratch costs |
 | 23 | [Work graph compilation consolidation](benchmarks/graph-closure.md) | Final caller audit, cumulative code and heap costs, planner and projection timings, paired completed frames and latency |
+| 24 | [VRX source layout and public API](benchmarks/public-api.md) | Caller ownership, matched Work and renderer controls, source and linked sizes and standard smoke comparison |
 
 ## Using saved samples
 

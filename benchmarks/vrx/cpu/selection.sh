@@ -7,7 +7,15 @@ mkdir "$out"
 control=$(git rev-parse --verify "${2:-38b6afb}^{commit}")
 git archive "$control" vendor/vrx/{src/work,tests/work,include/vrx/vrx_work.h} | tar -xf - -C "$out"
 current=$PWD/vendor/vrx
-cmp "$out/vendor/vrx/include/vrx/vrx_work.h" "$current/include/vrx/vrx_work.h"
+# The measured entry takes the same declarations on both sides. Each
+# revision's consumer checks its own plan finalizer independently.
+work_api() {
+    cc -std=c11 -E -P -x c "$1/include/vrx/vrx_work.h" |
+        sed -E '/^void work_(free|plan_fini)\(work_plan \*plan\);$/d'
+}
+work_api "$out/vendor/vrx" > "$out/control.api"
+work_api "$current" > "$out/current.api"
+cmp "$out/control.api" "$out/current.api"
 flags=(-std=c11 -pedantic-errors -O2 -g -Wall -Wextra -Werror -Iinclude)
 cases=(tests/work/{compiler,reference,replay,large,grouping,blocks}.c)
 probe=$PWD/benchmarks/vrx/cpu/consolidation.c

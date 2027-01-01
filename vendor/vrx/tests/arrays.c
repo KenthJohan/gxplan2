@@ -129,7 +129,7 @@ static void plan_limits(vrx_backend_t *b)
 	vrx_execution_plan_t *plan  = vrx_plan_compile(&(vrx_graph_definition_t){.choices = &empty, .choice_count = 1});
 	assert(plan && vrx_backend_begin(b) && vrx_frame_begin_plan(&f, b->resources, &b->ring, plan, 0, (vrx_texture_view_t){0}));
 	vrx_t2cmd_list_t list = {0};
-	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
+	assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL) && !list.head);
 	vrx_recording_t *r = f.recording;
 	vrx_joined_t    *s = r->joined;
 	assert(r->graph_capacity == offsetof(empty_join_t, payloads));
@@ -154,7 +154,7 @@ static void plan_limits(vrx_backend_t *b)
 	assert(r->joined == s && r->graph_capacity == offsetof(empty_join_t, payloads) && !s->desc.version_count);
 	assert(vrx_backend_cancel(b));
 	vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 }
 
@@ -170,7 +170,7 @@ static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 	vrx_execution_plan_t *plan   = reuse ? draw_plan() : NULL;
 	assert(!reuse || plan);
 	assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
-	assert(vrx_frame_compile(&f, &list, mode) && !list.head && r->graph_capacity == offsetof(empty_join_t, payloads));
+	assert(vrx_frame_compile(&f, &list, mode, NULL) && !list.head && r->graph_capacity == offsetof(empty_join_t, payloads));
 	assert(vrx_backend_cancel(b));
 
 	assert(vrx_backend_begin(b));
@@ -192,12 +192,12 @@ static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 	vrx_joined_t     *old    = r->joined;
 	vrx_frame_usage_t prefix = b->ring.uploads->used;
 	reject                   = old;
-	assert(!vrx_frame_compile(&f, &list, mode) && !reject && strstr(vrx_logical_error(), "graph join allocation failed"));
+	assert(!vrx_frame_compile(&f, &list, mode, NULL) && !reject && strstr(vrx_logical_error(), "graph join allocation failed"));
 	assert(r->joined == old && r->graph_capacity == offsetof(empty_join_t, payloads) && !old->desc.work_count);
 	assert(!list.head && !list.ring && b->ring.mapped_base && b->ring.uploads->state == VRX_SEALED);
 	assert(!memcmp(&prefix, &b->ring.uploads->used, sizeof(prefix)) && !vrx_graph_root(e, VRX_ROOT_PRESENT, 2));
 	relocate = r;
-	assert(vrx_frame_compile(&f, &list, mode) && !relocate && list.stats.emitted_draws == 1);
+	assert(vrx_frame_compile(&f, &list, mode, NULL) && !relocate && list.stats.emitted_draws == 1);
 	vrx_validated_frame_t checked;
 	assert(!vrx_validate_commands(b, &list, &checked));
 	vrx_joined_t *s    = r->joined;
@@ -230,7 +230,7 @@ static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 	assert(v && vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){dst, 0, 24}, VRX_PRODUCED));
 	memset(v, 0, 24);
 	for (unsigned attempt = 0; attempt < 2; ++attempt) {
-		assert(!vrx_frame_compile(&f, &list, mode) && !list.head && b->ring.uploads->state == VRX_SEALED);
+		assert(!vrx_frame_compile(&f, &list, mode, NULL) && !list.head && b->ring.uploads->state == VRX_SEALED);
 		assert(strstr(vrx_logical_error(), reuse ? "unknown or duplicate plan dispatch [work #3]" : "missing render group [work #1]"));
 		assert(r->joined == s && r->graph_capacity == peak && b->ring.mapped_base);
 	}
@@ -240,14 +240,14 @@ static void join_retry(vrx_backend_t *b, bool reuse, vrx_compile_mode_t mode)
 	/* Only the header and alignment padding are active on an empty join. */
 	memset(s, 0xa5, peak);
 	assert(vrx_backend_begin(b) && vrx_frame_begin_graph(&f, b->resources, &b->ring, target));
-	assert(vrx_frame_compile(&f, &list, mode) && !list.head);
+	assert(vrx_frame_compile(&f, &list, mode, NULL) && !list.head);
 	assert(r->joined == s && r->graph_capacity == peak && !s->desc.work_count && !s->desc.version_count);
 	for (size_t i = offsetof(empty_join_t, payloads); i < peak; ++i)
 		assert(((unsigned char *)s)[i] == 0xa5);
 	assert(vrx_backend_cancel(b));
 	if (plan)
 		vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 }
 
@@ -485,7 +485,7 @@ static void snapshots(vrx_backend_t *b, vrx_compile_mode_t mode)
 			float(*old)[16]             = p->models;
 			reject                      = old;
 			vrx_frame_usage_t producers = p->used;
-			assert(!vrx_frame_compile(&frame, &list, mode) && !reject);
+			assert(!vrx_frame_compile(&frame, &list, mode, NULL) && !reject);
 			assert(p->models == old && p->model_capacity == first && old[0][0] == first);
 			assert(p->selection_capacity == n + 1 && p->draw_capacity == n + 1);
 			assert(b->ring.mapped_base && p->state == VRX_SEALED && !list.head && !list.ring);
@@ -493,14 +493,14 @@ static void snapshots(vrx_backend_t *b, vrx_compile_mode_t mode)
 			assert(!memcmp(&p->used, &producers, sizeof(producers)));
 			assert(!vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 5, .vertices = 1}));
 		}
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &list, mode, NULL));
 		assert(p->state == VRX_FROZEN && p->draw_count == n + 1 && p->model_count == n && p->model_capacity == n);
 		assert(p->table_count == 1 && p->selection_count == 1 && p->models[n - 1][1] == n);
 		vrx_validated_frame_t checked;
 		assert(!vrx_validate_commands(b, &list, &checked));
 		assert(vrx_backend_cancel(b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 }
 

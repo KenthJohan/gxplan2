@@ -48,7 +48,7 @@ bool   matches_storage(const work_plan *plan, const RefBinding *binding, const R
 void   check_large(void);
 
 /* Owned by the case. Pointers into these declarations stay valid
- * through work_free. No plan is stored between policy calls. */
+ * through work_plan_fini. No plan is stored between policy calls. */
 typedef struct {
 	work_program   program;
 	RefBinding     binding;
@@ -96,7 +96,7 @@ typedef struct {
 
 struct Case;
 
-/* Each caller must work_free the returned plan before the next check. */
+/* Call work_plan_fini on the returned plan before the next check. */
 void      begin_comparison(Comparison *c, const char *title, unsigned variant, const struct Case *test);
 work_plan check_policy(Comparison *c, work_policy policy);
 void      check_grouping(Comparison *c);

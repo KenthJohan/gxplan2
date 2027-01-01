@@ -126,9 +126,9 @@ int main(int argc, char **argv)
 	SDL_GPUGraphicsPipeline *pipelines[2] = {NULL};
 	vrx_backend_t            backend      = {0};
 	vrx_frame_t              frame        = {0};
-	vrx_t2cmd_list_t         commands;
-	bool                     claimed = false;
-	vrx_t2cmd_list_init(&commands);
+	vrx_t2cmd_list_t         commands     = {0};
+	bool                     claimed      = false;
+
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		goto cleanup;
 	window = SDL_CreateWindow("VRX particles", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE);
@@ -200,7 +200,7 @@ int main(int argc, char **argv)
 			goto cleanup;
 
 		vrx_compile_mode_t mode = verify && !frames ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED;
-		if (!vrx_frame_compile(&frame, &commands, mode)) {
+		if (!vrx_frame_compile(&frame, &commands, mode, NULL)) {
 			SDL_SetError("VRX Tier 2 compilation failed");
 			goto cleanup;
 		}
@@ -235,7 +235,7 @@ cleanup:
 	if (result)
 		fprintf(stderr, "VRX demo failed: %s\n", SDL_GetError());
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&commands);
+	vrx_t2cmd_list_fini(&commands);
 	if (device) {
 		if (!vrx_backend_fini(&backend)) {
 			fprintf(stderr, "VRX teardown failed: %s\n", SDL_GetError());

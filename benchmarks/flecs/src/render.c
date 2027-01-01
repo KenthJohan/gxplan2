@@ -115,13 +115,13 @@ void render(Frame *f, Sample *s, bool audit)
 	REQUIRE(e->dispatch(e->user, e->workers, record, f));
 	uint64_t recorded = SDL_GetTicksNS();
 	if (f->reference) {
-		REQUIRE(vrx_frame_compile(&f->frame, &f->list, VRX_COMPILE_REFERENCE));
+		REQUIRE(vrx_frame_compile(&f->frame, &f->list, VRX_COMPILE_REFERENCE, NULL));
 		REQUIRE(f->list.stats.emitted_draws == f->count);
 #ifdef VRX_FLECS_AUDIT
 		audit_frame(f);
 #endif
 	}
-	REQUIRE(vrx_frame_compile_parallel(&f->frame, &f->list, VRX_COMPILE_OPTIMIZED, e));
+	REQUIRE(vrx_frame_compile(&f->frame, &f->list, VRX_COMPILE_OPTIMIZED, e));
 	uint64_t compiled = SDL_GetTicksNS();
 	REQUIRE(f->list.stats.instances == f->count && f->list.stats.requested_copies == 2 + s->allocations + f->list.stats.emitted_draws);
 #ifdef VRX_FLECS_AUDIT
@@ -239,7 +239,7 @@ void run_case(Config c, int samples)
 	Frame    f          = {.world = &w, .instances = calloc(n, sizeof(Instance))};
 	REQUIRE(f.instances);
 	REQUIRE(vrx_frame_init(&f.frame, &(vrx_encoder_desc_t){c.workers, per_worker, per_worker * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_t2cmd_list_init(&f.list);
+
 	uint32_t           storage = (80 * n + 255) & ~255u;
 	vrx_frame_limits_t limits  = {storage + 73728, 65536, 8192, storage, n * 2 + 2};
 	REQUIRE(vrx_sdlgpu_init(&f.backend, device, window, &limits));
@@ -273,7 +273,7 @@ void run_case(Config c, int samples)
 			compare(&f);
 	}
 	REQUIRE(vrx_backend_fini(&f.backend));
-	vrx_t2cmd_list_free(&f.list);
+	vrx_t2cmd_list_fini(&f.list);
 	vrx_frame_fini(&f.frame);
 	free(f.instances);
 	world_fini(&w);

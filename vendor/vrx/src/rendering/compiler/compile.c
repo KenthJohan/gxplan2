@@ -1,4 +1,5 @@
 #include "plan.h"
+#include "frame.h"
 #include "execution.h"
 #include "../resources/compute.h"
 #include "../recording/declarations.h"
@@ -6,12 +7,7 @@
 #include <string.h>
 #include "../backend/device.h"
 
-void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list)
-{
-	memset(list, 0, sizeof(*list));
-}
-
-void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list)
+void vrx_t2cmd_list_fini(vrx_t2cmd_list_t *list)
 {
 	free((void *)list->buffer);
 	vrx_workspace_t *w = list->workspace;
@@ -23,17 +19,7 @@ void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list)
 		free(w->copies.commands);
 		free(w);
 	}
-	memset(list, 0, sizeof(*list));
-}
-
-void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list)
-{
-	list->head          = 0;
-	list->ring          = NULL;
-	list->generation    = 0;
-	list->staging_size  = 0;
-	list->plan_revision = 0;
-	list->stats         = (vrx_compile_stats_t){0};
+	*list = (vrx_t2cmd_list_t){0};
 }
 
 static bool prepare_phases(vrx_workspace_t *w)
@@ -186,14 +172,14 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 {
 	if (!list)
 		return false;
-	if ((mode != VRX_COMPILE_OPTIMIZED && mode != VRX_COMPILE_REFERENCE) ||
+	if (!vrx_compile_options_valid(mode, executor) ||
 	    !frame || !frame->recording || !frame->recording->generation) {
-		vrx_t2cmd_list_clear(list);
+		vrx_reset_commands(list);
 		return false;
 	}
 	vrx_clock_t clock_ns = vrx_registry_clock(frame->recording->resources);
 	uint64_t    start    = now_ns(clock_ns);
-	vrx_t2cmd_list_clear(list);
+	vrx_reset_commands(list);
 	vrx_recording_t *r = frame->recording;
 	if (r->graph)
 		vrx_logical_clear();
@@ -205,6 +191,8 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	for (size_t i = 0; i < r->limits.workers; ++i)
 		draws |= r->workers[i].count != 0;
 	vrx_uploads_prepare(plan, draws || r->graph);
+	if (executor && executor->workers == 1)
+		executor = NULL;
 	if (!list->workspace)
 		list->workspace = calloc(1, sizeof(*list->workspace));
 	vrx_workspace_t     *w     = list->workspace;
@@ -318,32 +306,21 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	return true;
 fail:
 	vrx_uploads_rollback(plan);
-	vrx_t2cmd_list_clear(list);
+	vrx_reset_commands(list);
 	return false;
 }
 
-bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode)
+bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor)
 {
-	return vrx_compile(frame, list, mode, NULL, (vrx_thresholds_t){0});
+	/* See the packet and phase sweeps in docs/benchmarks.md. State-run
+	 * batching is cheaper per packet than even dense ordering. */
+	const vrx_thresholds_t thresholds = {
+	.validate     = 16384,
+	.order        = 8192,
+	.batch        = 49152,
+	.instances    = 16384,
+	.emit         = 16384,
+	.emit_workers = 4,
+	};
+	return vrx_compile(frame, list, mode, executor, thresholds);
 }
-
-bool vrx_frame_compile_parallel(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor)
-{
-	if (!executor || !executor->workers || !executor->dispatch) {
-		if (list)
-			vrx_t2cmd_list_clear(list);
-		return false;
-	}
-	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, vrx_parallel_thresholds);
-}
-
-/* See the packet and phase sweeps in docs/benchmarks.md. State-run
- * batching is cheaper per packet than even dense ordering. */
-const vrx_thresholds_t vrx_parallel_thresholds = {
-.validate     = 16384,
-.order        = 8192,
-.batch        = 49152,
-.instances    = 16384,
-.emit         = 16384,
-.emit_workers = 4,
-};

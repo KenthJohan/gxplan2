@@ -175,8 +175,8 @@ int main(void)
 {
 	vrx_frame_t frame;
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 4, 1024}));
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
+	vrx_t2cmd_list_t list = {0};
+
 	vrx_backend_t      backend;
 	vrx_frame_limits_t limits = {CAPACITY, 256, 512, CAPACITY, 16};
 	test_backend_init_limits(&backend, &limits);
@@ -246,7 +246,7 @@ int main(void)
 	assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pass = 1, .sequence = 0}, &indexed));
 	assert(vrx_buffer_release(backend.resources, indices));
 	assert(!vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.sequence = 0}, &indexed));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	expected_count = 2;
 	expected[0]    = (expected_upload_t){0, 0, 0, 4};
 	expected[1]    = (expected_upload_t){2, 64, 0, 480};
@@ -273,7 +273,7 @@ int main(void)
 	/* Exercise empty, stale, malformed, and nonzero-slot frame lists. */
 	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 1);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	vrx_t2cmd_op_t first;
 	memcpy(&first, list.buffer, sizeof(first));
 	assert(first.op == VRX_T2OP_BEGIN_RENDER_PASS && list.staging_size == 0);
@@ -293,7 +293,7 @@ int main(void)
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 5, 1}}, &slice));
 	memset(slice.cpu_ptr, 1, 5);
 	assert(slice.destination.byte_offset == CAPACITY && slice.destination.byte_size == 5);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(stats->requested_copies == 1 && stats->useful_bytes == 5);
 	assert(stats->emitted_copies == 1 && stats->transferred_bytes == 8);
 	vrx_t2cmd_upload_buffer_t upload;
@@ -341,7 +341,7 @@ int main(void)
 	memset(slice.cpu_ptr, 2, 5);
 	assert(!vrx_backend_submit(&backend, &list));
 	assert(strstr(SDL_GetError(), "Stale") && gpu.mapped);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	reject_upload(&backend, &list, 0, upload);
 	uploads = passes = 0;
 	expected[0]      = (expected_upload_t){2, 0, CAPACITY, 8};
@@ -351,7 +351,7 @@ int main(void)
 
 	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 2);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	uploads = passes = 0;
 	expected_count   = 0;
 	assert(vrx_backend_submit(&backend, &list));
@@ -368,7 +368,7 @@ int main(void)
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_INDEX, 1, {0, 4, 4}}, &i));
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 4}}, &slice));
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 1, {0, 4, 16}}, &slice));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(stats->emitted_copies == 4 && stats->transferred_bytes == 16);
 	memcpy(&upload, list.buffer + sizeof(first), sizeof(upload));
 	reject_upload(&backend, &list, 1, upload);
@@ -393,7 +393,7 @@ int main(void)
 
 	test_begin(&backend, &frame);
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 4, 1}}, &slice));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	uploads = passes = 0;
 	no_swapchain     = true;
 	unsigned before  = submissions;
@@ -409,7 +409,7 @@ int main(void)
 	assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = TEST_ARRAY_PIPELINE, .sequence = 0}, &array));
 	assert(vrx_buffer_release(backend.resources, array.geometry.vertices.buffer));
 	assert(vrx_gring_alloc(&backend.ring, &(vrx_allocation_t){VRX_ALLOC_STORAGE, 1, {0, 4, 1}}, &slice));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	fail_copy = true;
 	before    = submissions;
 	assert(!vrx_backend_submit(&backend, &list));
@@ -419,13 +419,13 @@ int main(void)
 
 	test_begin(&backend, &frame);
 	assert(backend.ring.frame_index == 0);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	expected_count = 0;
 	fail_submit    = true;
 	assert(!vrx_backend_submit(&backend, &list));
 	assert(!vrx_backend_begin(&backend));
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 	assert(partial->released && gpu.idle == 1 && gpu.fences == 6 && gpu.created == gpu.released && !gpu.transfers);
 	return 0;

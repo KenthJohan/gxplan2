@@ -141,7 +141,7 @@ static void regions(unsigned n, bool reverse)
 			check_bytes(g, 2, 4 * i, 4, patch ? 3 : 0, patch ? 5 : 0);
 		}
 		if (!KEEP_CELLS || trial + 1 == SAMPLES)
-			work_free(&p);
+			work_plan_fini(&p);
 		vrx_graph_free(g);
 		vrx_logical_free(l);
 	}

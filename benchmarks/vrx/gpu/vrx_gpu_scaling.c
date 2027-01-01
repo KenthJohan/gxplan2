@@ -58,7 +58,7 @@ vrx_t2cmd_list_t *list, scene_t scene, grid_t grid, bool latency, unsigned *numb
 		uint64_t ready = SDL_GetTicksNS();
 		record(vrx_frame_encoder(frame, 0), scene, inputs, v.destination, i.destination, &m, inputs);
 		uint64_t recorded = SDL_GetTicksNS();
-		CHECK(vrx_frame_compile(frame, list, k == 0 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+		CHECK(vrx_frame_compile(frame, list, k == 0 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED, NULL));
 		uint64_t compiled = SDL_GetTicksNS();
 		CHECK(vrx_backend_submit(b, list));
 		uint64_t submitted = SDL_GetTicksNS();
@@ -110,8 +110,8 @@ int main(int argc, char **argv)
 	create_materials(device, pairs, materials);
 	vrx_frame_t frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, MAX_INPUT, MAX_INPUT * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
+	vrx_t2cmd_list_t list = {0};
+
 	vrx_backend_t b;
 	enum { MIB = 1024 * 1024 };
 	const vrx_frame_limits_t limits = {15 * MIB, 6 * MIB, MIB, 8 * MIB, MAX_INPUT + 3};
@@ -122,7 +122,7 @@ int main(int argc, char **argv)
 		for (unsigned j = 0; j < SDL_arraysize(names); j++)
 			measure(device, &b, download, &frame, &list, j, grids[g], latency, &number);
 	CHECK(vrx_backend_fini(&b));
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	SDL_ReleaseGPUGraphicsPipeline(device, graphics.pipeline);
 	for (unsigned j = 0; j < MATERIALS; j++)

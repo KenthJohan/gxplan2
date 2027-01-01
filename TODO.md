@@ -10,11 +10,13 @@
 
 ## Where to start
 
-**Next — [24.3 Simplify the public API](#243-simplify-the-public-api).**
-The [source layout](TODO-DONE.md#241-organize-sources-by-responsibility)
-and [private names](TODO-DONE.md#242-name-functions-for-the-work-they-perform)
-are complete. The public API is unchanged.
-Follow a named request first. [First-index addressing](#first-index-addressing)
+**Verified — [24 VRX source layout and APIs](TODO-DONE.md#24-vrx-source-layout-and-apis).**
+[24.3 Simplify the public API](TODO-DONE.md#243-simplify-the-public-api)
+completed the migration. See the [API changes](vendor/vrx/README.md#public-api-migration)
+and [verification report](docs/benchmarks/public-api.md).
+
+Follow a named request first. See [independent follow-ups](#independent-follow-ups)
+for open work. [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 
 <a name="work-graph-compilation-consolidation"></a>
@@ -27,53 +29,6 @@ The [closure report](docs/benchmarks/graph-closure.md) compares both paths with 
 
 [Milestone 22](TODO-DONE.md#22-compiler-architecture-consolidation)
 established the [shared fixed-order batch scheduler](vendor/vrx/WORK.md#fixed-order-grouping).
-
-## VRX source layout and APIs
-
-**Milestone 24.** Make [Milestone 23's ownership](docs/work-graph-compilation.md#target-ownership)
-visible in paths and calls. Work owns the graph lifecycle and reusable
-scheduling algorithms. Rendering supplies constraints and turns the result
-into commands. Keep [one VRX library and independent C11 Work](docs/architecture.md#work-within-vrx).
-
-**Verified — [24.1 Organize sources by responsibility](TODO-DONE.md#241-organize-sources-by-responsibility).**
-The [package layout](docs/architecture.md#package-layout) separates shared
-Work headers from the portable compiler and rendering.
-
-**Verified — [24.2 Name functions for the work they perform](TODO-DONE.md#242-name-functions-for-the-work-they-perform).**
-The [four call paths](docs/benchmarks/graph-closure.md#ownership-and-deletions)
-use one Work driver. Reused frames borrow the selected schedule.
-
-### 24.3 Simplify the public API
-
-**Breaking public API changes are authorized for this milestone.** Change the
-[Work](vendor/vrx/WORK.md) and [renderer](vendor/vrx/README.md) contracts and public
-headers first. Improve related types and signatures wherever a real caller shows
-unclear ownership or duplicated decisions. Document each break and its replacement.
-
-- [ ] Rename `work_free` to `work_plan_fini`. It releases the arrays and clears
-  the caller's plan, as `vrx_frame_fini` does for caller-owned frames. Rename
-  `vrx_plan_acquire` to `vrx_plan_frame_acquire` to match `vrx_plan_frame_release`.
-  Keep releasing the plan revision distinct from releasing a frame selection.
-- [ ] Align managed recording with `vrx_frame_begin_graph` and `vrx_frame_begin_plan`.
-  Replace `vrx_graph_begin` and `vrx_plan_begin` with `vrx_renderer_begin_graph`
-  and `vrx_renderer_begin_plan`. Show the complete begin, record, submit and
-  cancel paths in the [renderer guide](vendor/vrx/README.md#graph-compilation).
-- [ ] Fold `vrx_frame_compile_parallel` into `vrx_frame_compile(frame, list, mode, executor)`.
-  Remove the matching branch in `vrx_renderer_compile`. Follow the managed renderer's
-  optional executor contract. `NULL` requests inline execution. Reject invalid
-  supplied executors. Test identical command and instance bytes, dispatch failure,
-  rollback and retry against the [parallel compilation contract](vendor/vrx/README.md#parallel-compilation).
-- [ ] Migrate all live consumers in the same change, including examples, tests,
-  benchmarks, symbol checks and API documentation. Delete superseded exports
-  and wrappers. Run `bake rebuild` to refresh installed headers and verify
-  consumers against them. Update the [architecture and diagrams](docs/architecture.md).
-
-**Done when** the new paths and APIs are in use with no compatibility aliases,
-the [Milestone 23 controls](docs/benchmarks/graph-closure.md#caller-verification)
-still agree on reads, outputs, effects, lifetimes, diagnostics and commands,
-and the [package](#package-checks) and [shared renderer checks](#shared-renderer-checks)
-pass. Reuse existing checks. Keep scheduling policy and new performance studies
-outside this refactor.
 
 ## Renderer performance priorities
 
@@ -837,10 +792,10 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
-| 24 | [VRX source layout and APIs](#vrx-source-layout-and-apis) |
+| 24 | [VRX source layout and APIs](TODO-DONE.md#24-vrx-source-layout-and-apis) |
 | 24.1 | [Organize sources by responsibility](TODO-DONE.md#241-organize-sources-by-responsibility) |
 | 24.2 | [Name functions for the work they perform](TODO-DONE.md#242-name-functions-for-the-work-they-perform) |
-| 24.3 | [Simplify the public API](#243-simplify-the-public-api) |
+| 24.3 | [Simplify the public API](TODO-DONE.md#243-simplify-the-public-api) |
 | 23 | [Work graph compilation consolidation](TODO-DONE.md#23-work-graph-compilation-consolidation) |
 | 22 | [Compiler architecture consolidation](TODO-DONE.md#22-compiler-architecture-consolidation) |
 | 21 | [Choose algorithms from work properties](TODO-DONE.md#21-choose-algorithms-from-work-properties) |

@@ -17,7 +17,8 @@ vrx_compute_handle_t pipeline)
 	vrx_buffer_handle_t buffers[4];
 	for (unsigned i = 0; i < 4; ++i)
 		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){16, VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, seed[i], buffers + i));
-	vrx_encoder_t e = vrx_graph_begin(r, (vrx_texture_view_t){0});
+	assert(vrx_renderer_begin_graph(r, (vrx_texture_view_t){0}));
+	vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 	assert(vrx_graph_buffer(e, 6, (vrx_buffer_slice_t){buffers[3], 4, 8}, VRX_PRODUCED));
 	assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 11, .source = 5, .destination = 6}));
 	adjacent_updates(e, buffers, read_pair(pipeline), (vrx_buffer_slice_t){buffers[2], 8, 8});
@@ -98,7 +99,8 @@ vrx_compute_handle_t pipeline, bool copy, bool exchange, vrx_execution_plan_t *p
 	vrx_material_views_t red_pair;
 	assert(vrx_renderer_material_views(r, draw.material, &red_pair));
 	vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-	vrx_encoder_t      e     = plan ? vrx_plan_begin(r, plan, 0, color) : vrx_graph_begin(r, color);
+	assert(plan ? vrx_renderer_begin_plan(r, plan, 0, color) : vrx_renderer_begin_graph(r, color));
+	vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 	assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){input, 0, sizeof(models)}, VRX_IMPORTED_INITIALIZED));
 	assert(vrx_graph_buffer(e, 10, (vrx_buffer_slice_t){temp, 0, 128}, VRX_PRODUCED));
 	assert(vrx_graph_texture(e, 3, red_pair.views[0]));
@@ -234,7 +236,8 @@ SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, 
 		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){24, VRX_BUFFER_VERTEX | VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, rows[0], &vertices));
 		assert(vrx_renderer_buffer(r, &(vrx_buffer_desc_t){24, VRX_BUFFER_COMPUTE, VRX_MEMORY_GPU, NULL}, rows[1], &source));
 		vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
-		vrx_encoder_t      e     = reuse ? vrx_plan_begin(r, plan, 0, color) : vrx_graph_begin(r, color);
+		assert(reuse ? vrx_renderer_begin_plan(r, plan, 0, color) : vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = vertices, .count = 3, .stride = 8, .origin = VRX_IMPORTED_INITIALIZED}));
 		assert(vrx_graph_buffer(e, 3, (vrx_buffer_slice_t){source, 0, 24}, VRX_IMPORTED_INITIALIZED));
 		assert(vrx_graph_texture(e, 4, red_pair.views[0]));

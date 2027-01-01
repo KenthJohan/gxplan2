@@ -100,8 +100,8 @@ vrx_pipeline_handle_t array, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_
 		INHERIT,
 		ORIGINAL };
 	for (unsigned variant = EMPTY_CHAIN; variant <= ORIGINAL; ++variant) {
-		e = plan ? vrx_plan_begin(r, plan, 0, color) : vrx_graph_begin(r, color);
-		assert(e.worker);
+		assert(plan ? vrx_renderer_begin_plan(r, plan, 0, color) : vrx_renderer_begin_graph(r, color));
+		e = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_texture(e, 4, mixed.views[0]) && vrx_graph_texture(e, 5, mixed.views[1]));
 		if (!plan) {
 			assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 4, .color = {.load = VRX_LOAD, .input = 7, .output = 8}}));
@@ -210,14 +210,16 @@ vrx_pipeline_handle_t array, SDL_GPUDevice *device, SDL_GPUTexture *target, SDL_
 	 * completely culled frame. The last must leave every pixel intact. */
 	for (unsigned step = 1; step < 3; ++step) {
 		if (plan) {
-			e = vrx_plan_begin(r, plan, step, color);
+			assert(vrx_renderer_begin_plan(r, plan, step, color));
+			e = vrx_renderer_encoder(r, 0);
 			assert(vrx_graph_texture(e, 4, mixed.views[0]) && vrx_graph_texture(e, 5, mixed.views[1]));
 			memset(vrx_graph_alloc(e, 1, &(vrx_allocation_t){VRX_ALLOC_VERTEX, 9, {0, 8, 4}}), 0, 72);
 			memset(vrx_graph_alloc(e, 2, &(vrx_allocation_t){VRX_ALLOC_INDEX, 3, {0, 2, 2}}), 0, 6);
 			memset(vrx_graph_alloc(e, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 4, {1, 64, 64}}), 0, 256);
 			memset(vrx_graph_alloc(e, 10, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}), 0, 64);
 		} else {
-			e = vrx_graph_begin(r, color);
+			assert(vrx_renderer_begin_graph(r, color));
+			e = vrx_renderer_encoder(r, 0);
 			assert(vrx_graph_render(e, &clear));
 			if (step == 1)
 				assert(vrx_graph_root(e, VRX_ROOT_EXPORT, 9));

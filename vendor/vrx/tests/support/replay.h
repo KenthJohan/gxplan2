@@ -419,7 +419,7 @@ static void replay_init(replay_t *ctx, const scene_t *s)
 	if (s->kind == PHASES)
 		qsort(ctx->order, s->n, sizeof(*ctx->order), by_phase);
 	reference_bytes(s, ctx->order, ctx->expected);
-	vrx_t2cmd_list_init(&ctx->list);
+
 	uint32_t per_worker = s->n ? s->n / s->workers : 1;
 	assert(vrx_frame_init(&ctx->frame, &(vrx_encoder_desc_t){s->workers, per_worker, per_worker * sizeof(vrx_gcmd_indexed_t)}));
 	vrx_frame_limits_t limits = {capacity, 256, 256, capacity, small_writes(s->kind) ? UPLOADS : s->n + 1};
@@ -442,7 +442,7 @@ static void replay_init(replay_t *ctx, const scene_t *s)
 
 static void replay_fini(replay_t *ctx)
 {
-	vrx_t2cmd_list_free(&ctx->list);
+	vrx_t2cmd_list_fini(&ctx->list);
 	assert(vrx_backend_fini(&ctx->backend));
 	vrx_frame_fini(&ctx->frame);
 	free(ctx->storage);

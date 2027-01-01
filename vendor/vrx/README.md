@@ -124,6 +124,21 @@ destroying their device. Borrow a device when retaining assets past backend
 teardown. Use `vrx_vulkan_backend_import_buffer` or `vrx_vulkan_import_buffer`
 for already initialized, graphics-readable buffers.
 
+## Public API migration
+
+Rebuild every caller against the new headers. The C symbol
+`vrx_frame_compile` now requires a fourth argument, including in linker
+probes and function pointers. Old objects can link with the wrong signature.
+
+| Previous API | Replacement |
+|---|---|
+| `vrx_plan_acquire` | `vrx_plan_frame_acquire` retains one choice. Pair it with `vrx_plan_frame_release`. Keep `vrx_plan_release` for the revision owner. |
+| `vrx_graph_begin`, `vrx_plan_begin` | Check `vrx_renderer_begin_graph` or `vrx_renderer_begin_plan` for success, then call `vrx_renderer_encoder` with the worker index. |
+| `vrx_graph_present(e, color)` | Record `vrx_graph_root(e, VRX_ROOT_PRESENT, color)`, join and call `vrx_renderer_end(r)`. Cancel on recording failure. See [graph compilation](#graph-compilation). |
+| `vrx_graph_cancel(e)` | Join producers and call `vrx_renderer_cancel(r)` on the owner. |
+| Three-argument `vrx_frame_compile`, `vrx_frame_compile_parallel` | Pass a fourth argument to `vrx_frame_compile`, either `NULL` or a borrowed executor. |
+| `vrx_t2cmd_list_init`, `vrx_t2cmd_list_clear`, `vrx_t2cmd_list_free` | Start with `vrx_t2cmd_list_t list = {0}`. Each compile resets the list and reuses capacity. `vrx_t2cmd_list_fini(&list)` releases storage and clears the object. |
+
 ## Managed renderer
 
 Both renderers own the recording arenas, command list, registry, mappings and
@@ -602,7 +617,7 @@ stay fixed and must fit the current prefix. Replacements preserve layout
 and length parameters. A frame must preserve coverage, disjointness and
 all ordering proofs. Allocation size and device limits are separate checks.
 
-`vrx_plan_acquire` selects a zero-based choice and retains the revision
+`vrx_plan_frame_acquire` selects a zero-based choice and retains the revision
 for one frame. Release each frame once with `vrx_plan_frame_release`.
 To replace a plan, compile a new one, publish it for subsequent frames
 and drop the old owner with `vrx_plan_release`. Serialize publication and
@@ -610,7 +625,7 @@ acquisition. Existing frames retain the old metadata until their last
 release. No frame handles, command bytes, generated tables, worker arenas
 or compiler scratch belong to a plan.
 
-For recording, use `vrx_plan_begin(renderer, plan, choice, target)` or
+For recording, use `vrx_renderer_begin_plan(renderer, plan, choice, target)` or
 `vrx_frame_begin_plan` after low-level backend begin. Begin retains its own
 selection in the recording until the next successful begin or frame teardown.
 It pairs that revision with the new mapped generation, including on a reused
@@ -750,17 +765,62 @@ at the start of the velocity input. This keeps both projection reads
 inside declared ranges. A generated 16-byte reference still addresses
 each instance independently of the payload size.
 
-For a frame-local graph, start recording with `vrx_graph_begin(renderer, target)`. It returns
-encoder zero by value. Check `frame.worker` before recording. Low-level callers
-use `vrx_frame_begin_graph` with the same target view (zero for target-free
-work). Give each producer exclusive use of one current encoder. Join them
-before compiling, presenting or cancelling. `vrx_graph_present(frame, id)`
-selects the presentation root and returns submitted, skipped or failed.
-An empty schedule without a presentation root returns empty through renderer
-statistics. Explicit cancellation reports a failed frame.
-For multiple outputs or no presentation, use `vrx_graph_root` and the normal
-compile/submit or end calls. Cancel drops pins and the mapping without
-rotating. Expired encoders cannot cancel or publish another generation.
+Start a fresh graph or bind a plan choice. Both managed begins report
+success just like `vrx_renderer_begin`. The target is a color view, or
+zero for target-free work. A failed begin leaves any earlier active frame
+alone. Get an exclusive encoder per worker after success. The following
+single-worker examples assume a clear that produces a stored color and
+the [in-place counter plan](tests/support/compute_window.h). The plan
+reads imported buffer version 3 and updates it in compute group 2. Choice
+1 keeps this effect without a presentation root.
+
+```c
+bool clear_frame(vrx_renderer_t *r, vrx_texture_view_t target)
+{
+    if (!vrx_renderer_begin_graph(r, target))
+        return false;
+    vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+    vrx_graph_render_t clear = {
+        .id = 1, .color = {.load = VRX_CLEAR, .store = VRX_STORE,
+                           .output = 2, .clear = {0, 0, 0, 1}}
+    };
+    if (!vrx_graph_render(e, &clear) || !vrx_graph_root(e, VRX_ROOT_PRESENT, 2)) {
+        vrx_renderer_cancel(r);
+        return false;
+    }
+    return vrx_renderer_end(r);
+}
+
+bool increment_frame(vrx_renderer_t *r, vrx_execution_plan_t *plan,
+                     vrx_texture_view_t target, vrx_buffer_slice_t counter,
+                     vrx_compute_handle_t pipeline)
+{
+    if (!vrx_renderer_begin_plan(r, plan, 1, target))
+        return false;
+    vrx_encoder_t e = vrx_renderer_encoder(r, 0);
+    vrx_dispatch_t increment = {pipeline, {1, 1, 1}};
+    if (!vrx_graph_buffer(e, 3, counter, VRX_IMPORTED_INITIALIZED) ||
+        !vrx_plan_dispatch(e, 2, increment)) {
+        vrx_renderer_cancel(r);
+        return false;
+    }
+    return vrx_renderer_end(r);
+}
+```
+
+Record roots on a fresh graph. A plan already fixes them for its selected
+choice. Join all producers before cancel or end. To inspect or retry,
+call `vrx_renderer_compile(r)` then `vrx_renderer_submit(r)` separately.
+A compilation or validation failure leaves the mapping available for retry
+or `vrx_renderer_cancel(r)`. End handles this cancellation automatically.
+Read `vrx_renderer_stats(r).outcome` to distinguish submitted, empty,
+skipped and failed frames. Cancellation drops pins without rotating.
+Only the owner can finish the frame. An expired encoder cannot record
+roots or draws into a new generation.
+
+Low-level callers use `vrx_frame_begin_graph` or `vrx_frame_begin_plan`
+after backend begin, obtain workers with `vrx_frame_encoder`, then follow
+the [frame lifecycle](#frame-lifecycle).
 
 Each accepted render, copy or dispatch fixes its ID and kind. An inline color
 action defines a standalone strict group. For multiple draws or clears use
@@ -1036,8 +1096,7 @@ The caller handles cleanup on failure.
 
 ```c
 vrx_frame_t frame;
-vrx_t2cmd_list_t list;
-vrx_t2cmd_list_init(&list);
+vrx_t2cmd_list_t list = {0};
 if (!vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 64, 8192}))
     return false;
 const vrx_phase_desc_t phases[] = {{VRX_PHASE_OPAQUE}, {VRX_PHASE_STRICT}};
@@ -1068,7 +1127,7 @@ vrx_encoder_t worker = vrx_frame_encoder(&frame, 0);
 if (!vrx_encoder_indexed(worker, (vrx_draw_t){.pass = 7, .sequence = 42}, &draw))
     return false;
 /* Join all producers before compiling. */
-if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
+if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL) ||
     !vrx_backend_submit(&backend, &list))
     return false;
 ```
@@ -1097,7 +1156,7 @@ if (!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) ||
    and bindings before unmapping. The backend replays and fences the work.
    Opcodes and encoded operands are private to the compiler and backend. Never retain
    mapped pointers or use dynamic slices in other generations. Release the list
-   with `vrx_t2cmd_list_free` and the frame with `vrx_frame_fini` at teardown.
+   with `vrx_t2cmd_list_fini` and the frame with `vrx_frame_fini` at teardown.
 
 Submission validation failure leaves staging mapped for retry or cancellation. After joining
 producers, `vrx_backend_cancel` unmaps, drops recording pins and keeps the
@@ -1117,11 +1176,13 @@ fails, finalization returns false and retains resources for a retry.
 
 ### Parallel compilation
 
-After producer join, applications with a persistent pool can call
-`vrx_frame_compile_parallel(frame, list, mode, &executor)`. The original
-`vrx_frame_compile` always runs inline. Worker count is independent of encoder
-count. The caller owns the pool and keeps the executor immutable for the
-call. Its synchronous dispatch runs each numbered job exactly once, in any
+After producer join, call `vrx_frame_compile(frame, list, mode, executor)`.
+Use `NULL` for inline compilation. A supplied executor requires a positive
+worker count and a dispatch function, even for one worker or a small frame.
+Invalid options clear the destination and fail before sealing. One worker
+runs inline. Worker count is independent of encoder count. Keep the executor
+immutable and its pool alive for the call, or for the renderer lifetime
+when set in `vrx_renderer_desc_t`. Synchronous dispatch runs each job once, in any
 order, and joins **every** job before returning the combined success result.
 A dispatcher unable to launch work must join everything started and report
 failure. Publish inputs before launch and results before return. Never retain
@@ -1149,8 +1210,8 @@ can still split validation and table writes. Parallel emission requires at
 least four workers and 16,384 **planned draws** after batching and splitting.
 Smaller lists use one sequential pass with checked incremental growth.
 These are tuning choices for
-the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Use the
-serial call if pool latency or contention makes those choices unsuitable.
+the [phase](../../docs/benchmarks/parallelism.md#dispatch-thresholds) and [emission](../../docs/benchmarks/emission.md#parallel-emission) workloads. Pass
+`NULL` if pool latency or contention makes those choices unsuitable.
 
 ## CPU-generated indexed indirect draws
 
@@ -1726,7 +1787,7 @@ staged and exercises the previous plan in both compilation modes.
 |---|---|
 | [Dynamic lists](tests/dynamic.c), [elements](tests/elements.c) and [managed frames](tests/renderer.c) | Four workers versus fresh recording through growth, shrinkage, empty lists and replacement. Check ranges and overwrites, independent revisions, stale handles and generations, rejected frames, cancellation and delayed completion across all slots. |
 | [Stream](tests/stream.c), [integration](tests/integration.c) and [replay](tests/replay.c) | Reject overlapping claims, over-budget suffixes, dead duplicate sequences and wrong bindings. Verify slot strides, quota reset, joined views, generated table replacement, empty submissions, ordered geometry, expanded instances and bytes in both modes. |
-| [Planning](tests/planning.c), [copies](tests/copies.c) and [compute](tests/compute.c) | Check empty groups, partial inputs, splits, cuts across dead groups and inline versus parallel output. Reject corrupt ranges, pass order, missing dispatches and incorrect bindings. Retain both copy endpoints on failed waits. Check limits, retries and pipeline retirement. |
+| [Planning](tests/planning.c), [copies](tests/copies.c) and [compute](tests/compute.c) | Check empty groups, partial inputs, splits, cuts across dead groups, executor rejection before sealing, joined failure, rollback and byte-identical retry. Reject corrupt ranges, pass order, missing dispatches and incorrect bindings. Retain both copy endpoints on failed waits. Check limits, retries and pipeline retirement. |
 | [Transients](tests/transients.c) and [SDL doubles](tests/support/) | Check input columns after operand scratch, cancelled and failed bindings, skipped work, unfenced submission, allocation and fence ownership and delayed slot retirement. |
 
 ### Headless command checks

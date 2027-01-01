@@ -114,12 +114,12 @@ const vrx_graph_definition_t *vrx_plan_definition(const vrx_execution_plan_t *pl
 /** @brief Frame boundary. Select a schedule without rebuilding the graph.
  * @param plan An owned revision.
  * @param choice Zero-based root choice.
- * @return Independently retained instance or a zero instance on failure.
+ * @return Retained selection for vrx_plan_frame_release, or zero on failure.
  */
-vrx_plan_frame_t vrx_plan_acquire(vrx_execution_plan_t *plan, uint32_t choice);
+vrx_plan_frame_t vrx_plan_frame_acquire(vrx_execution_plan_t *plan, uint32_t choice);
 
 /** @brief Release and clear a joined frame selection.
- * @param frame Instance returned by vrx_plan_acquire.
+ * @param frame Instance returned by vrx_plan_frame_acquire.
  */
 void vrx_plan_frame_release(vrx_plan_frame_t *frame);
 

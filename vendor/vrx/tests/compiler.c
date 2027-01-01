@@ -59,17 +59,17 @@ static void declarations(void)
 	vrx_encoder_t    e    = vrx_frame_encoder(&frame, 0);
 	assert(!vrx_encoder_array(e, (vrx_draw_t){.pass = 255, .phase = 65536}, &draw));
 	assert(vrx_encoder_array(e, (vrx_draw_t){.pass = 255, .phase = 65535}, &draw));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(list.stats.emitted_draws == 1);
 	assert(vrx_backend_cancel(&backend));
 	assert(vrx_backend_begin(&backend));
 	passes[0] = (vrx_pass_desc_t){0};
 	assert(vrx_frame_begin(&frame, backend.resources, &backend.ring, &desc));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(list.head == 2 * (sizeof(vrx_t2cmd_render_pass_t) + sizeof(vrx_t2cmd_op_t)));
 	assert(!list.stats.emitted_draws && !list.stats.emitted_copies);
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 }
 
@@ -111,7 +111,7 @@ static void shuffled(void)
 			assert(vrx_encoder_array(vrx_frame_encoder(&frame, (j + run) % (1u << (run % 4))), meta, &draw));
 		}
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-			assert(vrx_frame_compile(&frame, &list, mode));
+			assert(vrx_frame_compile(&frame, &list, mode, NULL));
 			unsigned seen = 0, begun = 0, ended = 0;
 			uint32_t pipe = 0, mat = 0;
 			for (size_t cursor = 0; cursor < list.head;) {
@@ -151,7 +151,7 @@ static void shuffled(void)
 		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 }
 
@@ -176,7 +176,7 @@ static void alpha(void)
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){0}, &draw));
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 1), (vrx_draw_t){.pipeline = pipe, .material = 1, .sequence = 1, .depth = 1}, &draw));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-			assert(vrx_frame_compile(&frame, &list, mode));
+			assert(vrx_frame_compile(&frame, &list, mode, NULL));
 			float    red      = 0;
 			uint32_t material = UINT32_MAX;
 			for (size_t cursor = 0; cursor < list.head;) {
@@ -197,7 +197,7 @@ static void alpha(void)
 		assert(vrx_backend_cancel(&backend));
 	}
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 }
 
@@ -232,7 +232,7 @@ static void intervals(void)
 	const unsigned order[] = {0, 1, 2, 4, 3, 6, 5, 7, 9, 8};
 	const unsigned runs[]  = {3, 2, 2, 1, 2};
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &list, mode, NULL));
 		bool optimized = mode == VRX_COMPILE_OPTIMIZED;
 		assert(list.stats.emitted_draws == (optimized ? 5 : 10) && list.stats.batches == (optimized ? 4 : 0));
 		assert(list.stats.pipeline_changes == 1 && list.stats.material_changes == 1);
@@ -264,7 +264,7 @@ static void intervals(void)
 		assert(seen == 10);
 	}
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 }
 
@@ -291,12 +291,12 @@ static void duplicates(void)
 			assert(vrx_encoder_array(vrx_frame_encoder(&frame, j / 2), meta, &draw));
 		}
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
-			assert(!vrx_frame_compile(&frame, &list, mode));
+			assert(!vrx_frame_compile(&frame, &list, mode, NULL));
 			assert(!list.head && !list.stats.input_draws);
 		}
 		assert(vrx_backend_cancel(&backend));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -352,7 +352,7 @@ static void state_runs(void)
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, j % 2), meta, &draw));
 		}
 		for (int mode = VRX_COMPILE_REFERENCE; mode >= 0; --mode) {
-			assert(vrx_frame_compile(&frame, &list, mode));
+			assert(vrx_frame_compile(&frame, &list, mode, NULL));
 			bool     separate       = test == GEOMETRY || test == LAYOUT || test == DIRECT || test == EFFECT;
 			unsigned expected_draws = separate ? 5 : 4;
 			assert(list.stats.emitted_draws == (mode == VRX_COMPILE_REFERENCE ? 6 : expected_draws));
@@ -391,7 +391,7 @@ static void state_runs(void)
 		}
 		assert(vrx_backend_cancel(&backend));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }

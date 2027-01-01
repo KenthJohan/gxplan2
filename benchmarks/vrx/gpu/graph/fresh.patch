@@ -1,0 +1,17 @@
+--- a/examples/flecs_render_graph/src/graph.c
++++ b/examples/flecs_render_graph/src/graph.c
+@@ -20,2 +20 @@
+-	vrx_encoder_t  frame = vrx_graph_begin(scene->renderer, scene->target);
+-	if (!frame.worker)
++	if (!vrx_renderer_begin_graph(scene->renderer, scene->target))
+@@ -22,0 +22 @@
++	vrx_encoder_t frame = vrx_renderer_encoder(scene->renderer, 0);
+@@ -86 +86,4 @@
+-	return vrx_graph_present(frame, show_arrows ? OVERLAY_COLOR : SCENE_COLOR);
++	if (!vrx_graph_root(frame, VRX_ROOT_PRESENT, show_arrows ? OVERLAY_COLOR : SCENE_COLOR))
++		goto cancel;
++	vrx_renderer_end(scene->renderer);
++	return vrx_renderer_stats(scene->renderer).outcome;
+@@ -88 +91 @@
+-	vrx_graph_cancel(frame);
++	vrx_renderer_cancel(scene->renderer);

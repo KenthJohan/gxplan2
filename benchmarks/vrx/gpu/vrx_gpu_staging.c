@@ -327,7 +327,7 @@ static void measure(const series_t *s, vrx_backend_t *b)
 		if (!reference && (s->policy == CONDITIONAL || s->policy == PACK))
 			placement(s, b, r);
 		uint64_t begin = SDL_GetTicksNS();
-		CHECK(vrx_frame_compile(&frame, &list, reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+		CHECK(vrx_frame_compile(&frame, &list, reference ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED, NULL));
 		r->compile = SDL_GetTicksNS() - begin;
 		CHECK(vrx_backend_submit(b, &list));
 		uint64_t submitted = SDL_GetTicksNS();
@@ -438,10 +438,10 @@ int main(int argc, char **argv)
 
 	create_materials(device, pairs, materials);
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, MAX_INPUT, MAX_INPUT * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_t2cmd_list_init(&list);
+
 	geometry();
 	experiments();
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	SDL_ReleaseGPUGraphicsPipeline(device, graphics.pipeline);
 	for (unsigned j = 0; j < MATERIALS; j++)

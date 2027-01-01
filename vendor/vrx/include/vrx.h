@@ -9,10 +9,9 @@
  *  callers can keep allocation, validation, and synchronization out of the
  *  wrong phase.
  *
- *  Managed explicit frames use vrx_renderer_begin and vrx_renderer_end.
- *  Graph frames use vrx_graph_begin and vrx_graph_present or vrx_plan_begin
- *  and vrx_renderer_end for a compiled plan. All allow
- *  concurrent recording followed by a join and separate compile and submit.
+ *  Start managed recording with vrx_renderer_begin, vrx_renderer_begin_graph
+ *  or vrx_renderer_begin_plan. Obtain workers with vrx_renderer_encoder.
+ *  Join before vrx_renderer_end, separate compile and submit, or cancellation.
  *  See the VRX README for the lifecycle and draw contracts.
  */
 

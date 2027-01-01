@@ -405,7 +405,7 @@ const vrx_graph_definition_t *vrx_plan_definition(const vrx_execution_plan_t *p)
 	return &p->definition;
 }
 
-vrx_plan_frame_t vrx_plan_acquire(vrx_execution_plan_t *p, uint32_t choice)
+vrx_plan_frame_t vrx_plan_frame_acquire(vrx_execution_plan_t *p, uint32_t choice)
 {
 	if (!p || choice >= p->definition.choice_count) {
 		vrx_logical_fail("unsupported root choice", NULL, 0, NULL, 0);

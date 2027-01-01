@@ -2,7 +2,7 @@
 /** @file
  * @brief Frame-local and reusable graph recording. Join exclusive encoders before compilation.
  */
-#include "vrx/vrx_renderer.h"
+#include "vrx/vrx_logical.h"
 
 /** @brief Select the current extent of one graph-owned slot before compilation.
  * @param encoder Active plan worker.
@@ -135,21 +135,6 @@ typedef struct {
 	const char          *name;                               /**< Optional borrowed label. */
 } vrx_graph_dispatch_t;
 
-/** @brief Frame boundary. Begin a managed graph and return encoder zero. A null worker indicates failure.
- * @param renderer Managed renderer with no active generation.
- * @param target Single color view, or zero for target-free work.
- * @return Encoder zero with a null worker on failure.
- */
-vrx_encoder_t vrx_graph_begin(vrx_renderer_t *renderer, vrx_texture_view_t target);
-/** @brief Frame boundary. Begin a managed plan frame. Join producers before vrx_renderer_end.
- * @param renderer Managed renderer with no active generation.
- * @param plan Owned plan retained independently by the recording.
- * @param choice Index of a supported root set.
- * @param target Single color view or zero for target-free work.
- * @return Encoder zero with a null worker on failure.
- */
-vrx_encoder_t vrx_plan_begin(vrx_renderer_t *renderer, vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target);
-
 /** @brief Hot path. Supply the pipeline and dimensions for a declared compute operation.
  * @param encoder Exclusive encoder of a plan generation.
  * @param id Work ID of the compute operation.
@@ -157,18 +142,6 @@ vrx_encoder_t vrx_plan_begin(vrx_renderer_t *renderer, vrx_execution_plan_t *pla
  * @return True if recorded. The join validates the operation and its operands.
  */
 bool vrx_plan_dispatch(vrx_encoder_t encoder, vrx_work_id_t id, vrx_dispatch_t dispatch);
-
-/** @brief Frame boundary. Add a presentation root, compile and submit joined work. Cancel on failure.
- * @param frame Current managed graph encoder after all writers join.
- * @param color Stored color version to present.
- * @return Submission outcome. Failure abandons the active recording.
- */
-vrx_frame_outcome_t vrx_graph_present(vrx_encoder_t frame, vrx_version_id_t color);
-/** @brief Frame boundary. Abandon this joined managed generation without submitting or rotating.
- * @param frame Current managed graph encoder after all writers join.
- * @return True if the current mapping and recording pins were released.
- */
-bool vrx_graph_cancel(vrx_encoder_t frame);
 
 /** @brief Hot path. Claim and name a frame array. Initialize all bytes before joining.
  * @param encoder Exclusive encoder of the recording generation.

@@ -72,7 +72,7 @@ static vrx_encoder_t start(vrx_execution_plan_t *plan, unsigned choice, unsigned
 
 static bool compile(void)
 {
-	if (!vrx_frame_compile(&frame, &commands, VRX_COMPILE_OPTIMIZED))
+	if (!vrx_frame_compile(&frame, &commands, VRX_COMPILE_OPTIMIZED, NULL))
 		return false;
 	/* Both copies use two operands. The version-indexed inputs survive
 	 * alias sorting and operand resolution, even when all work is culled. */
@@ -173,6 +173,6 @@ int main(void)
 	failure(p);
 	vrx_plan_release(p);
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&commands);
+	vrx_t2cmd_list_fini(&commands);
 	assert(vrx_backend_fini(&backend) && images == freed && gpu.created == gpu.released && gpu.idle == 2);
 }

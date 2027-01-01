@@ -192,7 +192,7 @@ typedef struct {
 } work_diagnostic;
 
 /** Plan work without executing operations or emitting events.
- *  @param program Keep declarations and opaque data immutable until work_free.
+ *  @param program Keep declarations and opaque data immutable until work_plan_fini.
  *  @param binding Fixed mapping of defining cells to storage.
  *  @param profile Executor capabilities for the supplied binding.
  *  @param[out] plan Fresh output storage. Failure leaves an empty plan.
@@ -201,9 +201,9 @@ typedef struct {
 work_diagnostic work_compile(const work_program *program, work_binding binding,
 work_profile profile, work_plan *plan);
 
-/** Release the owned arrays of a compiled plan.
- *  @param plan Result of work_compile.
+/** Release owned arrays and clear the caller-owned plan.
+ *  @param plan Result of work_compile or an empty plan.
  */
-void work_free(work_plan *plan);
+void work_plan_fini(work_plan *plan);
 
 #endif

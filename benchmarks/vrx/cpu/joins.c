@@ -96,7 +96,7 @@ static void measure(bool reuse, vrx_compile_mode_t mode)
 		if (!reuse)
 			assert(vrx_graph_copy(e, &(vrx_graph_copy_t){.id = 1, .source = 1, .destination = 2, .observable = true}));
 		assert(allocations == begin);
-		assert(vrx_frame_compile(&f, &list, mode) && list.stats.emitted_copies == 1 && list.stats.transferred_bytes == 16);
+		assert(vrx_frame_compile(&f, &list, mode, NULL) && list.stats.emitted_copies == 1 && list.stats.transferred_bytes == 16);
 		unsigned total = allocations;
 		assert(joins == 1 && growth == (i == 0 || i == 2) && bindings == reuse && !binding_calls);
 		const vrx_joined_t *s        = f.recording->joined;
@@ -114,7 +114,7 @@ static void measure(bool reuse, vrx_compile_mode_t mode)
 		vrx_plan_release(small);
 		vrx_plan_release(large);
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }

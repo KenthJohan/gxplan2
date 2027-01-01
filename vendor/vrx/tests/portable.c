@@ -137,7 +137,7 @@ int main(void)
 
 	assert(vrx_backend_begin(&b));
 	assert(vrx_frame_begin_graph(&frame, b.resources, &b.ring, (vrx_texture_view_t){0}));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL) && !list.head);
 	assert(vrx_backend_submit(&b, &list) && !submissions && !mapped);
 	assert(b.outcome == VRX_FRAME_EMPTY);
 	vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
@@ -148,7 +148,7 @@ int main(void)
 		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 39, .color = {.load = VRX_LOAD, .input = 61, .output = 62}}));
 		if (selected)
 			assert(vrx_graph_root(e, VRX_ROOT_PRESENT, 62));
-		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 		assert(strstr(vrx_logical_error(), "imported color load") && strstr(vrx_logical_error(), "#39") && strstr(vrx_logical_error(), "version 61"));
 		assert(mapped && vrx_backend_cancel(&b));
 	}
@@ -167,7 +167,7 @@ int main(void)
 		draw.geometry.vertices.byte_offset += 4;
 		draw.geometry.vertices.byte_size = 28;
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, j % 2), (vrx_draw_t){0}, &draw));
-		assert(vrx_frame_compile(&frame, &list, j % 2 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+		assert(vrx_frame_compile(&frame, &list, j % 2 ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED, NULL));
 		assert(!list.stats.declared_groups && !list.stats.live_groups);
 		/* The draw still fits, but the full binding would consume a gap. */
 		bool checked = false;
@@ -193,7 +193,7 @@ int main(void)
 		assert(b.outcome == VRX_FRAME_SUBMITTED);
 		assert(list.stats.compile_ns && list.stats.compile_ns < b.cpu_frame_ns);
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&b) && closed == 3 && waits == 5 && submissions == 4);
 }

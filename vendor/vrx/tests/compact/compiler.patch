@@ -2,21 +2,18 @@
 +++ b/rendering/compiler/compile.c
 @@ -0,0 +1 @@
 +#include "lower.h"
-@@ -101 +102 @@
+@@ -87 +88 @@
 -	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->snapshot, &jobs->shared[i]);
 +	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->snapshot, &jobs->shared[i], s->runs);
-@@ -206,0 +208,2 @@
+@@ -193,0 +195,2 @@
 +	if (uses_runs(r) && (mode != VRX_COMPILE_OPTIMIZED || executor))
 +		goto fail;
-@@ -250,0 +254 @@
+@@ -242,0 +246 @@
 +	      .runs            = s->runs,
-@@ -275 +279,2 @@
+@@ -263 +267,2 @@
 -	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
 +	if (plan->used.count > plan->producers.count &&
 +	    !(s->runs ? run_instances(w, ring) : run(&jobs, executor, s->count, thresholds.instances, s->count, instances)))
-@@ -337 +342 @@
--	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, vrx_parallel_thresholds);
-+	return vrx_compile(frame, list, mode, executor->workers > 1 || (frame && frame->recording && uses_runs(frame->recording)) ? executor : NULL, vrx_parallel_thresholds);
 --- a/rendering/compiler/lower.c
 +++ b/rendering/compiler/lower.c
 @@ -0,0 +1 @@
@@ -150,7 +147,7 @@
 -	return begin(frame, resources, ring, NULL, &target);
 +	return begin(frame, resources, ring, NULL, &target, VRX_PACKETS);
 @@ -142 +145,11 @@
--	vrx_plan_frame_t selection = vrx_plan_acquire(plan, choice);
+-	vrx_plan_frame_t selection = vrx_plan_frame_acquire(plan, choice);
 +	return plan && vrx_begin_recording(frame, resources, ring, (vrx_recording_desc_t){VRX_PACKETS, NULL, &target, plan, choice});
 +}
 +
@@ -161,7 +158,7 @@
 +		return false;
 +	if (!input.plan)
 +		return begin(frame, resources, ring, input.passes, input.graph, input.format);
-+	vrx_plan_frame_t selection = vrx_plan_acquire(input.plan, input.choice);
++	vrx_plan_frame_t selection = vrx_plan_frame_acquire(input.plan, input.choice);
 @@ -145 +158 @@
 -	if (!begin(frame, resources, ring, NULL, &target)) {
 +	if (!begin(frame, resources, ring, NULL, input.graph, input.format)) {

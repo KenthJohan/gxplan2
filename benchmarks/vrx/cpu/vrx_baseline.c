@@ -58,10 +58,7 @@ static void run(const scene_t *s, vrx_compile_mode_t mode, series_t series)
 		assert(vrx_frame_begin(&ctx.frame, ctx.backend.resources, &ctx.backend.ring, &ctx.desc));
 		targets_t targets = produce(s, &ctx.frame, &ctx.backend.ring, ctx.buffers, &pool, persistent);
 		uint64_t  serial  = SDL_GetTicksNS();
-		if (parallel)
-			assert(vrx_frame_compile_parallel(&ctx.frame, &ctx.list, mode, &pool.pool.executor));
-		else
-			assert(vrx_frame_compile(&ctx.frame, &ctx.list, mode));
+		assert(vrx_frame_compile(&ctx.frame, &ctx.list, mode, parallel ? &pool.pool.executor : NULL));
 		uint64_t end = SDL_GetTicksNS();
 		assert(stage_time(&ctx.list.stats) <= ctx.list.stats.compile_ns && ctx.list.stats.compile_ns <= end - serial);
 		assert(timers || !ctx.list.stats.compile_ns);

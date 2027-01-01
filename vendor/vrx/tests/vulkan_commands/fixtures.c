@@ -164,7 +164,7 @@ void test_vulkan_runs(void)
 				CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 2, 1024}));
 				record_run(&b, &frame, plan);
 				vrx_t2cmd_list_t list = {0};
-				CHECK(vrx_frame_compile(&frame, &list, compile));
+				CHECK(vrx_frame_compile(&frame, &list, compile, NULL));
 				one_run(&list, mode);
 				vrx_validated_frame_t validated;
 				const char           *error   = vrx_validate_commands(&b, &list, &validated);
@@ -181,7 +181,7 @@ void test_vulkan_runs(void)
 					CHECK(error && !strcmp(error, "Unsupported VRX indirect run") && !recording.count);
 					++rejected;
 				}
-				vrx_t2cmd_list_free(&list);
+				vrx_t2cmd_list_fini(&list);
 				vrx_frame_fini(&frame);
 				CHECK(vrx_backend_cancel(&b) && vrx_backend_fini(&b));
 			}

@@ -195,16 +195,16 @@ int main(void)
 			assert(vrx_graph_root(e, VRX_ROOT_READBACK, 5)); // Even a culled stale dispatch must fail.
 		if (i == 11)
 			break;
-		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && *vrx_logical_error());
+		assert(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL) && *vrx_logical_error());
 		assert(!list.stats.declared_groups && !list.stats.live_groups);
 		assert(vrx_backend_cancel(&b));
 		b.state->compute.limits = limits;
 	}
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE, NULL));
 	assert(vrx_backend_release_compute(&b, h) && !vrx_backend_release_compute(&b, h));
 	for (unsigned i = 0; i < 3; ++i)
 		assert(vrx_buffer_release(b.resources, buffers[i]));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	assert(list.stats.dispatches == 1 && list.stats.emitted_copies == 2);
 	assert(list.stats.declared_groups == 3 && list.stats.live_groups == 3);
 	reject_stream(&b, &list);
@@ -215,7 +215,7 @@ int main(void)
 	outcome = PRESENT;
 	for (unsigned i = 1; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		test_begin(&b, &frame);
-		assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && vrx_backend_submit(&b, &list));
+		assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL) && vrx_backend_submit(&b, &list));
 	}
 	gpu.fail_wait = true;
 	assert(!vrx_backend_begin(&b) && !released && !gpu.released);
@@ -223,6 +223,6 @@ int main(void)
 	assert(vrx_backend_begin(&b) && released == 1 && gpu.released == 3);
 	assert(vrx_backend_cancel(&b));
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&b) && released == 2);
 }

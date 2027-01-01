@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **[23 Work graph compilation consolidation](../TODO-DONE.md#23-work-graph-compilation-consolidation)**,
+Evidence through **[24 VRX source layout and APIs](../TODO-DONE.md#24-vrx-source-layout-and-apis)**,
 reviewed 2027-01-01. The [benchmark index](benchmarks.md) links the
 comparisons and original controls. Use the [Work](../vendor/vrx/WORK.md)
 and [renderer](../vendor/vrx/README.md) contracts for current behavior.
@@ -18,7 +18,7 @@ renderer at `0a50051`.
 
 ## What the compiler can safely optimize
 
-**Keep recording, scheduling and replay separate.** Workers can record out of order. The compiler must establish legal order before optimizing state changes so that outputs and effects survive any recording order. A global sort cannot express all pass, phase and ordering constraints. The [compiler and validation references](research.md#compiler-contracts-and-validation) explain the model. [Reuse measurements](benchmarks/reuse.md#paired-frame-cost) support keeping plan reuse opt-in because binding can cost more than rebuilding the schedule.
+**Keep recording, scheduling and replay separate.** Workers can record out of order. The compiler must establish legal order before optimizing state changes so that outputs and effects survive any recording order. Giving the renderer sole responsibility for submission and cancellation removed a pointer from each recording. On x86-64 this [saved 8 B per recording](benchmarks/public-api.md#source-and-linked-size) while linked renderer core text grew 64 B across the API change. A global sort cannot express all pass, phase and ordering constraints. The [compiler and validation references](research.md#compiler-contracts-and-validation) explain the model. [Reuse measurements](benchmarks/reuse.md#paired-frame-cost) support keeping plan reuse opt-in because binding can cost more than rebuilding the schedule.
 
 | Decision | Evidence and limits |
 |---|---|

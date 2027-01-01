@@ -410,7 +410,7 @@ static unsigned compare(Comparison *c, const Operation ops[], int n, RefProfile 
 	unsigned  cuts = a->verdict == REF_OK ? c->choice[WORK_ADJACENT].partition.cuts : latest_cuts(a->order);
 	CHECK((a->verdict == REF_OK) == (cuts != REF_MASKS));
 	layouts(c, &plan, ops, cuts);
-	work_free(&plan);
+	work_plan_fini(&plan);
 	return cuts;
 }
 

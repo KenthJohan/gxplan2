@@ -33,7 +33,7 @@ static void same_region(vrx_region_t a, vrx_region_t b)
 static void compare(vrx_execution_plan_t *p, const vrx_graph_definition_t *d)
 {
 	for (uint32_t c = 0; c < d->choice_count; ++c) {
-		vrx_plan_frame_t frame = vrx_plan_acquire(p, c);
+		vrx_plan_frame_t frame = vrx_plan_frame_acquire(p, c);
 		assert(frame.plan == p && frame.choice == c && frame.revision);
 		vrx_logical_desc_t desc;
 		vrx_logical_t     *l = expand(d, c, &desc);
@@ -141,7 +141,7 @@ static vrx_execution_plan_t *scene(void)
 	sets[3] = (vrx_root_set_t){roots, 2};
 	rejected(&d, 3, "ambiguous writes");
 	sets[3]                = sets[0];
-	vrx_plan_frame_t again = vrx_plan_acquire(p, 3);
+	vrx_plan_frame_t again = vrx_plan_frame_acquire(p, 3);
 	assert(again.plan == p && again.schedule->graph->live_count == 1);
 	assert(again.schedule->graph->schedule[0]->work->id == 2);
 	check_use(again.schedule->graph, 6, 0, 0, VRX_ASPECT_COLOR, 1, 2);
@@ -195,14 +195,14 @@ static vrx_execution_plan_t *scene(void)
 static void revisions(void)
 {
 	vrx_execution_plan_t *p = scene();
-	assert(!vrx_plan_acquire(p, 4).plan);
-	vrx_plan_frame_t a = vrx_plan_acquire(p, 0), b = vrx_plan_acquire(p, 1), empty = vrx_plan_acquire(p, 2);
+	assert(!vrx_plan_frame_acquire(p, 4).plan);
+	vrx_plan_frame_t a = vrx_plan_frame_acquire(p, 0), b = vrx_plan_frame_acquire(p, 1), empty = vrx_plan_frame_acquire(p, 2);
 	assert(a.revision == b.revision && b.revision == empty.revision);
 	assert(!empty.schedule->graph->live_count && !empty.schedule->graph->lifetime_count && !empty.schedule->pass_count);
 	vrx_plan_frame_release(&empty);
 	vrx_execution_plan_t *next = scene();
 	vrx_plan_release(p);
-	vrx_plan_frame_t other = vrx_plan_acquire(next, 0);
+	vrx_plan_frame_t other = vrx_plan_frame_acquire(next, 0);
 	assert(a.revision != other.revision);
 	vrx_plan_release(next);
 	vrx_plan_frame_release(&other);

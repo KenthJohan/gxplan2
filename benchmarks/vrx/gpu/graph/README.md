@@ -139,6 +139,10 @@ to collect or recheck the full comparison and compact repeat. Build with
 Pipe checked summary rows to `recovery.py OUT` for paired recovery estimates.
 `mixed.sh OUT` uses that build's extracted sources and shaders.
 
+The [fresh recording patch](fresh.patch) changes only the 7I application's
+frame boundary when linking with the working library. The 7I control
+builds its original sources with its own library.
+
 Compare fresh graph frames and retained schedules with the same draws,
 outputs and slot order. Keep explicit frames as a separate control.
 Setup time covers the first definition compilation in a new process. Charge
@@ -201,7 +205,9 @@ use the same timing probes. Neither runs public graph inspection. Pass
 `current.sh OUT [VRX_DIRECTORY]` needs Git history. Use the same driver
 and an exported `vendor/vrx` directory to compare revisions. The portable
 integration fixture from `56a0bcb` preserves the input to the hashed 7H.4
-control. The expanded fixture also runs and produces `indirect.trace.gz`.
+control. Each recorder and compile hook uses its library's public API.
+For the working library the fixture passes a null executor and finalizes
+its lists. The expanded fixture also runs and produces `indirect.trace.gz`.
 Two invalid buffer registrations fail before compile. The suites check
 those failures. [traces.py](traces.py) checks mode order, rejection
 counts and work or version IDs.

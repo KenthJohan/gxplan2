@@ -165,11 +165,11 @@ static Frame frame(FILE *file)
 	if (updates)
 		advance();
 	memset(vrx_graph_ns, 0, sizeof vrx_graph_ns);
-	slot_wait           = 0;
-	uint64_t      start = SDL_GetTicksNS();
-	vrx_encoder_t e     = vrx_graph_begin(r, color);
-	assert(e.worker);
-	unsigned slot = r->backend.ring.frame_index;
+	slot_wait      = 0;
+	uint64_t start = SDL_GetTicksNS();
+	assert(vrx_renderer_begin_graph(r, color));
+	vrx_encoder_t e    = vrx_renderer_encoder(r, 0);
+	unsigned      slot = r->backend.ring.frame_index;
 	assert(vrx_graph_vertices(e, 1, &(vrx_vertex_range_t){.buffer = vertices, .count = 3, .stride = 8, .origin = VRX_IMPORTED_INITIALIZED}));
 	assert(vrx_graph_indices(e, 2, (vrx_buffer_slice_t){indices, 0, 6}, VRX_INDEX_U16, VRX_IMPORTED_INITIALIZED));
 	assert(vrx_graph_texture(e, 4, sample));

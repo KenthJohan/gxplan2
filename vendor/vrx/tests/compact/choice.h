@@ -37,14 +37,14 @@ static void check_choice(const Case *c, Path path, vrx_execution_plan_t *plan)
 		stale = vrx_frame_encoder(&frame, 2);
 		if (runs) {
 			vrx_executor_t pool = {.workers = i, .dispatch = unexpected_dispatch};
-			CHECK(!vrx_frame_compile_parallel(&frame, &list, VRX_COMPILE_OPTIMIZED, &pool));
+			CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, &pool));
 			CHECK(!list.head && b.ring.uploads->state == VRX_SEALED);
-			CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
+			CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE, NULL));
 			CHECK(!list.head && b.ring.uploads->state == VRX_SEALED);
 			reject_draw(stale, path, false, mesh, &a);
 		}
 		vrx_validated_frame_t checked;
-		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 		CHECK(!vrx_validate_commands(&b, &list, &checked));
 		CHECK(list.stats.input_draws == (runs ? 2 : 3) && list.stats.emitted_draws == 2);
 		CHECK(b.ring.uploads->selection_count == c->n);
@@ -52,16 +52,16 @@ static void check_choice(const Case *c, Path path, vrx_execution_plan_t *plan)
 		reject_draw(stale, path, !runs, mesh, &a);
 		if (runs) {
 			/* A failed recompile must also invalidate the previous T2. */
-			CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE));
+			CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE, NULL));
 			CHECK(!list.head && !list.plan_revision && b.ring.uploads->state == VRX_SEALED);
 		}
-		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 		CHECK(list.plan_revision > revision && !vrx_validate_commands(&b, &list, &checked));
 		CHECK(vrx_backend_cancel(&b));
 		reject_draw(stale, path, !runs, mesh, &a);
-		CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED) && !list.head);
+		CHECK(!vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL) && !list.head);
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_fini(&b));
 }
@@ -130,7 +130,7 @@ static void check_workers(void)
 		write_lane(retry);
 		CHECK(retry->accepted);
 		vrx_validated_frame_t checked;
-		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+		CHECK(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 		CHECK(!vrx_validate_commands(&b, &list, &checked));
 		CHECK(b.ring.uploads->selection_count == 3 && list.stats.emitted_draws == 2);
 		for (unsigned j = 0; j < 3; ++j) {
@@ -139,7 +139,7 @@ static void check_workers(void)
 		}
 		CHECK(vrx_backend_cancel(&b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_fini(&b));
 }

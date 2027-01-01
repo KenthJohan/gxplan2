@@ -139,11 +139,11 @@ vrx_execution_t *__wrap_vrx_build_compact_schedule(const vrx_logical_t *logical)
 	abort(); // No frame-local analysis, including with G enabled.
 }
 
-extern __typeof__(vrx_graph_cancel) __real_vrx_graph_cancel;
-bool                                __wrap_vrx_graph_cancel(vrx_encoder_t e)
+extern __typeof__(vrx_renderer_cancel) __real_vrx_renderer_cancel;
+bool                                   __wrap_vrx_renderer_cancel(vrx_renderer_t *r)
 {
-	assert(getenv("FAIL_RECORDING") && renderer->backend.ring.mapped_base);
-	assert(__real_vrx_graph_cancel(e) && !renderer->backend.ring.mapped_base);
+	assert(r == renderer && getenv("FAIL_RECORDING") && renderer->backend.ring.mapped_base);
+	assert(__real_vrx_renderer_cancel(r) && !renderer->backend.ring.mapped_base);
 	assert(vrx_renderer_stats(renderer).outcome == VRX_FRAME_FAILED);
 	return true;
 }

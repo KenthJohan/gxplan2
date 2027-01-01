@@ -139,7 +139,7 @@ bool vrx_frame_begin_graph(vrx_frame_t *frame, vrx_resources_t *resources, vrx_g
 bool vrx_frame_begin_plan(vrx_frame_t *frame, vrx_resources_t *resources, vrx_gring_allocator_t *ring,
 vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target)
 {
-	vrx_plan_frame_t selection = vrx_plan_acquire(plan, choice);
+	vrx_plan_frame_t selection = vrx_plan_frame_acquire(plan, choice);
 	if (!selection.plan)
 		return false;
 	if (!begin(frame, resources, ring, NULL, &target)) {

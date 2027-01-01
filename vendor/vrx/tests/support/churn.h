@@ -12,14 +12,14 @@ static vrx_t2cmd_list_t list;
 static void finish(void)
 {
 	vrx_frame_fini(&frame);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	assert(vrx_backend_fini(&backend));
 	assert(gpu.created == gpu.released && !gpu.transfers && !gpu.mapped);
 }
 
 static bool compile(void)
 {
-	return vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED);
+	return vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL);
 }
 
 typedef void (*churn_observer_t)(unsigned generation, unsigned slot, bool submit, unsigned draws, const test_pool_t *pool,
@@ -34,7 +34,7 @@ static void test_churn(churn_observer_t observe)
 	pool_init(&pool, WORKERS);
 	test_backend_init_limits(&backend, &(vrx_frame_limits_t){80 * N, 256, 256, 80 * N, N + 1});
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){WORKERS, N / WORKERS, N / WORKERS * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_t2cmd_list_init(&list);
+
 	outcome                                      = PRESENT;
 	test_buffer_t *pending[VRX_FRAMES_IN_FLIGHT] = {0};
 	unsigned       submitted                     = 0;
@@ -79,7 +79,7 @@ static void test_churn(churn_observer_t observe)
 		memset(backend.ring.mapped_base + n * 64, 0xcd, n * 16);
 		pool.calls = pool.dispatch = pool.join = 0;
 		start                                  = SDL_GetTicksNS();
-		assert(vrx_frame_compile_parallel(&frame, &list, VRX_COMPILE_OPTIMIZED, &pool.executor));
+		assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, &pool.executor));
 		uint64_t parallel_ns = SDL_GetTicksNS() - start;
 		assert((n == N ? pool.calls >= 3 : pool.calls == 0));
 		assert(list.head == bytes && list.staging_size == staging);

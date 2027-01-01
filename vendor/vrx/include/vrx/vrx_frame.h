@@ -62,14 +62,6 @@ vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target);
  */
 vrx_encoder_t vrx_frame_encoder(const vrx_frame_t *frame, size_t worker);
 
-/** @brief Frame boundary. Seal joined work, order and compile it.
- * @param frame Active frame. Retry uses identical sealed producer inputs.
- * @param list Reusable destination. Compilation replaces old plans.
- * @param mode Reference or optimized emission.
- * @return False on invalid input or exhaustion. Generated reservations roll back.
- */
-bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode);
-
 /** @brief One independent compiler job, indexed from zero. */
 typedef bool (*vrx_compile_job_t)(void *context, uint32_t index);
 
@@ -84,17 +76,17 @@ typedef struct {
 	bool (*dispatch)(void *user, uint32_t count, vrx_compile_job_t job, void *context);
 } vrx_executor_t;
 
-/** @brief Frame boundary. Compile with optional parallel stages on an existing pool.
+/** @brief Frame boundary. Seal joined inputs and compile inline or on an existing pool.
  * Workers may read immutable material and sampler tables concurrently.
  * The resulting command and instance bytes match inline compilation.
  * All dispatched work joins before publishing a list or rolling back.
- * @param frame Active frame after all producers join.
- * @param list Reusable destination, replaced as in @ref vrx_frame_compile.
+ * @param frame Active frame after producer join. Retry with identical sealed inputs.
+ * @param list Zero-initialized or reusable destination. Failure clears the list.
  * @param mode Reference or optimized emission.
- * @param executor Valid synchronous executor, immutable until return.
+ * @param executor NULL for inline, otherwise positive workers and dispatch, immutable until return.
  * @return False on invalid input, dispatch failure or exhaustion. Generated reservations roll back.
  */
-bool vrx_frame_compile_parallel(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor);
+bool vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor);
 
 /** @brief Teardown after all producers and compilers finish.
  * @param frame Frame storage to release.

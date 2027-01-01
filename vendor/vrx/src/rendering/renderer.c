@@ -1,5 +1,6 @@
 #include "backend/internal.h"
 #include "recording/packet.h"
+#include "compiler/frame.h"
 #include <stdlib.h>
 
 vrx_capabilities_t vrx_renderer_capabilities(const vrx_renderer_t *r)
@@ -14,15 +15,14 @@ bool vrx_renderer_destroy(vrx_renderer_t *r)
 	if (!vrx_backend_fini(&r->backend))
 		return false;
 	vrx_frame_fini(&r->frame);
-	vrx_t2cmd_list_free(&r->commands);
+	vrx_t2cmd_list_fini(&r->commands);
 	free(r);
 	return true;
 }
 
 vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_desc_t *d)
 {
-	if ((d->mode != VRX_COMPILE_OPTIMIZED && d->mode != VRX_COMPILE_REFERENCE) ||
-	    (d->executor && (!d->executor->workers || !d->executor->dispatch))) {
+	if (!vrx_compile_options_valid(d->mode, d->executor)) {
 		s->ops->error("Invalid VRX compile mode or executor");
 		s->ops->close(s);
 		return NULL;
@@ -33,7 +33,6 @@ vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_des
 		s->ops->close(s);
 		return NULL;
 	}
-	vrx_t2cmd_list_init(&r->commands);
 	r->mode                   = d->mode;
 	r->executor               = d->executor;
 	vrx_frame_limits_t limits = d->limits;
@@ -76,7 +75,6 @@ vrx_renderer_t *vrx_renderer_open(vrx_backend_state_t *s, const vrx_renderer_des
 		}
 		r->bindings.windows[0].id = generation << VRX_SLOT_BITS;
 	}
-	r->frame.recording->renderer = r;
 	r->frame.recording->bindings = s->bindings = &r->bindings;
 	return r;
 }
@@ -191,7 +189,7 @@ static bool begin(vrx_renderer_t *r)
 {
 	if (!vrx_backend_begin(&r->backend))
 		return false;
-	vrx_t2cmd_list_clear(&r->commands);
+	vrx_reset_commands(&r->commands);
 	return true;
 }
 
@@ -208,45 +206,14 @@ bool vrx_renderer_begin(vrx_renderer_t *r, const vrx_frame_desc_t *desc)
 	return begin(r) && check_begin(r, vrx_frame_begin(&r->frame, r->backend.resources, &r->backend.ring, desc));
 }
 
-vrx_encoder_t vrx_graph_begin(vrx_renderer_t *r, vrx_texture_view_t target)
+bool vrx_renderer_begin_graph(vrx_renderer_t *r, vrx_texture_view_t target)
 {
-	if (!begin(r) || !check_begin(r, vrx_frame_begin_graph(&r->frame, r->backend.resources, &r->backend.ring, target)))
-		return (vrx_encoder_t){0};
-	return vrx_frame_encoder(&r->frame, 0);
+	return begin(r) && check_begin(r, vrx_frame_begin_graph(&r->frame, r->backend.resources, &r->backend.ring, target));
 }
 
-vrx_encoder_t vrx_plan_begin(vrx_renderer_t *r, vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target)
+bool vrx_renderer_begin_plan(vrx_renderer_t *r, vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target)
 {
-	if (!begin(r) || !check_begin(r, vrx_frame_begin_plan(&r->frame, r->backend.resources, &r->backend.ring, plan, choice, target)))
-		return (vrx_encoder_t){0};
-	return vrx_frame_encoder(&r->frame, 0);
-}
-
-static vrx_renderer_t *active_graph(vrx_encoder_t e)
-{
-	if (!e.worker)
-		return NULL;
-	vrx_recording_t *r = e.worker->owner;
-	return r->graph && r->generation == e.generation && r->ring->mapped_base && r->ring->generation == e.generation ? r->renderer : NULL;
-}
-
-bool vrx_graph_cancel(vrx_encoder_t frame)
-{
-	vrx_renderer_t *r = active_graph(frame);
-	return r && vrx_renderer_cancel(r);
-}
-
-vrx_frame_outcome_t vrx_graph_present(vrx_encoder_t frame, vrx_version_id_t color)
-{
-	vrx_renderer_t *r = active_graph(frame);
-	if (!r || r->backend.ring.uploads->state != VRX_RECORDING)
-		return VRX_FRAME_FAILED;
-	if (!vrx_graph_root(frame, VRX_ROOT_PRESENT, color)) {
-		vrx_renderer_cancel(r);
-		return VRX_FRAME_FAILED;
-	}
-	vrx_renderer_end(r);
-	return r->backend.outcome;
+	return begin(r) && check_begin(r, vrx_frame_begin_plan(&r->frame, r->backend.resources, &r->backend.ring, plan, choice, target));
 }
 
 vrx_encoder_t vrx_renderer_encoder(vrx_renderer_t *r, size_t worker)
@@ -262,14 +229,12 @@ bool vrx_renderer_alloc(vrx_renderer_t *r, const vrx_allocation_t *array, vrx_gr
 
 bool vrx_renderer_compile(vrx_renderer_t *r)
 {
-	bool ok = r->executor ? vrx_frame_compile_parallel(&r->frame, &r->commands, r->mode, r->executor) :
-	                        vrx_frame_compile(&r->frame, &r->commands, r->mode);
-	if (!ok) {
-		r->backend.outcome = VRX_FRAME_FAILED;
-		if (r->frame.recording->graph && *vrx_logical_error())
-			return r->backend.state->ops->error("VRX graph: %s", vrx_logical_error());
-	}
-	return ok || r->backend.state->ops->error("VRX compilation failed (check draw ranges, max_instances_per_draw, executor, storage, staging and upload budgets)");
+	if (vrx_frame_compile(&r->frame, &r->commands, r->mode, r->executor))
+		return true;
+	r->backend.outcome = VRX_FRAME_FAILED;
+	if (r->frame.recording->graph && *vrx_logical_error())
+		return r->backend.state->ops->error("VRX graph: %s", vrx_logical_error());
+	return r->backend.state->ops->error("VRX compilation failed (check draw ranges, max_instances_per_draw, executor, storage, staging and upload budgets)");
 }
 
 bool vrx_renderer_submit(vrx_renderer_t *r)

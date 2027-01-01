@@ -138,7 +138,7 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			vrx_backend_ops_t        failure = *ops;
 			failure.wait                     = table_wait_failed;
 			s->ops                           = &failure;
-			assert(!vrx_graph_begin(r, color).worker && s->pending[slot] && s->slot == slot);
+			assert(!vrx_renderer_begin_graph(r, color) && s->pending[slot] && s->slot == slot);
 			s->ops = ops;
 		}
 		if (frame == 6) {
@@ -147,8 +147,8 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			assert(vrx_renderer_table(r, &desc, models, &a) && a.id != stale.id);
 			models[12] = 12;
 		}
-		vrx_encoder_t e = vrx_graph_begin(r, color);
-		assert(e.worker);
+		assert(vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		if (frame >= 5)
 			assert(!vrx_graph_table(e, 9, stale, VRX_IMPORTED_INITIALIZED));
 		assert(vrx_graph_texture(e, 4, m.views[0]));
@@ -213,7 +213,7 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download, vrx_compile_mode_t mode
 			                                 .flags           = VRX_GCMD_INDEXED_LOGICAL_IDS | (fetch ? 0 : VRX_GCMD_INDEXED_BATCHABLE)}));
 		}
 		if (invalid) {
-			assert(!vrx_renderer_compile(r) && !vrx_renderer_compile(r) && vrx_graph_cancel(e));
+			assert(!vrx_renderer_compile(r) && !vrx_renderer_compile(r) && vrx_renderer_cancel(r));
 			continue;
 		}
 		if (!vrx_renderer_compile(r)) {

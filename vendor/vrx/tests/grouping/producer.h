@@ -123,11 +123,11 @@ static void reject_member(vrx_frame_t *frame, Layout layout, Path path, vrx_comp
 	EarlyList    *g = (void *)early_list((vrx_packet_t *)w->arena);
 	CHECK(g->length == 2 && g->member[1].first == 3);
 	g->member[1].first = REF_CELLS;
-	CHECK(!vrx_frame_compile(frame, list, mode) && !list->head);
+	CHECK(!vrx_frame_compile(frame, list, mode, NULL) && !list->head);
 	if (path == PLAN) {
 		g->member[1].first = 1;
-		CHECK(!vrx_frame_compile(frame, list, mode) && !list->head && strstr(vrx_logical_error(), "undeclared plan draw read"));
+		CHECK(!vrx_frame_compile(frame, list, mode, NULL) && !list->head && strstr(vrx_logical_error(), "undeclared plan draw read"));
 	}
 	g->member[1].first = 3;
-	CHECK(vrx_frame_compile(frame, list, mode));
+	CHECK(vrx_frame_compile(frame, list, mode, NULL));
 }

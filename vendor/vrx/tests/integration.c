@@ -182,13 +182,13 @@ static void views(bool adjacent)
 			substituted_index(&b, &parallel);
 		}
 		assert(calls && vrx_backend_cancel(&b));
-		vrx_t2cmd_list_free(&parallel);
+		vrx_t2cmd_list_fini(&parallel);
 		vrx_frame_fini(&frame);
 		assert(vrx_backend_fini(&b));
 		return;
 	}
 	assert(vrx_buffer_release(b.resources, unused) && vrx_buffer_release(b.resources, vertices) && vrx_buffer_release(b.resources, indices));
-	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
+	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE, NULL));
 	check_order(&ref, false);
 	view_lifetimes(&frame);
 	substituted_index(&b, &ref);
@@ -198,7 +198,7 @@ static void views(bool adjacent)
 	vrx_logical_desc_t prior    = {.versions = &generated, .version_count = 1};
 	vrx_logical_t     *snapshot = vrx_logical_build(&prior);
 	assert(snapshot && !vrx_graph_alloc(e, 3, &(vrx_allocation_t){VRX_ALLOC_INSTANCE, 1, {1, 64, 64}}));
-	assert(vrx_frame_compile(&frame, &opt, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &opt, VRX_COMPILE_OPTIMIZED, NULL));
 	check_order(&opt, true);
 	substituted_index(&b, &opt);
 	assert(!vrx_graph_build(snapshot) && !vrx_logical_build(&prior));
@@ -227,23 +227,23 @@ static void views(bool adjacent)
 		cursor += vrx_t2_op_size(op);
 	}
 	assert(!vrx_backend_submit(&b, &parallel) && gpu.mapped);
-	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE));
+	assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE, NULL));
 	check_order(&ref, false);
 	assert(!gpu.released && vrx_backend_submit(&b, &ref));
 	assert(gpu.released == 1 && gpu.buffers[5].released && draws == 5);
 	assert(!vrx_graph_root(e, VRX_ROOT_PRESENT, 6));
 	for (unsigned i = 1; i < VRX_FRAMES_IN_FLIGHT; ++i) {
 		test_begin(&b, &frame);
-		assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE) && vrx_backend_submit(&b, &ref));
+		assert(vrx_frame_compile(&frame, &ref, VRX_COMPILE_REFERENCE, NULL) && vrx_backend_submit(&b, &ref));
 		assert(gpu.released == 1);
 	}
 	gpu.fail_wait = true;
 	assert(!vrx_backend_begin(&b) && gpu.released == 1);
 	gpu.fail_wait = false;
 	assert(vrx_backend_begin(&b) && gpu.released == 3 && vrx_backend_cancel(&b));
-	vrx_t2cmd_list_free(&ref);
-	vrx_t2cmd_list_free(&opt);
-	vrx_t2cmd_list_free(&parallel);
+	vrx_t2cmd_list_fini(&ref);
+	vrx_t2cmd_list_fini(&opt);
+	vrx_t2cmd_list_fini(&parallel);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&b));
 }
@@ -369,21 +369,21 @@ static void declarations(void)
 			assert(vrx_graph_texture(other, 6, color));
 		if (test == CULLED) {
 			vrx_t2cmd_list_t empty = {0};
-			assert(vrx_frame_compile(&f, &empty, VRX_COMPILE_REFERENCE));
+			assert(vrx_frame_compile(&f, &empty, VRX_COMPILE_REFERENCE, NULL));
 			assert(empty.stats.declared_groups == 1 && !empty.stats.live_groups);
 			assert(!empty.head && !empty.buffer && !empty.stats.emitted_copies && empty.stats.requested_copies == 3);
 			vrx_upload_stats_t uploads = empty.stats.uploads;
 			assert(uploads.reservations == 3 && uploads.useful_bytes == 198 && uploads.occupied_bytes == 256);
 			assert(!uploads.entry_bytes && !uploads.tables && !uploads.table_bytes);
-			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			assert(!vrx_backend_submit(&b, &empty) && gpu.mapped);
 			assert(!list.head && !list.stats.transferred_bytes && vrx_backend_submit(&b, &list));
 			assert(!gpu.mapped && b.outcome == VRX_FRAME_EMPTY && list.stats.declared_groups == 1 && !list.stats.live_groups);
-			vrx_t2cmd_list_free(&empty);
+			vrx_t2cmd_list_fini(&empty);
 			continue;
 		} else if (test == ARG_COPY) {
 			/* The second worker supplies a copy at a different offset. */
-			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			vrx_logical_t *l = vrx_expand_recording(f.recording->joined);
 			assert(l);
 			const vrx_work_group_t *group = l->groups + vrx_work_index(l, draw.id);
@@ -392,13 +392,13 @@ static void declarations(void)
 			vrx_validated_frame_t checked;
 			assert(!vrx_validate_commands(&b, &list, &checked) && gpu.mapped);
 		} else if (test == VALID) {
-			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED));
+			assert(vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL));
 			assert(list.stats.emitted_draws == 1 && !list.stats.batches);
 			list.head = 0;
 			assert(!vrx_backend_submit(&b, &list) && gpu.mapped);
 		} else {
-			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED) && !list.head && *vrx_logical_error());
-			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE) && !list.head && gpu.mapped);
+			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_OPTIMIZED, NULL) && !list.head && *vrx_logical_error());
+			assert(!vrx_frame_compile(&f, &list, VRX_COMPILE_REFERENCE, NULL) && !list.head && gpu.mapped);
 			assert(!vrx_graph_draw_indexed(e, &draw));
 			if (test == DUPLICATE)
 				assert(strstr(vrx_logical_error(), "#4294967295"));
@@ -407,7 +407,7 @@ static void declarations(void)
 		}
 		assert(vrx_backend_cancel(&b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }
@@ -431,13 +431,13 @@ static void duplicate_dead(void)
 		for (unsigned i = 0; i < 4; i++)
 			assert(vrx_graph_draw_array(e, &(vrx_graph_array_t){.id = 5, .vertices = 1, .bindings = {.slots.pipeline = TEST_ARRAY_PIPELINE, .sequence = stride * ((unsigned[]){3, 1, 0, 1})[i]}}));
 		for (unsigned mode = 0; mode < 2; mode++) {
-			assert(!vrx_frame_compile(&f, &list, mode) && !list.head);
+			assert(!vrx_frame_compile(&f, &list, mode, NULL) && !list.head);
 			assert(!list.stats.declared_groups && !list.stats.live_groups);
 			assert(!strcmp(vrx_logical_error(), "conflicting phase sequence [unused #5]"));
 		}
 		assert(vrx_backend_cancel(&b));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }

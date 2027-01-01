@@ -64,7 +64,10 @@ and all costs across compilers within a revision.
 
 Pass a program, binding and execution profile to `work_compile` and provide
 fresh storage for the resulting `work_plan`. On success keep the program
-and everything it references immutable until `work_free`. The plan owns
+and everything it references immutable until `work_plan_fini(&plan)`.
+This replaces `work_free`. It releases the arrays and clears the caller's
+plan for reuse. Finalize a successful result before compiling into the same
+storage again. An empty plan is safe to finalize. The plan owns
 its arrays, borrows the actual declarations and retains no callback context.
 Read the plan as immutable. Failure publishes an empty plan. Diagnostics
 use static messages. Each invocation has private scratch.

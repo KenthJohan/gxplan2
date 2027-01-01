@@ -143,8 +143,8 @@ static void frame(unsigned k, unsigned policy, FILE *ref)
 	vrx_gring_allocator_t *ring = &r->backend.ring;
 	transfers = regions = 0;
 	for (;;) {
-		vrx_encoder_t e = vrx_plan_begin(r, plan, choice, color);
-		assert(e.worker);
+		assert(vrx_renderer_begin_plan(r, plan, choice, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		if (policy != SHARED && !failed) {
 			uint64_t           t      = SDL_GetTicksNS();
 			vrx_quota_result_t result = vrx_partition_uploads(ring, bytes, policy == ADAPTIVE);

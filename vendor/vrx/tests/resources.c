@@ -6,7 +6,7 @@ static void setup(void)
 	test_backend_init(&backend, 256);
 	assert(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, 8, 1024}));
 	assert(!vrx_frame_begin(&frame, backend.resources, &backend.ring, &test_desc));
-	vrx_t2cmd_list_init(&list);
+
 	outcome = PRESENT;
 	bound   = NULL;
 	draws = cancellations = 0;
@@ -89,7 +89,7 @@ static void test_indexed_pins(void)
 	assert(!vrx_encoder_indexed(worker, (vrx_draw_t){.sequence = 1}, &draw));
 	assert(vrx_buffer_release(backend.resources, other) && unused->released);
 	assert(compile() && list.stats.input_draws == 1 && !index->released);
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE) && !index->released);
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_REFERENCE, NULL) && !index->released);
 	assert(vrx_backend_cancel(&backend) && index->released);
 	finish();
 }
@@ -295,7 +295,7 @@ static void test_materials(void)
 			vrx_draw_t meta = {.sequence = i, .pipeline = i == 4, .material = ids[i]};
 			assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), meta, &draw));
 		}
-		assert(vrx_frame_compile(&frame, &list, mode));
+		assert(vrx_frame_compile(&frame, &list, mode, NULL));
 		assert(list.stats.material_changes == 4 && list.stats.sampler_changes == 8 && list.stats.buffer_changes == 2);
 		reject_missing_ranges();
 		sampler_calls = 0;

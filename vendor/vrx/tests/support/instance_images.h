@@ -28,7 +28,8 @@ SDL_GPUTexture *target, SDL_GPUTransferBuffer *download)
 	vrx_texture_view_t color = {vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
 	unsigned           slots = 0;
 	for (unsigned frame = 0; frame < 4; frame++) {
-		vrx_encoder_t e = vrx_graph_begin(r, color);
+		assert(vrx_renderer_begin_graph(r, color));
+		vrx_encoder_t e = vrx_renderer_encoder(r, 0);
 		assert(vrx_graph_buffer(e, 1, (vrx_buffer_slice_t){input, 0, sizeof words}, VRX_IMPORTED_INITIALIZED));
 		assert(vrx_graph_texture(e, 2, views.views[0]));
 		assert(vrx_graph_render(e, &(vrx_graph_render_t){.id = 1, .color = {.output = 3, .clear = {0, 0, 1, 1}}}));

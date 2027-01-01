@@ -79,7 +79,8 @@ typedef struct {
 	vrx_upload_stats_t    uploads;           /**< Joined and scheduled upload demand. */
 } vrx_compile_stats_t;
 
-/** @brief Reusable command list. Treat the owned byte stream as opaque. */
+/** @brief Reusable command list. Zero-initialize before first use. Do not copy.
+ * Compilation replaces the opaque stream while retaining peak capacity. */
 typedef struct {
 	const uint8_t               *buffer;        /**< Read-only view of the list-owned commands. */
 	size_t                       head;          /**< Number of valid bytes. */
@@ -92,21 +93,8 @@ typedef struct {
 	struct vrx_workspace        *workspace;     /**< Private reusable compiler storage. */
 } vrx_t2cmd_list_t;
 
-/** @brief Initialize an empty command list.
- *  @param[out] list List object to initialize.
- *  @note Setup-only constant-time operation; no heap allocation occurs.
- */
-void vrx_t2cmd_list_init(vrx_t2cmd_list_t *list);
-
 /** @brief Release command-list storage and zero the object.
  *  @param[in,out] list List to release.
  *  @note Not a hot path. Do not race with compile or replay.
  */
-void vrx_t2cmd_list_free(vrx_t2cmd_list_t *list);
-
-/** @brief Discard encoded commands while retaining peak capacity.
- *  @param[in,out] list List to clear.
- *  @note Frame-boundary hot path. Constant-time and allocation-free; prefer it
- *  through @ref vrx_frame_compile instead of freeing and reinitializing per frame.
- */
-void vrx_t2cmd_list_clear(vrx_t2cmd_list_t *list);
+void vrx_t2cmd_list_fini(vrx_t2cmd_list_t *list);

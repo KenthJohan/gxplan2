@@ -31,7 +31,7 @@ typedef struct {
 	vrx_encoder_desc_t    encoders;               /**< Worker count and per-worker budgets. */
 	uint32_t              max_instances_per_draw; /**< Zero selects the device ceiling. */
 	vrx_compile_mode_t    mode;                   /**< Optimized by default. */
-	const vrx_executor_t *executor;               /**< Optional borrowed synchronous executor. */
+	const vrx_executor_t *executor;               /**< NULL for inline, otherwise borrowed and immutable until destroy. */
 } vrx_renderer_desc_t;
 
 /** @brief Measurements valid until next begin or compile. */
@@ -103,6 +103,22 @@ bool vrx_renderer_release_material(vrx_renderer_t *renderer, vrx_material_handle
  * @return False on failure. A prior active frame remains active.
  */
 bool vrx_renderer_begin(vrx_renderer_t *renderer, const vrx_frame_desc_t *desc);
+
+/** @brief Frame boundary. Open a graph for recording with vrx_renderer_encoder.
+ * @param renderer Managed renderer with no active generation.
+ * @param target Single color view or zero for target-free work.
+ * @return True on success. A prior active frame remains active on failure.
+ */
+bool vrx_renderer_begin_graph(vrx_renderer_t *renderer, vrx_texture_view_t target);
+
+/** @brief Frame boundary. Retain one schedule until the next successful begin or teardown.
+ * @param renderer Managed renderer with no active generation.
+ * @param plan Owned plan revision. The caller may release it after success.
+ * @param choice Zero-based root choice.
+ * @param target Single color view or zero for target-free work.
+ * @return True on success. A prior active frame remains active on failure.
+ */
+bool vrx_renderer_begin_plan(vrx_renderer_t *renderer, vrx_execution_plan_t *plan, uint32_t choice, vrx_texture_view_t target);
 
 /** @brief Get one exclusive recording worker.
  * @param renderer Live renderer.

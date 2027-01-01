@@ -375,7 +375,7 @@ static work_status compare(Comparison *c, Counts *s, const char *title, const Ca
 		work_plan plan = check_policy(c, policy);
 		if (inspect)
 			inspect((Probe){c, &plan, policy, &s->faults[policy]});
-		work_free(&plan);
+		work_plan_fini(&plan);
 	}
 	record(s, c);
 	return c->choice[WORK_STABLE].diagnostic.status;

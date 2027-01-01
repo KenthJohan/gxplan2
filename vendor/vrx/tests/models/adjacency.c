@@ -209,7 +209,7 @@ enum {
 static void inspect(vrx_execution_plan_t *plan, unsigned choice, Case test)
 {
 	assert(plan);
-	vrx_plan_frame_t frame = vrx_plan_acquire(plan, choice);
+	vrx_plan_frame_t frame = vrx_plan_frame_acquire(plan, choice);
 	assert(frame.plan == plan);
 	const vrx_plan_schedule_t *s = frame.schedule;
 	const vrx_graph_t         *g = s->graph;

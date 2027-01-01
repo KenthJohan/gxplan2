@@ -39,7 +39,7 @@ int main(void)
 	unsigned         cold = used;
 	vrx_plan_frame_t readers[2];
 	for (unsigned i = 0; i < 2; ++i) {
-		readers[i] = vrx_plan_acquire(plan, i);
+		readers[i] = vrx_plan_frame_acquire(plan, i);
 		assert(readers[i].plan && vrx_elements_retain(old));
 	}
 	assert(snapshot("readers") == one && used == cold);

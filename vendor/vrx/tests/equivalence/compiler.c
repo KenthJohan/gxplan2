@@ -298,7 +298,7 @@ static void enumerate(const Case *c, Path path, RefAnswers *answers)
 				trial.run[i].step.name = 1 + i;
 			if (right) {
 				trial.run[right - 1].step.name = right + 1;
-				trial.run[right].step.name = right;
+				trial.run[right].step.name     = right;
 			}
 			CHECK(matching_order(answers, &trial)->minimum == 4);
 		}
@@ -566,7 +566,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 	vrx_t2cmd_list_t list     = {0};
 	bool             compiled = false;
 	if (recorded)
-		compiled = vrx_frame_compile(&frame, &list, mode);
+		compiled = vrx_frame_compile(&frame, &list, mode, NULL);
 	if (answers->verdict != REF_OK || c->scenario == INTERIOR || c->scenario == MIXED_EFFECT) {
 		CHECK(!compiled && !list.head);
 		if (c->scenario == TOO_LARGE)
@@ -665,7 +665,7 @@ static void run(const Case *c, Path path, Layout layout, vrx_compile_mode_t mode
 			break;
 		}
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	CHECK(vrx_backend_cancel(&b));
 	CHECK(vrx_backend_fini(&b));

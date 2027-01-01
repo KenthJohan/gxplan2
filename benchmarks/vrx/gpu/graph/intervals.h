@@ -28,10 +28,10 @@ bool                                 __wrap_vrx_backend_begin(vrx_backend_t *b)
 }
 
 extern __typeof__(vrx_frame_compile) __real_vrx_frame_compile;
-bool                                 __wrap_vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode)
+bool                                 __wrap_vrx_frame_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t mode, const vrx_executor_t *executor)
 {
 	intervals.record = SDL_GetTicksNS() - intervals.record;
-	return __real_vrx_frame_compile(frame, list, mode);
+	return __real_vrx_frame_compile(frame, list, mode, executor);
 }
 
 #ifdef VRX_CONTROL

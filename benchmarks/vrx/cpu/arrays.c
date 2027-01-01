@@ -104,7 +104,7 @@ static void measure(bool graph, bool reuse, vrx_compile_mode_t mode)
 		}
 		record(&b, e, mesh, graph, counts[i]);
 		assert(allocations == begin);
-		assert(vrx_frame_compile(&f, &list, mode) && list.stats.emitted_draws == counts[i]);
+		assert(vrx_frame_compile(&f, &list, mode, NULL) && list.stats.emitted_draws == counts[i]);
 		unsigned              total = allocations, growth = resizes;
 		vrx_validated_frame_t checked;
 		assert(!vrx_validate_commands(&b, &list, &checked));
@@ -134,7 +134,7 @@ static void measure(bool graph, bool reuse, vrx_compile_mode_t mode)
 	}
 	if (plan)
 		vrx_plan_release(plan);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&f);
 	assert(vrx_backend_fini(&b));
 }

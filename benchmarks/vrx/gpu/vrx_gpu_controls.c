@@ -264,8 +264,8 @@ int main(int argc, char **argv)
 	vrx_sdlgpu_material_t material = {0};
 	vrx_frame_t           frame;
 	CHECK(vrx_frame_init(&frame, &(vrx_encoder_desc_t){1, DRAWS, DRAWS * sizeof(vrx_gcmd_indexed_t)}));
-	vrx_t2cmd_list_t list;
-	vrx_t2cmd_list_init(&list);
+	vrx_t2cmd_list_t list = {0};
+
 	unsigned number = 0;
 	for (unsigned i = 0; i < (experiment ? SDL_arraysize(experiments) : SDL_arraysize(scenes)); ++i) {
 		const scene_t     *s = (experiment ? experiments : scenes) + i;
@@ -313,7 +313,7 @@ int main(int argc, char **argv)
 					extra = pack_producers(&backend.ring);
 				packing = SDL_GetTicksNS() - packing;
 			}
-			CHECK(vrx_frame_compile(&frame, &list, ref || s->kind == SWEEP ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED));
+			CHECK(vrx_frame_compile(&frame, &list, ref || s->kind == SWEEP ? VRX_COMPILE_REFERENCE : VRX_COMPILE_OPTIMIZED, NULL));
 			CHECK(vrx_backend_submit(&backend, &list));
 			const vrx_compile_stats_t *t           = &list.stats;
 			bool                       partitioned = experiment && (!strategy || bulk);
@@ -353,7 +353,7 @@ int main(int argc, char **argv)
 		}
 		CHECK(vrx_backend_fini(&backend));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	free(reference);
 	SDL_ReleaseGPUTransferBuffer(device, download);

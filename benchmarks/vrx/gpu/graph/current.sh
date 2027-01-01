@@ -14,18 +14,28 @@ tests=$lib/tests
 render=$lib/src/rendering
 analysis=$render/constraints
 fixture=$bench/run.c
+trace_probe=$bench/compile_trace.c
 schedule=vrx_build_compact_schedule
+control=038d028
 git show 56a0bcb:vendor/vrx/tests/integration.c > "$tmp/integration.c"
 if [[ $# == 2 && ! -d $render ]]; then
     # Keep exported Milestone 23 controls with their matching fixture.
     render=$lib/src
     analysis=$render/graph
     schedule=vrx_execution_build
-    git archive 7d3d8c2 benchmarks/vrx/gpu/graph/{run.c,audit.h} | tar -xf - -C "$tmp"
-    fixture=$tmp/benchmarks/vrx/gpu/graph/run.c
+    control=7d3d8c2
 else
-    # Update only the private includes in the pre-indirect fixture.
+    # The pre-indirect fixture predates the rendering directory.
     sed -i -e 's@^#include "../src/@#include "../src/rendering/@' -e 's@recording/graph.h@recording/declarations.h@' "$tmp/integration.c"
+fi
+if grep -q vrx_frame_compile_parallel "$lib/include/vrx/vrx_frame.h"; then
+    # Keep the exported control's three-argument trace hook and recorder.
+    git archive "$control" benchmarks/vrx/gpu/graph/{run.c,audit.h,compile_trace.c} | tar -xf - -C "$tmp"
+    fixture=$tmp/benchmarks/vrx/gpu/graph/run.c
+    trace_probe=$tmp/benchmarks/vrx/gpu/graph/compile_trace.c
+else
+    # Only update the API calls in the working library's 56a0bcb fixture.
+    sed -Ei 's/vrx_frame_compile\(([^)]+)\)/vrx_frame_compile(\1, NULL)/g; s/vrx_t2cmd_list_free/vrx_t2cmd_list_fini/g' "$tmp/integration.c"
 fi
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$render" -I"$tests/support")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
@@ -60,7 +70,7 @@ build_audit separate separate -DVRX_AUDIT_PASSES -DVRX_SEPARATE_PASSES
 trace() {
     local suite=$1 source=$2
     # Historical command bytes contain a pass for every logical render.
-    cc "${flags[@]}" -I"$tests" -DVRX_SEPARATE_PASSES "$source" "$bench/compile_trace.c" -Wl,--wrap=vrx_frame_compile \
+    cc "${flags[@]}" -I"$tests" -DVRX_SEPARATE_PASSES "$source" "$trace_probe" -Wl,--wrap=vrx_frame_compile \
         "$tests/support/test_gpu.c" "$tmp/separate.o" "$tmp/allocator.o" "$tmp/analysis.o" "${libs[@]}" -o "$tmp/$suite"
     "$tmp/$suite" > "$tmp/$suite.trace"
 }

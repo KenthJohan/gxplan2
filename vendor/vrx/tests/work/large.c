@@ -105,7 +105,7 @@ static void two_regions(bool read_cells)
 				}
 			}
 			CHECK(at == plan.step_count);
-			work_free(&plan);
+			work_plan_fini(&plan);
 		}
 	}
 }
@@ -146,7 +146,7 @@ static void scaling(size_t n)
 			}
 		}
 		CHECK(pos == n);
-		work_free(&plan);
+		work_plan_fini(&plan);
 		if (p == WORK_STABLE || p == WORK_ADJACENT) {
 			CHECK(batches[p] == (p == WORK_STABLE ? n : n - 1));
 			continue;
@@ -209,7 +209,7 @@ void check_large(void)
 	CHECK(plan.dependency_count == 1 && plan.dependencies[0].reasons == WORK_ORDER);
 	CHECK(plan.batch_count == 15 && plan.batches[14].first == 70 && plan.batches[14].count == 4);
 	CHECK(plan.source_count == 2 && plan.sources[1].cell == SIZE_MAX - 1 && plan.sources[1].last == 3);
-	work_free(&plan);
+	work_plan_fini(&plan);
 	for (size_t i = 0; i < N; ++i) {
 		ops[i].event_count = 1;
 		ops[i].events      = &data;
@@ -218,7 +218,7 @@ void check_large(void)
 	CHECK(plan.step_count == N && plan.dependency_count == N - 1 && plan.batch_count == 66);
 	for (size_t i = 0; i < N; ++i)
 		CHECK(plan.steps[i].operation->id == N - i);
-	work_free(&plan);
+	work_plan_fini(&plan);
 	cells[0] = cells[1];
 	CHECK(work_compile(&program, binding, profile, &plan).status == WORK_INVALID);
 	cells[1] = 0;

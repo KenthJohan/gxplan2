@@ -62,7 +62,7 @@ static void planned(enum failure failure)
 	assert(vrx_encoder_indexed(e, (vrx_draw_t){.phase = 4, .sequence = 77, .material = failure == EMISSION}, &draw));
 
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_frame_compile(&frame, &a, mode) == (failure == SUCCESS));
+		assert(vrx_frame_compile(&frame, &a, mode, NULL) == (failure == SUCCESS));
 		if (failure != SUCCESS)
 			assert(!a.head && backend.ring.uploads->used.count == 2 && !backend.ring.uploads->selection_count);
 		uint8_t bytes[2048];
@@ -133,8 +133,8 @@ static void planned(enum failure failure)
 		assert(seen == 15 && arrays == 2 && pushes == 1);
 	}
 	pool_fini(&pool);
-	vrx_t2cmd_list_free(&a);
-	vrx_t2cmd_list_free(&b);
+	vrx_t2cmd_list_fini(&a);
+	vrx_t2cmd_list_fini(&b);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -201,7 +201,7 @@ static void group_selections(bool reuse)
 	test_pool_t      pool = {.delay = true};
 	pool_init(&pool, 4);
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
-		assert(vrx_frame_compile(&frame, &serial, mode));
+		assert(vrx_frame_compile(&frame, &serial, mode, NULL));
 		uint8_t expected[80];
 		memcpy(expected, b.ring.mapped_base + 320, sizeof(expected));
 		pool.calls = 0;
@@ -234,8 +234,8 @@ static void group_selections(bool reuse)
 	}
 	assert(vrx_backend_cancel(&b));
 	pool_fini(&pool);
-	vrx_t2cmd_list_free(&serial);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&serial);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&b));
 }
@@ -271,13 +271,13 @@ static void reject_large_indivisible(void)
 	pool_init(&pool, 4);
 	vrx_t2cmd_list_t list = {0};
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
-		assert(!vrx_frame_compile_parallel(&frame, &list, mode, &pool.executor));
+		assert(!vrx_frame_compile(&frame, &list, mode, &pool.executor));
 		assert(pool.calls && !list.head && backend.ring.uploads->used.count == 1);
 		pool.calls = 0;
 	}
 	pool_fini(&pool);
 	assert(vrx_backend_cancel(&backend));
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -307,10 +307,10 @@ static void reject_indivisible(void)
 		} else
 			assert(vrx_encoder_indexed(vrx_frame_encoder(&frame, 0), meta, &draw));
 		for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode)
-			assert(!vrx_frame_compile(&frame, &list, mode) && !list.head && backend.ring.uploads->used.count == 1);
+			assert(!vrx_frame_compile(&frame, &list, mode, NULL) && !list.head && backend.ring.uploads->used.count == 1);
 		assert(vrx_backend_cancel(&backend));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -330,7 +330,7 @@ static void reject_missing_pairs(void)
 	vrx_gcmd_array_t array = {.geometry = {.vertices = {test_buffer(&backend, VRX_BUFFER_VERTEX, 12), 0, 12}, .vertex_stride = 4, .count = 3}, .instance_count = 1};
 	for (unsigned i = 0; i < 2; ++i)
 		assert(vrx_encoder_array(vrx_frame_encoder(&frame, 0), (vrx_draw_t){.pipeline = TEST_ARRAY_PIPELINE, .sequence = i, .material = i}, &array));
-	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED));
+	assert(vrx_frame_compile(&frame, &list, VRX_COMPILE_OPTIMIZED, NULL));
 	size_t last = 0;
 	for (size_t pos = 0; pos < list.head;) {
 		uint32_t op;
@@ -351,7 +351,7 @@ static void reject_missing_pairs(void)
 	list.head -= sizeof(invalid);
 	memmove(bytes, bytes + sizeof(invalid), list.head - last);
 	assert(!vrx_backend_submit(&backend, &list) && gpu.mapped);
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -417,7 +417,7 @@ static void worker_boundaries(enum input_case which)
 	vrx_upload_plan_t *plan = backend.ring.uploads;
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; ++mode) {
 		bool valid = which == DIFFERENT_MESH;
-		assert(vrx_frame_compile(&frame, &serial, mode) == valid);
+		assert(vrx_frame_compile(&frame, &serial, mode, NULL) == valid);
 		uint8_t bytes[4096];
 		memcpy(bytes, backend.ring.mapped_base, serial.staging_size);
 		for (unsigned trial = 0; trial < 6; trial++) {
@@ -447,8 +447,8 @@ static void worker_boundaries(enum input_case which)
 		}
 	}
 	pool_fini(&pool);
-	vrx_t2cmd_list_free(&serial);
-	vrx_t2cmd_list_free(&parallel);
+	vrx_t2cmd_list_fini(&serial);
+	vrx_t2cmd_list_fini(&parallel);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -486,16 +486,41 @@ static void single_phase(void)
 			                                                                                     0};
 			assert(vrx_encoder_indexed(encoder, meta, &draw));
 		}
-		assert(!vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_OPTIMIZED, &(vrx_executor_t){0}));
-		assert(vrx_frame_compile(&frame, &a, VRX_COMPILE_OPTIMIZED));
+		/* Even below the dispatch threshold an invalid pool must fail
+		 * before sealing, discarding any previously published commands. */
+		pool.calls                     = 0;
+		const vrx_executor_t invalid[] = {{0, &pool, dispatch}, {.workers = 1}};
+		for (unsigned i = 0; i < 2; ++i) {
+			assert(!vrx_frame_compile(&frame, &b, VRX_COMPILE_OPTIMIZED, invalid + i));
+			assert(!b.head && !b.ring && !b.plan_revision && !b.stats.input_draws);
+			assert(backend.ring.uploads->state == VRX_RECORDING && !pool.calls);
+		}
+		assert(vrx_frame_compile(&frame, &a, VRX_COMPILE_OPTIMIZED, NULL));
 		assert(a.stats.emitted_draws == 4 && a.staging_size == n * 80);
 		uint8_t *copy = malloc(a.staging_size);
 		assert(copy);
 		memcpy(copy, backend.ring.mapped_base, a.staging_size);
+		const vrx_executor_t one = {1, &pool, dispatch};
+		assert(vrx_frame_compile(&frame, &b, VRX_COMPILE_OPTIMIZED, &one));
+		assert(!pool.calls && a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
+		assert(a.staging_size == b.staging_size && !memcmp(copy, backend.ring.mapped_base, b.staging_size));
 		for (unsigned trial = 0; trial < 4; trial++) {
+			if (n == N) {
+				/* Fail after joined validation or instance writes. Retry
+				 * through the public entry using the same sealed inputs. */
+				pool.calls     = 0;
+				pool.fail_call = 1 + trial % 2;
+				assert(!vrx_frame_compile(&frame, &b, VRX_COMPILE_OPTIMIZED, &pool.executor));
+				assert(pool.calls == pool.fail_call && !pool.context);
+				assert(!b.head && !b.ring && !b.plan_revision && !b.stats.input_draws);
+				vrx_upload_plan_t *plan = backend.ring.uploads;
+				assert(plan->state == VRX_SEALED && !plan->ordered);
+				assert(plan->used.count == 1 && plan->used.staging == n * 64);
+				pool.fail_call = 0;
+			}
 			pool.calls = 0;
 			memset(backend.ring.mapped_base + n * 64, 0xcd, n * 16);
-			assert(vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_OPTIMIZED, &pool.executor));
+			assert(vrx_frame_compile(&frame, &b, VRX_COMPILE_OPTIMIZED, &pool.executor));
 			assert(pool.calls == (n == N ? 2u : 0u));
 			assert(a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
 			assert(a.staging_size == b.staging_size && !memcmp(copy, backend.ring.mapped_base, b.staging_size));
@@ -503,10 +528,10 @@ static void single_phase(void)
 		/* The same inputs yield n reference draws. Only these reach the
 		 * emission threshold, including a large uncoalesced copy prefix. */
 		pool.calls = 0;
-		assert(vrx_frame_compile(&frame, &a, VRX_COMPILE_REFERENCE));
+		assert(vrx_frame_compile(&frame, &a, VRX_COMPILE_REFERENCE, NULL));
 		assert(a.stats.emitted_draws == n && a.stats.emitted_copies == n + 1);
 		memset(backend.ring.mapped_base + n * 64, 0xcd, n * 16);
-		assert(vrx_frame_compile_parallel(&frame, &b, VRX_COMPILE_REFERENCE, &pool.executor));
+		assert(vrx_frame_compile(&frame, &b, VRX_COMPILE_REFERENCE, &pool.executor));
 		assert(pool.calls == (n == N ? 4u : 0u));
 		assert(a.head == b.head && !memcmp(a.buffer, b.buffer, a.head));
 		assert(b.staging_size == n * 80 && !memcmp(copy, backend.ring.mapped_base, b.staging_size));
@@ -516,8 +541,9 @@ static void single_phase(void)
 		assert(vrx_backend_cancel(&backend));
 	}
 	pool_fini(&pool);
-	vrx_t2cmd_list_free(&a);
-	vrx_t2cmd_list_free(&b);
+	vrx_t2cmd_list_fini(&a);
+	vrx_t2cmd_list_fini(&b);
+	assert(!b.buffer && !b.capacity && !b.workspace && !b.head && !b.ring);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -554,9 +580,9 @@ static void range_bindings(void)
 	pool_init(&pool, 8);
 	vrx_t2cmd_list_t a = {0}, b = {0};
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
-		assert(vrx_frame_compile(&frame, &a, mode));
+		assert(vrx_frame_compile(&frame, &a, mode, NULL));
 		assert(a.stats.pipeline_changes == 3 && a.stats.material_changes == 4 && a.stats.sampler_changes == 14 && a.stats.buffer_changes == 3);
-		vrx_t2cmd_list_free(&b);
+		vrx_t2cmd_list_fini(&b);
 		b.capacity = a.head;
 		b.buffer   = malloc(a.head);
 		assert(b.buffer);
@@ -571,8 +597,8 @@ static void range_bindings(void)
 		}
 	}
 	pool_fini(&pool);
-	vrx_t2cmd_list_free(&a);
-	vrx_t2cmd_list_free(&b);
+	vrx_t2cmd_list_fini(&a);
+	vrx_t2cmd_list_fini(&b);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
@@ -603,7 +629,7 @@ static void suffix_capacity(bool partitioned, bool over)
 	vrx_t2cmd_list_t   list = {0};
 	vrx_upload_plan_t *plan = backend.ring.uploads;
 	for (int mode = 0; mode <= VRX_COMPILE_REFERENCE; mode++) {
-		assert(vrx_frame_compile(&frame, &list, mode) == !over);
+		assert(vrx_frame_compile(&frame, &list, mode, NULL) == !over);
 		if (over) {
 			assert(!list.head && plan->state == VRX_SEALED && plan->used.count == 2 && plan->used.staging == base + 68 && plan->used.destination[VRX_FRAME_STORAGE] == 68);
 			continue;
@@ -623,7 +649,7 @@ static void suffix_capacity(bool partitioned, bool over)
 		plan->requests[7].source_offset -= 16;
 		assert(!vrx_validate_commands(&backend, &list, &checked));
 	}
-	vrx_t2cmd_list_free(&list);
+	vrx_t2cmd_list_fini(&list);
 	vrx_frame_fini(&frame);
 	assert(vrx_backend_fini(&backend));
 }
