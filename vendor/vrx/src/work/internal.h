@@ -5,6 +5,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+typedef enum {
+	WORK_STABLE,
+	WORK_ADJACENT
+} work_policy;
+
 typedef struct {
 	work_step step;
 	size_t    incoming, outgoing, pending;
@@ -58,6 +63,12 @@ bool   work_link(work_build *g, size_t from, size_t to, unsigned reasons);
 bool   work_project(work_build *g);
 bool   work_schedule(work_build *g, bool live_only);
 bool   work_store(work_build *g, work_binding binding);
-bool   work_group(work_build *g, work_profile profile);
+void   work_lifetimes(work_build *g);
+bool   work_safe_order(work_build *g);
+bool   work_group(work_build *g, work_profile profile, work_policy policy);
+
+/* The comparison selects the control privately. Callers use work_compile. */
+work_diagnostic work_compile_policy(const work_program *program, work_binding binding,
+work_profile profile, work_policy policy, work_plan *plan);
 
 #endif

@@ -75,7 +75,7 @@ static bool bind_sources(work_build *g, work_binding binding)
 	return true;
 }
 
-static void lifetimes(work_build *g)
+void work_lifetimes(work_build *g)
 {
 	work_plan *p = &g->plan;
 	for (size_t i = 0; i < g->live_count; ++i) {
@@ -140,6 +140,14 @@ static bool conflict(const work_plan *p, direction *pair)
 	return false;
 }
 
+/* A scheduling trial can only accept or discard this concrete order. */
+bool work_safe_order(work_build *g)
+{
+	direction pair;
+	work_lifetimes(g);
+	return !conflict(&g->plan, &pair);
+}
+
 /* Split only on a witnessed overlap. Every safe extension takes one of
  * these directions. Both exclude this overlap for all descendants, so the
  * finite search needs neither a recursion limit nor an order cutoff. */
@@ -160,7 +168,7 @@ bool work_store(work_build *g, work_binding binding)
 			}
 			d = alternatives[--used];
 		} else {
-			lifetimes(g);
+			work_lifetimes(g);
 			if (!conflict(&g->plan, &d)) {
 				ok = true;
 				break;

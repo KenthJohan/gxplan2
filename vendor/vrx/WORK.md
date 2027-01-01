@@ -113,12 +113,19 @@ checking storage and rebuilding batches and lifetimes.
    cannot share. For two possible directions try the lower version and
    cell first, save the other direction and retry it if the constraints
    cycle. Recompute the order and lifetimes after every decision.
-4. [Group records](src/work/batch.c) in the first safe order. Divide each step
-   into indivisible spans at its permitted gaps if the executor can carry
-   a snapshot. Join as many consecutive spans as fit in one class,
-   stopping at required breaks. A span larger than capacity cannot fit
-   in any order. Otherwise each span could run alone, so capability
-   feasibility under this profile is independent of the chosen safe order.
+4. [Check executor support](src/work/batch.c) in the first safe order.
+   Classify each live operation once. Divide each step into indivisible
+   spans at its permitted gaps if the executor can carry a snapshot.
+   A span larger than capacity cannot fit in any order. Otherwise each
+   span could run alone, so feasibility under this profile is independent
+   of the chosen safe order.
+5. Score the first safe order and each [single adjacent exchange](#scheduling-comparison)
+   that respects semantic dependencies and passes a fresh storage check.
+   For each order join as many consecutive spans as fit in one class,
+   stopping at required breaks. Choose the fewest batches, preferring
+   the original order and then the leftmost exchange on ties. Restore
+   lifetimes for the chosen order and emit its batches with the same rule.
+   The binding and public dependencies stay fixed.
 
 Each storage branch excludes its witnessed overlap for all descendants.
 Every safe order belongs to one of the two branches. This makes the search
@@ -135,7 +142,9 @@ a count limit and allowed gaps. It gives no global ordering optimum.
 
 ## Compiler verification
 
-Verified 2026-12-30 on `work-model` following `a3e5500`. The [comparison](tests/work/compiler.c)
+**Stable-order baseline.** Verified 2026-12-30 on `work-model` following
+`a3e5500`. See the [scheduling comparison](#scheduling-comparison) for
+the current policy. The [comparison](tests/work/compiler.c)
 translates declarations into the public types and matches each verdict
 at the same binding, class assignments, support, capacity and carry setting.
 The [executor](tests/work/replay.c) takes only the returned plan. It walks actual
@@ -197,6 +206,105 @@ home, no display variables or GPU device, and no renderer, Flecs, SDL,
 Vulkan or shader inputs. Address, undefined behavior and leak sanitizers
 passed the compiler comparison. Leak inspection required running the same
 instrumented binary outside the sandbox.
+
+### Scheduling comparison
+
+**Retain one adjacent exchange (16.1).** The control stops at the first
+safe order. Each trial starts there, so exchanges never accumulate.
+Swapping adjacent steps reverses only their mutual order. A longer
+dependency path would need an intervening step. Check the direct semantic
+edge, including bridged order, then recompute inclusive lifetimes and
+reject any overlap. The temporary arcs from storage search describe one
+way to obtain a safe order. They do not determine the legality of a swap.
+Scoring the control as well guarantees that a feasible result cannot cost
+more batches. This says nothing about compilation time.
+
+**Matched replay.** Verified 2027-01-01 on `work-model` after `dc12914`.
+The private stable control reproduced that revision's status, operation
+IDs, batch slices and classes on all 7,011 original inputs. The
+[comparison](tests/work/compiler.c) runs the control and public
+`work_compile` on identical declarations, entry values, bindings and
+executor profiles. Both use the same partition rule. The [independent
+reference](#independent-reference) still enumerates every logical order
+and cut mask within its bounds. The test checks the winning order and
+tie break against those answers, then compares costs across orders.
+Each [replay](tests/work/replay.c) must match an allowed trace, actual
+cuts, source lifetimes, locations, classes and semantic dependencies.
+
+Each batch column sums **per-input minima**. Both policies attained the
+minimum for their own order on every feasible input. The last column
+allows every safe, supported order at the same binding. Gains, ties and
+losses count feasible inputs, including repeated declarations.
+
+| Original family | Gains | Ties | Losses | Stable | Exchange | Global |
+|---|---:|---:|---:|---:|---:|---:|
+| Replacement | 7 | 9 | 0 | 45 | 38 | 38 |
+| Ordered effects | 0 | 17 | 0 | 33 | 33 | 33 |
+| Partial replacement | 122 | 121 | 0 | 730 | 608 | 608 |
+| Possible write | 0 | 6 | 0 | 12 | 12 | 12 |
+| Two writers | 0 | 58 | 0 | 182 | 182 | 182 |
+| Repeated input | 0 | 6 | 0 | 11 | 11 | 11 |
+| Regions | 0 | 25 | 0 | 50 | 50 | 50 |
+| Coverage | 0 | 542 | 0 | 947 | 947 | 947 |
+| A B A and required gap | 1 | 2 | 0 | 8 | 7 | 7 |
+| Two-step profiles and bounds | 24 | 338 | 0 | 807 | 783 | 783 |
+| Storage controls | 0 | 3 | 0 | 1 | 1 | 1 |
+| Three writers | 0 | 864 | 0 | 3,187 | 3,187 | 3,187 |
+| **Original total** | **154** | **1,991** | **0** | **6,013** | **5,859** | **5,859** |
+
+Both policies matched all 4,866 rejections above, including the invalid-only
+family, and detected all 16 plan faults. The 341 original declaration
+permutations preserved each policy's order and cuts. In [two reads across
+a replacement](../../docs/work-model.md#two-reads-across-a-replacement),
+separate storage admits `[B] [A1 A2]`. With sharing, B is ready but
+would destroy A1's input. Both policies keep `[A1] [B] [A2]`, even
+when the old and new values are equal. In shared partial replacement
+the order changed from `1 4 3 5` to `1 4 5 3`, joining the two readers.
+
+**New controls.** Counts of orders, partitions and batches below are for
+one declaration order. The comparison also runs every permutation with
+the same names, giving 85 inputs including 80 permutations. The five
+rows gave 35 gains, 50 ties and no losses, totaling 227 / 192 / 185
+batches respectively for stable, exchange and global.
+
+| New input | Safe orders | Supported partitions | Stable | Exchange | Global |
+|---|---:|---:|---:|---:|---:|
+| Sizes 1, 1, 2, 2 in any order | 24 | 100 | 3 | 2 | 2 |
+| Required order, indivisible | 1 | 3 | 3 | 3 | 3 |
+| Required order, internal cuts and snapshot carry | 1 | 24 | 2 | 2 | 2 |
+| Break before 2 | 2 | 3 | 2 | 1 | 1 |
+| Break after 1 and before 3 | 6 | 13 | 3 | 2 | 1 |
+
+In the [capacity example](../../docs/research.md#scheduling-with-batch-limits)
+all four operations write distinct named outputs in one class. At capacity
+three, each batch in `[1 2] [3] [4]` leaves a slot unused. Exchanging 2 and 3 gives
+`[1 3] [2 4]`. A required chain forbids that swap. Allowing internal
+cuts with snapshot carry gives `[1 2 3a] [3b 4]` in the same chain.
+
+**Smallest gain and limit.** Give two independent one-record events
+one class, capacity two and a break before 2. Changing `[1] [2]` to
+`[2 1]` moves the break to the start. With fewer steps there is no
+ordering choice. With three such events, capacity three, a break after
+1 and another before 3, the control needs `[1] [2] [3]`. Both swaps
+cost two. The leftmost wins with `[2 1] [3]`, while `[3 2 1]` costs
+one. This is a smallest miss by step count because one exchange covers
+both orders of two steps.
+
+**Search and scratch.** After the existing storage search, at most
+`n − 1` exchanges are tried for `n` live steps in nonempty work.
+The [scheduler](src/work/batch.c) scans each outgoing arc at most once
+across the trials. Each trial visits at most all live records, operand
+indices, exit requests and sources, plus all source pairs sharing a
+location. That last count can be quadratic in sources. Trials reuse
+the order and lifetime arrays and the ready heap's slots for class IDs.
+Additional scratch is constant. Only the winning batch array is allocated.
+The initial storage search can still take exponential time.
+
+The [C11 commands](#build-and-test) and isolated builds with `CC=gcc`
+and `CC=clang-19` gave identical output under GCC 15.3 and Clang 19.1.
+Address and undefined behavior checks passed the paired compiler tests.
+These are deterministic batch counts on bounded programs. No rendering
+or timing measurements enter the decision.
 
 ### Rendering specialization
 

@@ -4,6 +4,36 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 16.1 Schedule with batch classes and capacity
+
+Verified 2027-01-01 on `work-model` starting at `dc12914`.
+[Work compiler research](TODO.md#work-compiler-research) ·
+[Policy and bounds](vendor/vrx/WORK.md#how-a-plan-is-chosen) ·
+[Matched results and smallest cases](vendor/vrx/WORK.md#scheduling-comparison) ·
+[C11 comparison](vendor/vrx/tests/work/compiler.c)
+
+Required one deterministic policy at fixed inputs, binding, executor and
+partition rule. Keep stable order if no case improves or any regresses.
+Check the capacity example and both controls separately, protect the
+old reader across replacement and verify both plans against exhaustive
+orders and cuts, including lifetimes, permutations, faults and rejections.
+
+Retained the best single adjacent exchange of the first safe order,
+including the unchanged order on ties. Fresh storage checks exclude
+unsafe exchanges. Each partition was minimal for its order. On the
+original 2,145 feasible inputs, 154 improved and 1,991 tied. Batches
+fell from 6,013 to 5,859, matching each input's minimum. Both policies matched 4,866
+rejections and caught 16 plan faults each. The 85 new inputs gave
+35 gains and 50 ties. Neither set regressed. Free capacity took two
+batches, fixed order three and fixed order with snapshot splits two.
+
+The search tries at most one exchange per adjacent pair with constant extra scratch.
+Two independent events with a break before the second suffice for a
+gain. Three events with two breaks need two batches after the exchange
+and only one in reverse order. No general optimality or speed claim.
+Isolated GCC and Clang C11 checks agreed. Address and undefined behavior
+checks passed. The reference, public API and rendering are unchanged.
+
 ## 17 Include Work in VRX
 
 Verified 2027-01-01 on `work-model` against `0d3da52`.

@@ -10,9 +10,9 @@
 
 ## Where to start
 
-**Next — [Schedule with batch classes and capacity](#schedule-with-batch-classes-and-capacity) (16.1).**
-Start in the portable Work module. Stop after the scheduling decision.
-[Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) (17) is complete.
+**Next — [Compare storage choices](#compare-storage-choices) (16.2).**
+Use the [retained scheduling policy](vendor/vrx/WORK.md#scheduling-comparison)
+in portable Work. Compare within each fixed binding first.
 [Renderer performance](#renderer-performance-priorities) follows a separate
 track. A named request takes precedence.
 
@@ -27,35 +27,16 @@ through 16.3 and headless rendering fixtures in 16.4. Keep the exhaustive
 reference independent of the algorithms being tested.
 
 <a name="choose-a-schedule-at-fixed-storage"></a>
+<a name="schedule-with-batch-classes-and-capacity"></a>
 
-### Schedule with batch classes and capacity
-
-Work [chooses a safe order](vendor/vrx/src/work/compile.c) before
-[classifying operations](vendor/vrx/src/work/batch.c). The [baseline](vendor/vrx/WORK.md#compiler-verification)
-spent one extra batch on 154 of 2,145 feasible plans, including permutations.
-Every partition was minimal for its chosen order.
-
-- [ ] Add the [capacity example and its two controls](docs/research.md#scheduling-with-batch-limits)
-  to the Work tests. Retain [two reads across a replacement](docs/work-model.md#two-reads-across-a-replacement)
-  as the storage control. Record new cases separately from the baseline.
-- [ ] Compare one deterministic policy that considers compatible classes,
-  remaining capacity and legal splits against the [stable ready order](vendor/vrx/WORK.md#how-a-plan-is-chosen).
-  Hold inputs, binding, executor profile and partition rule fixed.
-  Recheck storage safety for each candidate order. A ready operation may
-  still overwrite a live value.
-- [ ] Replay both plans against the [reference](vendor/vrx/WORK.md#independent-reference).
-  Check deterministic results under declaration permutations, lifetimes,
-  rejections and fault controls. Report gains, ties and regressions by case
-  family, the optimum for each chosen order and the best feasible count
-  across orders. Bound the policy's search and scratch costs.
-  Keep the current policy if the candidate saves no batches or regresses
-  any case. Record the smallest example that explains the decision and
-  stop. Limit optimality claims to the proven scope.
+[Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity)
+(16.1) retained a single adjacent exchange. The [two-break case](vendor/vrx/WORK.md#scheduling-comparison)
+shows why the chosen order can still miss a binding's minimum.
 
 ### Compare storage choices
 
-- [ ] With the policy retained in 16.1, compare its batch count to the
-  reference minimum **within each** permitted binding before comparing
+- [ ] Compare the [retained policy's](vendor/vrx/WORK.md#how-a-plan-is-chosen)
+  batch count to the reference minimum **within each** permitted binding before comparing
   across bindings. Use the [two-writer](docs/work-model.md#two-writers-sharing-one-location)
   and [partial replacement](docs/work-model.md#partial-replacement-and-disjoint-reads)
   cases at fixed executor capabilities. For each storage budget represented
@@ -833,7 +814,7 @@ and reports. They do not set the order of work.
 |---|---|
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
 | 16 | [Work compiler research](#work-compiler-research) |
-| 16.1 | [Schedule with batch classes and capacity](#schedule-with-batch-classes-and-capacity) |
+| 16.1 | [Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity) |
 | 16.2 | [Compare storage choices](#compare-storage-choices) |
 | 16.3 | [Share grouping across data layouts](#share-grouping-across-data-layouts) |
 | 16.4 | [Verify the rendering specialization](#verify-the-rendering-specialization) |

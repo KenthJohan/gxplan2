@@ -1,4 +1,5 @@
 #include "check.h"
+#include "../../src/work/internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,12 +30,29 @@ static RefAnswers      answers;
 static work_plan       plan;
 static work_diagnostic diagnostic;
 static const char     *label;
-static unsigned        variant, feasible, nonminimal, invalid, unsafe, unsupported, faults, layouts;
-static size_t          extra, within_order;
+static unsigned        variant, faults, layouts;
+static work_policy     policy;
+
+/* Replay each family twice, including its plan mutations. Retain only
+ * the stable verdict and order, never a borrowed plan or trace. */
+typedef struct {
+	work_status   status;
+	unsigned char ids[REF_OPS];
+} Control;
+
+typedef struct {
+	unsigned gain, tie, loss, invalid, unsafe, unsupported;
+	size_t   stable, adjacent, minimum;
+} Counts;
+
+static Control controls[4096]; /* Largest family: three writers. */
+static size_t  index_in_family;
+static Counts  counts;
 
 void failed(int line, const char *file, const char *test)
 {
-	fprintf(stderr, "%s:%d: %s (%s, variant %u)\n", file, line, test, label, variant);
+	fprintf(stderr, "%s:%d: %s (%s, variant %u, %s)\n", file, line, test, label, variant,
+	policy == WORK_STABLE ? "stable" : "adjacent");
 	fprintf(stderr, "reference=%d %s logical=%d safe=%d partitions=%d min=%d\n",
 	answers.verdict, answers.error ? answers.error : "", answers.logical, answers.safe, answers.partitions, answers.minimum);
 	fprintf(stderr, "compiler=%d %s (%zu,%zu) reasons=%u steps=%zu batches=%zu\n",
@@ -125,17 +143,51 @@ static void translate(const Case *test)
 		in->pairs[i] = (work_pair){p->pair[i].first, p->pair[i].second};
 }
 
-static const RefOrder *matching_order(void)
+static const RefOrder *find_order(const unsigned char ids[], size_t count)
 {
 	for (int i = 0; i < answers.logical; ++i) {
 		const RefTrace *t = &answers.order[i].trace;
 		size_t          j = 0;
-		while (j < plan.step_count && j < (size_t)t->nsteps && plan.steps[j].operation->id == (size_t)t->run[j].step.name)
+		while (j < count && j < (size_t)t->nsteps && ids[j] == t->run[j].step.name)
 			++j;
-		if (j == plan.step_count && j == (size_t)t->nsteps)
+		if (j == count && j == (size_t)t->nsteps)
 			return answers.order + i;
 	}
 	return NULL;
+}
+
+static const RefOrder *matching_order(void)
+{
+	unsigned char ids[REF_OPS];
+	CHECK(plan.step_count <= REF_OPS);
+	for (size_t i = 0; i < plan.step_count; ++i)
+		ids[i] = plan.steps[i].operation->id;
+	return find_order(ids, plan.step_count);
+}
+
+/* Query only exhaustive answers. Missing orders violate precedence,
+ * negative minima have no safe, supported partition. */
+static void check_choice(const Control *control, const RefOrder *chosen)
+{
+	const RefOrder *stable = find_order(control->ids, plan.step_count);
+	CHECK(stable && stable->minimum >= 0);
+	const RefOrder *best = stable;
+	for (size_t i = 1; i < plan.step_count; ++i) {
+		unsigned char ids[REF_OPS];
+		memcpy(ids, control->ids, sizeof(ids));
+		ids[i - 1]            = control->ids[i];
+		ids[i]                = control->ids[i - 1];
+		const RefOrder *other = find_order(ids, plan.step_count);
+		if (other && other->minimum >= 0 && other->minimum < best->minimum)
+			best = other;
+	}
+	CHECK(chosen == best);
+	counts.gain += chosen->minimum < stable->minimum;
+	counts.tie += chosen->minimum == stable->minimum;
+	counts.loss += chosen->minimum > stable->minimum;
+	counts.stable += stable->minimum;
+	counts.adjacent += chosen->minimum;
+	counts.minimum += answers.minimum;
 }
 
 static unsigned reasons(work_id a, work_id b)
@@ -217,22 +269,31 @@ static unsigned long compare(const char *title, const Case *test)
 	work_binding      binding = {locate, &test->binding};
 	const RefProfile *p       = &test->profile;
 	work_profile      profile = {p->capacity, p->carry, p->binding_supported, classify, &input};
-	diagnostic                = work_compile(&input.program, binding, profile, &plan);
+	if (policy == WORK_STABLE)
+		diagnostic = work_compile_policy(&input.program, binding, profile, WORK_STABLE, &plan);
+	else
+		diagnostic = work_compile(&input.program, binding, profile, &plan);
+	CHECK(index_in_family < sizeof(controls) / sizeof(*controls));
+	Control *control = controls + index_in_family++;
+	if (policy == WORK_STABLE)
+		control->status = diagnostic.status;
+	else
+		CHECK(control->status == diagnostic.status);
 	if (answers.verdict != REF_OK) {
 		CHECK(diagnostic.message && !plan.steps && !plan.sources && !plan.dependencies && !plan.outputs && !plan.batches);
 		CHECK(!plan.step_count && !plan.source_count && !plan.dependency_count && !plan.output_count && !plan.batch_count);
 		switch (answers.verdict) {
 		case REF_INVALID:
 			CHECK(diagnostic.status == WORK_INVALID || diagnostic.status == WORK_CYCLE);
-			++invalid;
+			counts.invalid += policy == WORK_STABLE;
 			break;
 		case REF_UNSAFE:
 			CHECK(diagnostic.status == WORK_UNSAFE);
-			++unsafe;
+			counts.unsafe += policy == WORK_STABLE;
 			break;
 		case REF_UNSUPPORTED:
 			CHECK(diagnostic.status == WORK_UNSUPPORTED);
-			++unsupported;
+			counts.unsupported += policy == WORK_STABLE;
 			break;
 		default:
 			CHECK(false);
@@ -243,16 +304,17 @@ static unsigned long compare(const char *title, const Case *test)
 	CHECK(matches_classes());
 	Replay     actual  = execute(&plan);
 	RefVerdict verdict = ref_check(&answers, &actual.trace, actual.cuts);
-	CHECK(!actual.stale && (verdict == REF_OK || verdict == REF_NONMINIMAL));
+	CHECK(!actual.stale);
 	const RefOrder *order = matching_order();
 	CHECK(order && matches_storage(&plan, &test->binding, order));
 	CHECK(matches_dependencies());
-	within_order += plan.batch_count - order->minimum;
-	++feasible;
-	if (verdict == REF_NONMINIMAL) {
-		++nonminimal;
-		extra += plan.batch_count - answers.minimum;
-	}
+	CHECK(order->minimum >= 0 && plan.batch_count == (size_t)order->minimum);
+	CHECK(verdict == (order->minimum == answers.minimum ? REF_OK : REF_NONMINIMAL));
+	if (policy == WORK_STABLE) {
+		for (size_t i = 0; i < plan.step_count; ++i)
+			control->ids[i] = plan.steps[i].operation->id;
+	} else
+		check_choice(control, order);
 	unsigned long signature = actual.cuts;
 	for (size_t i = 0; i < plan.step_count; ++i)
 		signature = signature * 8 + plan.steps[i].operation->id;
@@ -340,10 +402,10 @@ static void row(const char *title, const Case *test, int safe, int partitions, i
 	variant                = 0;
 	unsigned long expected = compare(title, test);
 	CHECK(answers.safe == safe && answers.partitions == partitions && answers.minimum == minimum);
-	printf("%-26s order=", title);
+	printf("%-26s %-8s order=", title, policy == WORK_STABLE ? "stable" : "adjacent");
 	for (size_t i = 0; i < plan.step_count; ++i)
 		printf("%zu", plan.steps[i].operation->id);
-	printf(" cuts=%u batches=%zu minimum=%d\n", execute(&plan).cuts, plan.batch_count, minimum);
+	printf(" cuts=%u batches=%zu order_min=%d global_min=%d\n", execute(&plan).cuts, plan.batch_count, matching_order()->minimum, minimum);
 	Case        t = *test;
 	RefProgram *p = &t.program;
 	for (int i = 0; i < p->nversions; ++i)
@@ -737,8 +799,11 @@ static void boundaries(void)
 	plan.batches[0].count = 3;
 	plan.batch_count      = 1;
 	fault(REF_BAD_CUT);
+}
 
-	t                             = start(1, 2);
+static void profiles(void)
+{
+	Case t                        = start(1, 2);
 	t.program.version[0].imported = true;
 	event(&t, 1, 1);
 	event(&t, 2, 2);
@@ -774,6 +839,55 @@ static void boundaries(void)
 	t.profile.capacity = 2;
 	compare("full eight records at capacity two", &t);
 	CHECK(answers.partitions == 120 * 34 && plan.batch_count == 4);
+}
+
+/* One class, four named outputs and six records. The two maxima read
+ * disjoint inputs. Only the order and then the available gaps change. */
+static void capacity(void)
+{
+	Case t               = start(5, 4);
+	t.profile.capacity   = 3;
+	t.program.version[4] = (RefVersion){.name = 5, .extent = 4, .imported = true, .entry = {2, 3, 1, 4}};
+	for (int id = 1; id <= 4; ++id) {
+		literal(&t, id, id, 1, id);
+		output(&t, id, id, 1);
+		if (id > 2) {
+			RefStep *s  = &t.program.op[id - 1].step;
+			s->function = REF_MAXIMUM;
+			s->nrecords = 2;
+			for (int r = 0; r < 2; ++r)
+				s->record[r] = (RefRecord){.ordinal = r, .nreads = 1, .read = {{5, 1u << (2 * (id - 3) + r)}}};
+		}
+	}
+	/* 24 all-singleton partitions, 3 * 20 with one joined pair,
+	 * 16 with two mixed-size pairs. No triple fits. */
+	row("capacity free", &t, 24, 100, 2);
+	for (int i = 1; i < 4; ++i)
+		before(&t, i, i + 1);
+	row("capacity fixed", &t, 1, 3, 3);
+	t.program.op[2].splits = t.program.op[3].splits = 1;
+	row("capacity fixed split", &t, 1, 24, 2);
+}
+
+/* Two live steps are necessary and sufficient for an ordering gain. */
+static void one_break(void)
+{
+	Case t = start(0, 2);
+	event(&t, 1, 1);
+	event(&t, 2, 2);
+	t.program.op[1].before = true;
+	row("one break", &t, 2, 3, 1);
+}
+
+/* Either exchange removes one break. Only 3 2 1 puts both outside. */
+static void two_breaks(void)
+{
+	Case t             = start(0, 3);
+	t.profile.capacity = 3;
+	for (int i = 1; i <= 3; ++i)
+		event(&t, i, i);
+	t.program.op[0].after = t.program.op[2].before = true;
+	row("two breaks", &t, 6, 13, 1);
 }
 
 static void rejected(const char *title, Case *t)
@@ -956,25 +1070,62 @@ static void combinations(void)
 	variant = 0;
 }
 
+static void report(const char *title, Counts before)
+{
+	printf("%-20s gain=%u tie=%u loss=%u batches=%zu/%zu/%zu invalid=%u unsafe=%u unsupported=%u\n",
+	title, counts.gain - before.gain, counts.tie - before.tie, counts.loss - before.loss,
+	counts.stable - before.stable, counts.adjacent - before.adjacent, counts.minimum - before.minimum,
+	counts.invalid - before.invalid, counts.unsafe - before.unsafe, counts.unsupported - before.unsupported);
+}
+
+static void family(const char *title, void (*run)(void))
+{
+	Counts   before          = counts;
+	unsigned initial_layouts = layouts, initial_faults = faults;
+	policy          = WORK_STABLE;
+	index_in_family = 0;
+	run();
+	size_t   cases            = index_in_family;
+	unsigned expected_layouts = layouts, expected_faults = faults;
+	policy          = WORK_ADJACENT;
+	index_in_family = 0;
+	layouts         = initial_layouts;
+	faults          = initial_faults;
+	run();
+	CHECK(index_in_family == cases && layouts == expected_layouts && faults == expected_faults);
+	report(title, before);
+}
+
 int main(void)
 {
-	replacement();
-	effects();
-	partial();
-	possible();
-	reuse();
-	repeated();
-	regions();
-	coverage();
-	boundaries();
-	errors();
-	storage();
-	combinations();
+	puts("Paired comparisons, batches = stable / adjacent / global minimum");
+	family("replacement", replacement);
+	family("effects", effects);
+	family("partial", partial);
+	family("possible", possible);
+	family("writers", reuse);
+	family("repeated", repeated);
+	family("regions", regions);
+	family("coverage", coverage);
+	family("boundaries", boundaries);
+	family("profiles and bounds", profiles);
+	family("errors", errors);
+	family("storage", storage);
+	family("three writers", combinations);
+	report("original total", (Counts){0});
+	printf("Original declaration permutations %u, detected plan faults %u per policy\n", layouts, faults);
+	CHECK(counts.invalid == 2792 && counts.unsafe == 1662 && counts.unsupported == 412);
+	CHECK(counts.gain == 154 && counts.tie == 1991 && !counts.loss && layouts == 341 && faults == 16);
+	CHECK(counts.stable == 6013 && counts.adjacent == counts.minimum && counts.minimum == 5859);
+	Counts original = counts;
+	family("capacity", capacity);
+	family("one break", one_break);
+	family("two breaks", two_breaks);
+	report("new total", original);
+	CHECK(counts.gain - original.gain == 35 && counts.tie - original.tie == 50 && !counts.loss);
+	CHECK(counts.adjacent == counts.minimum + 7 && layouts == 341 + 80);
 	work_free(&plan);
 	label = "outside oracle bounds";
 	check_large();
-	printf("Feasible %u (including %u declaration permutations), invalid %u, unsafe %u, unsupported %u\n",
-	feasible, layouts, invalid, unsafe, unsupported);
-	printf("Above global minimum %u, extra batches %zu (%zu within chosen order), detected plan faults %u\n", nonminimal, extra, within_order, faults);
 	return EXIT_SUCCESS;
 }
