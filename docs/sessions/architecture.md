@@ -2,9 +2,9 @@
 
 Review the requested VRX design or roadmap decision. Claims about competing renderers require matched evidence.
 
-Start from the [architectural goal](../architecture.md#architectural-goal). State which reads, outputs, effects and lifetimes a transformation must preserve. For Work, reason about legal orders, bindings, executor capabilities and costs with the [independent reference](../../vendor/work/README.md#independent-reference). For transfer to rendering, identify the additional ordering rules, device limits and measured costs.
+Start from the [architectural goal](../architecture.md#architectural-goal). State which reads, outputs, effects and lifetimes a transformation must preserve. For Work, reason about legal orders, bindings, executor capabilities and costs with the [independent reference](../../vendor/vrx/WORK.md#independent-reference). For transfer to rendering, identify the additional ordering rules, device limits and measured costs.
 
-Use the [current and intended boundaries](../architecture.md#work-within-vrx) for Work and rendering. Keep ECS concerns outside the library.
+Use the [component boundaries](../architecture.md#work-within-vrx) for Work and rendering. Keep ECS concerns outside the library.
 
 ## Start with an independent assessment
 

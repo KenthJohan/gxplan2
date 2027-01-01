@@ -10,7 +10,7 @@ cp benchmarks/support/gpu/vrx_timing.json "$out"
 glslc -mfmt=c "$src/scatter.comp" -o "$out/scatter.h"
 glslc -mfmt=c "$src/scene.vert" -o "$out/scene.h"
 glslc -mfmt=c "$lib/tests/ids.frag" -o "$out/fragment_spv.h"
-cc "${flags[@]}" -DVRX_BENCH_DEPENDENCIES -I"$out" -I"$lib/include" -Ivendor/work/include -I"$lib/tests/support" "$src/main.c" \
+cc "${flags[@]}" -DVRX_BENCH_DEPENDENCIES -I"$out" -I"$lib/include" -I"$lib/tests/support" "$src/main.c" \
     "$lib"/src/{*,{recording,resources,graph,compiler,backend,backend/sdlgpu,backend/vulkan}/*}.c \
     -Wl,--wrap={SDL_WaitForGPUFences,vkWaitForFences} -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so \
     $(pkg-config --cflags --libs sdl3 vulkan) -o "$out/driven"

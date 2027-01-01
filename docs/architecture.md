@@ -27,9 +27,9 @@ necessary for painter order. The unordered minimum was two.
 **Current implementation.** The VRX renderer is written in C. Its [logical declarations](#current-logical-declarations)
 already describe versions and dependencies alongside rendering concepts.
 The [compiler](#current-recording-and-ordering) operates directly on typed
-packets. The standalone [C11 work compiler](../vendor/work/README.md)
+packets. The [C11 Work module](../vendor/vrx/WORK.md)
 chooses a live order, resolves fixed storage and groups records. Its independent
-[test reference](../vendor/work/README.md#independent-reference) enumerates
+[test reference](../vendor/vrx/WORK.md#independent-reference) enumerates
 bounded executions of the [work model](work-model.md). Both build independently of the renderer.
 No generic runtime representation is required for each draw.
 
@@ -40,48 +40,54 @@ and [storage inventory](vrx-storage.md) for active work, the current API and own
 
 ## Work compiler
 
-**Standalone compiler.** The compiler [validates and projects](../vendor/work/src/graph.c)
+**Work module.** The compiler [validates and projects](../vendor/vrx/src/work/graph.c)
 the dependency graph before choosing a storage order. Only explicit order
-crosses omitted steps. For each [overlapping pair](../vendor/work/src/storage.c)
+crosses omitted steps. For each [overlapping pair](../vendor/vrx/src/work/storage.c)
 try one direction and retain the other for retry. A choice adds temporary
 constraints to the live graph. The public plan preserves the semantic
-pairs separately. The [plan executor](../vendor/work/tests/replay.c) tests
+pairs separately. The [plan executor](../vendor/vrx/tests/work/replay.c) tests
 the chosen order, sources, observations and cuts against the independent
 reference.
 
 **Rendering specialization.** Both graph builders compile the same
-[traversal](../vendor/work/include/work/graph.h) against their own node,
+[traversal](../vendor/vrx/src/work/graph.h) against their own node,
 arc and index types. Each prepares the incoming counts for a full or live
-sort. The shared heap compares stable IDs, using sorted rank in work and
-the group's ID in VRX. A failed sort follows unresolved predecessors in
+sort. The shared heap compares stable IDs, using sorted rank in Work and
+the group's ID in the renderer. A failed sort follows unresolved predecessors in
 the owner's adjacency order. On success, reverse producer traversal keeps
 the inputs of live consumers. A separate walk preserves explicit order to
 the nearest surviving predecessors across omitted groups.
 
-The [transfer boundary](../vendor/work/README.md#transfer-to-vrx) matters
-even for equal live orders. VRX keeps parallel arcs until publication.
+The [specialization boundary](../vendor/vrx/WORK.md#rendering-specialization) matters
+even for equal live orders. The renderer keeps parallel arcs until publication.
 Changing their order can change the [reported cycle](benchmarks/specialization.md#graph-projections).
-VRX also keeps byte ranges and image regions, fixed storage, phase and copy
+Rendering also keeps byte ranges and image regions, fixed storage, phase and copy
 permissions, packet runs and step lifetimes. No draw is expanded into a
 work program on the production path.
 
 ```mermaid
 flowchart TD
-    Tests[Work unit tests] --> Reference[Exhaustive reference for small programs]
-    Tests --> Work[Work compiler]
+    subgraph Library[libvrx.a]
+        subgraph Portable[Work · C11]
+            Work[Work compiler] --> Walk[Typed graph traversal]
+        end
+        subgraph Rendering
+            Renderer[Rendering compiler] --> Backends[SDL GPU and Vulkan]
+        end
+        Renderer --> Walk
+    end
+    Tests[Work tests] --> Reference[Exhaustive test reference]
+    Tests --> Work
+    Integration[Command tests] --> Renderer
+    Integration --> Reference
     Reference --> Model[Work model and observations]
     Work --> Model
-    Work --> Walk[Typed graph traversal in work]
-    VRX[VRX rendering specialization] --> Walk
-    Integration[VRX equivalence tests] --> VRX
-    Integration --> Reference
-    VRX --> Backends[SDL GPU and Vulkan]
 ```
 
 | Owner | Responsibility |
 |---|---|
-| Work package | Implement the [work model](work-model.md). Analyze dependencies, liveness, feasible groups and storage lifetimes. Test with standard C and small data sets. |
-| VRX | Derive accesses and permissions from draws, copies and dispatches. Apply phase rules, shader contracts and device limits. Keep typed packets, specialized loops, command emission, validation and GPU retirement here. |
+| Work module | Implement the [work model](work-model.md). Analyze dependencies, liveness, feasible groups and storage lifetimes. Test with standard C and small data sets. |
+| Renderer | Derive accesses and permissions from draws, copies and dispatches. Apply phase rules, shader contracts and device limits. Keep typed packets, specialized loops, command emission, validation and GPU retirement here. |
 | Test reference | Enumerate orders and batch cuts for bounded programs with specified storage and capabilities. Compare observations with the work compiler and with expanded VRX commands. Keep the reference out of production builds. |
 
 In the [overwrite example](work-model.md#two-reads-across-a-replacement), explicit
@@ -98,29 +104,29 @@ for contiguous groups applies once the directions have been resolved.
 
 ### Work within VRX
 
-**Target architecture.** VRX is a collection of related
-concepts. Work compilation supplies the general rules for preserving
-observations while scheduling, allocating storage and grouping operations.
-Rendering applies those rules to a particular device and workload.
+**Current implementation.** One [Bake project](../vendor/vrx/project.json)
+builds `libvrx.a`. The [public Work header](../vendor/vrx/include/vrx/vrx_work.h)
+and [compiler sources](../vendor/vrx/src/work/) use only standard C11.
+A [Work consumer](../vendor/vrx/tests/work/consumer.c) can link that archive
+without rendering libraries. The linker selects the compiler objects.
+The [isolated tests](../vendor/vrx/tests/work/isolate.sh) take just this
+header, these sources and the Work tests. They need no Bake installation,
+renderer, SDL, Vulkan, GPU or ECS.
 
-Work currently lives in `vendor/work`. The [verified shared traversal](benchmarks/specialization.md#graph-projections)
-supports [moving the portable compiler and its tests](../TODO.md#include-work-in-vrx)
-under `vendor/vrx` without changing scheduling policy. Preserve a C11 build that
-can reason about programs without renderer types, graphics SDKs or a GPU.
-Keep the exhaustive reference in tests and renderer fixtures with the
-renderer. The renderer can specialize verified algorithms directly on
-typed packets without converting every draw into a generic operation.
+The renderer instantiates the [shared traversal](benchmarks/specialization.md#graph-projections)
+directly on its graph. It retains its storage admission rules, packet
+grouping and command formats. Work never imports rendering contracts.
+The exhaustive reference lives in [Work tests](../vendor/vrx/tests/work/).
+[Renderer fixtures](../vendor/vrx/tests/equivalence/) decode commands
+before submitting observations to the reference.
 
 ## Repository dependencies
 
-**Current implementation.** Arrows point to code used at build time. VRX has
-a private dependency on work. Only graph analysis needs the traversal
-header. The separate
-[work equivalence target](../vendor/vrx/tests/equivalence/) also links the
+**Current implementation.** Arrows point to code used at build time.
+The [command tests](../vendor/vrx/tests/equivalence/) also link the
 independent test reference. The [adjacency experiment](../vendor/vrx/tests/models/adjacency.c)
-links the [contiguity checks](../vendor/work/tests/blocks.c) against live VRX plans.
-The work package and its tests build separately
-with a standard C11 toolchain. Examples use the public API. Only experiments that inspect
+links the [contiguity checks](../vendor/vrx/tests/work/blocks.c) against live VRX plans.
+Examples use the public API. Only experiments that inspect
 internal state need private headers. Example pipeline setup and shader assets live
 in `support/rendering/` so neither examples nor benchmarks own the other.
 
@@ -134,13 +140,18 @@ flowchart TD
     Comparison[VRX work equivalence tests] --> Fixtures
     Comparison --> API
     Comparison --> Private
-    Comparison --> Oracle[Work test reference]
-    Tests -->|Adjacency experiment| Blocks[Work contiguity tests]
-    WorkTests[Work package tests] --> Blocks
-    WorkTests --> Oracle
-    WorkTests --> Work[Standalone work compiler]
-    Work --> Walk[work/graph.h]
-    Private --> Walk
+    subgraph Library[VRX archive]
+        Private -->|Graph analysis| Walk[src/work/graph.h]
+        Work[Work compiler] --> Walk
+        Work --> Header[vrx/vrx_work.h]
+    end
+    Consumer[Work application] --> Header
+    Consumer --> Work
+    WorkTests[Work tests] --> Blocks[Contiguity tests]
+    WorkTests --> Oracle[Exhaustive reference]
+    WorkTests --> Work
+    Comparison --> Oracle
+    Tests -->|Adjacency experiment| Blocks
     Benchmarks[benchmarks] --> Fixtures
     Benchmarks --> Rendering
     Benchmarks --> API
@@ -149,20 +160,24 @@ flowchart TD
     Benchmarks --> Probes[Benchmark support]
 ```
 
-## Target layout
+## Package layout
 
-The tree below covers the rendering part of VRX. Keep portable contracts
-separate from native setup under `vendor/vrx/`. The
+The tree below shows the current layout under `vendor/vrx/`. The
 [implemented rendering modules](#current-recording-and-ordering) share one
-rendering compiler. [Work](#work-within-vrx) has a separate build.
+rendering compiler. [Work](#work-within-vrx) shares the archive.
 [Reusable plans](../vendor/vrx/README.md#reusable-execution-plans) compile
 schedules and lifetimes at setup. Workers populate fresh draw lists against
 those schedules. The compiler groups compatible renders. Plans can also request [transient storage](#current-transient-storage).
 
 ```text
-include/vrx.h           portable entry point
+project.json            one VRX package
+include/vrx.h           portable umbrella header
 include/vrx/            public contracts and backend-specific headers
+  vrx_work.h            self-contained Work API
+tests/                  rendering fixtures and integration checks
+  work/                 C11 reference, compiler replay and contiguity tests
 src/
+  work/                 portable compiler and private graph.h traversal
   core/                 private, header-only storage and reference count utilities
   recording/            named graph inputs, logical descriptions and typed worker packets
   graph/                dependencies, live order and single-queue lifetime analysis
@@ -268,7 +283,9 @@ flowchart LR
     Resources --> Device
     Recording --> Logical[Logical work and access contracts]
     Graph --> Logical
-    Graph --> Walk[work/graph.h]
+    Graph --> Walk[Private traversal in src/work/graph.h]
+    Work[Work compiler] --> Walk
+    Work --> WorkAPI[vrx/vrx_work.h]
     Graph --> Resources
     Graph --> Arrays[core/array.h]
     Compiler --> Arrays
@@ -942,6 +959,7 @@ were projected through that child.
 
 ## Dependency and header rules
 
+- Keep `src/work/` independent of rendering. Its only public include is `vrx/vrx_work.h`. Only graph analysis includes its private traversal header in production rendering.
 - Keep application contracts under `include/vrx/` and expose portable operations through `include/vrx.h` and native setup through separate headers such as `include/vrx/vrx_sdlgpu.h` and `include/vrx/vrx_vulkan.h`. Keep module-private headers beside their implementation. Place shared private contracts such as `src/vrx_t2.h` outside the public include tree.
 - Recording produces packets without calling the scheduler or backend. Graph analysis accepts expanded declarations without depending on compiler internals. The compiler consumes the live order alongside sealed packets.
 - Resource management owns handle validity, ranges and retirement policy. Backend-specific allocation, mapping and completion operations use a narrow backend interface. Keep SDL and Vulkan types out of portable modules.

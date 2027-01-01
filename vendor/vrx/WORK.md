@@ -1,41 +1,37 @@
 # Work compiler
 
-[work.h](include/work.h) compiles one finite [work program](../../docs/work-model.md)
-in standard C11. The package plans a deterministic execution for one fixed
+[vrx_work.h](include/vrx/vrx_work.h) compiles one finite [work program](../../docs/work-model.md#program)
+in standard C11. Work is the portable component of VRX. It depends only
+on the C standard library. It plans a deterministic execution for one fixed
 binding. The caller supplies the domain, storage and executor. The compiler
 never calls the operations, mutates entry values or emits events.
 
 ## Build and test
 
-From the repository root, build the static library with [Bake](project.json)
-and run the [test executables](tests/run.sh). The tests also build
-directly from source with any standard C11 compiler supporting these flags.
+The [VRX project](project.json) builds one static library. Include
+`<vrx/vrx_work.h>` and link `libvrx.a` directly, as in the
+[standalone consumer](tests/work/consumer.c). A Work-only program needs
+only the C runtime. The linker selects the compiler objects without
+pulling in rendering. The umbrella header `<vrx.h>` also exposes Work.
+
+From the repository root, run the [C11 tests](tests/work/run.sh) directly
+or [export just the module](tests/work/isolate.sh) into a clean directory.
+Neither command needs Bake, rendering sources, graphics SDKs or a GPU.
 
 ```sh
-bake rebuild vendor/work
-sh vendor/work/tests/run.sh
+sh vendor/vrx/tests/work/run.sh
+sh vendor/vrx/tests/work/isolate.sh
 ```
 
-For a clean export, copy only the headers, sources, tests, contract
-and project description. Run the tests once with the sources and again
-with the isolated Bake archive. The first run needs no Bake installation.
+The [archive check](tests/archive.sh) builds VRX in a fresh Bake environment.
+Building the complete library needs the rendering SDK headers. The check
+then links the consumer with only the installed headers and `libvrx.a`,
+checks the symbols and compares the same tests against the isolated build.
+The reference and partition checks are test-only.
 
 ```sh
-dest=$(mktemp -d)
-mkdir -p "$dest/work/include/work" "$dest/home"
-cp vendor/work/include/work.h "$dest/work/include/"
-cp vendor/work/include/work/graph.h "$dest/work/include/work/"
-cp -R vendor/work/src vendor/work/tests vendor/work/README.md vendor/work/project.json "$dest/work/"
-(
-    set -e
-    cd "$dest/work"
-    env -i PATH="$PATH" HOME="$dest/home" sh tests/run.sh > ../source.log
-    env -i PATH="$PATH" HOME="$dest/home" bake --local-env rebuild .
-    lib=$(find "$PWD/.bake/local_env" -name libwork.a -type f -print -quit)
-    env -i PATH="$PATH" HOME="$dest/home" sh tests/run.sh "$lib" > ../archive.log
-    cmp ../source.log ../archive.log
-    cat ../source.log
-)
+bake rebuild vendor/vrx
+sh vendor/vrx/tests/archive.sh
 ```
 
 ## Input and ownership
@@ -100,16 +96,16 @@ checking storage and rebuilding batches and lifetimes.
 
 ## How a plan is chosen
 
-1. [Resolve declarations](src/compile.c) by name and cell before culling.
+1. [Resolve declarations](src/work/compile.c) by name and cell before culling.
    Index every possible write, even if it supplies no value. Follow parents
    only across untouched cells. A read may select multiple producers.
-2. [Order the full graph](src/graph.c) with a ready heap keyed by operation
+2. [Order the full graph](src/work/graph.c) with a ready heap keyed by operation
    name. On failure follow unresolved predecessors to a repeat to identify
    a cycle edge. Walk the full order backwards from outputs and events,
    following data reasons. For each survivor follow explicit predecessors
    through omitted nodes to the nearest survivors. Keep both reason bits
    when a pair serves both purposes.
-3. [Check storage](src/storage.c) on a fresh live order. Compute first and
+3. [Check storage](src/work/storage.c) on a fresh live order. Compute first and
    last use of every defining cell. For the first inclusive overlap at a
    location, try ordering one installation and all its readers before the
    other installation. A reader in the replacing step already reads first.
@@ -117,7 +113,7 @@ checking storage and rebuilding batches and lifetimes.
    cannot share. For two possible directions try the lower version and
    cell first, save the other direction and retry it if the constraints
    cycle. Recompute the order and lifetimes after every decision.
-4. [Group records](src/batch.c) in the first safe order. Divide each step
+4. [Group records](src/work/batch.c) in the first safe order. Divide each step
    into indivisible spans at its permitted gaps if the executor can carry
    a snapshot. Join as many consecutive spans as fit in one class,
    stopping at required breaks. A span larger than capacity cannot fit
@@ -139,10 +135,10 @@ a count limit and allowed gaps. It gives no global ordering optimum.
 
 ## Compiler verification
 
-Verified 2026-12-30 on `work-model` following `a3e5500`. The [comparison](tests/compiler.c)
+Verified 2026-12-30 on `work-model` following `a3e5500`. The [comparison](tests/work/compiler.c)
 translates declarations into the public types and matches each verdict
 at the same binding, class assignments, support, capacity and carry setting.
-The [executor](tests/replay.c) takes only the returned plan. It walks actual
+The [executor](tests/work/replay.c) takes only the returned plan. It walks actual
 batch slices, reads tagged locations, computes results, invalidates possible
 clobbers and recovers the ordered events and exit observations. It submits
 the trace and actual cut mask to `ref_check`. For every accepted plan the
@@ -163,7 +159,7 @@ the [eleven hand counts](../../docs/work-model.md#checks-for-an-independent-refe
 and `regions`, all 1,728 combinations of three-cell coverage, selection,
 offset sharing and roots in `coverage`, 768 two-step batch profiles and
 4,096 three-writer variants. The largest reference case has 120 orders
-with 128 feasible masks each. The [separate large case](tests/large.c)
+with 128 feasible masks each. The [separate large case](tests/work/large.c)
 checks 257 steps, a 73-record input, a sparse extent of `SIZE_MAX` cells
 and a long explicit path with just two surviving ends. It has no oracle
 comparison.
@@ -194,7 +190,7 @@ lost or mislabelled records, a repeated event, a wrong batch class,
 mixed classes, excess capacity, a forbidden split and a missing break.
 A different legal effect order with adjusted lifetimes passed.
 
-GCC 15.3, Clang 19.1 and the isolated Bake archive gave identical results
+Before integration, GCC 15.3, Clang 19.1 and the standalone Bake archive gave identical results
 on x86-64 Linux. The archive contained only the four compiler objects.
 The comparison linked only the C runtime. The export ran with a fresh
 home, no display variables or GPU device, and no renderer, Flecs, SDL,
@@ -202,9 +198,9 @@ Vulkan or shader inputs. Address, undefined behavior and leak sanitizers
 passed the compiler comparison. Leak inspection required running the same
 instrumented binary outside the sandbox.
 
-### Transfer to VRX
+### Rendering specialization
 
-The [graph algorithms](include/work/graph.h) are a private C11 specialization
+The [graph algorithms](src/work/graph.h) are a private C11 specialization
 header. Include it once in the graph implementation after supplying the
 graph, arc and index types and the ready key. The owner constructs one-based
 adjacency and counts incoming constraints for the selected nodes. The
@@ -214,42 +210,43 @@ seed or use roots, close over data edges, bridge explicit paths and add
 storage constraints. A bridge can grow the arc array. No pointer into that
 array survives an insertion. Reuse the queue only between walks.
 
-The [standalone compiler](src/graph.c) ranks by sorted name and combines
+The [standalone compiler](src/work/graph.c) ranks by sorted name and combines
 reasons before traversal. Its storage search rebuilds links from an active
-prefix. [VRX](../vrx/src/graph/graph.c) ranks declaration indices by work ID,
+prefix. [The renderer](src/graph/graph.c) ranks declaration indices by work ID,
 keeps parallel edges and rolls back only the arcs specific to a root choice.
 The same walk follows unresolved predecessors in each owner's adjacency order.
-The two packages assign different bit values to the same semantic reasons.
+The two implementations assign different bit values to the same semantic reasons.
 
 | Work model rule | What stays with the renderer |
 |---|---|
-| [Full graph validation, deterministic ready order, producer liveness and explicit bridges](../vrx/src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
-| [Disjoint coverage and gap inheritance](../vrx/src/graph/dependencies.c), [last use by source](../vrx/src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
-| Reader protection after a reuse direction is established | [VRX requires prior proof](../../docs/work-equivalence.md#storage-and-rejected-inputs) for overlapping writers. Accepting a direction found by search would widen its contract. |
-| [Consecutive grouping and permitted splits](../vrx/src/compiler/batch.c) for equal classes | Geometry, binding, device limits, shader IDs and effect permissions. Directional copy adjacency needs a different compatibility test. |
+| [Full graph validation, deterministic ready order, producer liveness and explicit bridges](src/graph/graph.c) | Pass and phase edges, group membership, diagnostics for renderer labels and decisions about copy boundaries |
+| [Disjoint coverage and gap inheritance](src/graph/dependencies.c), [last use by source](src/graph/lifetimes.c) | Byte and image range representations, guarded prefixes, generation checks, rounding to steps and physical passes, fence ownership |
+| Reader protection after a reuse direction is established | [The renderer requires prior proof](../../docs/work-equivalence.md#storage-and-rejected-inputs) for overlapping writers. Accepting a direction found by search would widen its contract. |
+| [Consecutive grouping and permitted splits](src/compiler/batch.c) for equal classes | Geometry, binding, device limits, shader IDs and effect permissions. Directional copy adjacency needs a different compatibility test. |
 
-Two details matter when transferring these algorithms. VRX keeps separate
+Two details matter when sharing these algorithms. Rendering keeps separate
 arcs until publication. Combining reasons before culling requires testing
-each bit independently. Also, [VRX expansion](../vrx/src/recording/logical.c)
+each bit independently. Also, [logical expansion](src/recording/logical.c)
 requires complete writes on partial replacements. Its coverage walk can
 skip possible writes when projecting gaps under that restriction. In the
 general model an unguaranteed clobber on a child blocks inheritance there.
 
-The [matched renderer comparison](../../docs/benchmarks/specialization.md)
+The [matched renderer comparison](../../docs/benchmarks/specialization.md#representation-costs)
 measures the cost of this split separately from the standalone correctness
 checks.
 
 ## Independent reference
 
-The [work model](../../docs/work-model.md) defines a finite invocation. This
-test directory contains its independent oracle. From the repository root, run
+The [work model](../../docs/work-model.md#observations-and-correctness) defines the
+observations for one invocation. The test directory contains its independent
+oracle. From the repository root, run
 
 ```sh
-cc -std=c11 -pedantic-errors -Wall -Wextra -Werror vendor/work/tests/reference.c vendor/work/tests/cases.c -o /tmp/work-reference
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror vendor/vrx/tests/work/reference.c vendor/vrx/tests/work/cases.c -o /tmp/work-reference
 /tmp/work-reference
 ```
 
-The two C files and [reference.h](tests/reference.h) suffice in isolation.
+The two C files and [reference.h](tests/work/reference.h) suffice in isolation.
 There is no renderer, build system or platform dependency.
 
 ## Bounded inputs
@@ -294,7 +291,7 @@ operation. A split remains one step with one commit and one event list.
 
 ## Reading the answers
 
-Use static storage for `RefAnswers`. [The interpreter](tests/reference.c)
+Use static storage for `RefAnswers`. [The interpreter](tests/work/reference.c)
 records each logical order once. Each order includes its immutable trace,
 inclusive cell lifetimes (entry 0, read `2i-1`, write `2i`, exit `2n+1`,
 steps starting at 1), storage verdict and cut verdicts. An end of zero
@@ -327,7 +324,7 @@ accesses. This test cannot detect behavior omitted by a decoder.
 
 ## Verification
 
-The [cases](tests/cases.c) encode the [eleven hand-derived answers](../../docs/work-model.md#checks-for-an-independent-reference)
+The [cases](tests/work/cases.c) encode the [eleven hand-derived answers](../../docs/work-model.md#checks-for-an-independent-reference)
 independently of the search. Run one group by name to replay a failure,
 for example `/tmp/work-reference partial`. The diagnostic identifies the
 group, variant, failing check, operation names, permutation and worker layout.
@@ -362,7 +359,7 @@ To test the failure report, remove the local-index comparison in
 
 ## Contiguous blocks in tests
 
-The [test problem](tests/blocks.h) takes a fixed live DAG and a partition
+The [test problem](tests/work/blocks.h) takes a fixed live DAG and a partition
 of its vertices. Keep every surviving operation, internal edge and effect.
 Include explicit paths across omitted work and resolve storage directions
 and reader protection **before** constructing this input. The public plan's
@@ -371,6 +368,6 @@ semantic pairs alone need not describe safe execution on a shared binding.
 The question is whether some topological order visits each block once.
 A witness must expand to a permutation respecting every original edge.
 This imposes no batch cuts or executor capabilities and changes no compiler
-policy. The [standalone test](tests/partitions.c) compares a permutation
+policy. The [standalone test](tests/work/partitions.c) compares a permutation
 search with sparse contraction and Boolean matrix multiplication.
 See the [proof, bounds and results](../../docs/benchmarks/contraction.md#when-blocks-can-stay-together).

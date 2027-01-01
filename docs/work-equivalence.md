@@ -99,7 +99,7 @@ bash vendor/vrx/tests/run.sh --equivalence
 The [draw cases](../vendor/vrx/tests/equivalence/compiler.c) extend the
 [compiler controls](../vendor/vrx/tests/compiler.c). The [copy cases](../vendor/vrx/tests/equivalence/graph.c)
 combine [graph reuse and order through dead work](../vendor/vrx/tests/graph.c).
-The target links the [independent reference](../vendor/work/README.md)
+The target links the [independent reference](../vendor/vrx/WORK.md)
 directly. The two VRX modes share a scheduler, so neither provides the
 expected sequence for the other. The [runner](../vendor/vrx/tests/equivalence/main.c)
 prints each case, path, layout, mode, order, cut mask, batch count and minimum.
@@ -223,7 +223,7 @@ and group identity before joining, and preserves both occurrences.
 The warnings-as-errors build used GCC 15.3 and SDL 3.5 on x86-64 Linux.
 Address, undefined behavior and leak sanitizers produced the same results.
 LeakSanitizer could not inspect the sandboxed process at exit, so the same
-instrumented binary ran outside the sandbox. The isolated [C11 suite](../vendor/work/README.md#verification)
+instrumented binary ran outside the sandbox. The isolated [C11 suite](../vendor/vrx/WORK.md#verification)
 passed all ten groups. The standalone VRX portable and compiler tests passed
 without the work test target. No production code, reference logic or
 execution contract changed. These results cover finite fixtures with

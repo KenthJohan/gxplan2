@@ -9,7 +9,7 @@ its replacement. The replacement can be computed early if the old value survives
 A final counter of 9 tells us nothing about what the first reader saw.
 [The overwrite case](#two-reads-across-a-replacement) gives the complete answer.
 
-This is the contract for the [work package](../vendor/work/README.md). It defines testable results
+This is the contract for the [Work module](../vendor/vrx/WORK.md). It defines testable results
 independently of any implementation. The [worked cases](#worked-cases) need only
 small integers, arrays and event lists. The [expected counts](#checks-for-an-independent-reference)
 give a starting point for checking an independent implementation.
@@ -413,7 +413,7 @@ the explicit path. Adding explicit Q before P to the original D before Q
 instead closes Q → P → D → Q in the full union and invalidates the program.
 To force Q first while keeping the dead read and D before Q, require Q
 before A. If P ran first, Q would overwrite `p` before A reads it. The symmetric
-constraint P before B forces P first. The [compiler checks](../vendor/work/README.md#compiler-verification)
+constraint P before B forces P first. The [compiler checks](../vendor/vrx/WORK.md#compiler-verification)
 exercise all these cases.
 
 ### Splitting a repeated input

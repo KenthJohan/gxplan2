@@ -2,7 +2,7 @@
 #define WORK_TESTS_CHECK_H
 
 #include "reference.h"
-#include "work.h"
+#include <vrx/vrx_work.h>
 
 typedef struct {
 	RefFunction kind;

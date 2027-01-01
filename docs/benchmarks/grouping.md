@@ -19,7 +19,7 @@ only if expanding it recovers a permitted execution of the **original**
 operations. Source identity, multiplicity, required order, effects and
 observable cuts must survive. The legality of an order and the capacity
 of a call are independent. The tests use no renderer types in the
-[reference](../../vendor/work/tests/reference.c).
+[reference](../../vendor/vrx/tests/work/reference.c).
 
 In VRX a packet normally supplies both the sort position and the logical
 sequence. Replacing several inputs with one range therefore loses their
@@ -467,7 +467,7 @@ binaries. The [exit statuses](../data/vrx-9b2/checks/status.txt) and
 logs cover the following checks.
 
 - [Isolated source and Bake archive](../data/vrx-9b2/checks/isolated.log.gz)
-  per the [work contract](../../vendor/work/README.md#build-and-test),
+  per the [work contract](../../vendor/vrx/WORK.md#build-and-test),
   [equivalence](../data/vrx-9b2/checks/oracle-final.log.gz) and
   [address, undefined behavior and leak sanitizers](../data/vrx-9b2/checks/sanitized2.log.gz)
   on the private equivalence build. For the latter, use the same test

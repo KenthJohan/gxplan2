@@ -20,7 +20,10 @@ build() (
     name=$2
     prefix=$tmp/$name
     lib=vendor/vrx
-    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor -Ivendor/work/include -I"$lib/include" -I"$lib/src" -I"$lib/tests/support")
+    work_src=$3
+    work_tests=$4
+    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$lib/include" -I"$lib/src" -I"$lib/tests/support")
+    work_flags=(-I"$work_src" -I"$5")
     src=("$lib"/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c})
     if [[ $profile ]]; then
         cc "${flags[@]}" -DPROFILE -I"$graph" "$graph"/{run,workspace}.c "$bench/projection-times.c" "${src[@]}" \
@@ -32,7 +35,10 @@ build() (
         cc "${flags[@]}" "$lib/tests/$suite.c" "$prefix.o" -o "$prefix-$suite"
         VRX_TRACE_PROJECTIONS=1 "$prefix-$suite" > "$out/$name-$suite.txt"
     done
-    bash "$lib/tests/run.sh" --equivalence > "$out/$name-equivalence.txt"
+    # Compare production on both sides. The newer runner also builds private variants.
+    cc "${flags[@]}" -I"$work_tests" "$lib"/tests/equivalence/*.c "$work_tests/reference.c" \
+        "$lib/tests/support/test_gpu.c" "$prefix.o" "$lib"/src/backend/sdlgpu/*.c "${sdl[@]}" -o "$prefix-equivalence"
+    "$prefix-equivalence" > "$out/$name-equivalence.txt"
     for suite in arrays joins; do
         extra=()
         if [[ $suite == joins ]]; then extra=(-Wl,--wrap={vrx_graph_join,vrx_instantiate}); fi
@@ -42,15 +48,17 @@ build() (
     done
     cc "${flags[@]}" "$graph"/{run,workspace}.c "$prefix.o" -o "$prefix-public"
     cc "${flags[@]}" -DLIVE_ONLY "$graph"/{run,workspace}.c "$prefix.o" -o "$prefix-compact"
-    cc "${flags[@]}" -r vendor/work/src/*.c -o "$prefix-work.o"
+    flags+=("${work_flags[@]}")
+    cc "${flags[@]}" -r "$work_src"/*.c -o "$prefix-work.o"
     cc "${flags[@]}" "$bench/specialization.c" "$prefix.o" "$prefix-work.o" -o "$prefix-stages"
     cc "${flags[@]}" -DVRX_ISOLATED_RANGES "$bench/specialization.c" "$prefix.o" "$prefix-work.o" -o "$prefix-isolated"
     cc "${flags[@]}" -DVRX_SPACE "$bench/specialization.c" "$prefix.o" "$prefix-work.o" \
         -Wl,--wrap={malloc,calloc,realloc,free} "${sdl[@]}" -o "$prefix-space"
     "$prefix-space" > "$out/$name-space.txt"
 )
-build "$tmp" before
-build "$PWD" after
+# Each side uses its own Work sources, including the private types inspected by the probe.
+build "$tmp" before vendor/work/src vendor/work/tests vendor/work/include
+build "$PWD" after vendor/vrx/src/work vendor/vrx/tests/work vendor/vrx/include
 if [[ $profile ]]; then
     suites=(profile)
 else

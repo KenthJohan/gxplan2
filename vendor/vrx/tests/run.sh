@@ -3,16 +3,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Iinclude -I../work/include -Itests/support)
+# The private variants copy src and tests. All builds use the same headers.
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$PWD/include" -Itests/support)
 sources=(src/*.c src/{recording,resources,graph,compiler,backend}/*.c)
 if [[ ${1:-} == --models ]]; then
-    cc "${flags[@]}" -I../work/tests tests/models/adjacency.c ../work/tests/blocks.c "${sources[@]}" -o "$build/adjacency"
+    cc "${flags[@]}" -Itests/work tests/models/adjacency.c tests/work/blocks.c "${sources[@]}" -o "$build/adjacency"
     "$build/adjacency"
     cc "${flags[@]}" tests/models/{views,rebuild}.c "${sources[@]}" -o "$build/views"
     "$build/views"
     exit 0
 fi
 if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
+    reference=(-I"$PWD/tests/work" "$PWD/tests/work/reference.c")
     read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
     if [[ $1 == --vulkan-commands ]]; then
         read -ra headers <<<"$(pkg-config --cflags vulkan)"
@@ -21,7 +23,7 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     else
         sources+=(tests/support/test_gpu.c src/backend/sdlgpu/*.c)
     fi
-    cc "${flags[@]}" -I../work/tests tests/equivalence/*.c ../work/tests/reference.c \
+    cc "${flags[@]}" tests/equivalence/*.c "${reference[@]}" \
         "${sources[@]}" "${sdl[@]}" -o "$build/equivalence"
     "$build/equivalence"
     echo "Early grouping experiment"
@@ -29,8 +31,7 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     cp -R tests "$build/group"
     (
         cd "$build/group"
-        cc "${flags[@]}" -I"$OLDPWD/include" -I"$OLDPWD/../work/include" -I"$OLDPWD/../work/tests" \
-            -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "$OLDPWD/../work/tests/reference.c" \
+        cc "${flags[@]}" -DVRX_TEST_GROUPING -Isrc tests/equivalence/*.c "${reference[@]}" \
             "${sources[@]}" "${sdl[@]}" -o ../grouping
         ../grouping
     )
@@ -39,8 +40,7 @@ if [[ ${1:-} == --equivalence || ${1:-} == --vulkan-commands ]]; then
     cp -R tests "$build/choice"
     (
         cd "$build/choice"
-        cc "${flags[@]}" -I"$OLDPWD/include" -I"$OLDPWD/../work/include" -I"$OLDPWD/../work/tests" \
-            -DVRX_TEST_COMPACT -Isrc tests/equivalence/*.c "$OLDPWD/../work/tests/reference.c" \
+        cc "${flags[@]}" -DVRX_TEST_COMPACT -Isrc tests/equivalence/*.c "${reference[@]}" \
             "${sources[@]}" src/compiler/{runs,run_plan}.c "${sdl[@]}" -o ../compact
     )
     env -u VRX_TEST_RUNS "$build/compact" > "$build/packets.log"

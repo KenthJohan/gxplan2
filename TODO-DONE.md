@@ -4,6 +4,31 @@
 
 Each entry below records a verified scope. To audit the original tasks, verification logs and exceptions through 6G.4, use `git show 6c40f85:TODO.md` for Milestone 6 and `git show 6c40f85:TODO-DONE.md` for Milestones 1–5. The revisions below identify the implementation commits.
 
+## 17 Include Work in VRX
+
+Verified 2027-01-01 on `work-model` against `0d3da52`.
+[Architecture](docs/architecture.md#work-within-vrx) ·
+[Work contract](vendor/vrx/WORK.md) · [Renderer tests](vendor/vrx/README.md#tests) ·
+[Checks and reproduction](docs/data/vrx-17/README.md)
+
+The first integration left two Bake projects. Reopened and corrected
+the library boundary. One [VRX project](vendor/vrx/project.json) builds
+both modules into `libvrx.a`. The [clean archive check](vendor/vrx/tests/archive.sh)
+requires the installed Work header, compiler symbols and a working
+consumer linked against this archive alone. The 45 production objects
+include all four Work sources. The exhaustive reference stays in
+`tests/work/`. Only graph analysis shares Work's private traversal.
+Public declarations, storage rules, typed packets and scheduling are unchanged.
+
+Updated consumers, reproduction scripts, contracts and diagrams.
+Isolated C11 tests under GCC and Clang and the archive tests reproduced
+7,011 compiler comparisons and 54,253 partition cases. All seven Bake
+consumers rebuilt. The full headless renderer suite passed. Portable,
+model, equivalence and Vulkan command outputs matched byte for byte,
+including 990 graph and plan projections. Verification covered command
+recording without device execution or performance measurements.
+[Work compiler research](TODO.md#work-compiler-research) remains separate.
+
 ## 15.1 Isolate draw validation
 
 Verified 2027-01-01 on `work-model` starting at `9af4e82`.
@@ -440,9 +465,9 @@ losses and keep measured specializations.
 ## 12.3 Independent work compiler
 
 Verified 2026-12-30 on `work-model` in the working tree following `a3e5500` ([9B.1](#9b1-work-equivalence)).
-[Contract and isolated build](vendor/work/README.md#build-and-test) ·
-[Algorithms](vendor/work/README.md#how-a-plan-is-chosen) ·
-[Evidence](vendor/work/README.md#compiler-verification) · [Work compiler](#12-work-compiler)
+[Contract and isolated build](vendor/vrx/WORK.md#build-and-test) ·
+[Algorithms](vendor/vrx/WORK.md#how-a-plan-is-chosen) ·
+[Evidence](vendor/vrx/WORK.md#compiler-verification) · [Work compiler](#12-work-compiler)
 
 Required a standalone standard C package and Bake project with a test-only
 reference. Preserve cycle diagnostics, deterministic ordering, producer liveness
@@ -451,16 +476,16 @@ lifetimes, actual groups and cuts against all feasible answers under matched
 constraints. Include invalid inputs, force both shared writer directions,
 leave the choice open and report legal extra batches separately.
 
-The [comparison](vendor/work/tests/compiler.c) and [plan replay](vendor/work/tests/replay.c)
+The [comparison](vendor/vrx/tests/work/compiler.c) and [plan replay](vendor/vrx/tests/work/replay.c)
 matched 2,145 feasible plans and 4,866 rejections and caught 16 deliberate
 faults. The 154 extra batches all came from ordering. With D reading P,
 explicit P → D → Q forced P first. Removing only P → D restored both choices.
 Declaring Q → P instead of choosing it after culling exposed a [full graph cycle](docs/work-model.md#two-writers-sharing-one-location).
-The unchanged [reference](vendor/work/tests/reference.c) passed its ten groups.
+The unchanged [reference](vendor/vrx/tests/work/reference.c) passed its ten groups.
 
 Clean exports passed GCC, Clang and isolated Bake archive tests without
 renderer or platform dependencies. Address, undefined behavior and leak
-checks passed. The [transfer assessment](vendor/work/README.md#transfer-to-vrx)
+checks passed. The [transfer assessment](vendor/vrx/WORK.md#rendering-specialization)
 covers fixed bindings and one-class batches. Storage search can be exponential.
 VRX remains unchanged as the integration control. No speed or GPU claim.
 
@@ -492,13 +517,13 @@ Bounded command replay only. No timing, GPU execution or production extraction.
 ## 12.2 Reference execution
 
 Verified 2026-12-30 in the working tree following `3b8cf67` ([12.1](#121-work-model)).
-[Command and bounds](vendor/work/README.md) · [Interpreter](vendor/work/tests/reference.c) ·
-[Tests](vendor/work/tests/cases.c) · [Work compiler](#12-work-compiler)
+[Command and bounds](vendor/vrx/WORK.md) · [Interpreter](vendor/vrx/tests/work/reference.c) ·
+[Tests](vendor/vrx/tests/work/cases.c) · [Work compiler](#12-work-compiler)
 
 Required an independent standard C oracle for traces, safe storage per order, supported
 partitions and minimum batch counts, with reproducible failures. All [six examples and
 eleven hand counts](docs/work-model.md#checks-for-an-independent-reference) matched.
-The [ten test groups](vendor/work/README.md#verification) covered invalid programs,
+The [ten test groups](vendor/vrx/WORK.md#verification) covered invalid programs,
 unsafe bindings, unsupported splits, both reuse directions and nonminimal plans.
 They passed 1,364 declaration and worker layouts and rejected 25 trace faults, including
 an equal-valued wrong source, a lost record and reversed effects. Reversing disjoint writes

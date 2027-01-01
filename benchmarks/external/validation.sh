@@ -35,7 +35,7 @@ validation_build() (
     mkdir "$dir"
     local paths=(benchmarks/{external,flecs/src,support} support/rendering vendor/vrx/{include,src})
     if [[ $2 == current ]]; then
-        cp -R --parents "${paths[@]}" vendor/work/include vendor/vrx/tests/support/plan_inputs.h "$dir"
+        cp -R --parents "${paths[@]}" vendor/vrx/tests/support/plan_inputs.h "$dir"
     else
         git archive "$2" "${paths[@]}" | tar -xf - -C "$dir"
     fi
@@ -67,7 +67,7 @@ validation_build() (
     fi
     cmp "$tmp/benchmarks/flecs/src/scaling_spv.h" benchmarks/flecs/src/scaling_spv.h
     sha256sum support/rendering/triangle_vert.h benchmarks/flecs/src/scaling_spv.h
-    flags+=(-DNDEBUG -DFLECS_NDEBUG -DVRX_DIRECT_VULKAN -pthread -Ivendor/vrx/include -Ivendor/work/include -I"$flecs" -I"$out")
+    flags+=(-DNDEBUG -DFLECS_NDEBUG -DVRX_DIRECT_VULKAN -pthread -Ivendor/vrx/include -I"$flecs" -I"$out")
     local wraps=(-Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
     if [[ $experiment == allocation || $experiment == instances || $experiment == reuse ]]; then
         # Both builds record one input per object. Only the compiler may batch.

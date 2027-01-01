@@ -14,7 +14,7 @@ mkdir -p "$tmp/previous/$bench"
 cp "$bench/vrx_upload_workers.c" "$tmp/previous/$bench"
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3)"
 flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -DVRX_BENCH_CONTENTION -DVRX_BENCH_NO_COMPILER_TIMERS
-       -I"$lib/include" -Ivendor/work/include -I"$lib/tests/support" -I"$lib/src/resources")
+       -I"$lib/include" -I"$lib/tests/support" -I"$lib/src/resources")
 for offset in 0 16 32 48; do
     cat > "$tmp/$offset.ld" <<EOF
 SECTIONS {

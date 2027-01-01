@@ -1,0 +1,35 @@
+replacement, shared                2 logical   1 safe     1 partitions  3 minimum
+replacement, separate              2 logical   2 safe     3 partitions  2 minimum
+ordered effects, D omitted         1 logical   1 safe     2 partitions  1 minimum
+ordered effects, u required        1 logical   1 safe     1 partitions  3 minimum
+partial replacement, shared        8 logical   3 safe     5 partitions  3 minimum
+partial replacement, separate      8 logical   8 safe    22 partitions  2 minimum
+possible write, shared             2 logical   1 safe     1 partitions  2 minimum
+possible write, separate           2 logical   2 safe     2 partitions  2 minimum
+two writers, shared                6 logical   2 safe     2 partitions  4 minimum
+two writers, separate              6 logical   6 safe    18 partitions  2 minimum
+repeated input                     1 logical   1 safe     3 partitions  2 minimum
+all masks, five live steps       120 logical 120 safe 15360 partitions  1 minimum
+capacity two, eight records      120 logical 120 safe  4080 partitions  4 minimum
+Passed 10 groups, 1364 declaration and worker layouts, 25 rejected trace faults
+replacement separate       order=123 cuts=3 batches=3 minimum=2
+replacement shared         order=123 cuts=3 batches=3 minimum=3
+dead reader                order=13 cuts=0 batches=1 minimum=1
+live reader                order=123 cuts=3 batches=3 minimum=3
+partial separate           order=1345 cuts=2 batches=2 minimum=2
+partial shared             order=1435 cuts=7 batches=4 minimum=3
+possible separate          order=12 cuts=1 batches=2 minimum=2
+possible shared            order=21 cuts=1 batches=2 minimum=2
+writers shared             order=1324 cuts=7 batches=4 minimum=4
+writers separate           order=1234 cuts=2 batches=2 minimum=2
+repeated                   order=1 cuts=2 batches=2 minimum=2
+regions                    order=124 cuts=2 batches=2 minimum=2
+Feasible 2145 (including 341 declaration permutations), invalid 2792, unsafe 1662, unsupported 412
+Above global minimum 154, extra batches 154 (0 within chosen order), detected plan faults 16
+vertices graphs partitions cases feasible orders contiguous crossing arcs
+1 1 1 1 1 1 1 0 0
+2 2 2 4 4 6 6 1 1
+3 8 5 40 38 105 84 36 32
+4 64 15 960 786 4725 2520 1920 1540
+5 1024 52 53248 33742 507780 156240 189440 139872
+agreed on 54253 graph and partition pairs

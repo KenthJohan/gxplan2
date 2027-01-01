@@ -1,17 +1,17 @@
 # VRX
 
-VRX is a C rendering library for recording draws on multiple workers,
-compiling them in a declared order and submitting them through SDL GPU or native Vulkan.
+VRX is one C library with a portable Work compiler and a renderer.
+The renderer records draws on multiple workers, compiles them in a
+declared order and submits them through SDL GPU or native Vulkan.
 
 ## Architectural goal
 
 **A domain-independent theory of work compilation, with a domain-specific implementation optimized for rendering.**
 
-The [Work compiler](vendor/work/README.md) lets us test which operations
-can move or combine without graphics hardware. The renderer already
-shares its graph traversal. The [next step](TODO.md#include-work-in-vrx)
-brings Work into VRX alongside rendering while preserving its
-[independent C11 build](docs/architecture.md#work-within-vrx).
+The [Work compiler](vendor/vrx/WORK.md) lets us test which operations
+can move or combine without graphics hardware. The renderer specializes
+Work's graph traversal on its own data. Both modules ship in `libvrx.a`.
+Work also [builds independently in C11](docs/architecture.md#work-within-vrx).
 
 ## Run an example
 
@@ -163,8 +163,9 @@ bash format.sh --check
 The [smoke script](examples/smoke.sh) rebuilds every example, runs `flecs_modules`
 for 12 SDL GPU frames and runs the other examples for 12 frames on SDL GPU and native Vulkan. It exercises
 both extraction modes of the two-robot example on each backend.
-VRX builds with the [work package](vendor/work/) as a private dependency.
-Run `sh vendor/work/tests/run.sh` for the standalone C11 compiler and
+Include `<vrx/vrx_work.h>` and link `libvrx.a` to use Work alone.
+Run `sh vendor/vrx/tests/work/isolate.sh` for the standalone C11 tests,
+`sh vendor/vrx/tests/archive.sh` for the [clean library and consumer check](vendor/vrx/WORK.md#build-and-test) and
 `bash vendor/vrx/tests/run.sh --equivalence` to check VRX against the
 [independent test reference](docs/work-equivalence.md#reusable-plans).
 The [library](vendor/vrx/) includes its own CPU tests. For performance

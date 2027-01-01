@@ -14,7 +14,7 @@ for version in 7h current; do
         sed 's/MAX_DRAWS + 256/mode == VRX_COMPILE_REFERENCE ? 20003 : 10003/' \
             benchmarks/vrx/gpu/graph/device.h > "$build/mixed/device.h"
         cc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$build/mixed" -I"$build" \
-            -Ivendor/vrx/include -Ivendor/work/include -Ivendor/vrx/src -Ivendor/vrx/tests/support "$probe/mixed.c" \
+            -Ivendor/vrx/include -Ivendor/vrx/src -Ivendor/vrx/tests/support "$probe/mixed.c" \
             vendor/vrx/src/{*.c,recording/*.c,graph/*.c,resources/*.c,compiler/*.c,backend/*.c,backend/sdlgpu/*.c,backend/vulkan/*.c} \
             "${libs[@]}" -o "$build/mixed/run"
         for api in sdl vulkan; do

@@ -10,58 +10,31 @@
 
 ## Where to start
 
-**Next — [Include Work in VRX](#include-work-in-vrx) (17).**
-Integrate the portable compiler and stop. In a separate session, resume
-[Work compiler research](#work-compiler-research) (16) with
-[scheduling at fixed storage](#choose-a-schedule-at-fixed-storage).
+**Next — [Work compiler research](#work-compiler-research) (16).**
+Start with [choosing a schedule at fixed storage](#choose-a-schedule-at-fixed-storage).
+[Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) (17) is complete.
 [Renderer performance](#renderer-performance-priorities) follows a separate
 track. A named request takes precedence.
 
-## Include Work in VRX
-
-[Milestone 12](TODO-DONE.md#12-work-compiler) verified the independent
-C11 compiler. The renderer already uses its graph traversal. All
-[990 graph and plan comparisons](docs/benchmarks/specialization.md#graph-projections)
-preserved the observed results. This supports [bringing Work into VRX](docs/architecture.md#work-within-vrx)
-now. Keep scheduling, storage decisions and typed rendering paths unchanged.
-
-- [ ] Move Work and its tests from `vendor/work` under `vendor/vrx` as an
-  independently buildable component. Keep dependencies one-way from
-  rendering to Work. Keep the exhaustive reference test-only and rendering
-  fixtures with the renderer. Preserve public interfaces.
-- [ ] Update build definitions, includes, affected consumers, test and
-  reproduction scripts, contracts, diagrams and links. Verify a clean build
-  without the old source directory or stale installed headers.
-- [ ] Run the [isolated C11 source and Bake archive checks](vendor/work/README.md#build-and-test)
-  without renderer code, SDL, Vulkan, Flecs or a GPU. Compare results with
-  the pre-move baseline. Rebuild VRX and affected callers. Verify that
-  production libraries exclude the reference. Compare the portable,
-  model, equivalence and Vulkan command tests before and after the move.
-
-This is a package integration milestone. Use [package checks](#package-checks)
-and headless renderer tests. No performance experiments or scheduling
-changes belong here. Hand off to [scheduling research](#choose-a-schedule-at-fixed-storage)
-after verification.
-
 ## Work compiler research
 
-After integration, preserve the [observations](docs/work-model.md#observations-and-correctness)
+Preserve the [observations](docs/work-model.md#observations-and-correctness)
 of each program, including read sources, outputs and ordered effects. Keep
 [legality, executor support and policy](docs/work-model.md#three-separate-decisions)
 separate. Use the [package checks](#package-checks) for the first three steps.
 
 ### Choose a schedule at fixed storage
 
-The [existing compiler comparison](vendor/work/README.md#compiler-verification)
+The [existing compiler comparison](vendor/vrx/WORK.md#compiler-verification)
 found 154 extra batches across 2,145 feasible plans, including permutations.
 Every partition was minimal for its chosen order. Can a deterministic
 ordering policy close any of that gap without making other cases worse?
 
-- [ ] Compare one policy against the current [stable ready order](vendor/work/README.md#how-a-plan-is-chosen)
+- [ ] Compare one policy against the current [stable ready order](vendor/vrx/WORK.md#how-a-plan-is-chosen)
   at identical inputs, storage binding, executor profile and batching rules.
   Start with [two reads across a replacement](docs/work-model.md#two-reads-across-a-replacement).
   Keep the exhaustive reference independent of the policy.
-- [ ] Replay both plans against the [reference](vendor/work/README.md#independent-reference).
+- [ ] Replay both plans against the [reference](vendor/vrx/WORK.md#independent-reference).
   Check deterministic results under declaration permutations, lifetimes,
   rejections and fault controls. Report gains, ties and regressions by case
   family, the optimum for each chosen order and the best feasible count
@@ -87,7 +60,7 @@ ordering policy close any of that gap without making other cases worse?
   the current equality classes and capacity limit. Compare batch count
   and storage separately. Check a proposed rule by expanding
   groups back to the original observations and testing permitted cuts,
-  capacity and [contiguity](vendor/work/README.md#contiguous-blocks-in-tests).
+  capacity and [contiguity](vendor/vrx/WORK.md#contiguous-blocks-in-tests).
   If no case distinguishes the rules, retain the simpler one and stop.
 
 ### Check transfer to rendering
@@ -105,7 +78,7 @@ an untested case. A renderer performance claim requires separate evidence.
 ## Renderer performance priorities
 
 Use this order for renderer performance requests. The following studies
-remain independent of Work compiler research and package integration.
+remain independent of Work compiler research.
 
 | Priority | Work | Decision |
 |---|---|---|
@@ -661,7 +634,7 @@ demonstrated needs and avoid adding a general-purpose container library.
   failure and repeatable time savings that justify peak and retained bytes.
 - [ ] **In-place heaps.** Deferred until another production workload needs a compatible heap.
   [The temporal experiment compares two requests directly](vendor/vrx/tests/support/temporal.h). If
-  triggered, compare shared typed heap operations with the [ready queue](vendor/work/include/work/graph.h) and
+  triggered, compare shared typed heap operations with the [ready queue](vendor/vrx/src/work/graph.h) and
   [lifetime sweep](vendor/vrx/src/graph/lifetimes.c). Preserve smallest-ready-ID order, latest-reader
   intervals, tie breaks and scratch reuse. Require identical results, no extra allocations and no
   repeatable scheduling regression.
@@ -760,7 +733,7 @@ measurement boundaries and missing data.
 
 <a name="architecture-and-module-boundaries"></a>
 
-For Work, follow the [model](docs/work-model.md) and [package contract](vendor/work/README.md).
+For Work, follow the [model](docs/work-model.md) and [module contract](vendor/vrx/WORK.md).
 For rendering, follow the [implemented pipeline](docs/architecture.md#current-recording-and-ordering)
 and [target dependencies](docs/architecture.md#target-module-dependencies). Keep packets
 in recording, dependencies and lifetimes in graph, physical plans and T2 in compiler,
@@ -793,10 +766,12 @@ separately. A command count alone cannot establish a frame-time gain.
 
 ### Package checks
 
-- **Model and reference.** Run the [independent C11 tests](vendor/work/README.md)
+- **Model and reference.** Run the [independent C11 tests](vendor/vrx/WORK.md)
   against the [worked cases](docs/work-model.md#checks-for-an-independent-reference).
-- **Work package.** Verify its [isolated C11 build, tests and Bake archive](vendor/work/README.md#build-and-test) and agreement with
-  the reference. These checks must run without a rendering SDK or GPU.
+- **Work module.** Verify [isolated C11 compilation and reference agreement](vendor/vrx/WORK.md#build-and-test)
+  without a rendering SDK or GPU. For library integration, also run
+  `sh vendor/vrx/tests/archive.sh` with the SDK headers to build VRX and
+  link a Work consumer against `libvrx.a` alone.
 - **VRX integration.** Run affected VRX tests when adding renderer fixtures. Run
   `bash vendor/vrx/tests/run.sh --equivalence` for the [bounded comparison](docs/work-equivalence.md).
   For [Grouping and scheduling](TODO-DONE.md#9b-grouping-and-scheduling), also run
@@ -827,7 +802,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
-| 17 | [Include Work in VRX](#include-work-in-vrx) |
+| 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
 | 16 | [Work compiler research](#work-compiler-research) |
 | 16.1 | [Choose a schedule at fixed storage](#choose-a-schedule-at-fixed-storage) |
 | 16.2 | [Compare storage choices](#compare-storage-choices) |

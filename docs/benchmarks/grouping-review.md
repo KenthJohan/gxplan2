@@ -53,7 +53,7 @@ order with fewer commands need not minimize any of those costs.
 
 ## 9B.1 — Work equivalence
 
-I checked [the reference](../../vendor/work/tests/reference.c) against
+I checked [the reference](../../vendor/vrx/tests/work/reference.c) against
 the [worked cases](../work-model.md#checks-for-an-independent-reference)
 and ran the [isolated package](../data/vrx-9b/checks/work.log.gz).
 The reference enumerates permutations and record cuts, replays tagged
@@ -384,12 +384,12 @@ together alone. Requiring both produces opposite block edges. Testing
 each block in isolation fails. Unioning exclusive storage directions
 can also manufacture a cycle.
 
-I checked the [permutation, sparse and Boolean tests](../../vendor/work/tests/blocks.c)
+I checked the [permutation, sparse and Boolean tests](../../vendor/vrx/tests/work/blocks.c)
 and counted witnesses independently in [Python](../../benchmarks/external/grouping_review.py).
 Start with each permutation, choose any subset of its compatible
 forward edges and cut it at every subset of gaps. Deduplicate by edge
 set and unordered set of block bit masks. This reverses the C
-[generator](../../vendor/work/tests/partitions.c), which starts from
+[generator](../../vendor/vrx/tests/work/partitions.c), which starts from
 graphs and partitions. For n = 1…5, feasible counts were
 1, 4, 38, 786 and 33,742. Total **34,571** out of
 Σ 2^(n(n−1)/2) × Bell(n) = **54,253**. Weighting legal graph/order
@@ -511,7 +511,7 @@ and the intentional counterexample. The [archive check](../data/vrx-9b/checks/pu
 replayed the new pairs and matched the recalculated output byte for byte.
 Checks below are fresh.
 
-- [Isolated C11 and Bake](../../vendor/work/README.md#build-and-test)
+- [Isolated C11 and Bake](../../vendor/vrx/WORK.md#build-and-test)
   passed with matching source and archive output, also checked with
   Clang 19. Run `bash vendor/vrx/tests/run.sh` separately with
   `--equivalence` and `--models`. Both [sanitized comparisons](../data/vrx-9b/checks/sanitized.log.gz)

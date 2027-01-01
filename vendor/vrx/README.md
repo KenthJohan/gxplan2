@@ -1,5 +1,11 @@
 # VRX renderer and backend contracts
 
+One [Bake project](project.json) builds `libvrx.a` with two modules.
+[Work](WORK.md) compiles finite programs against caller-supplied storage and
+capabilities. Rendering compiles typed packets for SDL GPU and Vulkan.
+It specializes Work's private [graph traversal](src/work/graph.h).
+Include `<vrx/vrx_work.h>` for Work alone or `<vrx.h>` for both interfaces.
+
 ## Backend selection and capabilities
 
 Include `<vrx.h>` for portable recording, compilation, resources and frame
@@ -518,7 +524,7 @@ If the reader is culled, the order still connects surviving groups across
 it. Combining reasons never replaces the ranges or stages of the accesses.
 
 The [graph implementation](src/graph/graph.c) instantiates the
-[work traversal](../work/include/work/graph.h) on dense 32-bit group
+[Work traversal](src/work/graph.h) on dense 32-bit group
 indices. Each choice starts with the full graph's order and its own roots.
 Only producer edges propagate liveness. Only explicit order, including
 pass sequencing, bridges omitted work. Derive storage edges on that live
@@ -1642,7 +1648,9 @@ No fence or presentation wait is used as a GPU duration.
 
 ## API documentation
 
-Generate the warning-clean HTML reference from the repository root:
+Generate the HTML reference for both modules from the repository root
+with Doxygen and Python 3.9 or later. The [Markdown filter](doc_links.py)
+keeps links to sources and reports relative to the generated HTML.
 
 ```sh
 doxygen vendor/vrx/Doxyfile
@@ -1655,19 +1663,17 @@ metadata, stale identities or a sealed generation. Do not mutate VRX storage.
 
 ## Tests
 
-Build from the repository root with `bake rebuild vendor/work` followed
-by `bake rebuild vendor/vrx`, or use `bake rebuild -r` for discovery.
-Work is a private build dependency. Direct source builds add
-`-Ivendor/work/include` alongside `-Ivendor/vrx/include`. The graph code
-uses only that package's specialization header. No work declarations or
-test code enter the VRX public API. Set `VRX_TRACE_PROJECTIONS=1` for
+Build from the repository root with `bake rebuild vendor/vrx`. Direct
+source builds use `-Ivendor/vrx/include` for either module. The
+[Work checks](WORK.md) compile the portable sources separately and exercise
+the public interface against the combined archive. Set `VRX_TRACE_PROJECTIONS=1` for
 the portable tests to print live IDs, pass, phase, declaration index,
 copy cut, sorted dependency reasons and rejection diagnostics.
 
 Run `bash vendor/vrx/tests/run.sh --equivalence` from the repository root
 for the [compiler command counts](../../docs/work-equivalence.md#compiler-command-counts).
 It uses the SDL test device without a GPU, display, Vulkan headers or timing
-thresholds. It shares the C11 oracle from `vendor/work/tests` with the
+thresholds. It shares the C11 oracle from [Work tests](tests/work/) with the
 native command recording target.
 It exercises explicit frames, fresh graphs and plans reused across worker
 layouts and both modes. Structural failures at plan setup count once.

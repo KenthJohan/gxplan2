@@ -1,7 +1,7 @@
 #ifndef WORK_INTERNAL_H
 #define WORK_INTERNAL_H
 
-#include "work.h"
+#include <vrx/vrx_work.h>
 #include <stdint.h>
 #include <stdlib.h>
 

@@ -10,7 +10,7 @@ static inline work_index work_graph_key(const work_graph *g, work_index i)
 	return i;
 }
 
-#include "work/graph.h"
+#include "graph.h"
 
 size_t work_find(const work_build *g, work_id id)
 {

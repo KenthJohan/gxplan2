@@ -14,7 +14,7 @@ cc "${flags[@]}" -DVRX_BENCH_SCALING -DVRX_BENCH_EXTERNAL -fPIC -shared \
 cp benchmarks/support/gpu/vrx_timing.json "$build"
 cc -std=gnu11 -O3 -pthread -DFLECS_NDEBUG -c "$flecs/flecs.c" -o "$build/flecs.o"
 if [[ ${2:-} == --paired ]]; then flags+=(-DVRX_PAIRED_END); fi
-cc "${flags[@]}" -DNDEBUG -DFLECS_NDEBUG -DVRX_OWNERSHIP -pthread -Ivendor/vrx/include -Ivendor/work/include -I"$flecs" \
+cc "${flags[@]}" -DNDEBUG -DFLECS_NDEBUG -DVRX_OWNERSHIP -pthread -Ivendor/vrx/include -I"$flecs" \
     "$src"/{main,sdl}.c benchmarks/flecs/src/{Vrx,pool}.c vendor/vrx/src/*.c \
     vendor/vrx/src/{recording,resources,graph,compiler,backend,backend/sdlgpu}/*.c "$build/flecs.o" \
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=posix_memalign \

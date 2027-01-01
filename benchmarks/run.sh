@@ -19,7 +19,7 @@ read -ra sdl <<<"$(pkg-config --cflags --libs sdl3)"
 sources=(vendor/vrx/src/*.c vendor/vrx/src/recording/*.c vendor/vrx/src/resources/*.c
          vendor/vrx/src/graph/*.c vendor/vrx/src/compiler/*.c vendor/vrx/src/backend/*.c vendor/vrx/src/backend/sdlgpu/*.c)
 compile_workload() {
-    cc "${flags[@]}" -pthread -Ivendor/vrx/include -Ivendor/work/include -Ivendor/vrx/tests/support "$@" "${sources[@]}" "${sdl[@]}"
+    cc "${flags[@]}" -pthread -Ivendor/vrx/include -Ivendor/vrx/tests/support "$@" "${sources[@]}" "${sdl[@]}"
 }
 
 if [[ ${1:-} == --upload-workers ]]; then
@@ -67,7 +67,6 @@ if [[ $1 == --gpu-scaling || $1 == --gpu-staging ]]; then
     target="$build/scaling"
     mkdir -p "$target/src"
     cp -R vendor/vrx/include "$target"
-    cp -R vendor/work/include/work "$target/include/"
     suite=vrx_${1#--}
     suite=${suite//-/_}
     cp --parents "${sources[@]}" vendor/vrx/src/{,*/,backend/sdlgpu/}*.h \

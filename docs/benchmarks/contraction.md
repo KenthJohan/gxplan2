@@ -40,7 +40,7 @@ Batch permissions and mandatory cuts still apply to the expansion.
 
 ### Three independent checks
 
-The [generator](../../vendor/work/tests/partitions.c) enumerates every
+The [generator](../../vendor/vrx/tests/work/partitions.c) enumerates every
 subset of forward pairs in one fixed numbering. At each vertex it joins
 an existing block or starts the next unused block. This names each
 partition once. Multiply `2^(n(n−1)/2)` graphs by the Bell number of
@@ -56,7 +56,7 @@ forward numberings only and give no estimate of workload frequency.
 | 5 | 1,024 | 52 | 53,248 | 33,742 | 507,780 | 156,240 |
 | **Total** | | | **54,253** | **34,571** | **512,617** | **158,851** |
 
-Orders count once per graph and partition. The [C11 checks](../../vendor/work/tests/blocks.c)
+Orders count once per graph and partition. The [C11 checks](../../vendor/vrx/tests/work/blocks.c)
 agreed on every pair in the [export](../data/vrx-9b3/final-work.log.gz).
 
 | Method | Independent decision and work |
@@ -239,15 +239,15 @@ checks also used SDL 3.5. The host CPU was a Ryzen 7 7800X3D. No GPU
 performance or device-specific comparison is inferred.
 
 ```sh
-bake rebuild vendor/work
-sh vendor/work/tests/run.sh
-CC=clang-19 sh vendor/work/tests/run.sh
+bake rebuild vendor/vrx
+sh vendor/vrx/tests/work/run.sh
+CC=clang-19 sh vendor/vrx/tests/work/run.sh
 bash vendor/vrx/tests/run.sh --models
 bash vendor/vrx/tests/run.sh --equivalence
 bash vendor/vrx/tests/run.sh --offscreen
 ```
 
-- The [clean export procedure](../../vendor/work/README.md#build-and-test)
+- The [clean export procedure](../../vendor/vrx/WORK.md#build-and-test)
   gave identical source and archive output, including 7,011 compiler
   comparisons. [Work log](../data/vrx-9b3/final-work.log.gz) and
   [model output](../data/vrx-9b3/models.log) agree with the

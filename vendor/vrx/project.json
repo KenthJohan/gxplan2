@@ -3,8 +3,7 @@
     "type": "package",
     "value": {
         "language": "c",
-        "public": true,
-        "use-private": ["work"]
+        "public": true
     },
     "lang.c": {
         "c-standard": "gnu11",

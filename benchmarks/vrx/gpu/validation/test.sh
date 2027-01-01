@@ -3,7 +3,7 @@
 set -euo pipefail
 out=$(realpath -m "${1:?fresh directory}")
 mkdir "$out"
-cp -R vendor/{vrx,work} "$out"
+cp -R vendor/vrx "$out"
 patch --batch --fuzz=0 -p1 -d "$out/vrx" < benchmarks/vrx/gpu/validation/fragment.patch
 for target in equivalence vulkan-commands; do
     bash vendor/vrx/tests/run.sh "--$target" > "$out/$target.log"

@@ -20,7 +20,7 @@ cp benchmarks/support/gpu/vrx_timing.json "$out"
 
 build_version() (
     local version=$1 revision= app=examples/flecs_render_graph/src graph=benchmarks/vrx/gpu/graph
-    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/work/include -Ivendor/vrx/src -Ivendor/vrx/tests/support)
+    flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -Ivendor/vrx/include -Ivendor/vrx/src -Ivendor/vrx/tests/support)
     expand=vrx_expand_recording
     case $version in
         before|7h) revision=92c15e2; flags+=(-DVRX_CONTROL); expand=vrx_logical_build ;;

@@ -11,7 +11,7 @@ previous=$PWD/docs/data/vrx-7h4/graph
 frozen=$PWD/docs/data/vrx-7f2/frames
 lib=${2:-vendor/vrx}
 tests=$lib/tests
-flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/../work/include" -I"$lib/src" -I"$tests/support")
+flags=(-std=gnu11 -O2 -Wall -Wextra -Werror -pthread -I"$bench" -I"$tmp" -I"$lib/include" -I"$lib/src" -I"$tests/support")
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 glslc -mfmt=c "$bench/scene.vert" -o "$tmp/indexed_spv.h"
 glslc -mfmt=c -DARRAY "$bench/scene.vert" -o "$tmp/array_spv.h"

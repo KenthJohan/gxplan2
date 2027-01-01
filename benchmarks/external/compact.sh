@@ -6,7 +6,7 @@ out=$(realpath "${1:?new directory}")
 base=$(realpath "${2:?cc82332 --vulkan --controls build}")
 mkdir "$out"
 (cd "$base" && sha256sum -c "$OLDPWD/docs/data/vrx-9b2/checks/old.sha256")
-git diff --exit-code cc82332 -- vendor/vrx/{src,include} vendor/work/include
+bash benchmarks/tools/check-specialization.sh --renderer
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3)"
 src=benchmarks/external
 flags=(-std=gnu11 -O3 -Wall -Wextra -Werror -DNDEBUG -DFLECS_NDEBUG -pthread

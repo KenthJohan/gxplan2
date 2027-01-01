@@ -26,8 +26,9 @@ record() {
     date -Is
     git branch --show-current
     git rev-parse HEAD cc82332
-    git diff --exit-code cc82332 -- vendor/{vrx,work}/{src,include} vendor/vrx/tests/{runs.comp,visibility.vert,ids.frag}
-    echo "Renderer and work sources, headers and original run shaders match cc82332"
+    bash benchmarks/tools/check-specialization.sh --compiler
+    git diff --exit-code cc82332 -- vendor/vrx/tests/{runs.comp,visibility.vert,ids.frag}
+    echo "Renderer and Work implementations and original run shaders match cc82332"
     uname -srm
     grep -m1 'model name' /proc/cpuinfo
     cc --version

@@ -21,7 +21,7 @@ else
 fi
 cp -R vendor/vrx/{include,tests} "$out/tree/vendor/vrx/"
 cp -R benchmarks/external "$out/tree/benchmarks/"
-for path in vendor/work benchmarks/{flecs,support} support; do
+for path in benchmarks/{flecs,support} support; do
     ln -s "$PWD/$path" "$out/tree/$path"
 done
 cp -R "$base"/{light,audit,timing.so,vrx_timing.json} "$out/"
@@ -32,7 +32,7 @@ glslangValidator -V "$src/grouping.vert" --vn grouping_vert -o "$out/grouping_ve
 read -ra libs <<<"$(pkg-config --cflags --libs sdl3 vulkan)"
 cd "$out/tree"
 cc -std=gnu11 -O3 -Wall -Wextra -Werror -DNDEBUG -DFLECS_NDEBUG -pthread \
-    -DVRX_DIRECT_VULKAN -DVRX_BENCH_GROUPING "${options[@]}" -Ivendor/vrx/include -Ivendor/work/include -Ivendor/vrx/src \
+    -DVRX_DIRECT_VULKAN -DVRX_BENCH_GROUPING "${options[@]}" -Ivendor/vrx/include -Ivendor/vrx/src \
     -I"$FLECS_DIR/distr" -I"$out" -I"$base" -I"$BGFX_DIR/include" -I"$BGFX_DIR/../bx/include" \
     "$src"/{main,sdl,bgfx,vulkan,probes,grouping}.c benchmarks/flecs/src/{Vrx,pool}.c \
     vendor/vrx/src/*.c vendor/vrx/src/{recording,resources,graph,compiler,backend,backend/sdlgpu,backend/vulkan}/*.c \

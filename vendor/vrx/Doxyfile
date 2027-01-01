@@ -1,17 +1,20 @@
 PROJECT_NAME           = "VRX"
-PROJECT_BRIEF          = "Threaded frame recording, compilation and GPU execution"
+PROJECT_BRIEF          = "Portable work compilation and GPU rendering"
 PROJECT_NUMBER         = "local"
 OUTPUT_DIRECTORY       = docs/vrx-doxygen
 CREATE_SUBDIRS         = NO
 
 OPTIMIZE_OUTPUT_FOR_C  = YES
 MARKDOWN_SUPPORT       = YES
+MARKDOWN_ID_STYLE      = GITHUB
+FILTER_PATTERNS        = "*.md=python3 vendor/vrx/doc_links.py"
 JAVADOC_AUTOBRIEF      = YES
 FULL_PATH_NAMES        = NO
 STRIP_FROM_PATH        = vendor/vrx/include vendor/vrx
 
 INPUT                  = vendor/vrx/include \
-                         vendor/vrx/README.md
+                         vendor/vrx/README.md \
+                         vendor/vrx/WORK.md
 RECURSIVE              = YES
 FILE_PATTERNS          = *.h *.md
 EXCLUDE                = vendor/vrx/include/vrx/bake_config.h

@@ -5,6 +5,7 @@
             "includePath": [
                     "${workspaceFolder}/vendor/vrx/tests/support",
                     "${workspaceFolder}/vendor/vrx/include",
+                    "${workspaceFolder}/vendor/vrx/tests/work",
                     "${HOME}/bake3/include",
                     "${HOME}/bake3/include/*/*",
                     "${HOME}/bake3/test"

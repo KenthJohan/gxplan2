@@ -60,7 +60,7 @@ static inline vrx_work_id_t work_graph_key(const work_graph *g, work_index i)
 	return work(g, i)->id;
 }
 
-#include <work/graph.h>
+#include "../work/graph.h"
 
 static bool order(vrx_analysis_t *g, bool live_only, uint32_t *count)
 {

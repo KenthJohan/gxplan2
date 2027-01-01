@@ -1,6 +1,6 @@
 /* Compare the two real planners on fixed, independently checked inputs.
  * No recording, T2, replay or GPU time enters either measurement. */
-#include "work/src/internal.h"
+#include "internal.h" /* Work compiler internals from the selected revision. */
 #include "compiler/plan.h"
 #include "lifetimes.h"
 #include "plan_inputs.h"

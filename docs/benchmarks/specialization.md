@@ -10,11 +10,11 @@ sustained loss in completed FPS.
 
 ## What the two compilers share
 
-The [independent compiler](../../vendor/work/README.md#transfer-to-vrx)
+The [independent compiler](../../vendor/vrx/WORK.md#rendering-specialization)
 and VRX both need a deterministic order of a finite graph, a rejection
 witness when that fails, the producer closure of a set of roots and
 explicit order through removed work. They now compile the same
-[traversal](../../vendor/work/include/work/graph.h). Both own their
+[traversal](../../vendor/vrx/src/work/graph.h). Both own their
 nodes, arcs, counts, order and queue. No graph conversion, new per-frame
 allocation or record per shader invocation is required.
 
@@ -101,7 +101,7 @@ and after integration. Times are medians of four candidate process medians.
 | 1,024 | 2,446.09 | 1.69 | 32 | 287,512 / 123,320 | 2,796 / 1,204 |
 
 At four words the cell representation wins on time and space. At 1,024
-words it materializes 1,536 sources and [compares source pairs](../../vendor/work/src/storage.c)
+words it materializes 1,536 sources and [compares source pairs](../../vendor/vrx/src/work/storage.c)
 to detect reuse conflicts. The VRX declarations still have the same
 four accesses and two gaps. VRX makes 26 allocations throughout.
 Retain the range representation for contiguous render resources.
@@ -134,7 +134,7 @@ This experiment does not change how workers record draws.
 | 1 | 12.16 | 2.02 | 4 | 1,536 / 1,280 |
 | 17 | 85.46 | 14.41 | 8 | 24,576 / 20,480 |
 
-The [grouping loop](../../vendor/work/src/batch.c) must account for
+The [grouping loop](../../vendor/vrx/src/work/batch.c) must account for
 arbitrary permitted cuts per record. VRX knows the allowed splits of a
 packet and can advance several instances together. Keep the longest-prefix
 rule and the [typed implementation](../../vendor/vrx/src/compiler/batch.c).
@@ -447,7 +447,7 @@ establish a steady renderer penalty or a speedup.
 ## Verification
 
 The [check logs](../data/vrx-12.4/checks/) accompany the raw samples.
-The [work export](../../vendor/work/README.md#build-and-test) passed
+The [work export](../../vendor/vrx/WORK.md#build-and-test) passed
 strict C11 with GCC and Clang 19 and with its isolated Bake archive.
 A separate clean tree containing only the two packages' sources, headers
 and Bake projects built both static libraries with `bake --local-env rebuild -r`.

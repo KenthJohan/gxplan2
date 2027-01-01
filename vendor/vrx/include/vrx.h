@@ -1,7 +1,7 @@
 #pragma once
 
 /** @file
- *  @brief Umbrella include for the VRX rendering command library.
+ *  @brief Portable Work compiler and rendering command interfaces.
  *
  *  VRX separates frame work into concurrent command/staging producers, a joined
  *  compile boundary, and backend execution. API comments identify
@@ -18,6 +18,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "vrx/vrx_work.h"
 #include "vrx/vrx_resource.h"
 #include "vrx/vrx_buffer.h"
 #include "vrx/vrx_geometry.h"
