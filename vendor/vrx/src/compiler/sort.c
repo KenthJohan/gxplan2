@@ -117,17 +117,12 @@ static uint64_t interval_digits(vrx_entry_t *a, size_t n, vrx_phase_order_t poli
  * boundary, but an effect is always indivisible. */
 static bool state_run(const vrx_entry_t *a, size_t n)
 {
-	if (n < 2 || a->packet->tag != VRX_INDEXED || (a->packet->flags & VRX_SIDE_EFFECT))
+	if (n < 2 || a->packet->depth || !vrx_batch_unit(a->packet))
 		return false;
 	const vrx_indexed_packet_t *first = vrx_payload(a->packet);
-	if (!(first->flags & VRX_GCMD_INDEXED_BATCHABLE))
-		return false;
-	for (size_t i = 0; i < n; ++i) {
+	for (size_t i = 1; i < n; ++i) {
 		const vrx_packet_t *p = a[i].packet;
-		if (p->tag != VRX_INDEXED || p->depth || (p->flags & VRX_SIDE_EFFECT))
-			return false;
-		const vrx_indexed_packet_t *d = vrx_payload(p);
-		if (d->instance_count != 1 || d->flags != first->flags || !vrx_same_payload(first->instance_owner, d->instance_owner) || !vrx_same_geometry(&first->geometry, &d->geometry))
+		if (p->depth || !vrx_batch_unit(p) || vrx_compare_layout(first, vrx_payload(p)))
 			return false;
 	}
 	return true;
@@ -149,12 +144,12 @@ static void order_interval(vrx_phase_plan_t *phase, size_t start, size_t end, bo
 	phase->scratch[start].interval = (vrx_interval_t){end, shared};
 }
 
-bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs)
+bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_order_inputs_t *inputs)
 {
 	size_t n = phase->count;
 	if (!n)
 		return true;
-	bool local  = !inputs->state_batches && inputs->mode == VRX_COMPILE_OPTIMIZED;
+	bool local  = !inputs->state_batches && inputs->optimized;
 	bool shared = inputs->state_batches ||
 	              (local && inputs->multiple_phases && !inputs->has_boundaries && state_run(phase->entries, n));
 	uint64_t changes;

@@ -214,9 +214,10 @@ static inline vrx_buffer_handle_t vrx_payload_buffer(const vrx_upload_plan_t *pl
 	return id & VRX_RESIDENT_OWNER ? plan->tables[id - VRX_RESIDENT_OWNER].handle : plan->buffers[VRX_FRAME_STORAGE];
 }
 
-static inline bool vrx_same_payload(uint32_t a, uint32_t b)
+/* Frame reservations all bind frame storage. Pinned tables are distinct. */
+static inline uint32_t vrx_payload_class(uint32_t owner)
 {
-	return !((a | b) & VRX_RESIDENT_OWNER) || a == b;
+	return owner & VRX_RESIDENT_OWNER ? owner : 0;
 }
 
 /* Resolve the whole typed owner. A generated draw authorizes this

@@ -138,7 +138,7 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 		return false;
 	const vrx_geometry_t *g   = vrx_packet_geometry(packet);
 	const vrx_geometry_t *old = state->packet ? vrx_packet_geometry(state->packet) : NULL;
-	if (!old || !vrx_same_slice(g->vertices, old->vertices) || g->vertex_stride != old->vertex_stride) {
+	if (!old || vrx_compare_slice(&g->vertices, &old->vertices) || g->vertex_stride != old->vertex_stride) {
 		if (!emit_buffer(out, VRX_T2OP_BIND_VERTEX_BUFFER, g->vertices, g->vertex_stride))
 			return false;
 		++out->buffer_changes;
@@ -147,7 +147,7 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 		const vrx_indexed_packet_t *input     = vrx_payload(packet);
 		const vrx_indexed_packet_t *prior     = old ? vrx_payload(state->packet) : NULL;
 		bool                        generated = packet->flags & VRX_PACKET_GENERATED;
-		if (!prior || generated || (state->packet->flags & VRX_PACKET_GENERATED) || !vrx_same_payload(prior->instance_owner, input->instance_owner)) {
+		if (!prior || generated || (state->packet->flags & VRX_PACKET_GENERATED) || vrx_payload_class(prior->instance_owner) != vrx_payload_class(input->instance_owner)) {
 			vrx_buffer_handle_t      payload  = vrx_payload_buffer(snapshot->uploads, input->instance_owner);
 			vrx_buffer_handle_t      storage  = generated ? vrx_argument_input(packet)->records.buffer : snapshot->uploads->buffers[VRX_FRAME_STORAGE];
 			vrx_t2cmd_bind_storage_t tables[] = {{VRX_T2OP_BIND_VERTEX_STORAGE_BUFFER, 0, payload}, {VRX_T2OP_BIND_INSTANCE_INDEX_BUFFER, 1, storage}};
@@ -159,7 +159,7 @@ const vrx_packet_t *packet, const vrx_batch_t *batch)
 		vrx_t2cmd_instance_index_offset_t push = {logical_ids(packet) ? VRX_T2OP_PUSH_LOGICAL_ID_OFFSET : VRX_T2OP_PUSH_INSTANCE_INDEX_OFFSET, base / sizeof(vrx_instance_record_t)};
 		if (!emit(out, &push, sizeof(push)))
 			return false;
-		if (!old || !vrx_same_slice(g->indices, old->indices) || g->index_format != old->index_format) {
+		if (!old || vrx_compare_slice(&g->indices, &old->indices) || g->index_format != old->index_format) {
 			if (!emit_buffer(out, VRX_T2OP_BIND_INDEX_BUFFER, g->indices, g->index_format))
 				return false;
 			++out->buffer_changes;

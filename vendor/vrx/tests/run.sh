@@ -26,7 +26,8 @@ if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-comman
         sources+=(tests/support/test_gpu.c src/backend/sdlgpu/*.c)
     fi
     # Compile the oracle, fixtures and all other renderer sources once.
-    # Only the object defining vrx_batch_phase changes between links.
+    # Prefix tests replace the batcher. Unordered trials link the
+    # production object and supply only a private pre-emission search.
     compiler=${CC:-cc}
     common=()
     for src in "${sources[@]}"; do
@@ -67,26 +68,31 @@ if [[ ${1:-} == --equivalence || ${1:-} == --prefix || ${1:-} == --vulkan-comman
         done
         exit 0
     fi
-    patch --batch --fuzz=0 -s -o "$build/exchange.c" src/compiler/batch.c < tests/exchange/batch.patch
     vulkan=0
     if [[ $1 == --vulkan-commands ]]; then vulkan=1; fi
     for kind in production exchange select; do
+        batch=("$build/production.o")
         if [[ $kind != production ]]; then
             policy=()
             if [[ $kind == select ]]; then policy=(-DVRX_TEST_SELECT); fi
-            "$compiler" "${flags[@]}" "${policy[@]}" -Isrc/compiler -Itests/exchange -fstack-usage \
-                -c "$build/exchange.c" -o "$build/$kind.o"
-            "$compiler" -pthread "$build/common.o" "$build/$kind.o" "${sdl[@]}" -o "$build/equivalence"
+            "$compiler" "${flags[@]}" "${policy[@]}" -fstack-usage \
+                -c tests/exchange/trials.c -o "$build/$kind.o"
+            batch+=("$build/$kind.o" -Wl,--wrap=vrx_batch_phase)
+            "$compiler" -pthread "$build/common.o" "${batch[@]}" "${sdl[@]}" -o "$build/equivalence"
             "$build/equivalence" > "$build/$kind.log"
             size -A "$build/equivalence" | awk -v kind="$kind" '$1 == ".text" {print kind, "linked .text", $2}'
             awk -v kind="$kind" -v vulkan="$vulkan" -f tests/exchange/compare.awk \
                 "$build/production.log" "$build/$kind.log"
         fi
-        "$compiler" "${flags[@]}" tests/exchange/packets.c src/compiler/sort.c "$build/$kind.o" \
+        "$compiler" "${flags[@]}" tests/exchange/packets.c src/compiler/sort.c "${batch[@]}" \
             -Wl,--wrap={realloc,malloc,free} -o "$build/intervals"
         "$build/intervals" "$kind"
         awk -F '[:\t]' '{ print "stack", $(NF-2), $(NF-1), $NF }' "$build/$kind.su"
     done
+    if [[ -n ${VRX_TEST_REPORTS:-} ]]; then
+        mkdir "$VRX_TEST_REPORTS"
+        cp "$build"/{production,exchange,select}.log "$VRX_TEST_REPORTS/"
+    fi
     echo "Early grouping experiment"
     bash tests/grouping/variant.sh "$build/group"
     cp -R tests "$build/group"

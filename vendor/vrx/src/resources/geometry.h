@@ -24,13 +24,31 @@ static inline bool vrx_geometry_layout(const vrx_geometry_t *g, bool indexed)
 	       !g->indices.byte_offset && (uint64_t)g->count * g->vertex_stride <= g->vertices.byte_size;
 }
 
-static inline bool vrx_same_slice(vrx_buffer_slice_t a, vrx_buffer_slice_t b)
+/* Compare values in binding order, including full 64-bit identities.
+ * Neither object padding nor arithmetic differences define this order. */
+#define VRX_ORDER_FIELD(field) \
+	if (a->field != b->field)  \
+	return a->field < b->field ? -1 : 1
+
+static inline int vrx_compare_slice(const vrx_buffer_slice_t *a, const vrx_buffer_slice_t *b)
 {
-	return a.buffer.id == b.buffer.id && a.byte_offset == b.byte_offset && a.byte_size == b.byte_size;
+	VRX_ORDER_FIELD(buffer.id);
+	VRX_ORDER_FIELD(byte_offset);
+	VRX_ORDER_FIELD(byte_size);
+	return 0;
 }
 
-static inline bool vrx_same_geometry(const vrx_geometry_t *g, const vrx_geometry_t *h)
+static inline int vrx_compare_geometry(const vrx_geometry_t *a, const vrx_geometry_t *b)
 {
-	return vrx_same_slice(g->vertices, h->vertices) && vrx_same_slice(g->indices, h->indices) &&
-	       g->vertex_stride == h->vertex_stride && g->index_format == h->index_format && g->count == h->count;
+	int vertices = vrx_compare_slice(&a->vertices, &b->vertices);
+	if (vertices)
+		return vertices;
+	int indices = vrx_compare_slice(&a->indices, &b->indices);
+	if (indices)
+		return indices;
+	VRX_ORDER_FIELD(vertex_stride);
+	VRX_ORDER_FIELD(index_format);
+	VRX_ORDER_FIELD(count);
+	return 0;
 }
+#undef VRX_ORDER_FIELD

@@ -99,6 +99,81 @@ static uint64_t key(const Packet *p)
 	return (uint64_t)p->header.pipeline << 48 | (uint64_t)p->header.material << 32 | p->header.sequence;
 }
 
+/* Independent two-packet oracle. The ordered letters and the expected
+ * proof and draw counts are fixture facts, never derived from comparisons. */
+static void pair(Packet a, Packet b, int order, bool shared, unsigned draws)
+{
+	b.header.sequence = 2;
+	assert(vrx_compare_class(&a.header, &b.header) == order);
+	assert(vrx_compare_class(&b.header, &a.header) == -order);
+	vrx_entry_t              entries[] = {{.packet = &a.header, .key = key(&a)}, {.packet = &b.header, .key = key(&b)}};
+	vrx_entry_t              scratch[2];
+	vrx_phase_plan_t         phase  = {.entries = entries, .scratch = scratch, .count = 2, .order = VRX_PHASE_STRICT};
+	const vrx_batch_limits_t limits = {2, 2 * sizeof(vrx_instance_record_t), true};
+	vrx_order_inputs_t       inputs = {.optimized = true, .has_depth = b.header.depth != 0};
+	/* Force the general comparison first, then allow local reproof. */
+	for (unsigned local = 0; local < 2; ++local) {
+		inputs.multiple_phases = local;
+		assert(vrx_order_phase(&phase, &inputs));
+		assert(phase.scratch[0].interval.end == 2 && phase.scratch[0].interval.state_batches == (local && shared));
+		assert(vrx_batch_phase(&phase, limits));
+		assert(phase.used == draws && phase.batches[0].end == (draws == 1 ? 2u : 1u));
+		assert(phase.combined == (draws == 1) && phase.table_bytes == limits.storage_bytes);
+	}
+	free(phase.batches);
+}
+
+static void classes(void)
+{
+	Packet a                          = indexed(1, 0, 1);
+	a.draw.geometry.indices.byte_size = 12;
+	pair(a, a, 0, true, 1);
+	for (const char *k = "BVSIOLWNTFRPM"; *k; ++k) {
+		Packet b = a;
+		vary(&b, *k);
+		pair(a, b, -1, *k == 'P' || *k == 'M', 2);
+	}
+	Packet b = a;
+	b.draw.geometry.vertices.buffer.id |= UINT64_C(1) << 63;
+	pair(a, b, -1, false, 2);
+	b = a;
+	b.draw.geometry.indices.buffer.id |= UINT64_C(1) << 63;
+	pair(a, b, -1, false, 2);
+	b                     = a;
+	b.draw.instance_owner = VRX_RESIDENT_OWNER - 1;
+	pair(a, b, 0, true, 1);
+	b                      = a;
+	b.draw.instance_offset = 4;
+	pair(a, b, 0, true, 1);
+	b              = a;
+	b.header.depth = 1;
+	pair(a, b, 0, false, 1);
+	a.draw.instance_owner = VRX_RESIDENT_OWNER;
+	pair(a, a, 0, true, 1);
+	b = a;
+	++b.draw.instance_owner;
+	pair(a, b, -1, false, 2);
+	a.draw.flags = 0;
+	pair(a, a, 0, false, 2);
+}
+
+static void verify(const vrx_phase_plan_t *phase, const Packet *packets, const char *order, const char *ends, bool cleared)
+{
+	assert(phase->used == strlen(ends) && phase->tables == phase->used);
+	assert(phase->table_bytes == phase->count * sizeof(vrx_instance_record_t));
+	for (unsigned i = 0; i < phase->count; ++i) {
+		unsigned id = order[i] - '0';
+		assert(phase->entries[i].packet == &packets[id - 1].header);
+		assert(phase->entries[i].key == (cleared ? id : key(&packets[id - 1])));
+	}
+	for (unsigned i = 0, first = 0; i < phase->used; ++i) {
+		vrx_batch_t batch = phase->batches[i];
+		assert(batch.first == first && !batch.skip && batch.end == (unsigned)(ends[i] - '0'));
+		assert(batch.instances == batch.end - first && !batch.request);
+		first = batch.end;
+	}
+}
+
 /* Reverse worker order. Sequence numbers and exclusive batch ends
  * are single digits. All packets have one instance. */
 static void check(unsigned limit, unsigned boundary, const char *word, const char *order, const char *ends,
@@ -117,29 +192,18 @@ unsigned merges, unsigned longest)
 		vary(packets + i, word[i]);
 		entries[n - id] = (vrx_entry_t){.packet = &packets[i].header, .key = key(&packets[i])};
 	}
-	vrx_phase_plan_t     phase    = {.entries = entries, .scratch = scratch, .count = n, .order = VRX_PHASE_UNORDERED};
-	vrx_upload_plan_t    uploads  = {.limits.storage_bytes = n * sizeof(vrx_instance_record_t)};
-	const vrx_snapshot_t snapshot = {.uploads = &uploads, .device.max_instances = limit};
-	const vrx_inputs_t   inputs   = {.snapshot = &snapshot, .mode = VRX_COMPILE_OPTIMIZED, .has_boundaries = boundary || strchr(word, 'E')};
+	vrx_phase_plan_t         phase  = {.entries = entries, .scratch = scratch, .count = n, .order = VRX_PHASE_UNORDERED};
+	vrx_batch_limits_t       limits = {limit, n * sizeof(vrx_instance_record_t), true};
+	const vrx_order_inputs_t inputs = {.optimized = true, .has_boundaries = boundary || strchr(word, 'E')};
 	assert(vrx_order_phase(&phase, &inputs));
 	for (unsigned i = 0; i < n; ++i)
 		assert(phase.entries[i].packet == &packets[i].header);
 	allocations = requests = peak = 0;
-	assert(vrx_batch_phase(&phase, &inputs));
+	assert(vrx_batch_phase(&phase, limits));
 	assert(!live && requests == (policy == SELECT ? merges : 0));
 	assert(peak == (policy == SELECT ? 2 * longest * sizeof(vrx_entry_t) : 0));
-	assert(phase.used == strlen(ends) && phase.tables == phase.used);
-	assert(phase.table_bytes == uploads.limits.storage_bytes && allocations == 1);
-	for (unsigned i = 0; i < n; ++i) {
-		unsigned id = order[i] - '0';
-		assert(phase.entries[i].packet == &packets[id - 1].header && phase.entries[i].key == key(&packets[id - 1]));
-	}
-	for (unsigned i = 0, first = 0; i < phase.used; ++i) {
-		vrx_batch_t batch = phase.batches[i];
-		assert(batch.first == first && !batch.skip && batch.end == (unsigned)(ends[i] - '0'));
-		assert(batch.instances == batch.end - first);
-		first = batch.end;
-	}
+	assert(allocations == 1);
+	verify(&phase, packets, order, ends, false);
 	printf("%s limit=%u boundary=%u order=%s ends=%s allocations=%u retained=%zu B scratch_calls=%zu peak=%zu B\n",
 	word, limit, boundary, order, ends, allocations, phase.capacity * sizeof(*phase.batches), requests, peak);
 
@@ -149,28 +213,42 @@ unsigned merges, unsigned longest)
 	if (requests) {
 		assert(vrx_order_phase(&phase, &inputs));
 		exhaust = true;
-		assert(!vrx_batch_phase(&phase, &inputs));
+		assert(!vrx_batch_phase(&phase, limits));
 		exhaust = false;
 		/* Counting the original before the failed first merge must
 		 * leave both production order and retained accounting intact. */
 		assert(phase.used == strlen(ends) && phase.tables == phase.used);
-		assert(phase.table_bytes == uploads.limits.storage_bytes && !live);
+		assert(phase.table_bytes == limits.storage_bytes && !live);
 		for (unsigned i = 0; i < n; ++i)
 			assert(phase.entries[i].packet == &packets[i].header);
 	}
 	assert(vrx_order_phase(&phase, &inputs));
-	--uploads.limits.storage_bytes;
-	assert(!vrx_batch_phase(&phase, &inputs));
+	--limits.storage_bytes;
+	assert(!vrx_batch_phase(&phase, limits));
 	if (policy == EXCHANGE && !inputs.has_boundaries) {
 		/* The single interval failed during scoring, before emission. */
-		assert(phase.used == strlen(ends) && phase.table_bytes == uploads.limits.storage_bytes + 1);
+		assert(phase.used == strlen(ends) && phase.table_bytes == limits.storage_bytes + 1);
 		for (unsigned i = 0; i < n; ++i)
 			assert(phase.entries[i].packet == &packets[i].header);
 	}
-	++uploads.limits.storage_bytes;
+	if (!strcmp(word, "ABAABA") && boundary == 4) {
+		/* Both intervals fit locally. Only the last batch overflows. */
+		assert(phase.used + 1 == strlen(ends) && phase.tables == phase.used);
+		assert(phase.table_bytes == (unsigned)(ends[phase.used - 1] - '0') * sizeof(vrx_instance_record_t));
+	}
+	++limits.storage_bytes;
 	assert(vrx_order_phase(&phase, &inputs));
-	assert(vrx_batch_phase(&phase, &inputs) && !allocations && !live);
-	assert(phase.used == strlen(ends) && phase.table_bytes == uploads.limits.storage_bytes);
+	assert(vrx_batch_phase(&phase, limits) && !allocations && !live);
+	verify(&phase, packets, order, ends, false);
+	if (strpbrk(word, "PM")) {
+		/* General batching and selection must still distinguish the
+		 * two states when the high words of all sort keys agree. */
+		assert(vrx_order_phase(&phase, &inputs) && !phase.scratch[0].interval.state_batches);
+		for (unsigned i = 0; i < n; ++i)
+			phase.entries[i].key = i + 1;
+		assert(vrx_batch_phase(&phase, limits) && !allocations && !live);
+		verify(&phase, packets, order, ends, true);
+	}
 	free(phase.batches);
 }
 
@@ -184,6 +262,7 @@ int main(int argc, char **argv)
 	else
 		assert(!strcmp(argv[1], "production"));
 	puts(argv[1]);
+	classes();
 
 	/* Expected order and exclusive ends for production, exchange and
 	 * selection. Use the same expectations for each changed field. */

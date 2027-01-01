@@ -1421,17 +1421,24 @@ shader uses the hardware instance ID solely to address records and combining
 or splitting preserves all observable behavior. Shaders that observe the raw
 ID must leave it clear. Side effects always keep their original draw.
 
-Within an interval of validated indexed packets with one geometry, one
-instance each, identical batchable flags and zero depth, adjacent state keys
-suffice for batching. VRX tries a frame-wide proof first. Mixed frames can
-prove eligibility per phase or per logical interval when cuts are present.
+[Indexed batch classes](src/compiler/class.h) compare pipeline and material,
+then flags including shader ID mode, payload binding and geometry. Frame
+owners share a binding. A resident owner matches only itself. Compare both
+full buffer slices, stride, index format and count. Input instance addresses
+are gathered data. Class equality alone grants neither movement nor batching.
+
+For validated direct indexed packets with one instance, zero depth and
+identical batchable flags, payload binding and geometry, adjacent state
+keys suffice. The interval can still contain different pipelines and
+materials. The frame-wide proof requires frame payloads. Mixed frames
+can prove eligibility per phase or per logical interval when cuts are
+present.
 A failed proof uses full packet comparisons. Effects stay isolated and no
 batch crosses an interval end. All proofs expire at recompilation.
 
-The optimized compiler combines two or more adjacent permitted inputs within
-one interval when pipeline, material, geometry (including both full ranges),
-layout and shader semantics agree. It preserves packet and local instance
-order. A singleton stays direct. SDL exposes the full uint32
+The optimized compiler combines adjacent permitted inputs of the same
+class within one interval. It preserves packet and local instance order.
+A singleton stays direct. SDL exposes the full uint32
 instance-count domain. A smaller positive `max_instances_per_draw` can be set
 before begin. The compiler splits permitted work at that limit, including
 within one input when necessary. Both modes reject oversized indivisible
@@ -1691,27 +1698,32 @@ pair within its interval must attain the minimum.
 The private grouping build also checks individual calls per input header.
 
 Both command targets also test the [single adjacent exchange](WORK.md#choosing-one-exchange)
-on native entries in a [private batch build](tests/exchange/batch.patch). After production sorting,
+on native entries in [private builds](tests/exchange/trials.c). The same
+[native traversal](src/compiler/batch.h) reads either phase entries or
+trial positions and cuts batches at fixed interval ends and capacity.
+The trial receives a local count and byte budget. The production emitter
+alone grows the output and updates cumulative totals. After production sorting,
 only an optimized unordered interval can supply a search range. Interval
-ends, graph order, storage and reuse proofs stay fixed. Score a read-only
-view of each trial with the same batch formation and limits used for
-emission. Trial counts and table bytes are local. Only the winner changes
-interval entries. Build phase totals and output batches once over the
-chosen intervals, enforcing the cumulative budget. Check feasibility and command
-bounds before comparing decoded orders, cuts, draws and binds to production.
+ends, graph order, storage and reuse proofs stay fixed. Only the winner
+changes interval entries. Emit once over the chosen intervals. Check
+feasibility and command bounds before comparing decoded orders, cuts,
+draws and binds to production.
 At capacity two the candidate must select B A A for unordered A B A
 and preserve strict A B A. Reference mode retains the production order.
 The [native phase controls](tests/exchange/packets.c) also check capacity
-one, interval boundaries and the table budget. See the [paired results and search costs](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws).
+one, independent field changes, interval proofs, table budgets and retries.
+Set `VRX_TEST_REPORTS` to a new absolute directory per target to retain
+the three decoded reports for [matched comparisons](../../docs/benchmarks/native-batches.md#reproduction).
 
 The [private selection build](tests/exchange/select.h) uses these same intervals. Only optimized
 unordered phases permit movement. A side effect is a singleton. The cut
 before an interval stays in scratch when its first packet moves. Within
 a closed interval, certify unit, batchable direct indexed packets and
-order by the complete native batch class. Compare pipeline, material,
-ID flags, physical payload binding and every geometry field. The device
-instance limit is the class capacity. Keep production order on a draw
-tie. For other movable intervals use the native exchange comparison.
+order by the [complete native batch class](#draw-contract) directly from
+the packet. The comparison returns zero exactly for equal classes on
+these units. The device instance limit is the class capacity. Keep
+production order on a draw tie. For other movable intervals use the
+native exchange comparison.
 Among production, exchange and selection, require strict A B C A to keep
 four draws and free A B C A to reach three only under selection. Verify
 binds independently of the draw score. See [native results and costs](../../docs/work-equivalence.md#selection-on-native-packets).

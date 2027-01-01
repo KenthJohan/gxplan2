@@ -392,9 +392,9 @@ increased compiled code size.
 For this comparison the [runner](../vendor/vrx/tests/run.sh) links the
 same renderer, fixtures and independent reference with three different
 batch objects, the original and two [private builds](../vendor/vrx/tests/prefix/batch.patch).
-The patch replaces both capacity loops and includes the actual Work
-header. No Work operations, instance expansion or new order are needed
-to plan the batches.
+The patch substitutes the Work prefix rule for the native walk and
+includes the actual Work header. No Work operations, instance expansion
+or new order are needed to plan the batches.
 
 | Work decision | Rendering constraint and result |
 |---|---|
@@ -517,7 +517,7 @@ only the winner. The swap counts and stack sizes below describe 18.
 | Caller | Entry and permission | Score |
 |---|---|---|
 | [Work](../vendor/vrx/src/work/batch.c) | Node rank in the first safe order. Reject a reversed semantic edge or a new storage conflict. | Count batches with the [fixed-order prefix](../vendor/vrx/WORK.md#fixed-order-grouping). Restore inclusive lifetimes before emission. |
-| [Private VRX build](../vendor/vrx/tests/exchange/batch.patch) | Packet pointer and key after [production sorting](../vendor/vrx/src/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Run [native batch formation](../vendor/vrx/src/compiler/batch.c) in count mode on that interval. Run it once in output mode on the chosen phase. |
+| [Private VRX build](../vendor/vrx/tests/exchange/trials.c) | Packet pointer and key after [production sorting](../vendor/vrx/src/compiler/sort.c). Supply each nontrivial optimized unordered interval separately. | Read trial positions with the [native traversal](../vendor/vrx/src/compiler/batch.h) and count locally. [Emit](../vendor/vrx/src/compiler/batch.c) once on the chosen phase. |
 
 VRX stores interval ends and the proof for state-only batching in
 separate scratch. Those stay in place when an entry moves. Cuts at both
@@ -636,7 +636,7 @@ expands instances for search or allocates a class index.
 | Decision | Proof and scope |
 |---|---|
 | Permit movement | [VRX ordering](../vendor/vrx/src/compiler/sort.c) first establishes unique sequence, interval membership and phase order. Visit only optimized unordered intervals. Effects occupy singletons. The exclusive end stays in scratch when the marked packet moves. No move crosses a group, copy or dependency. Storage, reads and reuse directions stay fixed. |
-| Certify a class | After [validation](../vendor/vrx/src/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. The [high key word](../vendor/vrx/src/compiler/schedule.c) is pipeline and material. Compare flags including ID mode, [payload binding](../vendor/vrx/src/resources/upload.h) and all [geometry fields](../vendor/vrx/src/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. This is precisely [native compatibility](../vendor/vrx/src/compiler/batch.c) on these units. The proof expires with the ordered interval and snapshot. |
+| Certify a class | After [validation](../vendor/vrx/src/compiler/validate.c), require direct indexed packets, one instance each and individual batching permission. Read pipeline and material from the packet. Compare flags including ID mode, [payload binding](../vendor/vrx/src/resources/upload.h) and all [geometry fields](../vendor/vrx/src/resources/geometry.h). Different frame owners bind one buffer. Resident owners must match exactly. The [native comparison](../vendor/vrx/src/compiler/class.h) defines both equality and order on these units. The proof expires with the ordered interval and snapshot. |
 | Choose a search | Keep capacity one and already state-grouped intervals with a state-only proof. On certified units, two entries or nondecreasing classes already attain the [class bound](../vendor/vrx/WORK.md#scalable-work-scheduling). For an inversion score the original with native batching. Stop at the capacity bound or stably merge by class and score with the shared unit prefix. Commit only fewer draws. Without certification try one exchange on the original movable interval. |
 | Emit and verify | Run native batching over the chosen phase with its actual table budget and device limit. Exhaustion aborts. Generate and freeze selections once. Check [decoded observations](#observation-boundary), cuts, effects, tagged reads, exports, lifetimes, bindings and shader IDs before [counts](#compiler-command-counts) and [paired reports](../vendor/vrx/tests/exchange/compare.awk). Binding changes never break a draw tie. |
 
@@ -737,14 +737,14 @@ for byte at 14,032 B.
 **Architectural limits.** Two identical units with batching disabled
 still need two calls. Strict A B A permits batching but forbids movement.
 In A X A an unbatchable X can move, letting the As join. A common
-state key alone even merges two different meshes incorrectly. The native
-comparison duplicates the batcher's field list and depends on the sort
-key layout. Keep the field controls if either changes. Work's [mixed
-case](../vendor/vrx/WORK.md#selection-comparison) can move a break owner
+state key alone even merges two different meshes incorrectly. In 21
+the comparator repeated the batcher's field list and read the sort key.
+[Milestone 22](benchmarks/native-batches.md) removed this dependency
+and the exchange patch while retaining the field controls.
+Work's [mixed case](../vendor/vrx/WORK.md#selection-comparison) can move a break owner
 and must compare candidates from the same safe order. VRX cuts separate
 sets permanently. Sharing that boundary rule would give an illegal join
-in A \| B A. The private patch also couples trial scoring to the mutable
-batch plan. Preserve native authority over these proofs, costs and
+in A \| B A. Preserve native authority over these proofs, costs and
 emission. A reduction in calls alone cannot justify production adoption.
 
 **Reproduce** with the [Work checks](../vendor/vrx/WORK.md#build-and-test)

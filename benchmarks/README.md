@@ -16,6 +16,11 @@ See the [reports and retained controls](../docs/benchmarks.md) for experimental 
 
 ## Rendering specialization
 
+For the [native batch stage comparison](../docs/benchmarks/native-batches.md#batch-cpu-time),
+run `bash benchmarks/vrx/cpu/batches.sh "$out/cpu"` with a fresh destination.
+The runner compares `e7ac1bd` and the working tree for eight alternating
+pairs on logical CPU 4. Set `CPU` to choose another available CPU.
+
 For the [untimed consolidation comparison](../docs/benchmarks/consolidation.md#reproduction),
 run `bash benchmarks/vrx/cpu/consolidation.sh "$out/cost"` with a fresh
 destination. It checks the public Work plans, linked consumers and storage

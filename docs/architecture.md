@@ -139,8 +139,9 @@ grouping and command formats. Work never imports rendering contracts.
 In [private command tests](work-equivalence.md#selection-on-native-packets),
 VRX supplies closed unordered intervals, a native class comparison and
 device capacity. Both tests share the choice for a certified interval,
-the stable merge and the adjacent exchange search. VRX scores native
-entries with local counts and builds the phase over the winning intervals.
+the stable merge and the adjacent exchange search. One [native traversal](../vendor/vrx/src/compiler/batch.h)
+reads trial positions into a count or ordered entries into a phase plan.
+Only the latter can grow output or accumulate bytes across intervals.
 Work breaks follow their owners. VRX cuts stay fixed even when the marked
 entry moves. The [order and cut traces](benchmarks/scheduling-state.md#order-and-cut-traces)
 show where the proof and the score expire.
@@ -170,15 +171,23 @@ flowchart TD
     Comparison --> Private
     subgraph Library[VRX archive]
         Private -->|Graph analysis| Walk[src/work/graph.h]
+        Private -->|Order intervals| Binding[src/compiler/class.h]
+        Private -->|Emit batches| Batcher[src/compiler/batch.c]
+        Batcher --> Native[src/compiler/batch.h]
+        Native --> Binding
         Work[Work compiler] --> Walk
         Work --> Exchange[src/work/exchange.h]
         Exchange --> Position[src/work/order.h]
         Work --> Prefix[src/work/prefix.h]
         Work --> Header[vrx/vrx_work.h]
     end
-    Comparison -->|Private unordered builds| Trials[tests/exchange/trials.h]
+    Comparison -->|Private unordered builds| Trials[tests/exchange/trials.c]
     Trials --> Exchange
-    Trials -->|Selection build| Classes
+    Trials -->|Count trials| Native
+    Trials -->|Emit winners| Batcher
+    Trials -->|Selection build| Selector[tests/exchange/select.h]
+    Selector --> Classes
+    Selector --> Binding
     Comparison -->|Private fixed order builds| Prefix
     Consumer[Work application] --> Header
     Consumer --> Work
@@ -521,11 +530,12 @@ flowchart TD
     Depth --> Ordered
     State --> Ordered
     Group --> Ordered
-    Ordered --> Batch{Join ordering and batch by interval proof}
-    Batch -->|Optimized and eligible| Runs[Cut adjacent state runs at the instance limit]
-    Batch -->|Otherwise| Full[Check compatibility and plan individual or split draws]
-    Runs --> JoinPlans[Join batch jobs and consume plans in scheduled order]
-    Full --> JoinPlans
+    Ordered --> Batch{Walk each interval with device limits}
+    Batch -->|Proven unit layout| Runs[Cut adjacent state runs at the instance limit]
+    Batch -->|Otherwise| Full[Check permission and full class for joins and plan splits]
+    Runs --> Output[Charge host tables to the phase budget and append spans]
+    Full --> Output
+    Output --> JoinPlans[Join batch jobs and consume plans in scheduled order]
     JoinPlans --> Allocate[Reserve a CPU suffix only for host-generated tables]
     Allocate --> Snapshot[Save indexed selections, emitted geometry, array matrices and group counts]
     Snapshot -->|CPU| Instances[Gather into disjoint table ranges]
@@ -558,7 +568,8 @@ flowchart TD
 | `compiler/sort.c` | Prove uniqueness by strict increase, dense placement or sparse radix. Order legal intervals with stable radix over varying digits |
 | `compiler/compile.c`, `compiler/plan.h` | Seal inputs, assign separate spans, choose inline or synchronous dispatch per stage, join before assembly and roll back failed compilations |
 | `compiler/validate.c` | Check immutable geometry, instance limits and producer coverage on gathered references before phase partitioning |
-| `compiler/batch.c` | Cut adjacent runs at the device limit using proven state keys or complete packet comparisons |
+| [compiler/class.h](../vendor/vrx/src/compiler/class.h) | Compare state, flags, payload binding and geometry on immutable packets. Interval analysis proves the part independent of state. |
+| [compiler/batch.h](../vendor/vrx/src/compiler/batch.h), [compiler/batch.c](../vendor/vrx/src/compiler/batch.c) | Walk native spans with fixed interval ends, device limits and combine permission. The phase owns cumulative table bytes, retained output and counters. |
 | `compiler/instances.c` | Reserve generated tables together, snapshot emitted graph draws, ordered indexed inputs and group boundaries, assign one request per CPU table and fill disjoint records |
 | `compiler/coalesce.c`, `compiler/emit.c` | Materialize physical copies, then encode T2 with pass-local bindings and optional parallel sizing and writes |
 | `vrx_t2.h`, `t2.c`, `attachment.h` | Share private opcodes, operand layouts, sizes and legal attachment operations |

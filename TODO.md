@@ -11,10 +11,9 @@
 ## Where to start
 
 **Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Implement **Share equivalent decisions**. Refactor native batch formation
-and migrate the production and private callers together. Use the
-[verified scheduling changes](TODO-DONE.md#separate-analysis-selection-and-execution)
-at `e7ac1bd` as the starting control.
+Implement **Simplify comparisons**. Start from the
+[verified native traversal and controls](TODO-DONE.md#share-equivalent-decisions).
+Keep the independent comparison and fault checks.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -70,9 +69,12 @@ Adopting the shared implementation would require a separate decision.
 Against [renderer transfer](TODO-DONE.md#21-choose-algorithms-from-work-properties)
 (21), [candidate evaluation](docs/benchmarks/scheduling-state.md) preserves
 the starting order and keeps scores independent of test counters.
-The [native comparator](vendor/vrx/tests/exchange/select.h) still repeats
-compatibility fields. The private command builds still patch the batcher.
-Preserve fixed renderer cuts and movable Work break owners.
+
+**Verified — [Share equivalent decisions](TODO-DONE.md#share-equivalent-decisions).**
+The [native comparison and walk](docs/benchmarks/native-batches.md) keep
+renderer cuts fixed and Work break owners movable. Production emission
+and private trials share one traversal. The exchange patch is gone.
+The separate fixed-order prefix experiment still patches batch planning.
 
 **Major internal refactoring is expected.** Redesign private types, module
 boundaries, data layouts and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
@@ -80,42 +82,8 @@ independent C11 Work builds and public behavior. Keep experimental policies
 out of shipped code. An audit, file moves or wrappers around the existing
 implementations leave this work open.
 
-- [ ] **Share equivalent decisions.** Deliver the following changes together.
-  - **Give packet compatibility one owner in rendering.** Trace
-    [interval analysis](vendor/vrx/src/compiler/sort.c), [batch formation](vendor/vrx/src/compiler/batch.c)
-    and [class ordering](vendor/vrx/tests/exchange/select.h). Give flags,
-    [payload identity](vendor/vrx/src/resources/upload.h) and [geometry](vendor/vrx/src/resources/geometry.h)
-    one shared definition across these paths. Derive equality and ordering
-    from it so a geometry field is specified once. For admitted direct
-    unit packets, comparison must return zero exactly when the batcher
-    considers their classes equal. Remove the selector's dependence on
-    the packed sort key layout.
-  - **Keep proofs separate.** An interval accepted by `state_run` can
-    contain several pipelines and materials. A batch still needs matching
-    state, permission and capacity. Class equality grants no movement
-    permission. Keep native storage and device rules in VRX.
-    Share scheduling algorithms through [typed accessors and dense indices](docs/research.md#sharing-an-algorithm-across-layouts)
-    where units, costs and ties agree. Preserve the [different cut rules](docs/benchmarks/scheduling-state.md#order-and-cut-traces)
-    without expanding packets into Work programs.
-  - **Use one native traversal for scoring and emission.** The
-    [exchange patch](vendor/vrx/tests/exchange/batch.patch) currently
-    rewrites the production batch loop. Replace it with a traversal used
-    by both production emission and [private trials](vendor/vrx/tests/exchange/trials.h)
-    for joins, splits and interval ends. Trials check local budgets.
-    Only emission checks the cumulative budget, updates phase totals and
-    writes batches. Build private variants separately in the [runner](vendor/vrx/tests/run.sh).
-    Delete the exchange patch and obsolete paths.
-  - **Prove the migration.** Identify the old decision sites, their new
-    owner and the code deleted. Keep [field controls](vendor/vrx/tests/exchange/packets.c)
-    independent. Vary one field at a time, including frame versus resident
-    payloads and shader ID mode. Compare both [headless targets](vendor/vrx/README.md#tests)
-    (`--equivalence`, `--vulkan-commands`) against each variant's own
-    [baseline](docs/benchmarks/scheduling-state.md#verification-and-reproduction).
-    Preserve exact orders, cuts, bindings, draw counts, faults and retries.
-    Record a counterexample for each proposed unification rejected on
-    correctness grounds. If a design duplicates the loop or introduces
-    runtime dispatch, revise it before closing this item.
-- [ ] **Simplify comparisons.** Reuse the new batch boundaries to assess
+- [ ] **Simplify comparisons.** Use the [native traversal](vendor/vrx/src/compiler/batch.h)
+  and [emission boundary](vendor/vrx/src/compiler/batch.c) to assess
   removing the [prefix patch](vendor/vrx/tests/prefix/batch.patch).
   Retain it only with evidence that the alternative duplicates batching
   rules or adds production dispatch. Consolidate [policy test state](vendor/vrx/tests/work/compiler.c)

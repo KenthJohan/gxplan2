@@ -63,7 +63,8 @@ static bool prepare_phases(vrx_workspace_t *w)
 typedef struct {
 	vrx_workspace_t             *workspace;
 	const vrx_gring_allocator_t *ring;
-	vrx_inputs_t                 inputs;
+	const vrx_snapshot_t        *snapshot;
+	vrx_order_inputs_t           ordering;
 	uint32_t                     count;
 	bool                         shared[VRX_MAX_JOBS];
 	const vrx_packet_t          *invalid[VRX_MAX_JOBS];
@@ -97,7 +98,7 @@ static bool validate(void *context, uint32_t i)
 		entries += first;
 		count = cut(count, i + 1, jobs->count) - first;
 	}
-	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->inputs.snapshot, &jobs->shared[i]);
+	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->snapshot, &jobs->shared[i]);
 	return !jobs->invalid[i];
 }
 
@@ -111,7 +112,7 @@ static bool validate_all(jobs_t *jobs, const vrx_executor_t *executor, uint32_t 
 	for (uint32_t i = 1; *shared && i < jobs->count; ++i) {
 		const vrx_indexed_packet_t *first = vrx_payload(s->entries[0].packet);
 		const vrx_indexed_packet_t *other = vrx_payload(s->entries[cut(s->count, i, jobs->count)].packet);
-		*shared                           = jobs->shared[i] && vrx_same_geometry(&first->geometry, &other->geometry);
+		*shared                           = jobs->shared[i] && vrx_compare_geometry(&first->geometry, &other->geometry) == 0;
 	}
 	return true;
 }
@@ -121,17 +122,21 @@ static bool order(void *context, uint32_t i)
 	jobs_t          *jobs = context;
 	vrx_workspace_t *w    = jobs->workspace;
 	for (; i < w->schedule.phase_count; i += jobs->count)
-		if (!vrx_order_phase(&w->phases[i], &jobs->inputs))
+		if (!vrx_order_phase(&w->phases[i], &jobs->ordering))
 			return false;
 	return true;
 }
 
 static bool batch(void *context, uint32_t i)
 {
-	jobs_t          *jobs = context;
-	vrx_workspace_t *w    = jobs->workspace;
+	jobs_t                  *jobs   = context;
+	vrx_workspace_t         *w      = jobs->workspace;
+	const vrx_batch_limits_t limits = {
+	.max_instances = jobs->snapshot->device.max_instances,
+	.storage_bytes = jobs->snapshot->uploads->limits.storage_bytes,
+	.combine       = jobs->ordering.optimized};
 	for (; i < w->schedule.phase_count; i += jobs->count)
-		if (!vrx_batch_phase(&w->phases[i], &jobs->inputs))
+		if (!vrx_batch_phase(&w->phases[i], limits))
 			return false;
 	return true;
 }
@@ -140,7 +145,7 @@ static bool instances(void *context, uint32_t i)
 {
 	jobs_t  *jobs = context;
 	uint32_t n    = jobs->workspace->schedule.count;
-	return vrx_gather_instances(jobs->workspace, jobs->ring, jobs->inputs.snapshot, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
+	return vrx_gather_instances(jobs->workspace, jobs->ring, jobs->snapshot, cut(n, i, jobs->count), cut(n, i + 1, jobs->count));
 }
 
 /* Phases are indivisible and striped across jobs. Only the work off
@@ -214,7 +219,7 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	if (!w || !vrx_schedule_gather(&w->schedule, r, stats))
 		goto fail;
 	stats->gather_ns = elapsed(clock_ns, &stage);
-	jobs_t jobs      = {.workspace = w, .ring = ring, .inputs.snapshot = &snapshot};
+	jobs_t jobs      = {.workspace = w, .ring = ring, .snapshot = &snapshot};
 	bool   shared_indexed;
 	if (!validate_all(&jobs, executor, thresholds.validate, &shared_indexed)) {
 		if (r->graph) {
@@ -241,13 +246,12 @@ bool vrx_compile(vrx_frame_t *frame, vrx_t2cmd_list_t *list, vrx_compile_mode_t 
 	const vrx_schedule_t *s = &w->schedule;
 	stats->peak_bytes += s->phase_count * sizeof(vrx_phase_plan_t);
 	stats->partition_ns = elapsed(clock_ns, &stage);
-	jobs.inputs         = (vrx_inputs_t){
-	        .snapshot        = &snapshot,
-	        .mode            = mode,
-	        .has_boundaries  = s->has_boundaries,
-	        .has_depth       = s->has_depth,
-	        .state_batches   = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_depth,
-	        .multiple_phases = s->phase_count > 1,
+	jobs.ordering       = (vrx_order_inputs_t){
+	      .optimized       = mode == VRX_COMPILE_OPTIMIZED,
+	      .has_boundaries  = s->has_boundaries,
+	      .has_depth       = s->has_depth,
+	      .state_batches   = mode == VRX_COMPILE_OPTIMIZED && shared_indexed && s->batchable_layout && !s->has_depth,
+	      .multiple_phases = s->phase_count > 1,
     };
 	uint32_t work = 0;
 	if (s->count >= thresholds.order || s->count >= thresholds.batch)

@@ -22,7 +22,7 @@ trial positions, and each domain installs only its own winner.
 | Free Work regions | [Work admission](../../vendor/vrx/tests/work/regions.h) marks each live rank with its region start in the spent pending slot. Predecessors are already marked. Check incoming arcs, unit widths, break owners and all possible destinations once on this order. | Policy sees region facts. It never interprets queue slots, pending counts, adjacency or source layout. No inverse permutation remains. |
 | Candidate and cost | [Exchange](../../vendor/vrx/src/work/exchange.h) takes an initial cost and a domain scorer and returns a cost and pair position. [Grouping](../../vendor/vrx/tests/work/classes.h) lends a sorted run on improvement. The [selector](../../vendor/vrx/tests/work/policies.c) owns the allocation, exact grouped score and tie rule until installation. | No mutable entry accessor in exchange. No counter supplies a score, branch or allocation size. A gain in scratch counts separately from committing the winning ranks. |
 | Native permissions and cuts | [Ordering](../../vendor/vrx/src/compiler/sort.c) fixes exclusive interval ends and state proofs in the other entry span. Only optimized unordered intervals admit moves. Effects stay isolated. Direct unit eligibility, [binding equality](../../vendor/vrx/tests/exchange/select.h) and device capacity apply to this snapshot. | No trial rediscovers a cut from the entry now at its start. Native entries stay 16 bytes. |
-| Native cost and execution | The [private batch scan](../../vendor/vrx/tests/exchange/batch.patch) uses local draw and byte counts. Only [emission](../../vendor/vrx/tests/exchange/trials.h) receives a writable phase and checks cumulative table bytes. A score error aborts. | No trial resets phase totals, grows the output or writes selections. A later failure still requires retry from production order. |
+| Native cost and execution | The [private batch scan](native-batches.md#decision-ownership) uses local draw and byte counts. Only [emission](../../vendor/vrx/src/compiler/batch.c) receives a writable phase and checks cumulative table bytes. A score error aborts. | No trial resets phase totals, grows the output or writes selections. A later failure still requires retry from production order. |
 
 ## Order and cut traces
 
@@ -160,6 +160,6 @@ For source counts use the [21 recipe](../data/vrx-21/native.txt) with
 `7f46578` as the control. For Work stack reports compile
 `src/work/{compile,batch,storage}.c` and `tests/work/policies.c` individually
 from each VRX tree with the [link flags](../../benchmarks/vrx/cpu/selection.sh)
-and `-fstack-usage -c`. Both versions still maintain a native comparator
-alongside packet compatibility. Test those equivalence conditions before
-sharing more decisions. The batch variants still use patches.
+and `-fstack-usage -c`. Use `e7ac1bd` for this subsection's candidate.
+Both sides still maintained a separate comparator and patched the batcher.
+[Share equivalent decisions](native-batches.md) supersedes those dependencies.

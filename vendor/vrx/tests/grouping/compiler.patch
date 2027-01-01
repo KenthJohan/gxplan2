@@ -40,9 +40,9 @@
 +++ new/compiler/schedule.c
 @@ -0,0 +1 @@
 +#include "../early.h"
-@@ -72,0 +74 @@
+@@ -73,0 +75 @@
 +	s->additional_members = 0;
-@@ -119,0 +122,6 @@
+@@ -120,0 +123,6 @@
 +				if (packet->flags & EARLY_LIST) {
 +					const EarlyList *list = early_list(packet);
 +					s->additional_members += list->length - 1;

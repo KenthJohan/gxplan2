@@ -1,123 +1,70 @@
 --- src/compiler/batch.c
 +++ prefix/compiler/batch.c
-@@ -0,0 +1 @@
+@@ -29,0 +30,9 @@
 +#include "../work/prefix.h"
-@@ -16 +17 @@
--static bool append(vrx_phase_plan_t *phase, vrx_batch_t batch)
-+static bool append(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs, const vrx_batch_t *batch)
-@@ -17,0 +19,8 @@
-+	if (batch->request != UINT32_MAX) {
-+		phase->combined += batch->end - batch->first > 1;
-+		uint64_t bytes = (uint64_t)batch->instances * sizeof(vrx_instance_record_t);
-+		if (bytes > inputs->snapshot->uploads->limits.storage_bytes - phase->table_bytes)
-+			return false;
-+		phase->table_bytes += bytes;
-+		++phase->tables;
-+	}
-@@ -22 +31 @@
--	phase->batches[phase->used++] = batch;
-+	phase->batches[phase->used++] = *batch;
-@@ -28,2 +37,2 @@
--	const uint32_t limit = inputs->snapshot->device.max_instances;
--	uint32_t       i = 0, skip = 0;
-+	const uint32_t limit    = inputs->snapshot->device.max_instances;
++
++static bool append(vrx_phase_plan_t *phase, vrx_batch_limits_t limits, vrx_batch_t batch)
++{
++	if (batch.request != UINT32_MAX && !vrx_charge_table(&phase->table_bytes, limits.storage_bytes, batch.instances))
++		return false;
++	return take_batch(phase, phase->entries[batch.first].packet, batch);
++}
++
+@@ -31,0 +41,4 @@
++	const uint32_t limit    = limits.max_instances;
 +	work_prefix    prefix   = {0};
-@@ -30,0 +40 @@
++	vrx_interval_t interval = {0};
 +	vrx_batch_t    batch    = {0};
-@@ -32,2 +42,5 @@
--	while (i < phase->count) {
--		if (i == interval.end)
+@@ -33,5 +46,62 @@
+-	for (uint32_t first = 0; first < phase->count;) {
+-		vrx_interval_t interval = phase->scratch[first].interval;
+-		if (!vrx_walk_batches(limits, phase->entries, first, interval, phase))
+-			return false;
+-		first = interval.end;
 +	for (uint32_t i = 0; i < phase->count; ++i) {
 +		const vrx_entry_t  *entry = &phase->entries[i];
 +		const vrx_packet_t *p     = entry->packet;
 +		work_run            run   = {.units = 1, .width = 1, .before = i == interval.end};
 +		if (run.before)
-@@ -35,13 +48,11 @@
--		const vrx_entry_t *first = &phase->entries[i];
--		vrx_batch_t        batch = {.first = i, .skip = skip};
--		if (first->packet->tag == VRX_ARRAY) {
--			const vrx_gcmd_array_t *array = vrx_payload(first->packet);
--			batch.request                 = UINT32_MAX;
--			batch.instances               = array->instance_count;
--			batch.end                     = ++i;
--		} else if (first->packet->flags & VRX_PACKET_GENERATED) {
--			const vrx_indexed_packet_t *draw = vrx_payload(first->packet);
--			batch.request                    = UINT32_MAX;
--			batch.instances                  = draw->instance_count;
--			batch.end                        = ++i;
--			++phase->generated;
++			interval = phase->scratch[i].interval;
 +
 +		uint32_t request = 0;
 +		if (interval.state_batches) {
 +			/* The interval proof makes the high word a complete class. */
-+			run.batch_class = entry->key >> 32;
++			run.batch_class = vrx_entry_state(entry);
 +		} else if (p->tag == VRX_INDEXED && vrx_divisible(p, vrx_payload(p))) {
 +			const vrx_indexed_packet_t *draw = vrx_payload(p);
 +			run.units                        = draw->instance_count;
-+			run.before |= inputs->mode == VRX_COMPILE_REFERENCE;
++			run.before |= !limits.combine;
 +			if (!run.before && prefix.used)
-+				run.before = !compatible(&phase->entries[batch.first], entry);
-@@ -49,9 +60,6 @@
--			if (interval.state_batches) {
--				/* One instance per packet, one geometry and layout, no
--				 * internal effects or cuts. Only adjacent runs may merge. */
--				uint32_t state = first->key >> 32;
--				do {
--					++i;
--				} while (i < interval.end && i - batch.first < limit && phase->entries[i].key >> 32 == state);
--				batch.end       = i;
--				batch.instances = i - batch.first;
++				run.before = vrx_compare_class(phase->entries[batch.first].packet, p) != 0;
++		} else {
 +			/* Validation already requires one isolated call that fits. */
 +			uint32_t instances;
 +			if (p->tag == VRX_ARRAY) {
 +				const vrx_gcmd_array_t *array = vrx_payload(p);
 +				instances                     = array->instance_count;
 +				request                       = UINT32_MAX;
-@@ -59,16 +67,6 @@
--				const vrx_indexed_packet_t *draw    = vrx_payload(first->packet);
--				bool                        combine = inputs->mode == VRX_COMPILE_OPTIMIZED && vrx_divisible(first->packet, draw);
--				do {
--					const vrx_indexed_packet_t *input     = vrx_payload(phase->entries[i].packet);
--					uint32_t                    remaining = input->instance_count - skip;
--					uint32_t                    available = limit - batch.instances;
--					batch.end                             = i + 1;
--					if (remaining > available) {
--						skip += available;
--						batch.instances = limit;
--						break;
--					}
--					batch.instances += remaining;
--					++i;
--					skip = 0;
--				} while (combine && batch.instances < limit && i < interval.end && compatible(first, &phase->entries[i]));
++			} else {
 +				const vrx_indexed_packet_t *draw = vrx_payload(p);
 +				instances                        = draw->instance_count;
-+				if (p->flags & VRX_PACKET_GENERATED) {
++				if (p->flags & VRX_PACKET_GENERATED)
 +					request = UINT32_MAX;
-+					++phase->generated;
-+				}
-@@ -76,3 +74,6 @@
--			phase->combined += batch.end - batch.first > 1;
--			uint64_t bytes = (uint64_t)batch.instances * sizeof(vrx_instance_record_t);
--			if (bytes > inputs->snapshot->uploads->limits.storage_bytes - phase->table_bytes)
++			}
 +#ifdef VRX_TEST_PREFIX_WIDTHS
 +			/* Width prohibits splitting. The two breaks prohibit joining. */
 +			run.width  = instances;
 +			run.before = run.after = true;
 +#else
-+			if (prefix.used && !append(phase, inputs, &batch))
-@@ -80,2 +81,6 @@
--			phase->table_bytes += bytes;
--			++phase->tables;
++			if (prefix.used && !append(phase, limits, batch))
++				return false;
 +			prefix = (work_prefix){0};
 +			batch  = (vrx_batch_t){.first = i, .end = i + 1, .instances = instances, .request = request};
-+			if (!append(phase, inputs, &batch))
++			if (!append(phase, limits, batch))
 +				return false;
 +			continue;
 +#endif
-@@ -83,2 +88,18 @@
--		if (!append(phase, batch))
--			return false;
++		}
 +
 +		/* Keep one pending span. The prefix number alone signals a cut. */
 +		uint32_t skip = 0;
@@ -127,7 +74,7 @@
 +			if (!count)
 +				return false;
 +			if (prefix.batches != previous) {
-+				if (previous && !append(phase, inputs, &batch))
++				if (previous && !append(phase, limits, batch))
 +					return false;
 +				batch = (vrx_batch_t){.first = i, .skip = skip, .request = request};
 +			}
@@ -136,6 +83,6 @@
 +			batch.instances = run.after ? count : prefix.used;
 +			skip += count;
 +		} while (run.units);
-@@ -86 +107 @@
+@@ -39 +109 @@
 -	return true;
-+	return !prefix.batches || append(phase, inputs, &batch);
++	return !prefix.batches || append(phase, limits, batch);

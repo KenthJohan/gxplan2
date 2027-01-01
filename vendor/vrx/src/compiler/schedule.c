@@ -1,4 +1,5 @@
 #include "schedule.h"
+#include "class.h"
 #include "../core/array.h"
 #include <stdlib.h>
 #include <string.h>
@@ -96,7 +97,7 @@ bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compil
 		bool                uniform = vrx_worker_direct_indexed(w);
 		for (uint32_t j = 0; j < w->count; ++j) {
 			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
-			uint32_t            state  = ((uint32_t)packet->pipeline << 16) | packet->material;
+			uint32_t            state  = vrx_packet_state(packet);
 			*out++                     = (vrx_entry_t){.packet = packet, .key = ((uint64_t)state << 32) | packet->sequence};
 			flags |= packet->flags & (VRX_SIDE_EFFECT | VRX_BOUNDARY_BEFORE);
 			if (uniform || packet->tag == VRX_INDEXED) {

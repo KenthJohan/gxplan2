@@ -171,8 +171,9 @@ A scoring error aborts the search.
 The [position mapping](src/work/order.h) reads each trial from the
 unchanged order. Work checks semantic arcs and recomputes storage
 lifetimes before counting batches. The [private renderer test](README.md#tests)
-scores native entries within a fixed interval. Each domain applies its
-own winner. Neither lends permission to reorder work in the other.
+scores native entries within a fixed interval using the renderer's
+[batch traversal](src/compiler/batch.h) with local counts. Each domain
+applies its own winner. Neither lends permission to reorder work in the other.
 
 ### Scalable work scheduling
 
@@ -288,7 +289,8 @@ limits change. The [private renderer comparison](README.md#tests) uses
 the same closed-interval decision and stable merge on packet references.
 Each caller supplies a typed comparison whose equality means exactly
 that two admitted units can occupy the same batch, subject to capacity.
-Work compares class IDs through ranks. VRX compares native bindings.
+Work compares class IDs through ranks. VRX compares [native bindings](src/compiler/class.h)
+through packet references. Neither algorithm inspects the other's layout.
 Each shared prefix scan of `n` units now compares adjacent classes
 `n − 1` times for nonempty work. The merge comparison counter excludes
 those checks. Work's rank scratch, scans and policy results are unchanged.

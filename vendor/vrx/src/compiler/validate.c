@@ -4,7 +4,7 @@
  * Comparing fields excludes object padding and includes both generations. */
 static bool geometry(const vrx_snapshot_t *snapshot, const vrx_geometry_t **last, const vrx_geometry_t *g, bool indexed)
 {
-	if (*last && vrx_same_geometry(*last, g))
+	if (*last && vrx_compare_geometry(*last, g) == 0)
 		return true;
 	if (!vrx_registry_geometry(snapshot, g, indexed))
 		return false;

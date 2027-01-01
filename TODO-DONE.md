@@ -27,9 +27,37 @@ GCC and Clang direct and isolated C11, sanitizers, Bake, archive and
 consumer isolation passed. All 19,441 public calls matched. SDL and
 Vulkan headless reports retained 384 streams and 88 expected rejections
 per main build. Heap scratch stayed fixed. Index tests and an extra
-unchanged-order control scan remain. The native comparator still repeats
-compatibility fields and private builds still patch the batcher.
+unchanged-order control scan remain. At this checkpoint the native
+comparator still repeated fields and private builds patched the batcher.
 No new policy, public API, GPU execution or frame timings.
+
+### Share equivalent decisions
+
+Verified 2027-01-01 on `work-model` starting at `eb611e2` against
+`e7ac1bd`. [Parent remains open](TODO.md#compiler-architecture-consolidation).
+[Ownership, counterexamples and costs](docs/benchmarks/native-batches.md) ·
+[Matched controls](docs/data/vrx-22/native/checks.txt)
+
+Required one packet class definition for ordering, batching and private
+selection, separate movement and capacity proofs, and one native traversal
+for trial and emission without runtime dispatch. Require independent
+field controls and matching orders, cuts, bindings, draws, faults and
+retries per build on both headless targets.
+
+The [comparison](vendor/vrx/src/compiler/class.h) reads packet fields.
+Only proven units can substitute cached state. The [walk](vendor/vrx/src/compiler/batch.h)
+uses local trial counts or cumulative phase output. Removed the exchange
+patch and private emission pass. Fixed VRX cuts and movable Work break
+owners remain distinct. All six reports matched, including 384 streams
+and 88 expected rejections each. Selection retained 36 draw and 45 bind
+savings. GCC and Clang C11, archive, consumer isolation, 19,441 public
+calls, Bake, native phase sanitizers and affected renderer tests passed.
+
+No extra heap. Renderer core text grew 77 B. The larger private links
+retain the production emitter. Eight paired CPU runs found no sustained
+batch slowdown above the review threshold. Exchange remains quadratic
+on unit inputs. The prefix comparison still uses a patch. No new policy,
+GPU execution or frame-time claim.
 
 ## 21 Choose algorithms from work properties
 
@@ -148,7 +176,7 @@ integration, GPU execution or timing claim.
 Verified 2027-01-01 on `work-model` starting at `2ffa115`.
 [Controls and search contract](vendor/vrx/WORK.md#choosing-one-exchange) ·
 [Command comparison, costs and reproduction](docs/work-equivalence.md#work-scheduling-on-unordered-draws) ·
-[Private build](vendor/vrx/tests/exchange/batch.patch) · [Paired checks](vendor/vrx/tests/exchange/compare.awk)
+[Current private build](vendor/vrx/tests/exchange/trials.c) · [Paired checks](vendor/vrx/tests/exchange/compare.awk)
 
 Required the same C11 decision on dense positions in Work and native
 renderer entries, starting from production order. Stop if scheduling

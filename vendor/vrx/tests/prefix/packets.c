@@ -14,16 +14,14 @@ static void spans(unsigned classes, unsigned packets, unsigned instances, unsign
 		data[i]    = indexed(i, i / packets, instances);
 		entries[i] = (vrx_entry_t){.packet = &data[i].header, .key = ((uint64_t)(i / packets) << 32) | i};
 	}
-	vrx_entry_t          scratch  = {.interval = {n, instances == 1}};
-	vrx_phase_plan_t     phase    = {.entries = entries, .scratch = &scratch, .count = n};
-	vrx_upload_plan_t    uploads  = {.limits.storage_bytes = n * instances * sizeof(vrx_instance_record_t)};
-	const vrx_snapshot_t snapshot = {.uploads = &uploads, .device.max_instances = limit};
-	const vrx_inputs_t   inputs   = {.snapshot = &snapshot, .mode = VRX_COMPILE_OPTIMIZED};
-	allocations                   = 0;
-	assert(vrx_batch_phase(&phase, &inputs));
+	vrx_entry_t        scratch = {.interval = {n, instances == 1}};
+	vrx_phase_plan_t   phase   = {.entries = entries, .scratch = &scratch, .count = n};
+	vrx_batch_limits_t limits  = {limit, n * instances * sizeof(vrx_instance_record_t), true};
+	allocations                = 0;
+	assert(vrx_batch_phase(&phase, limits));
 	unsigned draws = (length + limit - 1) / limit;
 	assert(phase.used == classes * draws && phase.tables == phase.used);
-	assert(phase.table_bytes == uploads.limits.storage_bytes && !phase.generated);
+	assert(phase.table_bytes == limits.storage_bytes && !phase.generated);
 	unsigned slices = 0, combined = 0;
 	for (unsigned i = 0; i < phase.used; ++i) {
 		vrx_batch_t b     = phase.batches[i];
@@ -42,10 +40,10 @@ static void spans(unsigned classes, unsigned packets, unsigned instances, unsign
 	/* The last record still has to fit in the table budget. Reuse
 	 * the existing output on both the failed and successful retry. */
 	allocations = 0;
-	--uploads.limits.storage_bytes;
-	assert(!vrx_batch_phase(&phase, &inputs));
-	++uploads.limits.storage_bytes;
-	assert(vrx_batch_phase(&phase, &inputs) && !allocations);
+	--limits.storage_bytes;
+	assert(!vrx_batch_phase(&phase, limits));
+	++limits.storage_bytes;
+	assert(vrx_batch_phase(&phase, limits) && !allocations);
 	free(phase.batches);
 }
 
@@ -72,20 +70,18 @@ static void mixed(void)
 	struct {
 		Packet               packet;
 		vrx_argument_input_t args;
-	} generated                      = {.packet = indexed(9, 0, 2)};
-	generated.packet.header.flags    = VRX_PACKET_GENERATED | VRX_PACKET_INDIRECT;
-	generated.packet.draw.flags      = 0;
-	entries[9].packet                = &generated.packet.header;
-	scratch[0].interval              = (vrx_interval_t){12, false};
-	vrx_phase_plan_t        phase    = {.entries = entries, .scratch = scratch, .count = 12};
-	const vrx_upload_plan_t uploads  = {.limits.storage_bytes = 10 * sizeof(vrx_instance_record_t)};
-	const vrx_snapshot_t    snapshot = {.uploads = &uploads, .device.max_instances = 4};
-	const vrx_inputs_t      inputs   = {.snapshot = &snapshot, .mode = VRX_COMPILE_OPTIMIZED};
-	assert(vrx_batch_phase(&phase, &inputs));
+	} generated                   = {.packet = indexed(9, 0, 2)};
+	generated.packet.header.flags = VRX_PACKET_GENERATED | VRX_PACKET_INDIRECT;
+	generated.packet.draw.flags   = 0;
+	entries[9].packet             = &generated.packet.header;
+	scratch[0].interval           = (vrx_interval_t){12, false};
+	vrx_phase_plan_t   phase      = {.entries = entries, .scratch = scratch, .count = 12};
+	vrx_batch_limits_t limits     = {4, 10 * sizeof(vrx_instance_record_t), true};
+	assert(vrx_batch_phase(&phase, limits));
 	const unsigned ends[] = {2, 3, 5, 6, 7, 8, 9, 10, 12};
 	assert(phase.used == sizeof(ends) / sizeof(*ends));
 	assert(phase.combined == 3 && phase.generated == 1 && phase.tables == 7);
-	assert(phase.table_bytes == uploads.limits.storage_bytes);
+	assert(phase.table_bytes == limits.storage_bytes);
 	for (unsigned i = 0; i < phase.used; ++i) {
 		vrx_batch_t b        = phase.batches[i];
 		bool        external = b.first == 8 || b.first == 9;

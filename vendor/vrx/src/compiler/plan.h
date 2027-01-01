@@ -1,6 +1,6 @@
 #pragma once
 #include "schedule.h"
-#include "../resources/geometry.h"
+#include "class.h"
 #include "coalesce.h"
 #include "../resources/registry.h"
 
@@ -28,12 +28,17 @@ typedef struct vrx_workspace {
 } vrx_workspace_t;
 
 typedef struct {
-	const vrx_snapshot_t *snapshot;
-	vrx_compile_mode_t    mode;
-	bool                  has_boundaries, has_depth, multiple_phases;
+	bool optimized, has_boundaries, has_depth, multiple_phases;
 	/* Only pipeline and material remain to compare inside each interval. */
 	bool state_batches;
-} vrx_inputs_t;
+} vrx_order_inputs_t;
+
+/* The only device facts needed after ordering. Trial and emission
+ * callers choose the lifetime of the running byte count. */
+typedef struct {
+	uint32_t max_instances, storage_bytes;
+	bool     combine;
+} vrx_batch_limits_t;
 
 enum { VRX_MAX_JOBS = 8 };
 
@@ -52,8 +57,8 @@ const vrx_executor_t *executor, vrx_thresholds_t thresholds);
 const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
 /* A job may exchange its two spans. Downstream jobs use the plan, never the gather buffer. */
 bool vrx_sequence(vrx_phase_plan_t *phase, uint64_t *varying);
-bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
-bool vrx_batch_phase(vrx_phase_plan_t *phase, const vrx_inputs_t *inputs);
+bool vrx_order_phase(vrx_phase_plan_t *phase, const vrx_order_inputs_t *inputs);
+bool vrx_batch_phase(vrx_phase_plan_t *phase, vrx_batch_limits_t limits);
 bool vrx_allocate_tables(vrx_workspace_t *workspace, vrx_gring_allocator_t *ring, vrx_compile_stats_t *stats);
 /* Packet range in scheduled phase order. A single indexed record per packet permits arbitrary cuts. */
 bool vrx_gather_instances(const vrx_workspace_t *w, const vrx_gring_allocator_t *ring, const vrx_snapshot_t *snapshot, uint32_t first, uint32_t end);
@@ -66,9 +71,4 @@ static inline bool vrx_t2_add_size(size_t *total, size_t bytes)
 		return false;
 	*total += bytes;
 	return true;
-}
-
-static inline bool vrx_divisible(const vrx_packet_t *packet, const vrx_indexed_packet_t *draw)
-{
-	return (draw->flags & VRX_GCMD_INDEXED_BATCHABLE) && !(packet->flags & VRX_SIDE_EFFECT);
 }

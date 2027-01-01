@@ -416,7 +416,7 @@ vrx_validated_frame_t *validated)
 					actual.index_format = index_binding.element_size;
 				}
 				if (pipeline_id != expected->pipeline || samplers.current != expected->material ||
-				    cmd.instance_count != expected->instances || !vrx_same_geometry(&actual, &expected->geometry))
+				    cmd.instance_count != expected->instances || vrx_compare_geometry(&actual, &expected->geometry))
 					return plan->graph ? "Invalid VRX graph draw selection" : "Invalid VRX window draw selection";
 				if (op.op == VRX_T2OP_DRAW_ARRAY) {
 					/* Consume a recorded model per draw, even when T2 reuses a push. */

@@ -2,19 +2,19 @@
 +++ b/compiler/compile.c
 @@ -0,0 +1 @@
 +#include "lower.h"
-@@ -100 +101 @@
--	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->inputs.snapshot, &jobs->shared[i]);
-+	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->inputs.snapshot, &jobs->shared[i], s->runs);
-@@ -202,0 +204,2 @@
+@@ -101 +102 @@
+-	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->snapshot, &jobs->shared[i]);
++	jobs->invalid[i] = vrx_validate_packets(entries, count, jobs->snapshot, &jobs->shared[i], s->runs);
+@@ -206,0 +208,2 @@
 +	if (uses_runs(r) && (mode != VRX_COMPILE_OPTIMIZED || executor))
 +		goto fail;
-@@ -246,0 +250 @@
-+	        .runs            = s->runs,
-@@ -271 +275,2 @@
+@@ -250,0 +254 @@
++	      .runs            = s->runs,
+@@ -275 +279,2 @@
 -	if (plan->used.count > plan->producers.count && !run(&jobs, executor, s->count, thresholds.instances, s->count, instances))
 +	if (plan->used.count > plan->producers.count &&
 +	    !(s->runs ? run_instances(w, ring) : run(&jobs, executor, s->count, thresholds.instances, s->count, instances)))
-@@ -333 +338 @@
+@@ -337 +342 @@
 -	return vrx_compile(frame, list, mode, executor->workers > 1 ? executor : NULL, vrx_parallel_thresholds);
 +	return vrx_compile(frame, list, mode, executor->workers > 1 || (frame && frame->recording && uses_runs(frame->recording)) ? executor : NULL, vrx_parallel_thresholds);
 --- a/compiler/graph.c
@@ -65,38 +65,38 @@
 +#endif
 --- a/compiler/plan.h
 +++ b/compiler/plan.h
-@@ -35,0 +36 @@
+@@ -33,0 +34 @@
 +	bool runs;
-@@ -52 +53 @@
+@@ -57 +58 @@
 -const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed);
 +const vrx_packet_t *vrx_validate_packets(const vrx_entry_t *entries, size_t count, const vrx_snapshot_t *snapshot, bool *shared_indexed, bool runs);
 --- a/compiler/schedule.c
 +++ b/compiler/schedule.c
 @@ -0,0 +1 @@
 +#include "lower.h"
-@@ -70 +71 @@
+@@ -71 +72 @@
 -bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 +static inline __attribute__((always_inline)) bool gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats, bool runs)
-@@ -95 +96 @@
+@@ -96 +97 @@
 -		const uint8_t      *cursor  = w->arena;
 +		uint8_t            *cursor  = w->arena;
-@@ -98 +99,3 @@
+@@ -99 +100,3 @@
 -			const vrx_packet_t *packet = (const vrx_packet_t *)cursor;
 +			vrx_packet_t *packet = (void *)cursor;
 +			if (runs && !run_resolve(packet, r, w->bytes - (size_t)(cursor - w->arena)))
 +				return false;
-@@ -102 +105 @@
+@@ -103 +106 @@
 -			if (uniform || packet->tag == VRX_INDEXED) {
 +			if (runs || uniform || packet->tag == VRX_INDEXED) {
-@@ -116 +119,3 @@
+@@ -117 +120,3 @@
 -			if (uniform)
 +			if (runs)
 +				cursor += sizeof(*packet) + sizeof(vrx_indexed_packet_t) + run_bytes(run_of(packet)->length);
 +			else if (uniform)
-@@ -123,0 +129,2 @@
+@@ -124,0 +130,2 @@
 +		if (runs && cursor != w->arena + w->bytes)
 +			return false;
-@@ -132,0 +140,6 @@
+@@ -133,0 +141,6 @@
 +
 +bool vrx_schedule_gather(vrx_schedule_t *s, const vrx_recording_t *r, vrx_compile_stats_t *stats)
 +{
@@ -111,7 +111,7 @@
 +++ b/compiler/sort.c
 @@ -0,0 +1 @@
 +#include "lower.h"
-@@ -161 +162,2 @@
+@@ -156 +157,2 @@
 -	if (!vrx_sequence(phase, &changes))
 +	uint64_t next = 0;
 +	if (!vrx_sequence(phase, &changes) || (inputs->runs && !run_order(phase, &next)))
