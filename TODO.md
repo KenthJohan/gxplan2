@@ -10,8 +10,10 @@
 
 ## Where to start
 
-**Next — [First-index addressing](#first-index-addressing).**
-This is the first ready [renderer study](#renderer-performance-priorities).
+**Next — [Test Work scheduling on unordered draws](#test-work-scheduling-on-unordered-draws) (18).**
+Use GPU-free tests to decide whether Work can choose a better draw order.
+[First-index addressing](#first-index-addressing) remains first
+for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
 
 <a name="work-compiler-research"></a>
@@ -28,6 +30,45 @@ The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 [typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
 tests. Keep production batching, phase order and reuse proofs in VRX.
 Adopting the shared implementation would require a separate decision.
+
+## Test Work scheduling on unordered draws
+
+[16.4](docs/work-equivalence.md#work-on-typed-packets) matched cuts at fixed
+order. Nine optimized unordered A B A cases still took three draws where
+two suffice. [Mesh sorting](docs/benchmarks/grouping-review.md#order-and-capacity)
+already demonstrated the saving. Can Work's [single adjacent exchange](vendor/vrx/WORK.md#scheduling-comparison)
+find it directly on native packets while VRX decides which moves are legal?
+
+- [ ] **Isolate the decision.** In portable C11, score the original order
+  and every legal single adjacent exchange with the same batching rule.
+  At capacity two, strict A B A requires three draws. For unordered A B A,
+  both exchanges save a draw. Check that Work picks the leftmost winner
+  (B A A). At capacity one, all orders tie and A B A must stay unchanged.
+  Verify against the
+  [independent reference](vendor/vrx/WORK.md#independent-reference).
+- [ ] **Test one shared policy.** Use the same C11 source to choose the
+  exchange in Work and a private renderer build. Start from the renderer's
+  [production order](vendor/vrx/src/compiler/sort.c). Use dense indices and
+  [typed accessors](docs/research.md#sharing-an-algorithm-across-layouts)
+  over native entries. Limit exchanges to optimized draws within one
+  [unordered interval](docs/work-equivalence.md#draw-order-and-boundaries).
+  Keep group order, storage and reuse proofs, compatibility, device limits
+  and [batch formation](vendor/vrx/src/compiler/batch.c) fixed. Bound the
+  search cost and report rescans, scratch bytes, copies and allocations.
+- [ ] **Check the emitted commands.** Run the [isolated Work checks](vendor/vrx/WORK.md#build-and-test)
+  and both [headless command targets](vendor/vrx/README.md#tests). Compare
+  production and candidate across worker layouts, explicit frames, fresh
+  graphs and reused plans. Check each order and its cuts against feasible
+  answers. Preserve read sources, lifetimes, effects, outputs, selections,
+  shader-visible IDs and rejections. Check [command bounds](docs/work-equivalence.md#compiler-command-counts)
+  separately and report draw and bind changes.
+
+**Stop** if sharing requires converting packets to Work operations,
+expanding instances or duplicating the scheduling decision. Record the
+smallest blocker. Recommend further study only if all nine cases reach
+two draws deterministically with no draw or bind regressions elsewhere.
+Keep negative results distinct from untested cases. Leave production
+behavior unchanged. No additional heuristics, GPU runs or FPS benchmarks.
 
 ## Renderer performance priorities
 
@@ -748,6 +789,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 18 | [Test Work scheduling on unordered draws](#test-work-scheduling-on-unordered-draws) |
 | 17 | [Include Work in VRX](TODO-DONE.md#17-include-work-in-vrx) |
 | 16 | [Work compiler research](TODO-DONE.md#16-work-compiler-research) |
 | 16.1 | [Schedule with batch classes and capacity](TODO-DONE.md#161-schedule-with-batch-classes-and-capacity) |
