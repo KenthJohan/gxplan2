@@ -176,13 +176,13 @@ static void inspect(const vrx_t2cmd_list_t *list)
 				if (d->work[j].id == 1) {
 					assert(d->work[j].kind == VRX_WORK_RENDER);
 					const vrx_packet_t *packet = recording->joined->payloads[j].render.first->packet;
-					assert(vrx_same_slice(a, vrx_packet_geometry(packet)->vertices));
+					assert(vrx_compare_slice(&a, &vrx_packet_geometry(packet)->vertices) == 0);
 					++checked;
 				}
 				if (d->work[j].id == 3) {
 					assert(d->work[j].kind == VRX_WORK_COMPUTE);
 					const vrx_scheduled_dispatch_t *dispatch = &recording->joined->payloads[j].dispatch;
-					assert(vrx_same_slice(a, dispatch->buffers[2]));
+					assert(vrx_compare_slice(&a, &dispatch->buffers[2]) == 0);
 					assert(dispatch->command.groups[0] == (count + ARROW_THREADS - 1) / ARROW_THREADS);
 					++checked;
 				}

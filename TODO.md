@@ -11,9 +11,10 @@
 ## Where to start
 
 **Next — [Compiler architecture consolidation](#compiler-architecture-consolidation) (22).**
-Implement **Simplify comparisons**. Start from the
-[verified native traversal and controls](TODO-DONE.md#share-equivalent-decisions).
-Keep the independent comparison and fault checks.
+Implement **Move production batch scheduling into Work**. Start from
+the [verified native traversal](TODO-DONE.md#share-equivalent-decisions)
+at `a862ca2`. Finish when both compilers use Work to decide fixed-order
+batch cuts and the renderer's duplicate scheduling logic is gone.
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -30,8 +31,8 @@ permissions, native costs and emission in VRX. No new caller hint.
 
 **Verified — [20 Architectural consolidation](TODO-DONE.md#20-architectural-consolidation).**
 The [Work-only executable](docs/benchmarks/consolidation.md#source-and-linked-size)
-excludes research scheduling and counters. Keep one exchange in Work,
-class grouping in tests and native packet batching in rendering.
+excluded research scheduling and counters. This milestone retained one
+exchange in Work, class grouping in tests and native batching in rendering.
 
 <a name="scalable-work-scheduling"></a>
 
@@ -60,8 +61,8 @@ build private. Scoring rescans the entire interval for each trial.
 **Verified — [16 Work compiler research](TODO-DONE.md#16-work-compiler-research).**
 The [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) reproduced
 [typed packet cuts](docs/work-equivalence.md#work-on-typed-packets) in
-tests. Keep production batching, phase order and reuse proofs in VRX.
-Adopting the shared implementation would require a separate decision.
+tests. [Milestone 22](#compiler-architecture-consolidation) now requires
+that rule in production. Rendering retains phase and reuse proofs.
 
 ## Compiler architecture consolidation
 
@@ -76,19 +77,41 @@ renderer cuts fixed and Work break owners movable. Production emission
 and private trials share one traversal. The exchange patch is gone.
 The separate fixed-order prefix experiment still patches batch planning.
 
-**Major internal refactoring is expected.** Redesign private types, module
-boundaries, data layouts and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
-independent C11 Work builds and public behavior. Keep experimental policies
-out of shipped code. An audit, file moves or wrappers around the existing
-implementations leave this work open.
+**Work must own reusable scheduling algorithms inside VRX.**
+When a decision follows from dependencies, legal cuts, classes, widths and
+capacity, implement it once in [Work](vendor/vrx/src/work/). Rendering
+establishes those facts from packets, resources and device limits, then
+emits the chosen plan. Keep a decision local only where the semantics
+differ. Show the smallest counterexample, such as the [different cut rules](docs/benchmarks/scheduling-state.md#order-and-cut-traces)
+for fixed renderer intervals and movable Work break owners.
 
-- [ ] **Simplify comparisons.** Use the [native traversal](vendor/vrx/src/compiler/batch.h)
-  and [emission boundary](vendor/vrx/src/compiler/batch.c) to assess
-  removing the [prefix patch](vendor/vrx/tests/prefix/batch.patch).
-  Retain it only with evidence that the alternative duplicates batching
-  rules or adds production dispatch. Consolidate [policy test state](vendor/vrx/tests/work/compiler.c)
-  per input. Keep independent enumeration, replay, command decoding and
-  fault injection.
+Major internal refactoring is expected. Redesign private types, layouts
+and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
+independent C11 Work builds and public behavior. The first migration
+preserves the current order. Experimental reordering stays private.
+
+- [ ] **Move production batch scheduling into Work.** Replace the join,
+  capacity and split decisions in the [native traversal](vendor/vrx/src/compiler/batch.h)
+  with one Work algorithm shared by the [portable compiler](vendor/vrx/src/work/batch.c),
+  production rendering and private trials. Start with the existing
+  [fixed-order prefix](vendor/vrx/WORK.md#fixed-order-grouping) and redesign it if needed.
+  - Rendering supplies [class equality](vendor/vrx/src/compiler/class.h),
+    interval ends, mandatory isolation, legal split points and instance
+    limits. Work decides how much fits and where each batch ends, including
+    the state-only and general indexed paths. Rendering maps slices to
+    packet offsets, enforces byte budgets and owns [emission](vendor/vrx/src/compiler/batch.c).
+  - Delete the parallel renderer rules and retire the [prefix patch](vendor/vrx/tests/prefix/batch.patch).
+    A test-only call, a renamed native loop or a wrapper that passes
+    precomputed cuts to Work leaves the item open.
+  - Trace a join, a capacity split within a packet and a mandatory cut
+    through both production callers. Show where Work makes each decision.
+    Verify exact spans, orders, shader IDs, bindings, failures and retries
+    against the [independent reference](vendor/vrx/WORK.md#independent-reference)
+    and each variant's [headless controls](docs/benchmarks/native-batches.md#matched-outcomes).
+    Keep the controls independent of the shared implementation.
+- [ ] **Simplify comparisons.** After the migration, consolidate
+  [policy test state](vendor/vrx/tests/work/compiler.c) per input. Keep
+  independent enumeration, replay, command decoding and fault injection.
 - [ ] **Separate contracts from research history.** Keep current guarantees
   and reproduction entry points in [Work](vendor/vrx/WORK.md) and
   [renderer](vendor/vrx/README.md) documentation. Link detailed comparisons
@@ -103,13 +126,23 @@ effects and command streams against matched controls. Preserve the private
 selection results and [consumer isolation](docs/benchmarks/consolidation.md#source-and-linked-size).
 Apply [verification by change](#verification-by-change) and [package checks](#package-checks).
 Report source and linked sizes, work, allocations and peak scratch separately
-for production and tests. Drop any proposed abstraction that only moves
-code or adds cost without removing a dependency or duplicate decision.
+for production and tests.
 
-Keep new algorithms and production adoption separate. Revisit a Bloom
-filter only if [definition lookups](vendor/vrx/src/work/compile.c) show
-many expensive misses and an exact index is too costly. Verify possible
-hits exactly.
+**Improve the shared algorithm in Work.** Extra traversals, allocations
+and runtime dispatch are acceptable. Measure them against the
+[native baseline](docs/benchmarks/native-batches.md#work-and-storage).
+They do not block ownership or justify a second renderer implementation.
+For added overhead, identify the dominant cost, consult the
+[research guide](docs/research.md#sharing-an-algorithm-across-layouts)
+and read relevant primary research. Cite the applicable results and
+assumptions there. Optimize in Work and verify on the same inputs.
+For remaining costs, record a bounded follow-up with a workload, metric
+and stopping condition. Preserve correctness, failure handling and
+resource limits.
+
+Revisit a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c)
+show many expensive misses and an exact index is too costly. Verify
+possible hits exactly.
 
 ## Renderer performance priorities
 
@@ -785,9 +818,18 @@ and test source sizes separately. Report changes in linked code size,
 algorithmic complexity, allocations and peak scratch under matched inputs
 and build flags. Use these costs to explain tradeoffs. Avoid line-count targets.
 
+When replacing an internal interface, check all live callers, including
+benchmarks and unit tests outside the library. Update stale callers and
+run their affected checks. Remove obsolete tests or probes when their
+unique coverage has been preserved. Update runners and links in the same
+change. Keep [historical controls](AGENTS.md#vrx-benchmark-retention)
+reproducible at their pinned revisions. A failing check alone is never
+evidence that it is obsolete.
+
 | What needs verification | Required evidence |
 |---|---|
 | Work theory or standalone compiler policy | Check the argument against worked examples and counterexamples. Compare plans, costs and rejections with the independent reference under matched constraints. Use [C11 package checks](#package-checks) without renderer SDKs, GPU execution or FPS thresholds. |
+| Moving an existing scheduling rule into Work at unchanged behavior | Verify both production callers, the isolated Work build and both [headless targets](vendor/vrx/README.md#tests). Measure the affected stage and storage. No speedup or FPS threshold is required for the ownership change. |
 | Correctness or retention of a known optimization | Run the affected deterministic tests. Check legality and command bounds separately. For changes affecting device execution, include the relevant untimed image, buffer, synchronization and lifetime checks. No FPS threshold. |
 | A new renderer algorithm, representation or execution strategy | Add a targeted comparison against the unchanged path at equivalent output. Measure affected CPU stages, GPU intervals or memory with matched inputs and both orders. [Equal commands can hide CPU regressions](docs/benchmarks/grouping-review.md#disabled-regression). |
 | Renderer strategy adoption or renderer milestone closure | Verify completed frames, latency tails, CPU, GPU and retained memory against matched controls. Use the [permanent comparisons](#permanent-external-comparisons) where applicable and complete the [shared renderer checks](#shared-renderer-checks) at closure. |
