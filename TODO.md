@@ -11,8 +11,8 @@
 ## Where to start
 
 **Next — [Choose algorithms from work properties](#choose-algorithms-from-work-properties) (21).**
-Decide whether a public hint would supply any missing information after
-the [verified selection tests](TODO-DONE.md#21-choose-algorithms-from-work-properties).
+Test the private selector on native packets. Use the result to guide
+[Compiler architecture consolidation](#compiler-architecture-consolidation) (22).
 [First-index addressing](#first-index-addressing)
 remains first for [renderer performance](#renderer-performance-priorities) requests.
 A named request takes precedence.
@@ -61,44 +61,88 @@ the intended outcome. Work selects among legal schedules. Rendering supplies
 native packet facts, device limits and costs. The [public compiler](docs/architecture.md#work-within-vrx)
 still uses one exchange.
 
-**Verified — [Identify the missing information and test selection without hints](TODO-DONE.md#21-choose-algorithms-from-work-properties).**
+**Verified — [Input audit, selection and public hint decision](TODO-DONE.md#21-choose-algorithms-from-work-properties).**
 The [private selector](vendor/vrx/WORK.md#selection-comparison) tied
 exchange on all 2,145 feasible original inputs and reached 6,667 batches with
-subquadratic scheduling work on 10,000 free unit events. Mixed inputs
-can require both searches. Keep those costs separate from the free case.
+O(n log n) scheduling work after the first safe order on 10,000 free unit
+events. Mixed inputs can require both searches. The [existing declarations](vendor/vrx/WORK.md#selection-without-hints)
+suffice for this batch objective. No public hint is proposed.
 
-**Major internal refactoring is encouraged.** Redesign module boundaries,
-data layouts and callers together when that removes duplicated decisions.
-Share algorithms across native layouts using [dense indices and typed accessors](docs/research.md#sharing-an-algorithm-across-layouts)
-where the rules agree. Keep Work independently buildable in C11 within
-VRX and preserve the
-[separation of research code from shipped code](docs/benchmarks/consolidation.md#source-and-linked-size).
-
-| Input to the decision | What VRX can do with it |
-|---|---|
-| [Program, binding and executor profile](vendor/vrx/include/vrx/vrx_work.h) | Establish dependencies, effects, lifetimes, compatible classes, legal splits and capacity. |
-| [Rendering permissions](vendor/vrx/README.md#ordering-and-reference-execution) | Respect strict order, interval boundaries and side effects. Check batching permission independently of reordering. |
-| Derived facts | Reuse [ordering and density checks](vendor/vrx/src/compiler/sort.c) to skip sorting or index directly. Prove the properties each algorithm requires. |
-| Sparse lookup costs | Consider a Bloom filter only if [definition lookups](vendor/vrx/src/work/compile.c) show many expensive misses and an exact index is too costly. Verify every possible hit exactly. |
-| Optional application estimates | Expected class count or future reuse may guide which optimization to try. A hint cannot authorize a move, suppress validation or prove a binding safe. |
-| Optimization objective | Rank feasible plans by a stated cost. Fewer batches, less compilation work and lower scratch use can favor different choices. |
-
-- [ ] **Decide whether to propose a public hint.** Skip the prototype if
-  existing facts suffice. Otherwise test one estimate privately with
-  absent, accurate, stale and incorrect values. Require unchanged legality
-  and rejection checks. Propose a field only if it improves the stated
-  objective after counting the cost of supplying and checking it.
-- [ ] **Assess renderer transfer.** If the portable rule meets its target,
-  test it privately on native packets where VRX can prove its preconditions.
-  Use both [headless command targets](vendor/vrx/README.md#tests)
-  to check strict and unordered A B A, moving boundaries, capacity splits,
-  bindings and shader IDs. Compare draw and bind counts separately.
+- [ ] **Assess renderer transfer.** Compare production, [one exchange](docs/work-equivalence.md#work-scheduling-on-unordered-draws)
+  and private selection on the same native packets. Check [permission to reorder](vendor/vrx/README.md#ordering-and-reference-execution)
+  independently of permission to batch. Verify interval boundaries, effects, class equivalence and
+  device capacity before grouping. Account for the cost of those checks.
+  - Keep strict and unordered A B A. Add A B C A with a shared pipeline
+    and material, three geometries, compatible bindings, one batchable
+    instance per packet and capacity two.
+    In one freely reorderable interval, grouping can reach three draws
+    where any one adjacent exchange needs four. Strict order requires four.
+  - Use both [headless command targets](vendor/vrx/README.md#tests)
+    (`--equivalence` and `--vulkan-commands`) to verify decoded selections,
+    moving boundaries, capacity splits, effects, bindings and shader IDs.
+    Compare draw and bind counts separately.
 
 **Done when** the evidence identifies which decisions Work can own, what
 rendering must prove and whether any new caller input is justified. Report
 [costs](#verification-by-change) and the smallest counterexample to any
 rejected rule. Leave public API changes, production adoption and frame
 timings for separate decisions.
+
+## Compiler architecture consolidation
+
+**After [renderer transfer](#choose-algorithms-from-work-properties) (21).**
+Use the result even if the native comparison rejects grouping. [Milestone 20](docs/benchmarks/consolidation.md#assessment-and-ownership)
+isolated research policies. The new [selector](vendor/vrx/tests/work/policies.c)
+also interprets graph scratch, restores candidate orders and updates
+lifetimes. [Renderer comparisons](vendor/vrx/tests/run.sh) patch the
+batcher to try alternatives. Reduce how much each policy must know about
+its caller before adding more algorithms.
+
+**Major internal refactoring is encouraged.** Change module boundaries,
+layouts and callers together. Preserve [one VRX library](docs/architecture.md#work-within-vrx),
+independent C11 Work builds and public behavior. Keep experimental policies
+out of shipped code.
+
+- [ ] **Separate analysis, selection and execution.** Trace one free
+  interval and one constrained case through both compilers. Give each
+  fact an owner and validity period. Keep movement proofs, storage safety
+  and executor support with the domain. Let Work compare legal candidates
+  from the same starting order. Publish only the winner.
+  Make scratch reuse and lifetime restoration explicit so policy code
+  need not interpret graph queue slots or pending counts.
+- [ ] **Share equivalent decisions.** Use [dense indices and typed accessors](docs/research.md#sharing-an-algorithm-across-layouts)
+  where both callers agree on permissions, units, costs and ties. Remove
+  duplicate logic and obsolete paths. Keep a concrete counterexample for
+  each proposed unification rejected on correctness grounds. Preserve
+  native storage rules and command emission without expanding draws into
+  Work programs.
+- [ ] **Simplify comparisons.** Investigate replacing the [prefix](vendor/vrx/tests/prefix/batch.patch)
+  and [exchange](vendor/vrx/tests/exchange/batch.patch) patches with
+  separately compiled test variants. Retain patches if the alternative
+  duplicates batching rules or adds production dispatch. Consolidate
+  [policy test state](vendor/vrx/tests/work/compiler.c) per input. Keep
+  independent enumeration, replay, command decoding and fault injection.
+- [ ] **Separate contracts from research history.** Keep current guarantees
+  and reproduction entry points in [Work](vendor/vrx/WORK.md) and
+  [renderer](vendor/vrx/README.md) documentation. Link detailed comparisons
+  from the [benchmark index](docs/benchmarks.md). Remove superseded
+  experiments only after preserving unique controls, evidence and
+  reproduction instructions. Check existing links and anchors.
+
+**Done when** a before-and-after comparison identifies which decisions or
+dependencies were removed and why each remaining specialization is needed.
+Verify unchanged public plans, diagnostics, reads, lifetimes, outputs,
+effects and command streams against matched controls. Preserve the private
+selection results and [consumer isolation](docs/benchmarks/consolidation.md#source-and-linked-size).
+Apply [verification by change](#verification-by-change) and [package checks](#package-checks).
+Report source and linked sizes, work, allocations and peak scratch separately
+for production and tests. Drop any proposed abstraction that only moves
+code or adds cost without removing a dependency or duplicate decision.
+
+Keep new algorithms and production adoption separate. Revisit a Bloom
+filter only if [definition lookups](vendor/vrx/src/work/compile.c) show
+many expensive misses and an exact index is too costly. Verify possible
+hits exactly.
 
 ## Renderer performance priorities
 
@@ -824,6 +868,7 @@ and reports. They do not set the order of work.
 
 | ID | Name |
 |---|---|
+| 22 | [Compiler architecture consolidation](#compiler-architecture-consolidation) |
 | 21 | [Choose algorithms from work properties](#choose-algorithms-from-work-properties) |
 | 20 | [Architectural consolidation](TODO-DONE.md#20-architectural-consolidation) |
 | 19 | [Scalable work scheduling](TODO-DONE.md#19-scalable-work-scheduling) |

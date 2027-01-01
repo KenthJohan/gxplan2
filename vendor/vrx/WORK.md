@@ -270,8 +270,12 @@ in an exchange. Compare the certified pieces' combined score with one
 exchange **from the same starting order**. Never add their savings.
 Exhaustion aborts the compilation. See the [control results and costs](#selection-comparison).
 
-**What is missing?** The existing declarations suffice for this batch
-objective. Work cannot infer native reordering permission from a batch key,
+**Public hint decision.** The [comparison](#selection-comparison) supports
+using the existing declarations for batch count at fixed binding and
+executor. No caller estimate is needed. Estimates cannot authorize moves,
+prove storage safe or bypass validation.
+
+Work cannot infer native reordering permission from a batch key,
 price binding changes or predict future reuse. Rendering would have to prove
 [independent ordering and batching permissions](README.md#ordering-and-reference-execution),
 stable boundaries, class equivalence and capacity units for each native

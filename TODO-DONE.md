@@ -6,8 +6,9 @@ Each entry below records a verified scope. To audit the original tasks, verifica
 
 ## 21 Choose algorithms from work properties
 
-Verified the first two items on 2027-01-01 on `work-model` starting at
-`38b6afb`. [Active parent](TODO.md#choose-algorithms-from-work-properties) ·
+Verified the first three items on 2027-01-01 on `work-model` using the
+checklist at `38b6afb` and selection results at `36389eb`.
+[Active parent](TODO.md#choose-algorithms-from-work-properties) ·
 [Control results and costs](vendor/vrx/WORK.md#selection-comparison) ·
 [C11 checks](docs/data/vrx-21/work.log) · [Matched links](docs/data/vrx-21/links.txt)
 
@@ -27,8 +28,16 @@ Mixed work can pay both searches and still miss the global optimum.
 
 GCC and Clang direct and isolated C11, Bake, archive and sanitizer checks
 passed. All 19,439 public results and allocation reports matched. The
-public API and production policy are unchanged. The hint decision and
-renderer transfer remain open.
+public API and production policy are unchanged.
+
+**Decide whether to propose a public hint.** Skip the prototype when
+existing facts suffice. The [input audit](vendor/vrx/WORK.md#selection-without-hints)
+and matched controls justify no new field for batch count at fixed binding
+and executor. Even an exact class count cannot distinguish A A B from A B A.
+Reopen only for a specific objective with missing caller information.
+Test absent, accurate, stale and incorrect estimates privately. Require
+unchanged legality and rejections and a gain after supplying and checking
+the estimate. Renderer transfer remains open.
 
 ## 20 Architectural consolidation
 
