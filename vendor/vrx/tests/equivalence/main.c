@@ -107,6 +107,9 @@ void reject_fault(const RefAnswers *answers, const Expansion *actual, RefVerdict
 
 int main(void)
 {
+#ifdef VRX_TEST_ADDRESSING
+	test_index_addressing();
+#endif
 	test_compiler();
 	test_graph();
 	printf("%u legal streams (%u known unordered repeats, %u reference above minimum), "

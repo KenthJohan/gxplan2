@@ -140,6 +140,7 @@ void            cut(Expansion *actual);
 size_t          command_size(const vrx_t2cmd_list_t *list, size_t at, uint32_t *op);
 void            decode(const vrx_t2cmd_list_t *list, Device device, Expansion *actual);
 void            check_submission(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, const Counts *counts);
+void            reject_word(vrx_backend_t *, const vrx_t2cmd_list_t *, uint8_t *word, uint32_t mask);
 typedef enum {
 	CHANGE_SEQUENCE,
 	RESET_LOCAL,
@@ -163,6 +164,7 @@ typedef enum {
 void exercise(const DrawResult *result, Mutation change);
 void test_compiler(void);
 void test_graph(void);
+void test_index_addressing(void);
 
 #ifdef VRX_TEST_VULKAN
 void check_vulkan_draws(vrx_backend_t *, const vrx_t2cmd_list_t *, Device, const RefAnswers *, const Profile *);

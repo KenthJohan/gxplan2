@@ -1,7 +1,7 @@
 # VRX engineering findings
 
-Evidence through **[24 VRX source layout and APIs](../TODO-DONE.md#24-vrx-source-layout-and-apis)**,
-reviewed 2027-01-01. The [renderer baseline](benchmarks/baseline.md) at
+Evidence through **[Verify addressing before timing](../TODO-DONE.md#verify-addressing-before-timing)**,
+reviewed 2027-01-02. The [renderer baseline](benchmarks/baseline.md) at
 `6733fa9` starts the next performance comparisons. Its clocks do not isolate
 the portable Work compiler. The [benchmark index](benchmarks.md) links the
 comparisons and original controls. Use the [Work](../vendor/vrx/WORK.md)
@@ -295,7 +295,12 @@ before attributing any remaining differences to recording or reuse.
 **Retain slice binding and explicit T2 operands.** [First index alone](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/backends.md#addressing-and-t2)
 reduced 10k index bindings to one and improved unique pairs with either
 counter setting. Fusing the draw saved 4 B. Asteroid results varied.
-Preserve shader-visible IDs and test handle and width transitions.
+In [headless SDL GPU and Vulkan replay](../vendor/vrx/README.md#index-addressing-at-replay),
+three direct slices took one native index bind with first index. Direct →
+indirect → direct on one nonzero slice took three instead of one. A change
+of draw type can require a different native offset even when T2 inherits
+the binding. Both widths preserved shader inputs. These counts leave
+completed frame costs open.
 [Material caching](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/vulkan.md#descriptors-and-instance-base)
 cut resident asteroid recording from 69 to 51 µs. [Pushing the base](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#shader-binding-and-synchronization-controls)
 helped Radeon unique throughput and hurt RTX. Recheck both in native VRX.

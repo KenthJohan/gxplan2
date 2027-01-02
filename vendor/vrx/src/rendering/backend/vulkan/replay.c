@@ -1,6 +1,9 @@
 #include "internal.h"
 #include "../../resources/transient.h"
 #include <string.h>
+#ifdef VRX_TEST_FIRST_INDEX
+#include "../first_index.h"
+#endif
 
 void vkx_transfer_barrier(VkCommandBuffer cmd)
 {
@@ -130,6 +133,9 @@ static bool upload_range(const vrx_backend_t *b, vkx_slot_t *slot, vrx_t2cmd_upl
 
 bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, const vkx_image_t *targets)
 {
+#ifdef VRX_TEST_FIRST_INDEX
+	vrx_index_state_t index = {0};
+#endif
 	vkx_t                       *s          = (vkx_t *)b->state;
 	vkx_slot_t                  *slot       = &s->slots[frame->slot];
 	VkCommandBuffer              cmd        = slot->cmd;
@@ -145,6 +151,15 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 		uint32_t       op;
 		memcpy(&op, data, sizeof(op));
 		cursor += vrx_t2_op_size(op);
+		uint32_t first_index = 0;
+#ifdef VRX_TEST_FIRST_INDEX
+		if (op == VRX_T2OP_BIND_INDEX_BUFFER) {
+			memcpy(&index.selected, data, sizeof index.selected);
+			continue;
+		}
+		if (vrx_index_change(&index, op, &first_index))
+			vkCmdBindIndexBuffer(cmd, buffer(b, index.buffer), index.offset, index.width == VRX_INDEX_U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+#endif
 		switch ((vrx_t2op_t)op) {
 		case VRX_T2OP_NEXT_GRAPH_GROUP:
 			/* Ordered attachment access continues with the same bindings. */
@@ -299,7 +314,7 @@ bool vkx_replay(const vrx_backend_t *b, const vrx_validated_frame_t *frame, cons
 			if (op == VRX_T2OP_DRAW_ARRAY)
 				vkCmdDraw(cmd, draw.count, draw.instance_count, 0, 0);
 			else
-				vkCmdDrawIndexed(cmd, draw.count, draw.instance_count, 0, 0, 0);
+				vkCmdDrawIndexed(cmd, draw.count, draw.instance_count, first_index, 0, 0);
 			break;
 		}
 		}

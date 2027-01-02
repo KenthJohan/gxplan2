@@ -23,14 +23,22 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
     reference=(-I"$PWD/tests/work" "$PWD/tests/work/reference.c")
     read -ra includes <<<"$(pkg-config --cflags sdl3)"
     read -ra sdl <<<"$(pkg-config --libs sdl3)"
-    flags+=("${includes[@]}")
+    flags+=("${includes[@]}" -DVRX_TEST_ADDRESSING)
     if [[ $1 == --vulkan-commands ]]; then
         read -ra headers <<<"$(pkg-config --cflags vulkan)"
         flags+=(-DVRX_TEST_VULKAN "${headers[@]}")
         sources+=(tests/vulkan_commands/*.c src/rendering/backend/vulkan/{replay,descriptors,compute}.c)
+        replay=vulkan
+        rename=(-Dvkx_replay=vkx_first_index_replay -Dvkx_transfer_barrier=vkx_first_index_transfer_barrier)
     else
         sources+=(tests/support/test_gpu.c src/rendering/backend/sdlgpu/*.c)
+        replay=sdlgpu
+        rename=(-Dvrx_t2_sdlgpu_replay=vrx_first_index_sdlgpu_replay)
     fi
+    # Link the control and private replay against one compiler and validator.
+    "$compiler" "${flags[@]}" -DVRX_TEST_FIRST_INDEX "${rename[@]}" \
+        -c "src/rendering/backend/$replay/replay.c" -o "$build/first-index.o"
+    sources+=(tests/addressing/draws.c "tests/addressing/$replay.c" "$build/first-index.o")
     # Compile the oracle, fixtures and all other renderer sources once.
     # All builds emit with the same production object. Only the private
     # links add a native trial scorer and a pre-emission search.
@@ -57,6 +65,7 @@ if [[ ${1:-} == --prefix || ${1:-} == --equivalence || ${1:-} == --vulkan-comman
         "$build/equivalence" > "$build/$kind.log"
         size -A "$build/equivalence" | awk -v kind="$kind" '$1 == ".text" {print kind, "linked .text", $2}'
         if [[ $kind == production ]]; then
+            echo "$replay index addressing passed in both compile modes with 16-bit and 32-bit indices"
             cat "$build/production.log"
         else
             awk -v kind="$kind" -v vulkan="$vulkan" -f tests/exchange/compare.awk \

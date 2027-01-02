@@ -1,10 +1,13 @@
 #include "internal.h"
 #include "../../resources/transient.h"
 #include <string.h>
+#ifdef VRX_TEST_FIRST_INDEX
+#include "../first_index.h"
+#endif
 
 static bool execute_op(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
 SDL_GPUTexture *const *targets, size_t *cursor, const vrx_validated_frame_t *frame, SDL_GPURenderPass **pass, vrx_t2op_t op,
-const uint8_t *data)
+const uint8_t *data, uint32_t first_index)
 {
 	const vrx_sdlgpu_views_t *views = &((const vrx_sdlgpu_state_t *)backend->state)->views;
 	switch (op) {
@@ -108,7 +111,7 @@ const uint8_t *data)
 	case VRX_T2OP_DRAW_INDEXED: {
 		vrx_t2cmd_draw_t cmd;
 		memcpy(&cmd, data, sizeof(cmd));
-		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, 0, 0, 0);
+		SDL_DrawGPUIndexedPrimitives(*pass, cmd.count, cmd.instance_count, first_index, 0, 0);
 		break;
 	}
 	case VRX_T2OP_DRAW_ARRAY: {
@@ -154,7 +157,9 @@ const uint8_t *data)
 bool vrx_t2_sdlgpu_replay(const vrx_backend_t *backend, SDL_GPUCommandBuffer *commands,
 SDL_GPUTexture *const *targets, const vrx_validated_frame_t *frame)
 {
-
+#ifdef VRX_TEST_FIRST_INDEX
+	vrx_index_state_t index = {0};
+#endif
 	SDL_GPURenderPass      *pass   = NULL;
 	SDL_GPUCopyPass        *copy   = NULL;
 	const vrx_t2cmd_list_t *list   = frame->list;
@@ -165,6 +170,17 @@ SDL_GPUTexture *const *targets, const vrx_validated_frame_t *frame)
 		size_t         size = vrx_t2_op_size(op.op);
 		const uint8_t *data = list->buffer + cursor;
 		cursor += size;
+		uint32_t first_index = 0;
+#ifdef VRX_TEST_FIRST_INDEX
+		if (op.op == VRX_T2OP_BIND_INDEX_BUFFER) {
+			memcpy(&index.selected, data, sizeof index.selected);
+			continue;
+		}
+		if (vrx_index_change(&index, op.op, &first_index)) {
+			SDL_GPUBufferBinding binding = {vrx_registry_native(backend->resources, index.buffer), index.offset};
+			SDL_BindGPUIndexBuffer(pass, &binding, index.width == VRX_INDEX_U16 ? SDL_GPU_INDEXELEMENTSIZE_16BIT : SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		}
+#endif
 		switch (op.op) {
 		case VRX_T2OP_BEGIN_COPY_PASS:
 			copy = SDL_BeginGPUCopyPass(commands);
@@ -194,7 +210,7 @@ SDL_GPUTexture *const *targets, const vrx_validated_frame_t *frame)
 			copy = NULL;
 			break;
 		default:
-			if (!execute_op(backend, commands, targets, &cursor, frame, &pass, (vrx_t2op_t)op.op, data))
+			if (!execute_op(backend, commands, targets, &cursor, frame, &pass, (vrx_t2op_t)op.op, data, first_index))
 				return false;
 			break;
 		}

@@ -9,7 +9,7 @@ static void direct(vrx_backend_t *b, const vrx_t2cmd_list_t *list, const RefAnsw
 	if (why)
 		fprintf(stderr, "Validation: %s\n", why);
 	CHECK(!why);
-	capture(b, &frame);
+	capture(b, &frame, false);
 	check_recording(&(Fixture){.answers = answers, .profile = profile, .caps = vrx_backend_capabilities(b)});
 }
 
@@ -172,11 +172,15 @@ void test_vulkan_runs(void)
 				bool                  enabled = caps.indirect_first_instance && caps.max_indirect_draws >= (mode == VRX_INDIRECT_INDIVIDUAL ? 1u : SLOTS) && (mode != VRX_INDIRECT_COUNTED || caps.indirect_count);
 				if (enabled) {
 					CHECK(!error);
-					capture(&b, &validated);
-					check_recording(&(Fixture){.mode = mode, .caps = caps});
+					Fixture fixture = {.mode = mode, .caps = caps};
+					capture(&b, &validated, false);
+					check_recording(&fixture);
 					printf("Vulkan %s %s width=%u count=%u T2=1", names[mode],
 					compile == VRX_COMPILE_REFERENCE ? "reference" : "optimized", caps.max_indirect_draws, caps.indirect_count);
 					print_calls();
+					capture(&b, &validated, true);
+					Result trial = inspect(&recording, &fixture);
+					CHECK(!trial.error && !trial.excess.field);
 				} else {
 					CHECK(error && !strcmp(error, "Unsupported VRX indirect run") && !recording.count);
 					++rejected;

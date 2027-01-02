@@ -39,7 +39,7 @@ static void destroy(void *context, vrx_memory_class_t memory, void *native)
 	free(native);
 }
 
-void label(vrx_backend_t *b, vrx_buffer_handle_t id, Buffer name)
+void label(const vrx_backend_t *b, vrx_buffer_handle_t id, Buffer name)
 {
 	vkx_buffer_t *buffer = vrx_registry_native(b->resources, id);
 	CHECK(!buffer->handle);
@@ -125,10 +125,17 @@ void vkx_free(vkx_t *s, vkx_buffer_t *buffer)
 	CHECK(s == &device && !buffer->handle);
 }
 
-void capture(const vrx_backend_t *b, const vrx_validated_frame_t *frame)
+extern __typeof__(vkx_replay) vkx_first_index_replay;
+
+void capture(const vrx_backend_t *b, const vrx_validated_frame_t *frame, bool first_index)
 {
 	const vkx_image_t target = {.image = (VkImage)1, .view = (VkImageView)1};
+	if (first_index) {
+		/* Fresh native recording, same staging bytes and validated list. */
+		memset(&recording, 0, offsetof(Recording, staging));
+		memset(recording.uniforms, 0, sizeof recording.uniforms);
+	}
 	CHECK(frame->slot == 0 && frame->targets <= 1 && !recording.count);
 	CHECK(vkx_prepare(&device, device.slots, frame));
-	CHECK(vkx_replay(b, frame, &target));
+	CHECK((first_index ? vkx_first_index_replay : vkx_replay)(b, frame, &target));
 }

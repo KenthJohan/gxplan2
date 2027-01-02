@@ -7,10 +7,25 @@
 [Windows and Flecs](#proposed-api-for-out-of-order-recording-across-windows) · [Storage and plans](#8d-consolidate-internal-data-structures) · [Render graph](#7i-readable-render-graph-api-and-flecs-example) ·
 [Backends](#6l-gpu-execution-efficiency-and-upload-placement) · [CPU and GPU studies](#6-measure-cpu-optimizations-independently) · [Foundations](#5-separate-batching-allocation-planning-and-t2-emission)
 
-Each date links to the [full record at `6733fa9`](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/TODO-DONE.md) with the original criteria, revisions,
+For milestones through 24, each date links to the [full record at `6733fa9`](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/TODO-DONE.md) with the original criteria, revisions,
 checks and limitations. Offline, use `git show 6733fa9:TODO-DONE.md` and search for the heading.
 For the earliest checklists, see `6c40f85:TODO.md` for 6 through 6G.4 and `6c40f85:TODO-DONE.md` for 1–5.
 [Restore the archive](docs/benchmarks.md#restore-the-archive) to rerun historical tools.
+
+## Verify addressing before timing
+
+Verified 2027-01-02 for [first-index addressing](TODO.md#first-index-addressing) from `495b038` with the
+[private replay trial](vendor/vrx/src/rendering/backend/first_index.h). Each [command target](vendor/vrx/README.md#headless-command-checks)
+passed 24 paired [cases](vendor/vrx/tests/addressing/draws.c) in each of the production, exchange and
+selection builds. Both paths consumed identical T2 and staging bytes. Direct → indirect → direct
+shared one nonzero slice. Every draw matched the
+expected byte range and bounds, zero base vertex, vertex and instance IDs, records and indirect arguments
+for 16-bit and 32-bit indices. Full validation rejected corrupt operands and mapped words before replay.
+
+[Native index binds](vendor/vrx/README.md#index-addressing-at-replay) went from one to three for that
+single T2 bind and from three to one for three direct slices. Ignoring the native offset in a temporary
+build failed the mixed range check on both backends. Vulkan run fetches and all six archived command
+reports matched. Production keeps slice binding. Device images, timing and adoption remain open.
 
 ## 24 VRX source layout and APIs
 

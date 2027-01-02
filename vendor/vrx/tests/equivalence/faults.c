@@ -54,7 +54,7 @@ static uint8_t *record(const vrx_t2cmd_list_t *list, unsigned index)
 
 /* Mutate the live mapping. A cloned ring would fail the generation
  * check before reaching the record under test. Never replay a fault. */
-static void reject_word(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, uint8_t *word, uint32_t mask)
+void reject_word(vrx_backend_t *backend, const vrx_t2cmd_list_t *list, uint8_t *word, uint32_t mask)
 {
 	vrx_validated_frame_t checked = {0};
 	uint32_t              saved;

@@ -17,7 +17,7 @@ Keep ordinary packets, full submission validation and grouped indirect draws in 
 
 | Order | Question | Evidence |
 |---|---|---|
-| 1 | [First-index addressing](#first-index-addressing) | [10k index binds fell to one](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/backends.md#addressing-and-t2). Asteroid frame costs varied. Verify mixed direct and indirect draws before timing. |
+| 1 | [First-index addressing](#first-index-addressing) | [10k index binds fell to one](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/backends.md#addressing-and-t2). Asteroid frame costs varied. [Mixed draws passed](TODO-DONE.md#verify-addressing-before-timing) with two extra native binds. Frame delivery remains open. |
 | 2 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan inputs](docs/benchmarks/baseline.md#what-was-measured) took 291 µs to compile explicitly, 952 µs with a fresh graph and 874 µs with a reused plan. |
 | 3 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching placement](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
 
@@ -27,10 +27,9 @@ Compare first index and slice binding on identical T2, changing replay alone. De
 first index from the validated byte offset and index width. Keep [indirect arguments](vendor/vrx/README.md#cpu-generated-indexed-indirect-draws)
 and [indexed run offsets](vendor/vrx/README.md#compatible-indexed-runs) relative to the selected slice.
 
-- [ ] **Verify addressing before timing.** Use the [command tests](vendor/vrx/README.md#headless-command-checks)
-  to exercise direct → indirect → direct draws sharing one [T2 index binding](vendor/vrx/src/rendering/compiler/emit.c#L162)
-  at a nonzero byte offset. Repeat with 16-bit and 32-bit indices. Check each draw's effective byte range,
-  bounds, base vertex and shader-visible IDs. Check native bind counts separately from T2 binds.
+[Verify addressing before timing](TODO-DONE.md#verify-addressing-before-timing) passed on both
+[headless command targets](vendor/vrx/README.md#index-addressing-at-replay). Production retains slice binding.
+
 - [ ] **Measure replay and frame delivery.** Verify images and measure binds, replay and completed FPS
   on both backends using 10k unique resident meshes.
   Before changing indexed draws, isolate asteroid wall time with fixed bins, alternating handles and widths,

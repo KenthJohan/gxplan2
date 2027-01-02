@@ -11,6 +11,7 @@ typedef enum {
 	FRAME,
 	VERTEX,
 	INDEX,
+	RESIDENT_INDEX,
 	SEED_BUFFER,
 	SHARED,
 	LEFT_BUFFER,
@@ -109,8 +110,8 @@ typedef struct {
 } Recording;
 
 extern Recording recording;
-void             label(vrx_backend_t *, vrx_buffer_handle_t, Buffer);
-void             capture(const vrx_backend_t *, const vrx_validated_frame_t *);
+void             label(const vrx_backend_t *, vrx_buffer_handle_t, Buffer);
+void             capture(const vrx_backend_t *, const vrx_validated_frame_t *, bool first_index);
 
 /* Only inputs to the oracle. A separate prefix plan uses mode instead of
  * the bounded work program. No T2 operands or counters enter this check. */

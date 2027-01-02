@@ -1402,8 +1402,8 @@ For array draws leave the index slice and format zero and provide at least
 `count * vertex_stride` bytes. Indexed draws need at least one complete
 vertex and `count` aligned indices of format `VRX_INDEX_U16` or
 `VRX_INDEX_U32`. The caller must match the pipeline stride and ensure
-index values address complete vertices within the slice. Replay binds the
-index slice. First vertex and base vertex are zero. Index values and
+index values address complete vertices within the slice. Production replay
+binds the index slice. First vertex and base vertex are zero. Index values and
 vertex IDs are local to the bound vertex slice. Direct and single-command
 draws use first index and first instance zero. Only compatible indexed
 runs may select subranges using first index and first instance. Their
@@ -1830,6 +1830,8 @@ bash vendor/vrx/tests/run.sh --vulkan-commands
    At capacity two, [free A B A](../../docs/work-equivalence.md#orders-and-commands)
    reaches two draws under either search. Only selection reaches three
    on free A B C A. Strict and reference controls keep the original orders.
+5. Compare [index addressing at replay](#index-addressing-at-replay) on
+   both backends. These assertions run separately from the policy reports.
 
 Set `VRX_TEST_REPORTS` to a fresh absolute directory per target. Compare
 each report with its own backend and policy control. For example, to
@@ -1857,6 +1859,38 @@ Run them alone with `bash vendor/vrx/tests/run.sh --prefix`. Use
 See the [original prefix mappings](../../docs/work-equivalence.md#work-on-typed-packets)
 and [native trials](../../docs/work-equivalence.md#work-scheduling-on-unordered-draws)
 for reproduction with the retired patches.
+
+#### Index addressing at replay
+
+The [addressing fixtures](tests/addressing/draws.c) compile each graph once.
+Both replay paths use full submission validation and the same T2 and staging
+bytes. Production binds the slice. A [private trial](src/rendering/backend/first_index.h)
+binds byte zero for direct draws and sets the native first index to the
+validated byte offset divided by the element width. Single indirect draws
+and indexed runs bind the slice and keep their original arguments.
+
+One [T2 binding](src/rendering/compiler/emit.c#L162) can serve direct →
+indirect → direct. The trial keeps the selected slice separate from the
+native binding. It starts each pass unbound and compares the buffer, width
+and required byte offset at each indexed draw.
+
+| Three draws in one pass | T2 index binds | Native slice binds | Native first-index binds |
+|---|---:|---:|---:|
+| Direct → indirect → direct on one nonzero slice | 1 | 1 | 3 |
+| Direct draws at elements 0, 3 and 7 of one buffer | 3 | 3 | 1 |
+| Change width, then change buffer at fixed width | 3 | 3 | 3 |
+
+The [SDL GPU](tests/addressing/sdlgpu.c) and [Vulkan](tests/addressing/vulkan.c)
+observers check each draw before checking counts. For the mixed case all
+three draws must fetch bytes `[14, 20)` with 16-bit indices or `[28, 40)`
+with 32-bit indices. Resolve the local vertex IDs, zero base vertex and
+first instance, both instance records and payload selections from the
+recorded arguments, bindings and uploads. Check logical IDs and the
+index-only layout in both compile modes. Reject corrupt bindings, counts,
+record bases, indirect offsets and mapped argument words before replay.
+The [Vulkan run checks](tests/vulkan_commands/fixtures.c) also verify
+individual, fixed and counted fetches on a nonzero slice under both paths.
+These checks end at API recording. They do not execute device shaders.
 
 ### Device execution
 
