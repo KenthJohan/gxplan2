@@ -2,13 +2,14 @@
 
 ## Where to start
 
-Follow the named request first. For renderer performance, start with [first-index addressing](#first-index-addressing).
+Follow the named request first. For renderer performance, start with [per-frame graph compilation](#per-frame-graph-compilation).
 For other work, browse [independent follow-ups](#independent-follow-ups).
 Check the trigger before resuming [GPU experiments](#gpu-experiments) or [conditional research](#conditional-research).
 
 [24.3 Simplify the public API](TODO-DONE.md#243-simplify-the-public-api) completed the source and API migration.
 Use the [renderer baseline at `6733fa9`](docs/benchmarks/baseline.md) for new comparisons.
-Keep ordinary packets, full submission validation and grouped indirect draws in production.
+Keep ordinary packets, full submission validation, grouped indirect draws and
+[slice binding](TODO-DONE.md#first-index-addressing) in production.
 
 [Architecture](docs/architecture.md) · [Research](docs/research.md) · [Findings](docs/engineering-findings.md) ·
 [Verification](#verification-by-change) · [Milestone IDs](#milestone-id-lookup) · [Completed work](TODO-DONE.md)
@@ -17,23 +18,8 @@ Keep ordinary packets, full submission validation and grouped indirect draws in 
 
 | Order | Question | Evidence |
 |---|---|---|
-| 1 | [First-index addressing](#first-index-addressing) | [10k index binds fell to one](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/backends.md#addressing-and-t2). Asteroid frame costs varied. [Mixed draws passed](TODO-DONE.md#verify-addressing-before-timing) with two extra native binds. Frame delivery remains open. |
-| 2 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan inputs](docs/benchmarks/baseline.md#what-was-measured) took 291 µs to compile explicitly, 952 µs with a fresh graph and 874 µs with a reused plan. |
-| 3 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching placement](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
-
-### First-index addressing
-
-Compare first index and slice binding on identical T2, changing replay alone. Derive the direct draw's
-first index from the validated byte offset and index width. Keep [indirect arguments](vendor/vrx/README.md#cpu-generated-indexed-indirect-draws)
-and [indexed run offsets](vendor/vrx/README.md#compatible-indexed-runs) relative to the selected slice.
-
-[Verify addressing before timing](TODO-DONE.md#verify-addressing-before-timing) passed on both
-[headless command targets](vendor/vrx/README.md#index-addressing-at-replay). Production retains slice binding.
-
-- [ ] **Measure replay and frame delivery.** Verify images and measure binds, replay and completed FPS
-  on both backends using 10k unique resident meshes.
-  Before changing indexed draws, isolate asteroid wall time with fixed bins, alternating handles and widths,
-  dynamic slices and both counter settings. Keep slice binding if inconclusive.
+| 1 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan inputs](docs/benchmarks/baseline.md#what-was-measured) took 291 µs to compile explicitly, 952 µs with a fresh graph and 874 µs with a reused plan. |
+| 2 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching placement](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
 
 ### Per-frame graph compilation
 

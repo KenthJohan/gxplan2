@@ -7,8 +7,11 @@
 static struct {
 	bool                             enabled, direct, first, base, material_order, push;
 	unsigned                         meshes, stride, per_page;
-	VkBuffer                         vertices, indices;
-	VkDeviceSize                     vertex, index;
+	bool                             handles, widths, dynamic;
+	unsigned                         frames;
+	VkBuffer                         vertices, indices, second, bound;
+	VkIndexType                      type;
+	VkDeviceSize                     vertex, index, vertex_base, index_base;
 	uint32_t                         checks[MAX_RECORDINGS], writes[MAX_RECORDINGS], uniforms[MAX_RECORDINGS], images[MAX_RECORDINGS], pushes[MAX_RECORDINGS];
 	VkPhysicalDeviceMemoryProperties memory;
 	PlacementAudit                   uploads[MAX_RECORDINGS];
@@ -41,8 +44,16 @@ static void audit_init(const VkPhysicalDeviceLimits *limits)
 	audit.first          = !slices && strcmp(name, "base-vertex");
 	audit.base           = !slices && strcmp(name, "first-index");
 	audit.material_order = !strcmp(name, "material");
-	audit.push           = !strcmp(name, "push") || !strcmp(name, "local-slices-push");
-	audit.stride         = limits->minUniformBufferOffsetAlignment;
+	const char *bins     = getenv("VRX_AUDIT_BINS");
+	if (bins) {
+		audit.material_order = true;
+		audit.handles        = !strcmp(bins, "handles");
+		audit.widths         = !strcmp(bins, "widths");
+		audit.dynamic        = !strcmp(bins, "dynamic");
+		assert(audit.handles || audit.widths || audit.dynamic || !strcmp(bins, "fixed"));
+	}
+	audit.push   = !strcmp(name, "push") || !strcmp(name, "local-slices-push");
+	audit.stride = limits->minUniformBufferOffsetAlignment;
 	if (audit.stride < 4)
 		audit.stride = 4;
 	audit.per_page = (32768 - 4096 - 1) / audit.stride;
@@ -52,7 +63,25 @@ static void audit_init(const VkPhysicalDeviceLimits *limits)
 static void audit_copy(VkBuffer src, VkBuffer dst, uint32_t count, const VkBufferCopy *copy)
 {
 	track_copies(&audit.uploads[recordings], source_flags(src), source_flags(dst), count, copy);
-	if (!audit.enabled || audit.indices)
+	if (!audit.enabled)
+		return;
+	if (audit.dynamic) {
+		/* Three slots with independent, 256-byte rounded capacities.
+		 * Verify the upload destination as well as the draw fetch. */
+		assert(count == 1);
+		if (copy->size == 60000) {
+			audit.meshes      = 1000;
+			audit.vertices    = dst;
+			audit.vertex_base = (audit.frames % 3) * 60160;
+			assert(copy->dstOffset == audit.vertex_base);
+		} else if (copy->size == 6000) {
+			audit.indices    = dst;
+			audit.index_base = (audit.frames % 3) * 6144;
+			assert(copy->dstOffset == audit.index_base);
+		}
+		return;
+	}
+	if (audit.indices && (!audit.handles || audit.second))
 		return;
 	/* Resident address tests initialize vertices then local indices. */
 	assert(count == 1 && !copy->dstOffset);
@@ -60,9 +89,12 @@ static void audit_copy(VkBuffer src, VkBuffer dst, uint32_t count, const VkBuffe
 		assert(!(copy->size % 60));
 		audit.vertices = dst;
 		audit.meshes   = copy->size / 60;
-	} else {
-		assert(copy->size == 6 * audit.meshes);
+	} else if (!audit.indices) {
+		assert(copy->size == (audit.widths ? 12 : 6) * audit.meshes);
 		audit.indices = dst;
+	} else {
+		assert(copy->size == 6 * audit.meshes && dst != audit.indices);
+		audit.second = dst;
 	}
 }
 
@@ -72,9 +104,16 @@ static void audit_draw(uint32_t rank, uint32_t first, int32_t base)
 		return;
 	unsigned mesh = audit.material_order ? (rank % 100) * 10 + rank / 100 : rank;
 	assert(mesh < audit.meshes);
-	assert(first == (audit.first ? 3 * mesh : 0));
+	bool         wide  = audit.widths && rank % 2;
+	unsigned     width = wide ? 4 : 2;
+	VkDeviceSize index = audit.index_base + (audit.widths ? 12 : 6) * mesh;
+	assert(audit.bound == (audit.handles && rank % 2 ? audit.second : audit.indices));
+	assert(audit.type == (wide ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16));
+	assert(first == (audit.first ? index / width : 0));
 	assert(base == (audit.base ? (int32_t)(3 * mesh) : 0));
-	assert(audit.vertex + 20 * base == 60 * mesh && audit.index + 2 * first == 6 * mesh);
+	assert(audit.vertex + 20 * base == audit.vertex_base + 60 * mesh && audit.index + width * first == index);
+	if (audit.dynamic && !rank)
+		++audit.frames;
 	++audit.checks[recordings];
 }
 

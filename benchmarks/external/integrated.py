@@ -35,19 +35,21 @@ class Trial(NamedTuple):
     workers: int = 0
     threaded: int = 0
     busy: int = 0
+    layout: str = ""
 
     def name(self) -> str:
-        return "-".join(map(str, self))
+        return "-".join(map(str, self if self.layout else self[:-1]))
 
     def draws(self, k: int) -> int:
         if self.mode == MATCHED:
             return self.inputs
-        extra = int(self.api in VRX_PATHS and self.mode != BINNED and k % 100 >= 50)
+        extra = int(self.api in VRX_PATHS and self.mode != BINNED and self.layout != "dynamic" and k % 100 >= 50)
         return (1, self.inputs, 256, 1000 + extra, self.inputs, self.inputs // 5 + 1)[self.scene]
 
     def geometry(self) -> int:
         meshes = {ROCKS: 1000, 4: 1, MIXED: self.inputs // 5 + 1}.get(self.scene, self.inputs)
-        return (66 * meshes + 3) & ~3
+        stride = 72 if self.layout in ("handles", "widths") else 66
+        return (stride * meshes + 3) & ~3
 
 
 RADEON = "timestamp_device=AMD Ryzen 7 7800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)"
@@ -173,7 +175,31 @@ def workload(group: str) -> Iterator[Trial]:
         raise ValueError(group)
 
 
+def addressing_matrix() -> Iterator[tuple[str, int, Trial]]:
+    # Each SDL slice audit writes the stream for the next three comparisons.
+    cases = [Trial(scene, n, api, mode, variant=variant, layout=layout)
+             for scene, n, mode, layout in (
+                 (UNIQUE, 10000, RESIDENT, "fixed"),
+                 (ROCKS, 50000, BINNED, "fixed"),
+                 (ROCKS, 50000, BINNED, "handles"),
+                 (ROCKS, 50000, BINNED, "widths"),
+                 (ROCKS, 50000, AUTOMATIC, "dynamic"))
+             for api in VRX_PATHS for variant in ("slices", "first-index")]
+    for phase in ("validate", "audit"):
+        yield phase, 0, Trial(UNIQUE, 10000, VRX, MATCHED)
+        yield phase, 0, Trial(ROCKS, 50000, VRX, MATCHED)
+        for case in cases:
+            yield phase, 0, case
+    for run in range(1, 5):
+        for phase in (("time", "light") if run in (1, 4) else ("light", "time")):
+            for case in cases if run % 2 else cases[::-1]:
+                yield phase, run, case
+
+
 def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
+    if group == "addressing":
+        yield from addressing_matrix()
+        return
     if group in PLACEMENT_GROUPS:
         yield from placement_matrix(group)
         return
@@ -221,7 +247,7 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial, inputs: str = "") -> b
     audit = phase in ("audit", "probe")
     layer = build / "audit" if audit else build / phase if phase in ("light", "split") else build
     env = dict(os.environ, VK_ADD_LAYER_PATH=str(layer), VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing")
-    for key in ("VRX_AUDIT_DIRECT", "VRX_AUDIT_UNIQUE", "VRX_ASYNC_SUBMIT"):
+    for key in ("VRX_AUDIT_DIRECT", "VRX_AUDIT_UNIQUE", "VRX_AUDIT_BINS", "VRX_ASYNC_SUBMIT"):
         env.pop(key, None)
     if c.threaded:
         env["VRX_ASYNC_SUBMIT"] = "1"
@@ -231,6 +257,8 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial, inputs: str = "") -> b
         first = c.binary == "first" or c.variant == "first-index"
         env["VRX_AUDIT_UNIQUE"] = c.variant if c.variant == "local-slices-push" else (
             "first-index" if first else "slices")
+    if audit and c.scene == ROCKS and c.layout:
+        env.update(VRX_AUDIT_UNIQUE=c.variant, VRX_AUDIT_BINS=c.layout)
     if phase == "validate":
         env.update(VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing:VK_LAYER_KHRONOS_validation",
                    VK_LAYER_VALIDATE_SYNC="1", VK_LOADER_DEBUG="layer")
@@ -238,7 +266,9 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial, inputs: str = "") -> b
     args = [str(build / c.binary), str(c.api), str(c.scene), str(c.mode),
             str(tmp / f"ref-{c.scene}-{c.inputs}"), str(int(ref)), c.variant,
             "time" if phase in ("light", "split") else phase, str(c.inputs), str(c.workers), str(c.threaded)]
-    if inputs:
+    if c.layout:
+        args.append(c.layout)
+    elif inputs:
         args.append(inputs)
     ticks = tmp / "ticks.csv"
     sim = None
@@ -270,17 +300,20 @@ def save(path: Path, data: bytes) -> None:
 
 def run(group: str, out: Path, build: Path) -> None:
     out.mkdir()
-    checks = Checks(group in PLACEMENT_GROUPS)
-    log = io.BytesIO()
-    with tempfile.TemporaryDirectory() as work:
+    checks = Checks(group in PLACEMENT_GROUPS or group == "addressing")
+    # Keep completed processes recoverable even if a later check fails.
+    with tempfile.TemporaryDirectory() as work, tempfile.NamedTemporaryFile(dir=out, delete=False) as log:
         for phase, repeat, c in matrix(group):
             name = f"{phase}-{repeat}-{c.name()}"
             print(name, flush=True)
             data = collect(build, Path(work), phase, c)
-            checks.check(phase, repeat, c, data)
             log.write(f"case={name}\n".encode())
             log.write(data)
-    save(out / "samples.log.gz", log.getvalue())
+            log.flush()
+            checks.check(phase, repeat, c, data)
+    raw = Path(log.name)
+    save(out / "samples.log.gz", raw.read_bytes())
+    raw.unlink()
 
 
 def transfers(c: Trial) -> Breakdown:
@@ -380,14 +413,15 @@ def check_bindings(c: Trial, frame: dict[str, int]) -> None:
     first = packed or c.binary == "first" or c.variant == "first-index" or c.api == BGFX
     sets = n if c.api == BGFX else n + materials + 1 if c.api == NATIVE else 4 * n
     require(frame["vk_pipeline"] == 1 and frame["vk_sets"] == sets, "pipeline or descriptors")
-    require(frame["vk_index"] == (1 if first else geometry), "index bindings")
+    reuse = first and c.layout not in ("handles", "widths")
+    require(frame["vk_index"] == (1 if reuse else geometry), "index bindings")
     # Concurrent encoders interleave opaque asteroid spans in bgfx.
     if c.api == BGFX and c.workers > 1 and c.scene == ROCKS:
         require(0 < frame["vk_vertex"] <= n, "encoder vertex bindings")
     else:
         require(frame["vk_vertex"] == (1 if packed else geometry), "vertex bindings")
-    if c.scene == UNIQUE and c.api != BGFX and c.mode == RESIDENT and c.variant != "multipass":
-        require(frame["addresses"] == c.inputs, "effective address audit")
+    if c.layout or (c.scene == UNIQUE and c.api != BGFX and c.mode == RESIDENT and c.variant != "multipass"):
+        require(frame["addresses"] == n, "effective address audit")
         require(frame["pushes"] == (n if c.variant == "local-slices-push" else 0), "push constants")
 
 
@@ -444,6 +478,9 @@ class Checks:
                         self.images.setdefault(identity, image) == image, "image mismatch")
         setup = numbers(next(lines))
         require(min(setup[k] for k in ("rss_B", "vk_B", "setup_ns")) > 0, "setup")
+        if c.layout:
+            require(setup["first_index"] == (c.variant == "first-index"), "wrong replay")
+            require(setup.get("stream_frames", 0) == (WARM + 2 * n if audit else 0), "stream coverage")
         if c.variant in GRAPH_PATHS:
             require(0 <= setup["plan_ns"] <= setup["setup_ns"] and
                     (setup["plan_ns"] > 0) == (c.variant == "plan"), "plan setup")
@@ -464,7 +501,7 @@ class Checks:
                 observed.add(tuple(sorted((*k, *v) for k, v in buckets.items())))
                 statuses.add(placement(device, c, buckets))
             if c.api in VRX_PATHS:
-                kind = c.variant if c.variant in ("multipass", "reference") else "single"
+                kind = c.variant if c.variant in ("multipass", "reference") else c.layout or "single"
                 plan = (c.scene, c.inputs, c.mode, "graph" if c.variant in GRAPH_PATHS else kind, frame["frame"])
                 fused = c.binary == "fused"
                 sizes = frame["t1_B"], frame["t2_B"] + (4 * frame["draws"] if fused else 0)
@@ -504,6 +541,11 @@ class Checks:
                               fps=f"{n * 1e9 / sum(f['end_interval_ns'] for f in continuous):.3f}",
                               ticks=len(durations), **self.bindings[key])
         percentiles(result, "tick_ns", durations)
+        if c.layout:
+            result["layout"] = c.layout
+            for field in ("wall", "submit"):
+                percentiles(result, field + "_minus_replay_ns",
+                            [r[field + "_ns"] - r["replay_ns"] for r in continuous])
         for field in ("draws", "prepare_ns", "prepare_cpu_ns", "begin_ns", "pack_ns", "record_ns",
                       "compile_ns", "emit_ns", "submit_ns", "validation_ns", "replay_ns", "wait_ns",
                       "wall_ns", "cpu_ns", "gpu_ns", "end_interval_ns", "latency_ns", "t1_B", "t2_B", "peak_B"):
@@ -516,7 +558,7 @@ class Checks:
 
 
 def report(group: str, data: bytes, cases: Iterator[tuple[str, int, Trial]] | None = None) -> bytes:
-    checks = Checks(group in PLACEMENT_GROUPS)
+    checks = Checks(group in PLACEMENT_GROUPS or group == "addressing")
     stream = io.BytesIO(data)
     header = stream.readline()
     rows: list[Result] = []
@@ -547,7 +589,7 @@ def report(group: str, data: bytes, cases: Iterator[tuple[str, int, Trial]] | No
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "modes", "variants", "bins", "core", "graphs", "graph-repeat", "scale", "threads"))
+    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "addressing", "modes", "variants", "bins", "core", "graphs", "graph-repeat", "scale", "threads"))
     parser.add_argument("out", type=Path)
     parser.add_argument("build", type=Path, nargs="?")
     args = parser.parse_args()

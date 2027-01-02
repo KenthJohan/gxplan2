@@ -202,7 +202,7 @@ static Controls experiment(const char *name, Workload scene, int api, bool resid
 
 static void drain(const SceneInput *s)
 {
-#ifdef VRX_DIRECT_VULKAN
+#if defined(VRX_DIRECT_VULKAN) && !defined(VRX_BENCH_ADDRESSING)
 	if (s->controls.threaded)
 		bgfx_flush();
 #else
@@ -266,6 +266,10 @@ int main(int argc, char **argv)
 	bool     timed = false, audit = false;
 	unsigned total = TOTAL;
 #ifdef VRX_DIRECT_VULKAN
+#ifdef VRX_BENCH_ADDRESSING
+	REQUIRE(argc == 11 || argc == 12);
+	const char *layout = argc == 12 ? argv[--argc] : "strict";
+#endif
 	bool extended = argc == 12;
 	bool recorded = extended && !strcmp(argv[11], "recorded");
 	REQUIRE(argc == 8 || argc == 11 || recorded || (extended && !strcmp(argv[11], "live")));
@@ -287,7 +291,10 @@ int main(int argc, char **argv)
 	REQUIRE(argc == 6);
 #endif
 	int which = atoi(argv[1]);
-#ifdef VRX_OWNERSHIP
+#ifdef VRX_BENCH_ADDRESSING
+	REQUIRE(which == 0 || which == 6);
+	const Renderer *r = which == 0 ? &vrx_renderer : &native_renderer;
+#elif defined(VRX_OWNERSHIP)
 	REQUIRE(which == 0 || which == 3 || which == 4);
 	const Renderer *r = which == 0 ? &vrx_renderer : which == 3 ? &explicit_renderer :
 	                                                              &managed_renderer;
@@ -315,6 +322,21 @@ int main(int argc, char **argv)
 
 	s.controls       = experiment(argv[6], s.kind, which, s.resident);
 	s.controls.audit = audit;
+#ifdef VRX_BENCH_ADDRESSING
+	select_replay(s.controls.addressing);
+	if (!strcmp(layout, "dynamic")) {
+		REQUIRE(mode == AUTOMATIC);
+		s.binned          = true;
+		s.controls.layout = DYNAMIC_BINS;
+	} else if (!strcmp(layout, "handles"))
+		s.controls.layout = ALTERNATE_HANDLES;
+	else if (!strcmp(layout, "widths"))
+		s.controls.layout = ALTERNATE_WIDTHS;
+	else
+		REQUIRE(!strcmp(layout, "fixed") || !strcmp(layout, "strict"));
+	if (audit && mode != MATCHED)
+		open_stream(argv[4], !which && s.controls.addressing == SLICES);
+#endif
 	if (s.controls.single)
 		s.batch = false;
 	if (argc == 11) {
@@ -340,7 +362,11 @@ int main(int argc, char **argv)
 	                                          s.kind == MIXED   ? s.count / 5 + 1 :
 	                                                              s.count;
 	s.vertices_B = s.meshes * 60;
-	s.indices_B = (s.meshes * 6 + 3) & ~3u;
+	s.indices_B  = (s.meshes * 6 + 3) & ~3u;
+#ifdef VRX_BENCH_ADDRESSING
+	if (s.controls.layout == ALTERNATE_WIDTHS)
+		s.indices_B = s.meshes * 12;
+#endif
 	f.instances = s.items = calloc(s.count, sizeof(Instance));
 	s.vertices            = malloc(s.vertices_B);
 	s.indices             = calloc(1, s.indices_B);
@@ -349,6 +375,16 @@ int main(int argc, char **argv)
 		float    c          = shade(j) / 255.f;
 		vertex_t triangle[] = {{{0, -.8f}, {c, 0, c}}, {{.8f, .8f}, {c, 0, c}}, {{-.8f, .8f}, {c, 0, c}}};
 		memcpy(s.vertices + 3 * j, triangle, sizeof triangle);
+#ifdef VRX_BENCH_ADDRESSING
+		if (s.controls.layout == ALTERNATE_WIDTHS) {
+			/* Material sort visits mesh 0,10,...,990,1,11,... */
+			if ((j / TEXTURES) % 2)
+				memcpy(s.indices + 6 * j, (uint32_t[]){0, 1, 2}, 12);
+			else
+				memcpy(s.indices + 6 * j, (uint16_t[]){0, 1, 2}, 6);
+			continue;
+		}
+#endif
 		memcpy(s.indices + 3 * j, (uint16_t[]){0, 1, 2}, 6);
 	}
 #ifdef VRX_DIRECT_VULKAN
@@ -436,6 +472,11 @@ int main(int argc, char **argv)
 		}
 	}
 	drain(&s);
+#ifdef VRX_BENCH_ADDRESSING
+	if (audit && mode != MATCHED)
+		close_stream();
+	printf("first_index=%u ", s.controls.addressing == FIRST_INDEX);
+#endif
 #ifdef VRX_OWNERSHIP
 	printf("setup_calls=%u warm_calls=%u steady_calls=%u ", setup_calls, warm_calls, steady_calls);
 #endif

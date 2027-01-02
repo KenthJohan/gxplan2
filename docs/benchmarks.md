@@ -14,6 +14,7 @@ Follow the [benchmark instructions](../benchmarks/README.md) to collect fresh sa
 | Evidence kept with the code | Reason |
 |---|---|
 | [Current measurements](data/baseline-6733fa9/) | Compare like workloads and check raw samples against the summaries. |
+| [First-index replay](benchmarks/first-index.md) | Compare slice binding with first index on identical T2. Includes 80 pairs, both counter settings, asteroid wall costs and the mixed-draw decision. |
 | [Frame admission](benchmarks/admission.md) | 9A.3 retains the original trace and both display controls for four unresolved margins. |
 | [Generated command costs](benchmarks/generated-costs.md) | 10.4 keeps the prescribed pairs and four unresolved RTX cases. |
 | [Command reports](data/vrx-22/native/), graph traces and parser fixtures | Check valid results and intentional faults. A fixture's milestone number identifies its format. |

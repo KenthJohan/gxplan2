@@ -1892,6 +1892,13 @@ The [Vulkan run checks](tests/vulkan_commands/fixtures.c) also verify
 individual, fixed and counted fetches on a nonzero slice under both paths.
 These checks end at API recording. They do not execute device shaders.
 
+The separate [device comparison](../../docs/benchmarks/first-index.md)
+verified full images and effective addresses on both backends. First
+index improved frame delivery for 10,000 packed resident meshes. Changing
+the buffer or width on every draw prevented binding reuse. Given the
+variable asteroid results and extra binds on mixed draws, production
+keeps slice binding. The trial remains private to tests and benchmarks.
+
 ### Device execution
 
 Run `bash vendor/vrx/tests/run.sh --gpu` for both native paths. This adds

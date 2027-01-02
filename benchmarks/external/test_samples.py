@@ -4,8 +4,9 @@ import re
 import unittest
 from pathlib import Path
 
+from addressing import paired
 from indirect import summary as indirect_summary
-from integrated import (NATIVE, RADEON, Checks, Trial, check_bindings, check_routes, placement,
+from integrated import (NATIVE, RADEON, Checks, Trial, addressing_matrix, check_bindings, check_routes, placement,
                         report as integrated_report, transfers)
 from native import RTX, UNIQUE, UNKNOWN, VULKAN, breakdown, placement_status, report
 from paired import summary as paired_summary
@@ -123,6 +124,39 @@ class Comparison(unittest.TestCase):
                 self.assertNotEqual(damaged_block, block)
                 with self.assertRaises(ValueError):
                     Checks().check("audit", 0, first, damaged_block)
+
+    def test_addressing(self) -> None:
+        root = DATA / "first-index-a75f9ef"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        summary = gzip.decompress((root / "summary.csv.gz").read_bytes())
+        self.assertEqual(integrated_report("addressing", data), summary)
+        self.assertEqual(len(list(paired(summary))), 20)
+        with self.assertRaisesRegex(ValueError, "replay order"):
+            list(paired(summary.replace(b",first-index,", b",slices,", 1)))
+        audits = {c.name(): c for phase, _, c in addressing_matrix() if phase == "audit" and c.layout}
+        checks = Checks(routes=True)
+        for block in data.split(b"case=audit-0-")[1:]:
+            header, content = block.split(b"\n", 1)
+            case = audits.get(header.decode())
+            if not case:
+                continue
+            content = content.split(b"case=", 1)[0]
+            if case.variant == "first-index":
+                binds = 1000 if case.layout in ("handles", "widths") else 1
+                for field, value, message in (
+                    ("first_index", 0, "wrong replay"),
+                    ("stream_frames", 206, "stream coverage"),
+                    ("vk_index", 1 if binds == 1000 else 1000, "index bindings"),
+                    ("addresses", 999, "effective address"),
+                    ("digest", 0, "T2 mismatch"),
+                    ("bytes", 4000001, "transfer coverage"),
+                ):
+                    damaged = re.sub(rb"\b" + field.encode() + rb"=\d+", f"{field}={value}".encode(),
+                                     content, count=1)
+                    self.assertNotEqual(damaged, content)
+                    with self.subTest(case=case, field=field), self.assertRaisesRegex(ValueError, message):
+                        checks.check("audit", 0, case, damaged)
+            checks.check("audit", 0, case, content)
 
     def check_plan(self, cases: list[Trial]) -> None:
         with gzip.open(BASELINE / "samples.log.gz", "rb") as stream:

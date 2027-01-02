@@ -126,6 +126,22 @@ static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
 static Draw               bins[MESHES];
 
+#ifdef VRX_BENCH_ADDRESSING
+static vrx_buffer_handle_t second_indices;
+static bool                alternate_widths;
+
+static void setup_indices(const SceneInput *s)
+{
+	alternate_widths = s->controls.layout == ALTERNATE_WIDTHS;
+	if (s->controls.layout == ALTERNATE_HANDLES) {
+		vrx_buffer_desc_t desc = {s->indices_B, VRX_BUFFER_INDEX, VRX_MEMORY_GPU, NULL};
+		CHECK(vrx_buffer_create(backend.resources, &desc, &second_indices));
+		void *dst = vrx_registry_native(backend.resources, second_indices);
+		CHECK(backend.state->ops->initialize(backend.state, dst, s->indices, s->indices_B) == VRX_UPLOAD_COMPLETE);
+	}
+}
+#endif
+
 static vrx_execution_plan_t *plan;
 static vrx_texture_view_t    color_view;
 uint64_t                     plan_ns;
@@ -145,7 +161,7 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 	unsigned           workers  = s->pool ? s->controls.workers : 1;
 	unsigned           capacity = (s->count + workers - 1) / workers;
 	vrx_encoder_desc_t encoders = {workers, capacity, capacity * sizeof(vrx_gcmd_indexed_t)};
-	vrx_frame_limits_t limits = {v + i + m, v, i, m, s->count + 3};
+	vrx_frame_limits_t limits   = {v + i + m, v, i, m, s->count + 3};
 	if (s->controls.recording) {
 		/* Size the selection arena for sampled packets and up to 256 imports. */
 		encoders.payload_bytes = 256 * capacity + 128 * 1024;
@@ -176,6 +192,9 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 #ifdef VRX_DIRECT_VULKAN
 		if (native) {
 			native_setup(s, &backend, limits, geometry);
+#ifdef VRX_BENCH_ADDRESSING
+			setup_indices(s);
+#endif
 			return;
 		}
 #endif
@@ -193,6 +212,9 @@ static void setup_vrx(const SceneInput *s, bool managed, bool native)
 			geometry[a].byte_size = sizes[a];
 		}
 	}
+#ifdef VRX_BENCH_ADDRESSING
+	setup_indices(s);
+#endif
 }
 
 static void init_vrx(const SceneInput *s) { setup_vrx(s, false, false); }
@@ -215,6 +237,16 @@ static inline void encode(vrx_encoder_t encoder, vrx_gring_slice_t m, Binding b,
 	.instance_owner = m.instance_owner,
 	.instance_count = count,
 	.flags          = batch ? VRX_GCMD_INDEXED_BATCHABLE : 0};
+#ifdef VRX_BENCH_ADDRESSING
+	bool odd = (b.mesh / TEXTURES) % 2;
+	if (second_indices.id && odd)
+		draw.geometry.indices.buffer = second_indices;
+	if (alternate_widths) {
+		draw.geometry.index_format        = odd ? VRX_INDEX_U32 : VRX_INDEX_U16;
+		draw.geometry.indices.byte_offset = b.mesh * 12;
+		draw.geometry.indices.byte_size   = 3 * draw.geometry.index_format;
+	}
+#endif
 	if (renderer)
 		CHECK(vrx_render_indexed(encoder, (vrx_render_draw_t){.pipeline = managed_pipeline, .material = managed_materials[b.material], .sequence = first}, &draw));
 	else
@@ -353,6 +385,10 @@ static void render_vrx(const SceneInput *s, Observation *o)
 
 		if (s->controls.audit)
 			o->digest = SDL_crc32(0, list.buffer, list.head);
+#ifdef VRX_BENCH_ADDRESSING
+		if (s->controls.audit && s->batch)
+			check_stream(&list);
+#endif
 #endif
 #ifdef VRX_BENCH_ELEMENTS
 		o->packets = list.stats.input_draws;

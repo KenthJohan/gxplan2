@@ -3,7 +3,8 @@
 Each process owns one device and one scene. Prepare the 6G grid or run the
 6H Flecs update, extraction and projection before starting the renderer clock.
 All renderers receive the same visible slots and 20-byte vertices, local
-16-bit indices, 64-byte transforms and one 16-byte indirection per instance.
+indices (U16 except the [width control](#first-index-replay)), 64-byte
+transforms and one 16-byte indirection per instance.
 The shader observes only the matrix, vertex color and sampled material.
 
 First use strict single-instance draws with three packed uploads. Then use
@@ -221,6 +222,53 @@ dynamic inputs with one worker and competing simulation. Each of four
 rounds measures both counter settings. Compare like trials by run and
 phase. The [report](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/driven.md#cpu-generated-indirect-draws)
 distinguishes device completion intervals from host windows through drain.
+
+## First-index replay
+
+Compare the production slice binding and the private `VRX_TEST_FIRST_INDEX`
+replay in one executable. Select once before setup. Keep full validation,
+the same explicit producer and identical T2 and staging bytes per pair.
+Run on the same device with the [pinned Flecs source](#reproduction).
+The addressing build needs neither bgfx nor historical patches.
+
+| Input | Expected native index binds per frame, slice → first |
+|---|---|
+| 10k unique resident meshes | 10,000 → 1 |
+| 50k asteroids, 1,000 fixed resident bins | 1,000 → 1 |
+| Same bins alternating two index buffers in replay order | 1,000 → 1,000 |
+| Same bins alternating U16 and U32 within one buffer | 1,000 → 1,000 |
+| Same bins with geometry uploaded into rotating frame slices | 1,000 → 1 |
+
+Audit 207 frames against strict SDL images, including the asteroid wrap.
+Check effective native addresses independently of pixel colors. Run separate
+four-frame synchronization validation through slot reuse. Only then time
+four adjacent pairs per input, backend and counter setting in alternating
+order. Use the [integrated clocks](#integrated-controls) and retain losses.
+Require gains in replay and completed FPS on unique meshes in both orders
+with and without counting. Check asteroid renderer wall, delivery and tails
+at fixed work. Include the [mixed-draw cost](../../vendor/vrx/README.md#index-addressing-at-replay)
+in any adoption decision. Retain slices if the evidence is inconclusive.
+
+Run from the root with the display, Vulkan validation layer and SDL3
+requirements above. Use a fresh directory with room for about 1.2 GB of
+temporary streams. Use the same NVIDIA ICD as the [saved run](../../docs/benchmarks/first-index.md).
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+git -C ../flecs archive fa6554710d0ddf8b87282aadcad574202493f580 \
+    distr/flecs.c distr/flecs.h | tar -x -C "$out"
+FLECS_DIR="$out" bash benchmarks/external/build.sh "$out/build" --vulkan --addressing
+python3 -B benchmarks/external/integrated.py addressing "$out/pairs" "$out/build"
+python3 -B benchmarks/external/addressing.py "$out/pairs" > "$out/pairs/paired.csv"
+```
+
+The [collector](integrated.py) writes individual frames to `samples.log.gz`
+and run statistics to `summary.csv.gz`. The [pair checker](addressing.py)
+replays the log, checks order and reports medians of four run statistics
+and of their paired differences. Use the [offline checks](../../docs/benchmarks/first-index.md#verify-the-samples)
+to reproduce the tables without a GPU.
 
 ## Integrated controls
 

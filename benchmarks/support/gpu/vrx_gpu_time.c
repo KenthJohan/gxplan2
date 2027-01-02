@@ -177,7 +177,8 @@ static void VKAPI_CALL bind_indices(VkCommandBuffer cmd, VkBuffer buffer, VkDevi
 {
 #ifdef EXTERNAL_AUDIT
 	if (audit.enabled) {
-		assert(type == VK_INDEX_TYPE_UINT16 && buffer == audit.indices);
+		audit.bound = buffer;
+		audit.type  = type;
 		audit.index = offset;
 	}
 #endif

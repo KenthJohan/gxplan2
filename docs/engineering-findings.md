@@ -1,6 +1,6 @@
 # VRX engineering findings
 
-Evidence through **[Verify addressing before timing](../TODO-DONE.md#verify-addressing-before-timing)**,
+Evidence through **[Measure replay and frame delivery](../TODO-DONE.md#measure-replay-and-frame-delivery)**,
 reviewed 2027-01-02. The [renderer baseline](benchmarks/baseline.md) at
 `6733fa9` starts the next performance comparisons. Its clocks do not isolate
 the portable Work compiler. The [benchmark index](benchmarks.md) links the
@@ -292,15 +292,18 @@ identified the all-pairs scan. With ordered intervals and indexed reads,
 Explicit still took 12–13 µs. Hold producer grouping and shader work fixed
 before attributing any remaining differences to recording or reuse.
 
-**Retain slice binding and explicit T2 operands.** [First index alone](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/backends.md#addressing-and-t2)
-reduced 10k index bindings to one and improved unique pairs with either
-counter setting. Fusing the draw saved 4 B. Asteroid results varied.
-In [headless SDL GPU and Vulkan replay](../vendor/vrx/README.md#index-addressing-at-replay),
-three direct slices took one native index bind with first index. Direct →
-indirect → direct on one nonzero slice took three instead of one. A change
-of draw type can require a different native offset even when T2 inherits
-the binding. Both widths preserved shader inputs. These counts leave
-completed frame costs open.
+**Retain slice binding and explicit T2 operands.** [First index on RTX](benchmarks/first-index.md#unique-resident-meshes)
+cut 10k resident index binds to one and improved completed FPS in all
+16 pairs across SDL GPU, Vulkan and both counter settings. With [1,000
+asteroid bins](benchmarks/first-index.md#isolating-asteroid-wall-time),
+first index improved replay in 32/32 fixed and dynamic pairs and FPS in 21/32.
+Packing and validation could outweigh the savings. Alternating widths
+kept every bind and increased wall time in 11/16 pairs. [Direct → indirect →
+direct](../vendor/vrx/README.md#index-addressing-at-replay) on one nonzero
+slice took three native binds instead of one. Reconsider only with matched
+delivery and tail evidence for the actual mix of reuse and transitions.
+[Fusing the draw](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/backends.md#addressing-and-t2)
+saved 4 B with inconsistent asteroid wall time.
 [Material caching](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/vulkan.md#descriptors-and-instance-base)
 cut resident asteroid recording from 69 to 51 µs. [Pushing the base](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#shader-binding-and-synchronization-controls)
 helped Radeon unique throughput and hurt RTX. Recheck both in native VRX.

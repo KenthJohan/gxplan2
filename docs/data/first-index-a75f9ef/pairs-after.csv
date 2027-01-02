@@ -1,0 +1,2 @@
+name, driver_version, utilization.gpu [%], clocks.current.graphics [MHz], clocks.current.memory [MHz]
+NVIDIA GeForce RTX 5080, 620.85.02, 3 %, 1245 MHz, 7001 MHz

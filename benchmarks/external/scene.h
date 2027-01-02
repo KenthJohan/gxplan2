@@ -28,6 +28,12 @@ typedef enum { HOST_CACHED,
 	DEVICE_MAPPED,
 	DEVICE_COPY } Staging;
 typedef struct {
+#ifdef VRX_BENCH_ADDRESSING
+	enum { FIXED_BINS,
+		ALTERNATE_HANDLES,
+		ALTERNATE_WIDTHS,
+		DYNAMIC_BINS } layout;
+#endif
 #ifdef VRX_DIRECT_VULKAN
 	vkx_placement_t placement;
 #endif
@@ -45,7 +51,7 @@ typedef struct {
 #ifdef VRX_BENCH_ELEMENTS
 	unsigned imports;
 #endif
-	Controls controls;
+	Controls           controls;
 	Workload           kind;
 	bool               resident, batch, binned;
 	Pool              *pool;
@@ -118,6 +124,13 @@ void                native_setup(const SceneInput *, vrx_backend_t *, vrx_frame_
 void                native_read(uint32_t *);
 void                native_close(void);
 extern Observation *measuring;
+#endif
+
+#ifdef VRX_BENCH_ADDRESSING
+void select_replay(Addressing addressing);
+void open_stream(const char *prefix, bool write);
+void check_stream(const vrx_t2cmd_list_t *list);
+void close_stream(void);
 #endif
 
 #ifdef VRX_BENCH_ELEMENTS
