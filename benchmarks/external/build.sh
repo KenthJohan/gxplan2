@@ -11,8 +11,24 @@ cc "${flags[@]}" -DVRX_BENCH_SCALING -DVRX_BENCH_EXTERNAL -fPIC -shared \
 cp benchmarks/support/gpu/vrx_timing.json "$out"
 paths=("$src"/{main,sdl}.c)
 external=()
-if [[ ${2:-} == --vulkan && ${3:-} == --addressing ]]; then
-    flags+=(-DVRX_BENCH_ADDRESSING)
+if [[ ${2:-} == --vulkan && ( ${3:-} == --addressing || ${3:-} == --recording ) ]]; then
+    if [[ $3 == --recording ]]; then
+        flags+=(-DVRX_BENCH_RECORDING)
+        cc "${flags[@]}" -DVRX_DIRECT_VULKAN -Ivendor/vrx/include -I"$flecs" \
+            "$src"/{addressing,test_recording}.c "${sdl[@]}" -o "$out/test_recording"
+        for test in explicit graph; do
+            "$out/test_recording" "$out/test" "$test" >/dev/null
+        done
+        for fault in input buffer copy opcode target clear work draw; do
+            if "$out/test_recording" "$out/test" "$fault" >"$out/$fault.log" 2>&1; then
+                echo "Stream comparison accepted changed $fault" >&2
+                exit 1
+            fi
+            grep -q 'addressing.c:' "$out/$fault.log"
+        done
+    else
+        flags+=(-DVRX_BENCH_ADDRESSING)
+    fi
     paths+=("$src/addressing.c")
 else
     bgfx=${BGFX_DIR:?Set BGFX_DIR to the pinned bgfx checkout}
@@ -34,7 +50,9 @@ if [[ ${2:-} == --vulkan ]]; then
     glslangValidator -V -DPUSH_BASE --vn push_vert -o "$out/push_vert.h" "$shader"
     glslangValidator -V -DAFFINE_XY --vn affine_vert -o "$out/affine_vert.h" "$shader"
     flags+=(-DVRX_DIRECT_VULKAN)
-    paths+=("$src"/{vulkan,probes}.c -lvulkan -Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
+    paths+=("$src/vulkan.c" -lvulkan)
+    probes=("$src/probes.c" -Wl,--wrap={vrx_validate_commands,vkx_replay,vrx_t2_sdlgpu_replay,SDL_WaitForGPUFences,vkWaitForFences})
+    if [[ ${3:-} != --recording ]]; then paths+=("${probes[@]}"); fi
     mkdir -p "$out/split"
     cp "$out/vrx_timing.json" "$out/split"
     cc "${flags[@]}" -DVRX_BENCH_SCALING -DVRX_BENCH_EXTERNAL -DVRX_BENCH_SPLIT -fPIC -shared \
@@ -58,6 +76,21 @@ build_renderer() {
         -L"$out" -Wl,-rpath,'$ORIGIN' -l:timing.so "${sdl[@]}" -lstdc++ -lX11 -ldl -lm -o "$out/$name"
 }
 vulkan=${2:-}
+if [[ $vulkan == --vulkan && ${3:-} == --recording ]]; then
+    # One harness, identical private layouts. Keep submission validation in
+    # both links. The bare binaries have no --wrap or compiler stage clocks.
+    mkdir "$out/control"
+    git archive 6733fa9 vendor/vrx/src | tar -xf - -C "$out/control"
+    control=$out/control/vendor/vrx/src
+    flags+=(-DVRX_BENCH_NO_COMPILER_TIMERS)
+    build_renderer "$control" base-bare
+    build_renderer vendor/vrx/src bare
+    unset 'flags[-1]'
+    paths+=("${probes[@]}" "$src/recording.c" -Wl,--wrap={vrx_expand_recording,vrx_build_compact_schedule,vrx_instantiate,vrx_declare_render_dependencies,vrx_resolve_storage_hazards})
+    build_renderer "$control" base-stages
+    build_renderer vendor/vrx/src stages
+    exit 0
+fi
 if [[ $vulkan == --vulkan && ${3:-} == --addressing ]]; then
     # Match the headless command targets. Only the two extra replay objects
     # see VRX_TEST_FIRST_INDEX. Both paths use the same measured executable.

@@ -543,11 +543,15 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	vkGetPhysicalDeviceMemoryProperties(context->gpu.physical, &memory);
 	vkGetDeviceQueue(device, context->gpu.family, 0, &queue);
 	create_commands(context->gpu.family);
-	target.handle             = context->target.image;
-	unsigned        bytes     = PIXELS * 4;
+	target.handle  = context->target.image;
+	unsigned bytes = PIXELS * 4;
+#ifdef VRX_BENCH_RECORDING
+	if (s->controls.audit && bytes < 80 * s->count)
+		bytes = 80 * s->count;
+#endif
 	const uint32_t *code      = native_vert;
 	size_t          code_size = sizeof native_vert;
-	download = buffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
+	download                  = buffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, CACHED_HOST);
 	material_images();
 	static vrx_vulkan_pair_t     pairs[MATERIALS];
 	static vrx_vulkan_material_t bindings[MATERIALS];
@@ -561,8 +565,13 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 	pipeline             = graphics.pipeline;
 	*vrx_vulkan_views(b) = (vrx_vulkan_views_t){&graphics, 1, bindings, MATERIALS};
 	if (s->resident) {
-		vertices = buffer(s->vertices_B, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
-		indices  = buffer(s->indices_B, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, LOCAL);
+		VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+#ifdef VRX_BENCH_RECORDING
+		if (s->controls.audit)
+			usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+#endif
+		vertices = buffer(s->vertices_B, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | usage, LOCAL);
+		indices  = buffer(s->indices_B, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | usage, LOCAL);
 		upload_geometry(s);
 		for (unsigned i = 0; i < 2; ++i) {
 			vrx_buffer_desc_t desc = {i ? s->indices_B : s->vertices_B, i ? VRX_BUFFER_INDEX : VRX_BUFFER_VERTEX, VRX_MEMORY_GPU, NULL};
@@ -573,6 +582,21 @@ void native_setup(const SceneInput *s, vrx_backend_t *b, vrx_frame_limits_t limi
 }
 
 void native_read(uint32_t *pixels) { read_target(pixels, true); }
+
+#ifdef VRX_BENCH_RECORDING
+void native_check_buffer(VkBuffer source, uint32_t offset, uint32_t size, const void *expected)
+{
+	Slot           *slot  = slots + slot_index;
+	VkCommandBuffer cmd   = begin(slot);
+	VkMemoryBarrier ready = {INFO(MEMORY_BARRIER), .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &ready, 0, NULL, 0, NULL);
+	vkCmdCopyBuffer(cmd, source, download.handle, 1, &(VkBufferCopy){.srcOffset = offset, .size = size});
+	ready.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &ready, 0, NULL, 0, NULL);
+	submit(slot, true);
+	REQUIRE(!memcmp(download.mapped, expected, size));
+}
+#endif
 
 void native_close(void)
 {

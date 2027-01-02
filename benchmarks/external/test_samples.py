@@ -11,6 +11,7 @@ from integrated import (NATIVE, RADEON, Checks, Trial, addressing_matrix, check_
 from native import RTX, UNIQUE, UNKNOWN, VULKAN, breakdown, placement_status, report
 from paired import summary as paired_summary
 from paired_graphs import trials
+from recording import paired as recording_pairs
 from samples import summary
 
 DATA = Path(__file__).resolve().parents[2] / "docs/data"
@@ -157,6 +158,41 @@ class Comparison(unittest.TestCase):
                     with self.subTest(case=case, field=field), self.assertRaisesRegex(ValueError, message):
                         checks.check("audit", 0, case, damaged)
             checks.check("audit", 0, case, content)
+
+    def test_recording(self) -> None:
+        root = DATA / "recording-028811a"
+        data = gzip.decompress((root / "samples.log.gz").read_bytes())
+        summary = gzip.decompress((root / "summary.csv.gz").read_bytes())
+        self.assertEqual(integrated_report("recording", data), summary)
+        self.assertEqual(len(list(recording_pairs(summary))), 192)
+
+        def block(c: Trial) -> bytes:
+            start = f"case=audit-0-{c.name()}\n".encode()
+            return data.split(start, 1)[1].split(b"case=", 1)[0]
+
+        explicit = Trial(UNIQUE, 10000, 0, binary="stages")
+        fresh = explicit._replace(variant="fresh")
+        plan = fresh._replace(variant="plan")
+        bare = explicit._replace(binary="bare")
+        checks = Checks(routes=True)
+        checks.check("audit", 0, explicit, block(explicit))
+        for case, field, value, message in (
+                (fresh, "stream_writer", 1, "recording stream"),
+                (fresh, "stream_frames", 206, "recording stream"),
+                (fresh, "checked_B", 800000, "buffer readback"),
+                (fresh, "t2_B", 680140, "effective work"),
+                (fresh, "dependencies_ns", 999999999, "dependency clocks"),
+                (fresh, "expand_ns", 999999999, "stage clocks"),
+                (fresh, "packets", 9999, "recorded packets"),
+                (plan, "instantiate_ns", 0, "missing instantiate"),
+                (plan, "schedule_ns", 1, "unexpected schedule"),
+                (bare, "resolve_ns", 1, "unexpected resolve"),
+                (bare, "validation_ns", 1, "unexpected validation")):
+            saved = block(case)
+            damaged = re.sub(rb"\b" + field.encode() + rb"=\d+", f"{field}={value}".encode(), saved, count=1)
+            self.assertNotEqual(damaged, saved)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                checks.check("audit", 0, case, damaged)
 
     def check_plan(self, cases: list[Trial]) -> None:
         with gzip.open(BASELINE / "samples.log.gz", "rb") as stream:

@@ -36,6 +36,10 @@ static void init_graphics(bool managed, const SceneInput *s)
 #endif
 	target         = SDL_CreateGPUTexture(device, &(SDL_GPUTextureCreateInfo){.type = SDL_GPU_TEXTURETYPE_2D, .format = format, .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, .width = WIDTH, .height = HEIGHT, .layer_count_or_depth = 1, .num_levels = 1});
 	unsigned bytes = PIXELS * 4;
+#ifdef VRX_BENCH_RECORDING
+	if (s->controls.audit && bytes < 80 * s->count)
+		bytes = 80 * s->count;
+#endif
 	(void)s;
 	download = SDL_CreateGPUTransferBuffer(device, &(SDL_GPUTransferBufferCreateInfo){.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = bytes});
 	REQUIRE(target && download);
@@ -125,6 +129,68 @@ static vrx_frame_t        frame;
 static vrx_t2cmd_list_t   list;
 static vrx_buffer_slice_t geometry[2];
 static Draw               bins[MESHES];
+
+#ifdef VRX_BENCH_RECORDING
+/* All measured scenes upload one contiguous matrix and record stream.
+ * Snapshot it while mapped, then check the actual destination after submit. */
+static uint8_t  expected_storage[50000 * 80];
+static unsigned storage_offset;
+
+static void capture_storage(const SceneInput *s)
+{
+	vrx_t2cmd_upload_buffer_t upload;
+	size_t                    offset = sizeof(vrx_t2cmd_op_t) + (s->resident ? 0 : 2 * sizeof upload);
+	CHECK(list.head >= offset + sizeof upload);
+	memcpy(&upload, list.buffer + offset, sizeof upload);
+	CHECK(upload.op == VRX_T2OP_UPLOAD_BUFFER && upload.destination.buffer.id == backend.ring.uploads->buffers[VRX_FRAME_STORAGE].id);
+	unsigned bytes = upload.destination.byte_size;
+	CHECK(bytes == 80 * s->count && bytes <= sizeof expected_storage);
+	CHECK(upload.source_offset <= list.staging_size && bytes <= list.staging_size - upload.source_offset);
+	memcpy(expected_storage, backend.ring.mapped_base + upload.source_offset, bytes);
+	storage_offset = upload.destination.byte_offset;
+}
+
+static void check_buffer(void *native, unsigned offset, unsigned size, const void *expected)
+{
+	if (!device) {
+		native_check_buffer(((vkx_buffer_t *)native)->handle, offset, size, expected);
+		return;
+	}
+	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(device);
+	CHECK(cmd);
+	SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(cmd);
+	CHECK(pass);
+	SDL_DownloadFromGPUBuffer(pass, &(SDL_GPUBufferRegion){native, offset, size}, &(SDL_GPUTransferBufferLocation){download, 0});
+	SDL_EndGPUCopyPass(pass);
+	CHECK(SDL_SubmitGPUCommandBuffer(cmd) && SDL_WaitForGPUIdle(device));
+	const void *bytes = SDL_MapGPUTransferBuffer(device, download, false);
+	CHECK(bytes && !memcmp(bytes, expected, size));
+	SDL_UnmapGPUTransferBuffer(device, download);
+}
+
+unsigned check_buffers(const SceneInput *s)
+{
+	static bool checked_resident;
+	unsigned    bytes = 80 * s->count;
+	check_buffer(vrx_registry_frame(backend.resources, VRX_FRAME_STORAGE), storage_offset, bytes, expected_storage);
+	if (!checked_resident) {
+		for (unsigned j = 0; j < 2; j++) {
+			vrx_buffer_slice_t slice = geometry[j];
+			if (!s->resident) {
+				vrx_t2cmd_upload_buffer_t upload;
+				memcpy(&upload, list.buffer + sizeof(vrx_t2cmd_op_t) + j * sizeof upload, sizeof upload);
+				CHECK(upload.op == VRX_T2OP_UPLOAD_BUFFER && upload.destination.byte_size == sizes[j]);
+				slice = upload.destination;
+			}
+			void *native = s->resident ? vrx_registry_native(backend.resources, slice.buffer) : vrx_registry_frame(backend.resources, j);
+			check_buffer(native, slice.byte_offset, sizes[j], j ? (void *)s->indices : (void *)s->vertices);
+			bytes += sizes[j];
+		}
+		checked_resident = s->resident;
+	}
+	return bytes;
+}
+#endif
 
 #ifdef VRX_BENCH_ADDRESSING
 static vrx_buffer_handle_t second_indices;
@@ -385,9 +451,13 @@ static void render_vrx(const SceneInput *s, Observation *o)
 
 		if (s->controls.audit)
 			o->digest = SDL_crc32(0, list.buffer, list.head);
-#ifdef VRX_BENCH_ADDRESSING
+#if defined(VRX_BENCH_ADDRESSING) || defined(VRX_BENCH_RECORDING)
 		if (s->controls.audit && s->batch)
-			check_stream(&list);
+			check_stream(s, &list);
+#endif
+#ifdef VRX_BENCH_RECORDING
+		if (s->controls.audit && s->batch)
+			capture_storage(s);
 #endif
 #endif
 #ifdef VRX_BENCH_ELEMENTS
@@ -408,6 +478,19 @@ static void render_vrx(const SceneInput *s, Observation *o)
 	o->begin  = begun - start;
 	o->pack   = packed - begun;
 	o->record = recorded - packed;
+#ifdef VRX_BENCH_RECORDING
+	o->packets          = stats.input_draws;
+	o->requests         = stats.requested_copies;
+	o->useful           = stats.useful_bytes;
+	o->resolve          = stats.resolve_ns;
+	o->gather           = stats.gather_ns;
+	o->validate_packets = stats.validate_ns;
+	o->partition        = stats.partition_ns;
+	o->sort             = stats.sort_ns;
+	o->batch            = stats.batch_ns;
+	o->allocate         = stats.allocate_ns;
+	o->copy             = stats.copy_ns;
+#endif
 #ifdef VRX_DIRECT_VULKAN
 	o->instance = stats.instance_ns;
 #endif

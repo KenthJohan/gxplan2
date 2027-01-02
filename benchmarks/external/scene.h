@@ -91,6 +91,11 @@ typedef struct {
 	uint64_t prepare, prepare_cpu, begin, pack, record, compile, submit, wall, cpu, latency;
 	uint64_t t1, t2, peak, emit, validate, replay, wait, digest;
 	unsigned draws;
+#ifdef VRX_BENCH_RECORDING
+	unsigned packets, requests, useful, buffers;
+	uint64_t resolve, gather, validate_packets, partition, sort, batch, allocate, copy;
+	uint64_t expand, schedule, dependencies, hazards, instantiate;
+#endif
 #ifdef VRX_BENCH_ELEMENTS
 	uint64_t group;
 	unsigned packets, ids;
@@ -128,9 +133,17 @@ extern Observation *measuring;
 
 #ifdef VRX_BENCH_ADDRESSING
 void select_replay(Addressing addressing);
+#endif
+
+#if defined(VRX_BENCH_ADDRESSING) || defined(VRX_BENCH_RECORDING)
 void open_stream(const char *prefix, bool write);
-void check_stream(const vrx_t2cmd_list_t *list);
+void check_stream(const SceneInput *scene, const vrx_t2cmd_list_t *list);
 void close_stream(void);
+#endif
+
+#ifdef VRX_BENCH_RECORDING
+void     native_check_buffer(VkBuffer buffer, uint32_t offset, uint32_t size, const void *expected);
+unsigned check_buffers(const SceneInput *scene);
 #endif
 
 #ifdef VRX_BENCH_ELEMENTS

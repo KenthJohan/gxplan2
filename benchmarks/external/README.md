@@ -270,6 +270,54 @@ replays the log, checks order and reports medians of four run statistics
 and of their paired differences. Use the [offline checks](../../docs/benchmarks/first-index.md#verify-the-samples)
 to reproduce the tables without a GPU.
 
+## Recording paths
+
+Hold projected inputs, residency, grouping, one producer, three slots and
+the optimized compiler fixed within each comparison. Use explicit slices,
+a fresh graph and a plan compiled once. Keep production validation and
+slice replay throughout. Include 10k unique, repeated and ordinary materials,
+10k producer-binned materials and 50k consecutive asteroid runs. Include
+the dynamic ordinary material control from [6733fa9](../../docs/benchmarks/baseline.md)
+separately from ordinary resident inputs.
+
+Check strict images, effective commands and buffer bytes before timing.
+Compare two adjacent orders, reversing both path and build order. Use the
+[integrated windows](#integrated-controls). Separate setup, joining, fresh
+expansion and scheduling, plan instantiation, packet processing, emission,
+submission and waits. Require lower outer compile time in both orders with
+internal timers, linker probes and native draw counters absent to claim a
+compiler saving. Judge FPS and drained P99 separately by the same rule.
+Keep losses and mixed results at the two-order limit. Attribute a driver
+loss only if the measured schedule change accounts for it and bypass paths
+and other stages rule out a shared cause.
+
+Use the [pinned Flecs source](#reproduction), the NVIDIA ICD, an SDL display,
+the Khronos validation layer and a clone containing `6733fa9`. Allow 4 GB of
+temporary space. The build applies the same harness to both renderer trees.
+`base-stages` and `base-bare` use the archived sources. `stages` and `bare`
+use the checkout. The bare links retain the real validator and both replay
+implementations without linker interception. Their timed runs use the light
+layer to retain timestamps and transfer counts.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json
+git -C ../flecs archive fa6554710d0ddf8b87282aadcad574202493f580 \
+    distr/flecs.c distr/flecs.h | tar -xf - -C "$out"
+FLECS_DIR="$out" bash benchmarks/external/build.sh "$out/links" --vulkan --recording
+python3 -B benchmarks/external/integrated.py recording "$out/run" "$out/links"
+python3 -B benchmarks/external/recording.py "$out/run" "$out/run"
+```
+
+The [runner](integrated.py) writes individual frames and run statistics.
+The [analysis](recording.py) rechecks those samples and both 23.4 archives.
+In `paired.csv` subtract fresh from each alternative, in µs except for
+completed FPS. In `losses.csv`, `mean_*` covers the continuous window and
+`tail_*` follows the single drained frame at P99. Times are µs and
+`ordinal` is one-based. See [the report](../../docs/benchmarks/recording-paths.md)
+for stage boundaries and offline checks.
+
 ## Integrated controls
 
 | Path | Question |

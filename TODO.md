@@ -18,16 +18,15 @@ Keep ordinary packets, full submission validation, grouped indirect draws and
 
 | Order | Question | Evidence |
 |---|---|---|
-| 1 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique Vulkan inputs](docs/benchmarks/baseline.md#what-was-measured) took 291 µs to compile explicitly, 952 µs with a fresh graph and 874 µs with a reused plan. |
+| 1 | [Per-frame graph compilation](#per-frame-graph-compilation) | [10k unique meshes](docs/benchmarks/recording-paths.md#which-stages-account-for-the-difference) still cost about 268 µs to resolve and 273 µs to check on a reused plan. |
 | 2 | [GPU time and upload placement](#gpu-time-and-upload-placement) | [Matching placement](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/placement.md#native-vrx-and-bgfx) reversed the RTX GPU time gap against bgfx at extra CPU cost. |
 
 ### Per-frame graph compilation
 
-- [ ] **Compare recording paths.** Hold the producer fixed for 10k unique, ordinary material and producer-binned
-  material inputs. Compare explicit, fresh and reused plans. Separate plan construction, binding, dependency
-  checks, traversal and emission. Confirm savings without probes in both orders at equal commands, images and
-  buffers. Report completed FPS and P99 on both backends. Isolate the [repeated-input and asteroid regressions](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/graph-closure.md#limits-and-repeated-losses)
-  before attributing them to the graph driver.
+[Compare recording paths](TODO-DONE.md#compare-recording-paths) verified the matched producers.
+Keep reuse opt-in. The [earlier losses](docs/benchmarks/recording-paths.md#locating-the-earlier-losses)
+include preparation, submission and waits on paths that bypass graph scheduling.
+
 - [ ] **Check resident inputs.** Isolate the [10k loss against fresh recording](https://github.com/KenthJohan/gxplan2/blob/6733fa97349c37768d80ded1063227f341c1ebc8/docs/benchmarks/elements.md#paired-results).
   Separate the extra permission candidate, traversal and validation. Preserve whole-buffer proofs and exact
   restricted and sampled reads, including culled groups.

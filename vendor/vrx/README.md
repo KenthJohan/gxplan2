@@ -1702,6 +1702,15 @@ every trial. `other_ns` is the remainder of that serial interval, including
 sealing, indexing useful ranges, bookkeeping and timer overhead. Stage
 medians taken independently need not sum to the median trial.
 
+The [recording comparison](../../benchmarks/external/README.md#recording-paths)
+splits partition time using benchmark-only clocks. Fresh logical expansion
+and compact dependency scheduling are separate calls. A reused frame
+instantiates once and borrows the schedule. Both paths still join selections,
+validate packets, order group spans and freeze draw state. In the single
+offscreen pass control, graph work ID 1 identifies the group. Compare the
+target, load, clear and store with the explicit pass and preserve the original
+opcode and work ID for submission validation.
+
 | Counter | Timed work |
 |---|---|
 | `gather_ns`, `partition_ns`, `sort_ns` | Gather references, state keys, layout facts and phase counts, then assign spans and order locally. Graph partition time includes frame-local analysis or plan binding checks, then live scheduling. Sorting includes uniqueness checks |

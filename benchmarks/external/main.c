@@ -3,6 +3,10 @@
 #include <inttypes.h>
 #include <time.h>
 
+#if defined(VRX_BENCH_RECORDING) && defined(VRX_BENCH_NO_COMPILER_TIMERS)
+Observation *measuring;
+#endif
+
 #ifdef VRX_PAIRED_END
 enum { SAMPLES = 1500 };
 #else
@@ -202,7 +206,7 @@ static Controls experiment(const char *name, Workload scene, int api, bool resid
 
 static void drain(const SceneInput *s)
 {
-#if defined(VRX_DIRECT_VULKAN) && !defined(VRX_BENCH_ADDRESSING)
+#if defined(VRX_DIRECT_VULKAN) && !defined(VRX_BENCH_ADDRESSING) && !defined(VRX_BENCH_RECORDING)
 	if (s->controls.threaded)
 		bgfx_flush();
 #else
@@ -291,7 +295,7 @@ int main(int argc, char **argv)
 	REQUIRE(argc == 6);
 #endif
 	int which = atoi(argv[1]);
-#ifdef VRX_BENCH_ADDRESSING
+#if defined(VRX_BENCH_ADDRESSING) || defined(VRX_BENCH_RECORDING)
 	REQUIRE(which == 0 || which == 6);
 	const Renderer *r = which == 0 ? &vrx_renderer : &native_renderer;
 #elif defined(VRX_OWNERSHIP)
@@ -322,6 +326,13 @@ int main(int argc, char **argv)
 
 	s.controls       = experiment(argv[6], s.kind, which, s.resident);
 	s.controls.audit = audit;
+#ifdef VRX_BENCH_RECORDING
+	/* Only the current instrumented SDL explicit process writes the
+	 * comparison stream. All other builds and paths must read that file. */
+	s.controls.audit = !timed;
+	if (!timed && mode != MATCHED)
+		open_stream(argv[4], getenv("VRX_WRITE_STREAM") != NULL);
+#endif
 #ifdef VRX_BENCH_ADDRESSING
 	select_replay(s.controls.addressing);
 	if (!strcmp(layout, "dynamic")) {
@@ -401,6 +412,13 @@ int main(int argc, char **argv)
 #endif
 	if (s.controls.workers)
 		s.pool = pool_create(s.controls.workers);
+#ifdef VRX_BENCH_RECORDING
+	/* Match the sample, color and plan identities consumed before the
+	 * first graph frame. Keep actual handle and upload generations in T2. */
+	if (s.controls.audit && !s.controls.recording)
+		for (unsigned j = 0; j < MATERIALS + 2; j++)
+			REQUIRE(vrx_texture_identity().id);
+#endif
 	if (s.controls.recording)
 		for (unsigned j = 0; j < MATERIALS; j++)
 			s.samples[j] = (vrx_texture_view_t){vrx_texture_identity(), 0, 1, 0, 1, VRX_ASPECT_COLOR};
@@ -460,6 +478,10 @@ int main(int argc, char **argv)
 			o->latency = SDL_GetTicksNS() - start;
 		}
 		bool wrap = audit && s.kind == ROCKS && (k == 48 || k == 49 || k == 98 || k == 99);
+#ifdef VRX_BENCH_RECORDING
+		if (!timed && mode != MATCHED)
+			o->buffers = check_buffers(&s);
+#endif
 		if (!timed && (wrap || k == 0 || k == WARM + samples_per_window - 1 || k == total - 1)) {
 			if (f.world)
 				check_world(f.world);
@@ -472,6 +494,10 @@ int main(int argc, char **argv)
 		}
 	}
 	drain(&s);
+#ifdef VRX_BENCH_RECORDING
+	if (!timed && mode != MATCHED)
+		close_stream();
+#endif
 #ifdef VRX_BENCH_ADDRESSING
 	if (audit && mode != MATCHED)
 		close_stream();
@@ -491,6 +517,13 @@ int main(int argc, char **argv)
 	printf("setup_ns=%" PRIu64 " rss_B=%lu vk_B=%" PRIu64 "\n", setup, resident_bytes(), retained_device_bytes());
 	for (unsigned k = 0; k < total; k++) {
 		Observation o = samples[k];
+#ifdef VRX_BENCH_RECORDING
+		printf("packets=%u requests=%u useful_B=%u checked_B=%u ", o.packets, o.requests, o.useful, o.buffers);
+		printf("resolve_ns=%" PRIu64 " gather_ns=%" PRIu64 " packet_ns=%" PRIu64 " partition_ns=%" PRIu64 " sort_ns=%" PRIu64 " batch_ns=%" PRIu64 " allocate_ns=%" PRIu64 " copy_ns=%" PRIu64 " ",
+		o.resolve, o.gather, o.validate_packets, o.partition, o.sort, o.batch, o.allocate, o.copy);
+		printf("expand_ns=%" PRIu64 " schedule_ns=%" PRIu64 " dependencies_ns=%" PRIu64 " hazards_ns=%" PRIu64 " instantiate_ns=%" PRIu64 " ",
+		o.expand, o.schedule, o.dependencies, o.hazards, o.instantiate);
+#endif
 #ifdef VRX_DIRECT_VULKAN
 		if (s.controls.indirect)
 			printf("argument_ns=%" PRIu64 " ", o.argument_ns);

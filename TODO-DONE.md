@@ -2,7 +2,7 @@
 
 [Open tasks](TODO.md#where-to-start) · [Engineering findings](docs/engineering-findings.md) · [Current baseline](docs/benchmarks/baseline.md)
 
-[First-index addressing](#first-index-addressing) · [API and compiler](#24-vrx-source-layout-and-apis) · [Recording and validation](#151-isolate-draw-validation) · [Command tests](#13-deterministic-command-tests) ·
+[Recording paths](#compare-recording-paths) · [First-index addressing](#first-index-addressing) · [API and compiler](#24-vrx-source-layout-and-apis) · [Recording and validation](#151-isolate-draw-validation) · [Command tests](#13-deterministic-command-tests) ·
 [Work model](#12-work-compiler) · [GPU experiments](#104-measure-end-to-end-costs) · [GPU-driven rendering](#9-add-gpu-driven-rendering-incrementally) ·
 [Windows and Flecs](#proposed-api-for-out-of-order-recording-across-windows) · [Storage and plans](#8d-consolidate-internal-data-structures) · [Render graph](#7i-readable-render-graph-api-and-flecs-example) ·
 [Backends](#6l-gpu-execution-efficiency-and-upload-placement) · [CPU and GPU studies](#6-measure-cpu-optimizations-independently) · [Foundations](#5-separate-batching-allocation-planning-and-t2-emission)
@@ -11,6 +11,21 @@ For milestones through 24, each date links to the [full record at `6733fa9`](htt
 checks and limitations. Offline, use `git show 6733fa9:TODO-DONE.md` and search for the heading.
 For the earliest checklists, see `6c40f85:TODO.md` for 6 through 6G.4 and `6c40f85:TODO-DONE.md` for 1–5.
 [Restore the archive](docs/benchmarks.md#restore-the-archive) to rerun historical tools.
+
+## Compare recording paths
+
+Verified 2027-01-02 from `028811a` against `6733fa9` for [per-frame graph compilation](TODO.md#per-frame-graph-compilation).
+The [paired controls](benchmarks/external/README.md#recording-paths) held producers fixed across explicit
+passes, fresh graphs and reused plans on SDL GPU and native Vulkan. Matched effective commands, graph work
+IDs, strict images and device buffers for 10k unique, ordinary and binned materials, repeated inputs and
+50k asteroids. Kept slice binding and full submission validation. Separated setup, resolution, dependencies,
+binding, traversal and emission. Recorded [completed FPS and P99](docs/benchmarks/recording-paths.md)
+in both orders with and without probes.
+
+Reuse saved 33–89 µs of unprobed compilation on unique meshes in the checkout. Resolution and binding
+remained substantial. One ordinary resident material control reversed the saving. The [23.4 losses](docs/benchmarks/recording-paths.md#locating-the-earlier-losses)
+included preparation, submission and drain costs. Short tails and identical-binary variation limit attribution.
+Keep reuse opt-in. [Samples](docs/data/recording-028811a/) cover one offscreen RTX 5080. No production change.
 
 ## First-index addressing
 

@@ -23,6 +23,8 @@ APIS = ("vrx-sdl", "sdl", "bgfx", "", "", "vulkan", "vrx-vulkan")
 SCENES = ("repeated", "unique", "materials", "asteroids", "ui", "mixed")
 MODES = ("matched", "resident", "automatic", "binned")
 GRAPH_PATHS = ("fresh", "plan")
+RECORDING_BUILDS = ("base-stages", "stages", "base-bare", "bare")
+BARE = ("base-bare", "bare")
 
 
 class Trial(NamedTuple):
@@ -196,7 +198,33 @@ def addressing_matrix() -> Iterator[tuple[str, int, Trial]]:
                 yield phase, run, case
 
 
+def stream_writer(c: Trial) -> bool:
+    return c.binary == "stages" and c.api == VRX and c.variant == "slices" and c.mode != MATCHED
+
+
+def recording_matrix() -> Iterator[tuple[str, int, Trial]]:
+    producers = ((UNIQUE, RESIDENT), (2, AUTOMATIC), (2, RESIDENT), (2, BINNED),
+                 (0, RESIDENT), (ROCKS, RESIDENT))
+    cases = [Trial(scene, 50000 if scene == ROCKS else 10000, api, mode, binary, path)
+             for scene, mode in producers for api in VRX_PATHS
+             for binary in RECORDING_BUILDS for path in ("slices", *GRAPH_PATHS)]
+    for phase in ("validate", "audit"):
+        for scene in dict.fromkeys(scene for scene, _ in producers):
+            yield phase, 0, Trial(scene, 50000 if scene == ROCKS else 10000, VRX, MATCHED, "stages")
+        for scene, mode in producers:
+            # One temporary reference per producer, shared by every build.
+            rows = [c for c in cases if (c.scene, c.mode) == (scene, mode)]
+            for case in sorted(rows, key=lambda c: not stream_writer(c)):
+                yield phase, 0, case
+    for run in (1, 2):
+        for case in cases if run == 1 else reversed(cases):
+            yield "light" if case.binary in BARE else "time", run, case
+
+
 def matrix(group: str) -> Iterator[tuple[str, int, Trial]]:
+    if group == "recording":
+        yield from recording_matrix()
+        return
     if group == "addressing":
         yield from addressing_matrix()
         return
@@ -263,6 +291,11 @@ def collect(build: Path, tmp: Path, phase: str, c: Trial, inputs: str = "") -> b
         env.update(VK_INSTANCE_LAYERS="VK_LAYER_VRX_timing:VK_LAYER_KHRONOS_validation",
                    VK_LAYER_VALIDATE_SYNC="1", VK_LOADER_DEBUG="layer")
     ref = c == Trial(c.scene, c.inputs, VRX, MATCHED)
+    if c.binary in RECORDING_BUILDS:
+        ref = c.mode == MATCHED
+        env.pop("VRX_WRITE_STREAM", None)
+        if stream_writer(c):
+            env["VRX_WRITE_STREAM"] = "1"
     args = [str(build / c.binary), str(c.api), str(c.scene), str(c.mode),
             str(tmp / f"ref-{c.scene}-{c.inputs}"), str(int(ref)), c.variant,
             "time" if phase in ("light", "split") else phase, str(c.inputs), str(c.workers), str(c.threaded)]
@@ -300,7 +333,7 @@ def save(path: Path, data: bytes) -> None:
 
 def run(group: str, out: Path, build: Path) -> None:
     out.mkdir()
-    checks = Checks(group in PLACEMENT_GROUPS or group == "addressing")
+    checks = Checks(group in PLACEMENT_GROUPS or group in ("addressing", "recording"))
     # Keep completed processes recoverable even if a later check fails.
     with tempfile.TemporaryDirectory() as work, tempfile.NamedTemporaryFile(dir=out, delete=False) as log:
         for phase, repeat, c in matrix(group):
@@ -393,10 +426,38 @@ def check_draws(c: Trial, frame: dict[str, int], light: bool) -> None:
         require("native_draws" not in frame and "native_instances" not in frame, "draw probe active")
     else:
         require(frame["native_draws"] == n and frame["native_instances"] == c.inputs, label)
-    if c.api in VRX_PATHS:
+    if c.api in VRX_PATHS and c.binary not in BARE:
         require(0 < frame["emit_ns"] <= frame["compile_ns"] and
                 0 < frame["validation_ns"] + frame["replay_ns"] <= frame["submit_ns"] and
                 min(frame["validation_ns"], frame["replay_ns"], frame["t1_B"], frame["t2_B"]) > 0, label)
+
+
+STAGES = ("resolve", "gather", "packet", "partition", "sort", "batch", "allocate", "instance", "copy", "emit")
+NESTED = ("expand", "schedule", "dependencies", "hazards", "instantiate")
+
+
+def check_recording(c: Trial, f: dict[str, int], timing: bool) -> None:
+    active = c.binary not in BARE
+    fresh = c.variant == "fresh" and active
+    reuse = c.variant == "plan" and active
+    for key in (*STAGES, *NESTED, "validation", "replay", "wait"):
+        value = f[key + "_ns"]
+        expected = reuse if key == "instantiate" else fresh if key in NESTED else active
+        if expected:
+            require(value >= (0 if key == "wait" else 1), f"missing {key} probe")
+        else:
+            require(value == 0, f"unexpected {key} probe")
+    require(f["dependencies_ns"] + f["hazards_ns"] <= f["schedule_ns"], "dependency clocks")
+    f["lower_ns"] = f["partition_ns"] - f["expand_ns"] - f["schedule_ns"] - f["instantiate_ns"]
+    require(f["lower_ns"] >= 0 and sum(f[k + "_ns"] for k in STAGES) <= f["compile_ns"], "stage clocks")
+    require(f["wait_ns"] <= f["begin_ns"], "slot wait")
+    checked = 0
+    if not timing and c.mode != MATCHED:
+        checked = 80 * c.inputs + (c.geometry() if c.mode == AUTOMATIC or f["frame"] == 1 else 0)
+    require(f["checked_B"] == checked, "buffer readback")
+    require(f["useful_B"] == f["bytes"] and f["requests"] == f["regions"] + f["draws"], "upload requests")
+    require(f["packets"] * 80 == f["t1_B"] and f["packets"] >= f["draws"], "recorded packets")
+    require(f["compile_ns"] > 0 and f["submit_ns"] > 0 and f["t2_B"] > 0, "missing outer clock or T2")
 
 
 def check_bindings(c: Trial, frame: dict[str, int]) -> None:
@@ -451,6 +512,7 @@ class Checks:
         self.streams: dict[tuple[int, int, int, str, int, bool], int] = {}
         self.bindings: dict[Trial, Result] = {}
         self.unsupported: dict[Trial, str] = {}
+        self.effective: dict[tuple[int, int, int], tuple[int, int, int]] = {}
 
     def check(self, phase: str, repeat: int, c: Trial, data: bytes, n: int = N) -> Result | None:
         lines = iter(data.decode().splitlines())
@@ -481,6 +543,12 @@ class Checks:
         if c.layout:
             require(setup["first_index"] == (c.variant == "first-index"), "wrong replay")
             require(setup.get("stream_frames", 0) == (WARM + 2 * n if audit else 0), "stream coverage")
+        recording = c.binary in RECORDING_BUILDS
+        if recording:
+            expected = 0 if timing or c.mode == MATCHED else 4 if phase == "validate" else WARM + 2 * n
+            require(setup.get("stream_frames", 0) == expected and
+                    setup.get("stream_writer", 0) == bool(expected and stream_writer(c)), "recording stream")
+            require((setup["plan_ns"] > 0) == (c.variant == "plan"), "definition count")
         if c.variant in GRAPH_PATHS:
             require(0 <= setup["plan_ns"] <= setup["setup_ns"] and
                     (setup["plan_ns"] > 0) == (c.variant == "plan"), "plan setup")
@@ -493,6 +561,11 @@ class Checks:
             if self.routes:
                 check_routes(c, frame, phase)
             check_draws(c, frame, phase == "light")
+            if recording:
+                check_recording(c, frame, timing)
+                identity = c.scene, c.mode, frame["frame"]
+                work = (frame["packets"], frame["requests"], frame["t2_B"] - 4 * (c.variant in GRAPH_PATHS))
+                require(self.effective.setdefault(identity, work) == work, "effective work changed")
             require(all(k not in frame for k in (*WALKS, "probes_ns")), "unexpected stage probes")
             require(("pairs" in frame) == audit, "wrong audit layer")
             if audit:
@@ -554,11 +627,18 @@ class Checks:
         if self.routes:
             for field in ("instance_ns", "pre_ns", "render_ns"):
                 percentiles(result, field, [r[field] for r in continuous if field in r])
+        if recording:
+            for field in ("packets", "requests", "useful_B"):
+                percentiles(result, field, [f[field] for f in continuous])
+            for stage in (*STAGES, *NESTED, "lower", "validation", "replay", "wait"):
+                field = stage + "_ns"
+                percentiles(result, field, [f[field] for f in continuous] if c.binary not in BARE else [])
+            percentiles(result, "drain_ns", [f["latency_ns"] - f["wall_ns"] for f in frames[WARM + n:]])
         return result
 
 
 def report(group: str, data: bytes, cases: Iterator[tuple[str, int, Trial]] | None = None) -> bytes:
-    checks = Checks(group in PLACEMENT_GROUPS or group == "addressing")
+    checks = Checks(group in PLACEMENT_GROUPS or group in ("addressing", "recording"))
     stream = io.BytesIO(data)
     header = stream.readline()
     rows: list[Result] = []
@@ -589,7 +669,7 @@ def report(group: str, data: bytes, cases: Iterator[tuple[str, int, Trial]] | No
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "addressing", "modes", "variants", "bins", "core", "graphs", "graph-repeat", "scale", "threads"))
+    parser.add_argument("group", choices=(*PLACEMENT_GROUPS, "addressing", "recording", "modes", "variants", "bins", "core", "graphs", "graph-repeat", "scale", "threads"))
     parser.add_argument("out", type=Path)
     parser.add_argument("build", type=Path, nargs="?")
     args = parser.parse_args()
